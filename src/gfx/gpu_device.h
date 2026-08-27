@@ -1,0 +1,40 @@
+#pragma once
+#include "core/types.h"
+
+#include <SDL3/SDL_gpu.h>
+
+struct SDL_Window;
+
+namespace anno::gfx {
+
+// Alles, was ein Render-Frame braucht. Wird von GpuDevice::beginFrame gefuellt.
+struct Frame {
+    SDL_GPUCommandBuffer* cmd = nullptr;
+    SDL_GPUTexture* swapchain = nullptr;
+    SDL_GPURenderPass* pass = nullptr;
+    u32 width = 0;
+    u32 height = 0;
+};
+
+class GpuDevice {
+public:
+    bool init(SDL_Window* window, bool vsync);
+    void shutdown();
+
+    // Holt Command-Buffer + Swapchain-Textur. false = Fenster minimiert / nichts zu zeichnen
+    // (Command-Buffer ist dann bereits verworfen).
+    bool beginFrame(Frame& f);
+    void beginMainPass(Frame& f, SDL_FColor clear);
+    void endMainPass(Frame& f);
+    void endFrame(Frame& f);
+
+    SDL_GPUDevice* handle() const { return dev_; }
+    SDL_GPUTextureFormat swapchainFormat() const;
+    const char* driver() const;
+
+private:
+    SDL_GPUDevice* dev_ = nullptr;
+    SDL_Window* win_ = nullptr;
+};
+
+} // namespace anno::gfx
