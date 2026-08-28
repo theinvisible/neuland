@@ -1,0 +1,29 @@
+#pragma once
+#include "core/types.h"
+#include "sim/production.h"
+#include "sim/world.h"
+
+// Pull-Logistik: Karren (World::carts, Sim-Zustand) holen Waren ab, nichts wird "geliefert".
+//
+//  Hub-Karren (Kontor/Markthaus, BuildingDef::carts): waehlt unter den Betrieben derselben Insel im Hub-Radius
+//    mit Strassenzugang den mit dem groessten verfuegbaren Ausgangspuffer (outStock - outReserved; Tie: kleinster
+//    Handle), sofern das Insel-Lager fuer diese Ware noch Platz hat. Verarbeiter haben Vorrang: erreicht ein
+//    Verarbeiter dieser Ware den Betrieb direkt per Strasse (im eigenen fetchRadius), holt der Hub dort erst ab,
+//    wenn der Puffer des Betriebs voll ist. Reserviert min(verfuegbar, cartCapacity),
+//    faehrt den Strassenpfad hin (roadPath), laedt, faehrt zurueck, legt ins Insel-Lager. Was nicht mehr hineinpasst
+//    (Lager inzwischen voll), verfaellt — ein wartender Karren wuerde die ganze Abholung der Insel blockieren.
+//  Verarbeiter-Karren (production.inputs nicht leer): fuer den Input-Slot mit dem niedrigsten Fuellstand
+//    (< inputBuffer) sucht er einen Produzenten dieser Ware im fetchRadius (Strassenzugang, verfuegbar > 0),
+//    ersatzweise einen aktiven Hub im Hub-Radius mit Bestand im Insel-Lager (kein Reservieren, geladen wird bei
+//    Ankunft). Ankunft zu Hause: inStock[slot] += Menge.
+//  Idle-Karren suchen nur alle retryTicks Ticks (gestaffelt nach Karren-Index) — BFS nur bei echtem Dispatch.
+//  Fahrzeit: progress += cartSpeed pro Tick, Weglaenge (path.size()+1)*100. Alles Integer, deterministisch.
+//  Quelle waehrend der Fahrt abgerissen/ersetzt (alive/sourceOrigin/Ware) -> Karren faehrt leer zurueck.
+namespace anno::sim {
+
+// Ein Logistik-Schritt; erwartet `s.roads` (Reach + hubActive) und `s.capacity` aus produce() desselben Ticks.
+void runCarts(World& w, BuildingDefs defs, ProduceScratch& s);
+
+const char* cartStateName(CartState s);
+
+} // namespace anno::sim

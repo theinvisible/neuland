@@ -137,6 +137,19 @@ bool Defs::loadBuildings(const std::string& file) {
     categories_.clear();
     for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
 
+    // Logistik-Defaults (Pull-Modell): werden in jede Def kopiert, damit die Sim keine zweite Def-Quelle braucht
+    struct { i32 speed = 20, capacity = 2, outBuf = 4, inBuf = 4, fetch = 10, retry = 10; } lg;
+    if (j.contains("logistics") && j["logistics"].is_object()) {
+        const json& l = j["logistics"];
+        const f64 tilesPerSecond = l.value("cartSpeed", 2.0);
+        lg.speed = std::max(1, static_cast<i32>(tilesPerSecond * 100.0 * sim::kTickSeconds + 0.5)); // Hundertstel-Tiles/Tick
+        lg.capacity = std::max(1, l.value("cartCapacity", 2));
+        lg.outBuf = std::max(1, l.value("outputBuffer", 4));
+        lg.inBuf = std::max(1, l.value("inputBuffer", 4));
+        lg.fetch = std::max(0, l.value("fetchRadius", 10));
+        lg.retry = std::max(1, l.value("retryTicks", 10));
+    }
+
     const u32 defaultTerrain = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
     for (const json& b : j.value("buildings", json::array())) {
         sim::BuildingDef def;
@@ -222,8 +235,22 @@ bool Defs::loadBuildings(const std::string& file) {
                     log::warn("defs: 'production.cycleTicks' bei '{}' fehlt oder <= 0; Produktion deaktiviert", def.id);
                     def.production.outputGood = -1;
                 }
+                if (def.production.inputs.size() > sim::kMaxInputs) {
+                    log::warn("defs: '{}' hat {} Inputs, erlaubt sind {} — Rest ignoriert", def.id, def.production.inputs.size(), sim::kMaxInputs);
+                    def.production.inputs.resize(sim::kMaxInputs);
+                }
             }
         }
+        // Logistik: Defaults + Overrides. Karren: Hub 1 (Kontor per JSON 2), Verarbeiter 1, sonst 0.
+        def.cartSpeed = lg.speed;
+        def.cartCapacity = lg.capacity;
+        def.retryTicks = lg.retry;
+        def.buffer = std::max(1, b.value("buffer", lg.outBuf));
+        def.inputBuffer = std::max(1, b.value("inputBuffer", lg.inBuf));
+        def.fetchRadius = std::max(0, b.value("fetchRadius", lg.fetch));
+        def.carts = std::max(0, b.value("carts", def.hub || def.production.processor() ? 1 : 0));
+        if (def.carts > 0 && !def.hub && !def.production.processor())
+            log::warn("defs: '{}' hat Karren, ist aber weder Hub noch Verarbeiter", def.id);
         if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
         buildings_.push_back(std::move(def));
     }

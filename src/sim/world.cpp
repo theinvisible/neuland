@@ -31,6 +31,28 @@ u64 worldHash(const World& w) {
         h = fnv1a(&b.progress, sizeof b.progress, h);
         h = fnv1a(&status, sizeof status, h);
         h = fnv1a(&b.efficiency, sizeof b.efficiency, h);
+        h = fnv1a(&b.outStock, sizeof b.outStock, h);
+        h = fnv1a(&b.outReserved, sizeof b.outReserved, h);
+        h = fnv1a(b.inStock.data(), sizeof(i32) * kMaxInputs, h);
+    }
+    for (const Cart& c : w.carts) {
+        const u8 state = static_cast<u8>(c.state);
+        const u8 fromStock = c.fromStock ? 1 : 0;
+        h = fnv1a(&c.home, sizeof c.home, h);
+        h = fnv1a(&c.source, sizeof c.source, h);
+        h = fnv1a(&c.sourceOrigin.x, sizeof c.sourceOrigin.x, h);
+        h = fnv1a(&c.sourceOrigin.y, sizeof c.sourceOrigin.y, h);
+        h = fnv1a(&state, sizeof state, h);
+        h = fnv1a(&fromStock, sizeof fromStock, h);
+        h = fnv1a(&c.good, sizeof c.good, h);
+        h = fnv1a(&c.amount, sizeof c.amount, h);
+        h = fnv1a(&c.reserved, sizeof c.reserved, h);
+        h = fnv1a(&c.inputSlot, sizeof c.inputSlot, h);
+        h = fnv1a(&c.progress, sizeof c.progress, h);
+        for (const IVec2 p : c.path) {
+            h = fnv1a(&p.x, sizeof p.x, h);
+            h = fnv1a(&p.y, sizeof p.y, h);
+        }
     }
     for (const Island& isl : w.islands) {
         h = fnv1a(&isl.kontor, sizeof isl.kontor, h);

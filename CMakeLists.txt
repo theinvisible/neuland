@@ -37,6 +37,7 @@ add_library(anno_core STATIC
     src/sim/commands.cpp
     src/sim/production.cpp
     src/sim/roads.cpp
+    src/sim/logistics.cpp
     src/sim/scenario.cpp
     src/data/defs.cpp
 )

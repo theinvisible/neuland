@@ -1,6 +1,7 @@
 #include "sim/commands.h"
 
 #include "core/log.h"
+#include "sim/logistics.h"
 #include "sim/production.h"
 
 namespace anno::sim {
@@ -36,11 +37,12 @@ void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds) {
     for (const Command& c : cmds) std::visit(apply, c);
 }
 
-// Tick-Reihenfolge: Commands -> Produktion -> (M5: Verbrauch/Bevoelkerung) -> (M6: Schiffe) -> tick++
+// Tick-Reihenfolge: Commands -> Produktion -> Karren (Logistik) -> (M5: Verbrauch/Bevoelkerung) -> (M6: Schiffe) -> tick++
 void step(World& w, BuildingDefs defs, std::span<const Command> cmds) {
     static thread_local ProduceScratch scratch; // nur Arbeitsspeicher, kein Sim-Zustand
     applyCommands(w, defs, cmds);
     produce(w, defs, scratch);
+    runCarts(w, defs, scratch);
     ++w.tick;
 }
 

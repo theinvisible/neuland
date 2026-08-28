@@ -30,6 +30,13 @@ u16 adjacentHub(const World& w, BuildingDefs defs, IVec2 p, u8 island) {
     return 0;
 }
 
+// Liegt p 4-adjazent (ohne Ecken) am Footprint?
+bool adjacentToFootprint(IVec2 p, IVec2 origin, IVec2 fp) {
+    const bool inX = p.x >= origin.x && p.x < origin.x + fp.x;
+    const bool inY = p.y >= origin.y && p.y < origin.y + fp.y;
+    return (inX && (p.y == origin.y - 1 || p.y == origin.y + fp.y)) || (inY && (p.x == origin.x - 1 || p.x == origin.x + fp.x));
+}
+
 // Alle Tiles, die 4-adjazent zum Footprint liegen (ohne Ecken), an f uebergeben.
 template <class F>
 void forEachAdjacent(const World& w, IVec2 origin, IVec2 fp, F&& f) {
@@ -96,6 +103,46 @@ bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, IVec
         if (!ok && w.inBounds(p.x, p.y) && reach[tileIndex(w, p)] == island) ok = true;
     });
     return ok;
+}
+
+bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
+              RoadScratch& s, std::vector<IVec2>& path) {
+    path.clear();
+    const bool useReach = s.reach.size() == w.tiles.size();
+    // Begehbar sind nur erreichbare Strassen der Insel — nicht die Footprints von Kontor/Markthaus. Trennt ein Hub
+    // zwei Strassenaeste, gibt es keine direkte Verbindung: dann holt der Hub ab, und Verarbeiter bedienen sich
+    // ueber den Lager-Fallback (sim/logistics.h).
+    auto walkable = [&](u32 idx) { return isRoadTile(w, defs, w.tiles[idx]) && (!useReach || s.reach[idx] == island); };
+    s.parent.assign(w.tiles.size(), -1);
+    s.queue.clear();
+    forEachAdjacent(w, fromOrigin, fromFp, [&](IVec2 p) {
+        if (!w.inBounds(p.x, p.y)) return;
+        const u32 idx = tileIndex(w, p);
+        if (s.parent[idx] != -1 || !walkable(idx)) return;
+        s.parent[idx] = static_cast<i32>(idx);
+        s.queue.push_back(idx);
+    });
+    for (usize head = 0; head < s.queue.size(); ++head) {
+        const u32 idx = s.queue[head];
+        const IVec2 p = tileAt(w, idx);
+        if (adjacentToFootprint(p, toOrigin, toFp)) {
+            for (u32 cur = idx;; cur = static_cast<u32>(s.parent[cur])) {
+                path.push_back(tileAt(w, cur));
+                if (static_cast<u32>(s.parent[cur]) == cur) break;
+            }
+            std::reverse(path.begin(), path.end());
+            return true;
+        }
+        for (const IVec2 n : kN4) {
+            const IVec2 q = p + n;
+            if (!w.inBounds(q.x, q.y)) continue;
+            const u32 qi = tileIndex(w, q);
+            if (s.parent[qi] != -1 || !walkable(qi)) continue;
+            s.parent[qi] = static_cast<i32>(idx);
+            s.queue.push_back(qi);
+        }
+    }
+    return false;
 }
 
 bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, RoadScratch& s,

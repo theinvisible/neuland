@@ -12,13 +12,16 @@
 //   if (!hub && !inRadius(hub))   status = NotConnected; return;     // progress bleibt stehen
 //   if (!hub && !roadAccess)      status = NoRoad;       return;
 //   if (efficiency == 0)          status = NoResource;   return;
-//   if (progress == 0) { if (!alle Inputs im Lager) { status = MissingInput; return; } Inputs abziehen; }
+//   if (progress == 0) { if (!alle Inputs im eigenen inStock) { status = MissingInput; return; } Inputs abziehen; }
 //   progress += efficiency;                                             // in 1/kProgressScale Ticks
 //   if (progress >= cycleTicks * kProgressScale) {
-//       if (stock[out] + amount > capacity) { progress = goal; status = StorageFull; return; }
-//       stock[out] += amount; progress = 0;
+//       if (outStock + amount > def.buffer) { progress = goal; status = StorageFull; return; }   // Puffer voll
+//       outStock += amount; progress = 0;
 //   }
 //   status = Working;
+//
+// Pull-Logistik (sim/logistics.h): das Insel-Lager fuellen/leeren ausschliesslich Karren — Hub-Karren holen
+// outStock der Betriebe im Radius, Verarbeiter-Karren holen Inputs beim Produzenten (Fallback Insel-Lager).
 //
 // Bei 100 % Effizienz landet der Output am Ende von Tick Nr. cycleTicks nach dem Intake (N Ticks =>
 // N / cycleTicks Outputs). Bei e % dauert ein Zyklus ceil(cycleTicks*100/e) Ticks; der Rest verfaellt, weil
@@ -48,6 +51,7 @@ struct ProduceScratch {
     std::vector<Hub> hubs;
     std::vector<i32> capacity; // Index = Island::id
     RoadScratch roads;
+    std::vector<IVec2> tmpPath; // Logistik: Pfad-Puffer fuer Erreichbarkeits-Checks
 };
 
 void produce(World& w, BuildingDefs defs, ProduceScratch& scratch);

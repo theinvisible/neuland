@@ -80,28 +80,28 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
             b.status = WorkStatus::NoResource;
             continue;
         }
-        Island& isl = w.islands[b.island - 1];
-        const i32 cap = s.capacity[b.island];
+        // Pull-Logistik: Inputs kommen aus dem eigenen Eingangspuffer, Output geht in den eigenen Ausgangspuffer;
+        // das Insel-Lager fuellen/leeren nur Karren (sim/logistics.h).
         const u32 goal = static_cast<u32>(d.production.cycleTicks) * kProgressScale;
+        const usize nIn = std::min(d.production.inputs.size(), kMaxInputs);
         if (b.progress == 0) {
             bool have = true;
-            for (const GoodAmount& in : d.production.inputs)
-                if (isl.stock[static_cast<usize>(in.first)] < in.second) { have = false; break; }
+            for (usize k = 0; k < nIn; ++k)
+                if (b.inStock[k] < d.production.inputs[k].second) { have = false; break; }
             if (!have) {
                 b.status = WorkStatus::MissingInput;
                 continue;
             }
-            for (const GoodAmount& in : d.production.inputs) isl.stock[static_cast<usize>(in.first)] -= in.second;
+            for (usize k = 0; k < nIn; ++k) b.inStock[k] -= d.production.inputs[k].second;
         }
         b.progress += b.efficiency;
         if (b.progress >= goal) {
-            i32& out = isl.stock[static_cast<usize>(d.production.outputGood)];
-            if (out + d.production.outputAmount > cap) {
+            if (b.outStock + d.production.outputAmount > d.buffer) {
                 b.progress = goal;
-                b.status = WorkStatus::StorageFull;
+                b.status = WorkStatus::StorageFull; // eigener Puffer voll: niemand holt ab
                 continue;
             }
-            out += d.production.outputAmount;
+            b.outStock += d.production.outputAmount;
             b.progress = 0;
         }
         b.status = WorkStatus::Working;

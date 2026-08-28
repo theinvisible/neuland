@@ -55,7 +55,7 @@ private:
     sim::World world_;
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     BuildMode buildMode_;
-    CartSystem carts_;
+    CartRenderer carts_;
 
     std::unique_ptr<gfx::ISvgRasterizer> raster_;
     gfx::SpriteLibrary sprites_;
@@ -74,6 +74,8 @@ private:
     sim::RoadScratch roads_;  // Strassen-Erreichbarkeit / aktive Hubs fuer das Overlay (pro Frame neu)
     u16 selected_ = 0;        // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
+
+    f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus App::frame), fuer die Karren-Interpolation
 
     bool showDebug_ = true;
     bool dragging_ = false;

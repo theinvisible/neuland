@@ -21,6 +21,9 @@ constexpr int kTerrainCount = 6;
 // Building::progress zaehlt in Hundertsteln eines Ticks: pro Tick += efficiency (0..100).
 constexpr u32 kProgressScale = 100;
 
+// Eingangspuffer je Verarbeiter: production.inputs wird beim Laden darauf begrenzt.
+constexpr usize kMaxInputs = 2;
+
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
 constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
 
@@ -63,7 +66,32 @@ struct Building {
     u8 efficiency = 100;     // Produktionseffizienz in % aus BuildingDef::resource (Terrain statisch -> beim Setzen berechnet)
     WorkStatus status = WorkStatus::None;
     u32 progress = 0;        // Produktionsfortschritt in 1/kProgressScale Ticks (0 = wartet auf Inputs)
+    // Pull-Logistik (sim/logistics.h): Output landet im eigenen Puffer, Karren holen ab.
+    i32 outStock = 0;                      // Ausgangspuffer (Ware = production.outputGood), max BuildingDef::buffer
+    i32 outReserved = 0;                   // davon fuer unterwegs befindliche Karren reserviert
+    std::array<i32, kMaxInputs> inStock{}; // Eingangspuffer je production.inputs[k], max BuildingDef::inputBuffer
     u16 next = 0;     // Free-List-Verkettung (nur wenn !alive)
+};
+
+// Karren (Sim-Zustand, gehasht): gehoert einem Hub (holt bei Betrieben im Radius ab) oder einem Verarbeiter
+// (holt Inputs direkt beim Produzenten, ersatzweise beim Insel-Lager eines Hubs). Faehrt den Strassenpfad
+// Home -> Source und zurueck; Fahrzeit ist Sim-Zeit (BuildingDef::cartSpeed Hundertstel-Tiles pro Tick).
+enum class CartState : u8 { Idle, ToSource, ToHome };
+constexpr int kCartStateCount = 3;
+
+struct Cart {
+    u16 home = 0;            // Hub oder Verarbeiter, dem der Karren gehoert
+    u16 source = 0;          // Zielgebaeude der aktuellen Fahrt (Produzent oder Hub beim Lager-Fallback)
+    IVec2 sourceOrigin{};    // erkennt Abriss/Handle-Reuse der Quelle waehrend der Fahrt
+    CartState state = CartState::Idle;
+    bool fromStock = false;  // Quelle ist das Insel-Lager eines Hubs (keine Reservierung)
+    i32 good = -1;
+    i32 amount = 0;          // geladene Menge
+    i32 reserved = 0;        // beim Produzenten reservierte Menge (nur ToSource)
+    i32 inputSlot = -1;      // Verarbeiter: Index in production.inputs; -1 = Hub-Karren
+    std::vector<IVec2> path; // Strassen-Tiles Home -> Source (Rueckweg = umgekehrt)
+    u32 progress = 0;        // Hundertstel-Tiles auf dem aktuellen Weg
+    u32 total() const { return static_cast<u32>(path.size() + 1) * 100; } // Hops: Home-Mitte -> Strassen -> Ziel-Mitte
 };
 
 struct World {
@@ -71,6 +99,7 @@ struct World {
     std::vector<Tile> tiles;
     std::vector<Island> islands;        // Index = id - 1
     std::vector<Building> buildings{1}; // Slot 0 reserviert (Handle 0 = kein Gebaeude)
+    std::vector<Cart> carts;            // Reihenfolge = Erzeugung (placeBuilding), Abriss entfernt per erase_if
     u16 freeHead = 0;                   // Kopf der Free-List, 0 = leer
     u64 tick = 0;
 

@@ -1,8 +1,9 @@
 {
   "categories": ["infrastruktur", "wohnen", "rohstoffe", "verarbeitung"],
+  "logistics": { "cartSpeed": 2.0, "cartCapacity": 2, "outputBuffer": 4, "inputBuffer": 4, "fetchRadius": 10, "retryTicks": 10 },
   "buildings": [
     { "id": "kontor", "name": "Kontor", "category": "infrastruktur", "footprint": [3, 3], "sprite": "buildings/kontor",
-      "hub": true, "radius": 12, "storage": 100, "coast": true, "kontor": true, "indestructible": true, "buildable": false },
+      "hub": true, "radius": 12, "storage": 100, "carts": 2, "coast": true, "kontor": true, "indestructible": true, "buildable": false },
     { "id": "pier", "name": "Anleger", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/pier",
       "terrain": ["water"], "indestructible": true, "buildable": false },
     { "id": "road", "name": "Strasse", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/road_base",

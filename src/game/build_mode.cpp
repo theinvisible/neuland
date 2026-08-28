@@ -152,6 +152,9 @@ void BuildMode::drawMenu(const data::Defs& defs) {
                     }
                     if (d.hub) ImGui::TextDisabled("Hub: Bauradius/Reichweite %d, Lager +%d%s", d.radius, d.storage,
                                                    d.kontor ? "" : " - braucht Strasse zum Kontor");
+                    if (d.production.active()) ImGui::TextDisabled("Puffer: %d, wird von Karren abgeholt", d.buffer);
+                    if (d.carts > 0) ImGui::TextDisabled("Karren: %d (Kapazitaet %d)%s", d.carts, d.cartCapacity,
+                                                         d.production.processor() ? " - holt Inputs beim Produzenten" : "");
                     if (d.resource.active())
                         ImGui::TextDisabled("Effizienz: %d passende Tiles im Radius %d = 100 %%", d.resource.tiles, d.resource.radius);
                     if (d.coast) ImGui::TextDisabled("braucht Kueste");

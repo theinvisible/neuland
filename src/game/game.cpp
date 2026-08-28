@@ -120,7 +120,6 @@ void Game::shutdown() {
 void Game::tick(f64 /*dt*/) {
     sim::step(world_, defs_.buildingDefs(), commands_);
     commands_.clear();
-    carts_.onTick(world_, defs_.buildingDefs());
 }
 
 Vec2 Game::mouseToPixels(f32 x, f32 y) const {
@@ -135,10 +134,10 @@ IVec2 Game::hoveredTile() const {
     return world_.inBounds(tx, ty) ? IVec2{tx, ty} : IVec2{-1, -1};
 }
 
-void Game::frame(f64 dt, f32 /*alpha*/) {
+void Game::frame(f64 dt, f32 alpha) {
     cam_.dpiScale = app_->stats().displayScale;
+    tickAlpha_ = alpha;
     buildMode_.hover(ImGui::GetIO().WantCaptureMouse ? IVec2{-1, -1} : hoveredTile());
-    carts_.update(static_cast<f32>(dt));
 
     if (!ImGui::GetIO().WantCaptureKeyboard) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -266,7 +265,7 @@ void Game::prepare(gfx::Frame& f) {
     }
 
     prepareBuildings(f, org);
-    carts_.draw(batch_, sprites_, cartSprite_, cam_, org);
+    carts_.draw(batch_, sprites_, cartSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_);
 
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
     if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
@@ -351,7 +350,7 @@ void Game::drawRenderPanel() {
                     cam_.zoom(), cam_.scale(), gfx::kTileW * cam_.scale(), gfx::kTileH * cam_.scale());
         ImGui::Text("Kamera %.0f / %.0f", cam_.center.x, cam_.center.y);
         ImGui::Text("Tiles sichtbar: %u  Gebaeude: %u  Karren: %u  Sprites: %u  Draws: %u  Dropped: %u", visibleTiles_,
-                    visibleBuildings_, static_cast<u32>(carts_.count()), batch_.count(), batch_.drawCalls(), batch_.dropped());
+                    visibleBuildings_, static_cast<u32>(world_.carts.size()), batch_.count(), batch_.drawCalls(), batch_.dropped());
         ImGui::Text("Prepare: %.2f ms", prepareMs_);
         ImGui::Separator();
         ImGui::Text("Sprites: %u  Scale-Stufen: %u  Atlas-Seiten: %u", st.sprites, st.levels,

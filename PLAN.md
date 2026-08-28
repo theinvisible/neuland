@@ -147,8 +147,10 @@ Devlog 005 bestätigt. **Windows Smart App Control** blockiert frisch gelinkte E
 - Tick-Reihenfolge in `sim::step`: Commands → Produktion → (M5: Verbrauch → Bevölkerung) → (M6: Schiffe) → tick++
 - `Island::stock` (`array<i32, kMaxGoods=32>`), Kapazität = Summe `storage` der Hubs (`islandCapacity`);
   `startStock` aus `islands.json`
-- Produktion (`sim/production.h`): Zyklus mit `cycleTicks`, Inputs am Zyklusstart, Output am Ende wenn
-  Kapazität reicht; Status `Working/NotConnected/NoResource/MissingInput/StorageFull` pro Gebäude
+- Produktion (`sim/production.h`): Zyklus mit `cycleTicks`, Inputs am Zyklusstart aus dem eigenen
+  Eingangspuffer, Output am Ende in den eigenen Ausgangspuffer (voll ⇒ `StorageFull`); Status
+  `Working/NotConnected/NoRoad/NoResource/MissingInput/StorageFull` pro Gebäude. Das Insel-Lager füllen/leeren
+  nur Karren (Pull-Logistik, unten); M5-Häuser konsumieren aus dem Insel-Lager
 - Anbindung: Hub (`hub: true`, `radius`) derselben Insel im Rechteck-Chebyshev-Abstand **und**
   Straßenzugang (`sim/roads.h`: BFS über Straßen-Tiles von Hub-Nachbarn, Status `NoRoad`) —
   beides **on-the-fly pro Tick** (kein Zustand, robust für M7 `FoundKontor`)
@@ -159,9 +161,19 @@ Devlog 005 bestätigt. **Windows Smart App Control** blockiert frisch gelinkte E
   Schaffarm→Wolle→Weberei→Stoff (Werte in `buildings.json`)
 - `sim_headless` (`src/tools/`): Szenario (`assets/scenarios/*.json` → `Defs::loadScenario` →
   `sim::buildSettlement`), N Ticks, Lagertabelle, Status-Histogramm, CSV, `worldHash`
-- Karren: `game/carts.*` (Game-Schicht, nicht gfx) — fährt den Straßenpfad (`sim::roadPathToHub`) zum
-  nächsten Hub und zurück, ausgelöst durch `progress`-Wrap, kein Sim-Zustand. Tiefe `gfx::entityDepth`
-  (kontinuierlich) + **Boden-Layer** für flache Kacheln/Straßen (`kGroundDepth`) — Vorlage für M6-Schiffe
+- **Pull-Logistik** (Umbau 2026-08-28, Devlog 008): Betriebe füllen einen eigenen Puffer
+  (`Building::outStock`, `buffer` 4); **Karren sind Sim-Zustand** (`World::carts`, gehasht). Hub-Karren
+  (`carts`: Kontor 2, Markthaus 1) holen bei Betrieben im Radius ab (Reservierung gegen Doppelabholung, nur
+  wenn das Lager Platz hat; Verarbeiter mit direkter Straße haben Vorrang, der Hub holt dort erst bei vollem
+  Puffer), Verarbeiter-Karren holen Inputs direkt beim Produzenten im `fetchRadius`,
+  ersatzweise beim Insel-Lager eines aktiven Hubs (`inStock`). Echte Fahrzeit (`cartSpeed` 2 Tiles/s) über
+  `sim::roadPath` (nur Straßen, keine Durchfahrt durch Hubs — sonst holt der Hub ab). Überschuss beim Abladen
+  verfällt (Deadlock-Vermeidung).
+  Werte im `logistics`-Block von `buildings.json`. `sim/logistics.h: runCarts` läuft nach `produce`.
+- Karren-Rendering: `game/carts.*` (`CartRenderer`) interpoliert die Sim-Position entlang des Pfads und
+  zwischen zwei Ticks (`alpha · cartSpeed`, sonst 10-Hz-Ruckeln — Muster für M6-Schiffe). Tiefe
+  `gfx::entityDepth` (kontinuierlich) + **Boden-Layer** für flache Kacheln/Straßen (`kGroundDepth`) —
+  Vorlage für M6-Schiffe
 - Tests: Kettenausstoß exakt (vorgerechnete Ticks), nicht verbunden → Markthaus → Abriss, Lager voll,
   Szenario, Determinismus auf echter Karte, 6000 Ticks < 1 s (gemessen ~10 ms)
 - **Abnahme:** Ketten laufen sichtbar an, Zahlen im Panel plausibel und deterministisch.
@@ -169,7 +181,9 @@ Devlog 005 bestätigt. **Windows Smart App Control** blockiert frisch gelinkte E
 **Ist-Stand (2026-08-28):** 20/20 Tests grün; `sim_headless --minutes 10`: Holz/Nahrung voll (100),
 Mehl 54, Stoff 59, Hash bei zwei Läufen identisch, ~570 k Ticks/s (Debug). Abweichungen zum Plan:
 `cycleTicks` statt `progress += rate`, Anbindung on-the-fly, Kapazität über `storage`/`hub`-Flag,
-`startStock`, Karren in `game/`, `step(World&)` entfernt. Details Devlog 005.
+`startStock`, `step(World&)` entfernt. Details Devlog 005. **Nachschliffe** (Devlog 006–008): Straßenpflicht
++ Effizienz, Bauradius/Auswahl/Panel, Markthaus braucht Straße zum Kontor, Pull-Logistik mit Sim-Karren
+(35/35 Tests; 10 min Demo: Holz 59, Nahrung 100, Mehl 32, Stoff 57, Hash `0c112ab2c3ed05eb`).
 
 ### ⬜ M5 — Bevölkerung, Bedürfnisse, Geld, Aufstieg (20–28 h)
 
@@ -270,5 +284,7 @@ umfährt Inseln, 8-Richtungs-Sprite.
   wäre eine spätere Design-Entscheidung
 - Ohne Verbraucher ist das Lager (100/Ware) nach ~10 Minuten voll — M5 (Bevölkerung, Baukosten) ist die
   Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
+- Logistik: Überschuss beim Abladen verfällt (Karren, deren Ware während der Fahrt keinen Platz mehr fand);
+  Pufferinhalt geht beim Abriss verloren. Alles bewusst einfach — bei Bedarf in M9 verfeinern
 - Schrift im HUD (M8): Font-Wahl (Liberation Sans? Inter?) und Lizenz
 - Sound bleibt außen vor (nur Hooks), Assets-Stil-Pass nach dem POC

@@ -32,7 +32,7 @@ Lädt Defs + Karte, setzt das Startkontor und das Szenario (Command-Liste), simu
 (600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
 Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
 Ticks eine Zeile `tick,island,capacity,<waren...>` — zum Tunen von `buildings.json`. `--list` listet alle
-Gebäude (ohne Straßen) mit Handle, Ursprung, Status und Effizienz.
+Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`) und Status sowie die Karren nach Zustand.
 
 ## Struktur
 
@@ -93,9 +93,27 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 | `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
 | `resource { terrain [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"). Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3 |
-| `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs werden am Zyklusstart aus dem Insel-Lager genommen, Output am Ende hinzugefügt, wenn Kapazität reicht |
+| `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs kommen am Zyklusstart aus dem eigenen Eingangspuffer (max. 2 Inputs), Output geht am Ende in den eigenen Ausgangspuffer (voll ⇒ „Lager voll") |
+| `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus/Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
 | `cost { money, <ware>: n }` | Baukosten (ab M5 aktiv) |
 | `kontor`, `indestructible`, `buildable`, `road` | Flags |
+
+### Logistik (Pull-Modell)
+
+Nichts wird geliefert, alles wird **abgeholt** (`sim/logistics.h`, Karren sind Sim-Zustand und im `worldHash`):
+
+- **Hub-Karren** (Kontor/Markthaus) holen bei Betrieben im Hub-Radius mit Straßenzugang ab — bevorzugt den mit dem
+  größten Puffer — und bringen die Ware ins Insel-Lager, solange dort Platz ist. **Verarbeiter haben Vorrang:**
+  kann ein Verarbeiter dieser Ware den Betrieb direkt per Straße erreichen, holt der Hub dort erst ab, wenn der
+  Puffer des Betriebs voll ist. Die Menge wird beim Losfahren reserviert (kein Doppel-Abholen). Was beim Abladen
+  nicht mehr passt, verfällt.
+- **Verarbeiter-Karren** (Mühle, Bäckerei, Weberei) holen ihre Inputs direkt beim Produzenten im `fetchRadius`,
+  ersatzweise beim Insel-Lager eines aktiven Hubs, in dessen Radius sie stehen.
+- Karren fahren mit `cartSpeed` über den Straßenpfad; Entfernung kostet Zeit. Es zählt nur eine **direkte**
+  Straßenverbindung — trennt ein Kontor/Markthaus zwei Straßenäste, holt der Hub ab und der Verarbeiter bedient
+  sich aus dem Lager. Freie Karren suchen alle `retryTicks` Ticks ein Ziel.
+- Ein Betrieb ohne Abholung füllt seinen Puffer (`buffer`) und stoppt („Lager voll"). Abriss löscht Puffer und
+  eigene Karren; Karren, die zu einem abgerissenen Ziel unterwegs sind, kehren leer zurück.
 
 Bauregel: jede baubare Def braucht einen lebenden **aktiven** Hub derselben Insel, in dessen `radius` der Footprint
 liegt (`PlaceError::OutOfReach`, „ausserhalb des Bauradius"); Kontor und Anleger (`buildable: false`) sind
@@ -103,11 +121,11 @@ ausgenommen. Aktiv ist das Kontor immer; ein **Markthaus nur, wenn eine Straße 
 (auch über andere angebundene Markthäuser, `sim/roads.h: roadReach -> hubActive`). Ein Markthaus ohne
 Straßenanschluss ist inaktiv: kein Bauradius, keine Anbindung, keine Lagerkapazität, Status „Keine Strasse"
 (rotes Icon, Panel-Zeile „Strasse zum Kontor: nein").
-Ein Produktionsgebäude liefert nur, wenn ein Hub im Radius liegt **und** eine Straße (4er-Nachbar des
-Footprints) über das Straßennetz zu einem Hub der Insel führt — sonst Status „Keine Strasse". Die
+Ein Produktionsgebäude arbeitet nur, wenn ein aktiver Hub im Radius liegt **und** eine Straße (4er-Nachbar des
+Footprints) über das Straßennetz zum Kontor führt — sonst Status „Keine Strasse". Die
 Effizienz skaliert den Fortschritt pro Tick (`progress += efficiency`, Zyklus fertig bei
 `cycleTicks × 100`). Das Insel-Lager ist ganzzahlig pro Ware (`Island::stock`), Kapazität = Summe
-`storage` aller Hubs der Insel.
+`storage` aller aktiven Hubs der Insel; befüllt wird es ausschließlich von Karren (siehe Logistik).
 `assets/defs/islands.json` kann pro Insel ein `startStock` setzen; `assets/scenarios/*.json` beschreibt
 Siedlungen für `--demo` und `sim_headless`.
 
@@ -131,10 +149,11 @@ Siedlung aus `assets/scenarios/demo.json` um das Kontor.
 
 Panels: „Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
 Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Bauradius/Lager bei Hubs,
-Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Buttons Abreissen/Schliessen), hinter `F1`
+Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Puffer „3/4 Holz", Eingang „2/4 Getreide", Karren mit
+Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen), hinter `F1`
 Debug/Render/Insel (Insel-Panel zeigt dieselben Infos für das Gebäude unter der Maus). Über Gebäuden mit
 Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt /
-Lager voll. Marktkarren fahren kosmetisch über die Straßen Gebäude → Kontor und zurück.
+Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 
 Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
 Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser) grün getönt. Im Baumodus wird der Bauradius aller Hubs

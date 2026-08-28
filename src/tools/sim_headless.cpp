@@ -134,13 +134,21 @@ int main(int argc, char** argv) {
         std::printf("\n");
     }
     if (list) {
-        std::printf("\n== Gebaeude (Liste)\n  %-6s %-14s %-9s %-6s %-5s %s\n", "Handle", "Def", "Ursprung", "Insel", "Eff.", "Status");
+        std::printf("\n== Gebaeude (Liste)\n  %-6s %-14s %-9s %-6s %-5s %-9s %s\n", "Handle", "Def", "Ursprung", "Insel", "Eff.", "Puffer", "Status");
         for (usize i = 1; i < world.buildings.size(); ++i) {
             const sim::Building& b = world.buildings[i];
             if (!b.alive || b.def >= bd.size() || bd[b.def].road) continue;
-            std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x, b.origin.y,
-                        b.island, b.efficiency, sim::workStatusName(b.status));
+            char buf[32] = "-";
+            if (bd[b.def].production.active()) {
+                if (bd[b.def].production.processor()) std::snprintf(buf, sizeof buf, "%d in %d", b.inStock[0], b.outStock);
+                else std::snprintf(buf, sizeof buf, "%d", b.outStock);
+            }
+            std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %-9s %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x,
+                        b.origin.y, b.island, b.efficiency, buf, sim::workStatusName(b.status));
         }
+        int states[sim::kCartStateCount] = {};
+        for (const sim::Cart& c : world.carts) ++states[static_cast<usize>(c.state)];
+        std::printf("  Karren: %zu (frei %d, unterwegs %d, Rueckweg %d)\n", world.carts.size(), states[0], states[1], states[2]);
     }
     std::printf("\n%llu Ticks (%.1f Spielminuten) in %.3f s = %.0f Ticks/s\nworldHash %016llx\n",
                 static_cast<unsigned long long>(world.tick), static_cast<f64>(world.tick) / sim::kTicksPerMinute, sec,

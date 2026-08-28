@@ -47,7 +47,33 @@ void drawBuildingInfo(const data::Defs& defs, const sim::World& world, sim::Buil
                         d.resource.tiles, d.resource.radius);
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
         ImGui::ProgressBar(static_cast<f32>(b.progress) / goal, ImVec2(200.f, 0.f));
+        ImGui::Text("Puffer: %d/%d %s%s", b.outStock, d.buffer, defs.goodName(d.production.outputGood),
+                    b.outReserved > 0 ? "  (Karren unterwegs)" : "");
+        for (usize k = 0; k < d.production.inputs.size() && k < sim::kMaxInputs; ++k)
+            ImGui::Text("Eingang: %d/%d %s", b.inStock[k], d.inputBuffer, defs.goodName(d.production.inputs[k].first));
         if (!d.hub) ImGui::TextDisabled("braucht Strasse zu Kontor/Markthaus");
+    }
+    // Karren dieses Gebaeudes (Hub oder Verarbeiter)
+    int total = 0, busy = 0;
+    for (const sim::Cart& c : world.carts)
+        if (c.home == handle) { ++total; if (c.state != sim::CartState::Idle) ++busy; }
+    if (total > 0) {
+        ImGui::Text("Karren: %d (%d unterwegs)", total, busy);
+        for (const sim::Cart& c : world.carts) {
+            if (c.home != handle) continue;
+            const sim::Building* src = world.building(c.source);
+            const char* srcName = src && src->def < bd.size() ? bd[src->def].name.c_str() : "?";
+            switch (c.state) {
+            case sim::CartState::Idle: ImGui::TextDisabled("  frei"); break;
+            case sim::CartState::ToSource:
+                ImGui::TextDisabled("  unterwegs zu %s (holt %s)", srcName, c.good >= 0 ? defs.goodName(c.good) : "?");
+                break;
+            case sim::CartState::ToHome:
+                if (c.amount > 0) ImGui::TextDisabled("  bringt %d %s", c.amount, defs.goodName(c.good));
+                else ImGui::TextDisabled("  kehrt leer zurueck");
+                break;
+            }
+        }
     }
 }
 

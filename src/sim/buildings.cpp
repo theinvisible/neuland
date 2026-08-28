@@ -135,7 +135,18 @@ u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island)
     for (i32 dy = 0; dy < d.footprint.y; ++dy)
         for (i32 dx = 0; dx < d.footprint.x; ++dx) w.at(origin.x + dx, origin.y + dy).building = h;
     if (d.kontor && island != 0) w.islands[island - 1].kontor = h;
+    for (i32 k = 0; k < d.carts; ++k) {
+        Cart c;
+        c.home = h;
+        w.carts.push_back(std::move(c));
+    }
     return h;
+}
+
+void releaseCartReservation(World& w, const Cart& c) {
+    if (c.state != CartState::ToSource || c.fromStock || c.reserved <= 0) return;
+    if (const Building* s = w.building(c.source); s && s->origin == c.sourceOrigin)
+        w.buildings[c.source].outReserved = std::max(0, s->outReserved - c.reserved);
 }
 
 bool demolish(World& w, BuildingDefs defs, u16 handle) {
@@ -151,6 +162,13 @@ bool demolish(World& w, BuildingDefs defs, u16 handle) {
             if (t.building == handle) t.building = 0;
         }
     if (d.kontor && b.island != 0 && w.islands[b.island - 1].kontor == handle) w.islands[b.island - 1].kontor = 0;
+    // Eigene Karren verschwinden (Reservierungen bei Quellen freigeben); fremde Karren, die hierher unterwegs
+    // sind, merken den Abriss bei Ankunft (sourceOrigin/alive) und fahren leer zurueck. Pufferinhalt geht verloren.
+    std::erase_if(w.carts, [&](const Cart& c) {
+        if (c.home != handle) return false;
+        releaseCartReservation(w, c);
+        return true;
+    });
     b.alive = false;
     b.next = w.freeHead;
     w.freeHead = handle;

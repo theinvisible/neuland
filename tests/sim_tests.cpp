@@ -209,7 +209,18 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     d[kBakery].id = "bakery"; d[kBakery].production.inputs = {{gFlour, 1}};
     d[kBakery].production.outputGood = gFood; d[kBakery].production.outputAmount = 2; d[kBakery].production.cycleTicks = 60;
     d[kMarkthaus].id = "markthaus"; d[kMarkthaus].hub = true; d[kMarkthaus].radius = 10; d[kMarkthaus].storage = 0;
+    // Logistik: retryTicks 1 macht die Karren-Zeiten exakt (Dispatch im Tick der Fertigstellung), Speed 20 = 10 Ticks/Tile,
+    // Kapazitaet 2, Puffer 4. Kontor 2 Karren, Markthaus 1, Verarbeiter 1.
+    for (sim::BuildingDef& b : d) { b.retryTicks = 1; b.cartSpeed = 20; b.cartCapacity = 2; b.buffer = 4; b.inputBuffer = 4; b.fetchRadius = 10; }
+    d[kKontor].carts = 2; d[kMarkthaus].carts = 1; d[kMill].carts = 1; d[kBakery].carts = 1;
     return d;
+}
+
+// Karren eines Gebaeudes (Index in w.carts), -1 wenn keiner
+int cartOf(const sim::World& w, u16 home, int nth = 0) {
+    for (usize i = 0; i < w.carts.size(); ++i)
+        if (w.carts[i].home == home && nth-- == 0) return static_cast<int>(i);
+    return -1;
 }
 
 // N Ticks ohne Commands
@@ -535,6 +546,20 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("woodcutter").production.outputGood == defs.goodIndex("wood"));
     CHECK(def("woodcutter").production.cycleTicks == 300);
     CHECK(def("woodcutter").production.inputs.empty());
+    // Logistik-Defaults aus dem "logistics"-Block + Overrides
+    CHECK(def("kontor").carts == 2);
+    CHECK(def("markthaus").carts == 1);
+    CHECK(def("mill").carts == 1);
+    CHECK(def("woodcutter").carts == 0);
+    CHECK(def("house").carts == 0);
+    CHECK(def("woodcutter").cartSpeed == 20); // 2 Tiles/s = 20 Hundertstel pro Tick
+    CHECK(def("woodcutter").cartCapacity == 2);
+    CHECK(def("woodcutter").buffer == 4);
+    CHECK(def("mill").inputBuffer == 4);
+    CHECK(def("mill").fetchRadius == 10);
+    CHECK(def("mill").retryTicks == 10);
+    CHECK(def("mill").production.processor());
+    CHECK_FALSE(def("woodcutter").production.processor());
     REQUIRE(def("mill").production.inputs.size() == 1);
     CHECK(def("mill").production.inputs[0].first == defs.goodIndex("grain"));
     CHECK(def("mill").production.inputs[0].second == 1);
@@ -577,13 +602,18 @@ TEST_CASE("production: woodcutter liefert exakt, ohne wald kein rohstoff") {
     CHECK(sim::isConnected(w, defs, w.buildings[wc]));
     CHECK(sim::islandCapacity(w, defs, 1) == 100);
 
+    // Holz bei 60/120/180 im Puffer; der Kontor-Karren (Pfad 1 Tile = 10 Ticks je Richtung) bringt es bei 80/140/200
     run(w, defs, 179);
     CHECK(w.islands[0].stock[gWood] == 2);
     CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
     run(w, defs, 1);
-    CHECK(w.islands[0].stock[gWood] == 3);
+    CHECK(w.islands[0].stock[gWood] == 2);
+    CHECK(w.buildings[wc].outStock == 1);
     CHECK(w.buildings[wc].progress == 0);
     CHECK(w.buildings[1].status == sim::WorkStatus::None); // Kontor (Handle 1) produziert nichts
+    run(w, defs, 20);
+    CHECK(w.islands[0].stock[gWood] == 3);
+    CHECK(w.buildings[wc].outStock == 0);
 
     // Ohne Wald im Radius: NoResource, nichts produziert
     sim::World w2 = makeFlatWorld(40, 12);
@@ -596,36 +626,83 @@ TEST_CASE("production: woodcutter liefert exakt, ohne wald kein rohstoff") {
     CHECK(w2.islands[0].stock[gWood] == 0);
 }
 
-TEST_CASE("production: kette grain -> flour -> food mit exakten zahlen") {
-    // Regel (production.h): Intake bei progress==0, Output am Ende von Tick Nr. cycleTicks danach,
-    // niedrigere Handles zuerst -> Muehle/Baeckerei sehen Output desselben Ticks.
-    // farm(80): Getreide bei 80/160/240/320/400, sofort von der Muehle genommen
-    // mill(40): Intake t, Output t+39 -> Mehl bei 119/199/279/359, sofort von der Baeckerei genommen
-    // bakery(60, 2 Nahrung): Intake t, Output t+59 -> Nahrung bei 178/258/338 (4. waere 418)
-    const auto defs = makeTestDefs();
+TEST_CASE("logistics: muehle holt direkt bei der farm, baeckerei bei der muehle (exakte fahrten)") {
+    // Ohne Kontor-Karren (carts 0): die Kette laeuft nur ueber die Verarbeiter-Karren.
+    // farm(80): Getreide bei 80 im Puffer. Muehle {9,1} -> Farm {6,1}: Pfad (9,3),(8,3),(7,3) = 3 Tiles = 400 -> 20 Ticks
+    // je Richtung: Dispatch 80, laden 100, zu Hause 120 -> Intake 121, Mehl bei 160 im Muehlen-Puffer.
+    // Baeckerei {12,1} -> Muehle: 3 Tiles: Dispatch 160, laden 180, zu Hause 200 -> Intake 201, 2 Nahrung bei 260.
+    auto defs = makeTestDefs();
+    defs[kKontor].carts = 0;
     sim::World w = makeFlatWorld(40, 12);
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
     const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
     const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
     const u16 bakery = sim::placeBuilding(w, defs, kBakery, {12, 1}, 1);
     for (i32 x = 4; x <= 13; ++x) placeRoad(w, defs, {x, 3}); // Strasse laengs unter Kontor, Farm, Muehle, Baeckerei
-    REQUIRE(farm < mill);
-    REQUIRE(mill < bakery);
+    REQUIRE(w.carts.size() == 2);
+    const int mc = cartOf(w, mill), bc = cartOf(w, bakery);
+    REQUIRE(mc >= 0);
+    REQUIRE(bc >= 0);
 
-    run(w, defs, 130);
-    CHECK(w.buildings[mill].status == sim::WorkStatus::MissingInput); // 120..159 wartet auf Getreide
-    CHECK(w.buildings[bakery].status == sim::WorkStatus::Working);    // Intake bei 119
-    run(w, defs, 70); // = 200
+    run(w, defs, 79);
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::Idle);
+    CHECK(w.buildings[mill].status == sim::WorkStatus::MissingInput);
+    run(w, defs, 1); // 80
+    CHECK(w.buildings[farm].outStock == 1);
+    CHECK(w.buildings[farm].outReserved == 1);
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::ToSource);
+    CHECK(w.carts[static_cast<usize>(mc)].source == farm);
+    CHECK(w.carts[static_cast<usize>(mc)].path.size() == 3);
+    run(w, defs, 20); // 100
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::ToHome);
+    CHECK(w.carts[static_cast<usize>(mc)].amount == 1);
+    CHECK(w.buildings[farm].outStock == 0);
+    CHECK(w.buildings[farm].outReserved == 0);
+    run(w, defs, 20); // 120
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::Idle);
+    CHECK(w.buildings[mill].inStock[0] == 1);
+    run(w, defs, 40); // 160
+    CHECK(w.buildings[mill].inStock[0] == 0);
+    CHECK(w.buildings[mill].outStock == 1);
+    CHECK(w.carts[static_cast<usize>(bc)].state == sim::CartState::ToSource);
+    CHECK(w.carts[static_cast<usize>(bc)].source == mill);
+    run(w, defs, 40); // 200
+    CHECK(w.buildings[bakery].inStock[0] == 1);
+    CHECK(w.buildings[mill].outStock == 0);
+    run(w, defs, 60); // 260
+    CHECK(w.buildings[bakery].outStock == 2);
+    // Ohne Hub-Karren erreicht nichts das Insel-Lager
     CHECK(w.islands[0].stock[gGrain] == 0);
     CHECK(w.islands[0].stock[gFlour] == 0);
-    CHECK(w.islands[0].stock[gFood] == 2);
-    run(w, defs, 200); // = 400
-    CHECK(w.islands[0].stock[gGrain] == 0);
-    CHECK(w.islands[0].stock[gFlour] == 0);
-    CHECK(w.islands[0].stock[gFood] == 6);
-    CHECK(w.buildings[farm].progress == 0);
-    CHECK(w.buildings[mill].progress == 1 * sim::kProgressScale);
-    CHECK(w.buildings[bakery].progress == 42 * sim::kProgressScale);
+    CHECK(w.islands[0].stock[gFood] == 0);
+}
+
+TEST_CASE("logistics: fallback insel-lager, wenn kein produzent liefert") {
+    // Muehle {9,1}, Kontor mit 5 Getreide im Lager, keine Farm. Pfad Muehle -> Kontor: (9,3)..(4,3) = 6 Tiles = 700
+    // -> 35 Ticks je Richtung: Dispatch 1, laden 36 (2 Stueck), zu Hause 71 -> Intake 72, Mehl bei 111.
+    auto defs = makeTestDefs();
+    defs[kKontor].carts = 0;
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    w.islands[0].stock[gGrain] = 5;
+    const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
+    for (i32 x = 4; x <= 10; ++x) placeRoad(w, defs, {x, 3});
+    const int mc = cartOf(w, mill);
+    REQUIRE(mc >= 0);
+    run(w, defs, 1);
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::ToSource);
+    CHECK(w.carts[static_cast<usize>(mc)].fromStock);
+    CHECK(w.carts[static_cast<usize>(mc)].source == 1);
+    CHECK(w.carts[static_cast<usize>(mc)].path.size() == 6);
+    run(w, defs, 35); // 36
+    CHECK(w.carts[static_cast<usize>(mc)].amount == 2);
+    CHECK(w.islands[0].stock[gGrain] == 3);
+    run(w, defs, 35); // 71
+    CHECK(w.buildings[mill].inStock[0] == 2);
+    run(w, defs, 40); // 111
+    CHECK(w.buildings[mill].outStock == 1);
+    CHECK(w.buildings[mill].inStock[0] == 1);
+    CHECK(w.islands[0].stock[gGrain] == 1); // zweite Fahrt (Dispatch 72) hat bei 107 wieder 2 geladen
 }
 
 TEST_CASE("production: nicht verbunden produziert nichts, markthaus bindet an") {
@@ -649,9 +726,17 @@ TEST_CASE("production: nicht verbunden produziert nichts, markthaus bindet an") 
     CHECK(sim::islandCapacity(w, defs, 1) == 100); // Markthaus gibt keine Kapazitaet
     run(w, defs, 60);
     CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    CHECK(w.buildings[wc].outStock == 1);
+    // Nur der Markthaus-Karren kann abholen (Kontor-Radius reicht nicht): Pfad (15,6),(16,6),(17,6) = 20 Ticks je Richtung
+    const int mc = cartOf(w, mh);
+    REQUIRE(mc >= 0);
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::ToSource);
+    run(w, defs, 40);
     CHECK(w.islands[0].stock[gWood] == 1);
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::Idle);
 
     REQUIRE(sim::demolish(w, defs, mh));
+    CHECK(cartOf(w, mh) == -1); // Karren des Markthauses sind weg
     run(w, defs, 60);
     CHECK(w.buildings[wc].status == sim::WorkStatus::NotConnected);
     CHECK(w.islands[0].stock[gWood] == 1); // kein Recompute noetig: Anbindung wird pro Tick berechnet
@@ -665,13 +750,19 @@ TEST_CASE("production: lager voll stoppt und ueberschreitet die kapazitaet nie")
     sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
     const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
     placeRoad(w, defs, {4, 3});
-    for (int t = 1; t <= 300; ++t) {
+    // Lager 2 ist bei 140 voll (Holz 60 -> 80, 120 -> 140); danach holt kein Karren mehr ab, der Puffer (4) fuellt sich
+    // bei 180/240/300/360, bei 420 ist er voll -> StorageFull
+    for (int t = 1; t <= 480; ++t) {
         sim::step(w, defs, {});
         REQUIRE(w.islands[0].stock[gWood] <= 2);
-        if (t >= 180) REQUIRE(w.buildings[wc].status == sim::WorkStatus::StorageFull);
+        REQUIRE(w.buildings[wc].outStock <= 4);
+        if (t >= 420) REQUIRE(w.buildings[wc].status == sim::WorkStatus::StorageFull);
+        else if (t >= 140) REQUIRE(w.buildings[wc].status == sim::WorkStatus::Working);
     }
     CHECK(w.islands[0].stock[gWood] == 2);
+    CHECK(w.buildings[wc].outStock == 4);
     CHECK(w.buildings[wc].progress == 60 * sim::kProgressScale);
+    for (const sim::Cart& c : w.carts) CHECK(c.state == sim::CartState::Idle);
     CHECK(sim::worldHash(w) != 0);
 }
 
@@ -783,6 +874,8 @@ TEST_CASE("production: ohne strasse keine lieferung, strasse legen und abreissen
     const u16 road = placeRoad(w, defs, {4, 3});
     run(w, defs, 60);
     CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    CHECK(w.buildings[wc].outStock == 1);
+    run(w, defs, 20); // Kontor-Karren: 10 Ticks hin, 10 zurueck
     CHECK(w.islands[0].stock[gWood] == 1);
 
     REQUIRE(sim::demolish(w, defs, road));
@@ -810,13 +903,14 @@ TEST_CASE("production: effizienz skaliert den ausstoss") {
     placeRoad(w, defs, {4, 3});
     CHECK(w.buildings[wc].efficiency == 50);
     run(w, defs, 119);
-    CHECK(w.islands[0].stock[gWood] == 0);
+    CHECK(w.buildings[wc].outStock == 0);
     CHECK(w.buildings[wc].progress == 119 * 50);
     run(w, defs, 1); // Tick 120: 6000 erreicht
-    CHECK(w.islands[0].stock[gWood] == 1);
+    CHECK(w.buildings[wc].outStock == 1);
     CHECK(w.buildings[wc].progress == 0);
-    run(w, defs, 120);
-    CHECK(w.islands[0].stock[gWood] == 2);
+    run(w, defs, 120); // 240: zweite Einheit im Puffer, erste laengst im Lager (140)
+    CHECK(w.islands[0].stock[gWood] == 1);
+    CHECK(w.buildings[wc].outStock == 1);
 
     // Drei Waldtiles -> 100 % (geclampt); kein Wald -> 0 % und NoResource
     sim::World w3 = makeFlatWorld(40, 12);
@@ -991,7 +1085,7 @@ TEST_CASE("roads: markthaus zaehlt nur mit strassenverbindung zum kontor, kette 
     run(w, defs, 60);
     CHECK(w.buildings[mh1].status == sim::WorkStatus::None);
     CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
-    CHECK(w.islands[0].stock[gWood] == 1);
+    CHECK(w.buildings[wc].outStock + w.buildings[wc].outReserved >= 1); // Holz im Puffer, Markthaus-Karren unterwegs
 
     // Kette: zweites Markthaus haengt nur ueber das erste am Netz
     CHECK(sim::canPlace(w, defs, kHouse, {28, 7}) == sim::PlaceError::OutOfReach);
@@ -1014,5 +1108,273 @@ TEST_CASE("roads: markthaus zaehlt nur mit strassenverbindung zum kontor, kette 
     CHECK(w.buildings[mh1].status == sim::WorkStatus::NoRoad);
     CHECK(w.buildings[mh2].status == sim::WorkStatus::NoRoad);
     CHECK(w.building(wc) != nullptr);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Pull-Logistik: Karren holen ab (sim/logistics.h)
+// ---------------------------------------------------------------------------------------------------
+
+TEST_CASE("logistics: hub-karren holt beim holzfaeller, exakte fahrt, reservierung verhindert doppelabholung") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    REQUIRE(w.carts.size() == 2); // Kontor: 2 Karren
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w, defs, {4, 3}); // Pfad Kontor -> Holzfaeller = genau dieses Tile => total 200 = 10 Ticks je Richtung
+    CHECK(w.carts.size() == 2); // Produzenten haben keine Karren
+
+    run(w, defs, 59);
+    CHECK(w.carts[0].state == sim::CartState::Idle);
+    run(w, defs, 1); // 60: Holz im Puffer, Karren 0 faehrt los (Dispatch im selben Tick), Karren 1 findet nichts mehr
+    CHECK(w.buildings[wc].outStock == 1);
+    CHECK(w.buildings[wc].outReserved == 1);
+    CHECK(w.carts[0].state == sim::CartState::ToSource);
+    CHECK(w.carts[0].source == wc);
+    CHECK(w.carts[0].reserved == 1);
+    CHECK(w.carts[0].good == gWood);
+    REQUIRE(w.carts[0].path.size() == 1);
+    CHECK(w.carts[0].path[0] == IVec2{4, 3});
+    CHECK(w.carts[0].total() == 200);
+    CHECK(w.carts[1].state == sim::CartState::Idle);
+    run(w, defs, 9); // 69
+    CHECK(w.carts[0].state == sim::CartState::ToSource);
+    CHECK(w.carts[0].progress == 180);
+    run(w, defs, 1); // 70: geladen
+    CHECK(w.carts[0].state == sim::CartState::ToHome);
+    CHECK(w.carts[0].amount == 1);
+    CHECK(w.buildings[wc].outStock == 0);
+    CHECK(w.buildings[wc].outReserved == 0);
+    CHECK(w.islands[0].stock[gWood] == 0);
+    run(w, defs, 10); // 80: abgeladen
     CHECK(w.islands[0].stock[gWood] == 1);
+    CHECK(w.carts[0].state == sim::CartState::Idle);
+    CHECK(w.carts[0].amount == 0);
+    CHECK(w.carts[1].state == sim::CartState::Idle);
+}
+
+TEST_CASE("logistics: ohne abholung fuellt sich der puffer und stoppt die produktion") {
+    auto defs = makeTestDefs();
+    defs[kKontor].carts = 0;
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w, defs, {4, 3});
+    CHECK(w.carts.empty());
+    run(w, defs, 240);
+    CHECK(w.buildings[wc].outStock == 4);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    run(w, defs, 60); // 300: fuenfte Einheit passt nicht
+    CHECK(w.buildings[wc].outStock == 4);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::StorageFull);
+    CHECK(w.buildings[wc].progress == 60 * sim::kProgressScale);
+    run(w, defs, 300);
+    CHECK(w.buildings[wc].outStock == 4);
+    CHECK(w.islands[0].stock[gWood] == 0);
+}
+
+TEST_CASE("logistics: lager voll -> ueberschuss verfaellt, lager laeuft nie ueber, karren blockieren nicht") {
+    // Zwei Holzfaeller, Kapazitaet 3. Karren A (Pfad 1 Tile) bringt bei 80 und 140, Karren B (Pfad 3 Tiles) bei 100
+    // und 160 -> bei 160 ist das Lager voll (3), Karren B laedt 1 Holz ab, das verfaellt, und ist wieder frei.
+    auto defs = makeTestDefs();
+    defs[kKontor].storage = 3;
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest; // in Radius 3 beider Holzfaeller
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 wc1 = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    const u16 wc2 = sim::placeBuilding(w, defs, kWoodcutter, {6, 4}, 1);
+    for (i32 x = 4; x <= 7; ++x) placeRoad(w, defs, {x, 3});
+    CHECK(w.buildings[wc1].efficiency == 100);
+    CHECK(w.buildings[wc2].efficiency == 100);
+    for (int t = 1; t <= 160; ++t) {
+        sim::step(w, defs, {});
+        REQUIRE(w.islands[0].stock[gWood] <= 3);
+    }
+    CHECK(w.islands[0].stock[gWood] == 3);
+    for (const sim::Cart& c : w.carts) {
+        CHECK(c.state == sim::CartState::Idle);
+        CHECK(c.amount == 0);
+    }
+    for (int t = 1; t <= 300; ++t) {
+        sim::step(w, defs, {});
+        REQUIRE(w.islands[0].stock[gWood] <= 3);
+    }
+    CHECK(w.islands[0].stock[gWood] == 3);
+    // Kein Platz im Lager -> kein Dispatch mehr; die Puffer fuellen sich (4 + 4) und die Holzfaeller stoppen
+    CHECK(w.buildings[wc1].outStock == 4);
+    CHECK(w.buildings[wc2].outStock == 4);
+    CHECK(w.buildings[wc1].status == sim::WorkStatus::StorageFull);
+}
+
+TEST_CASE("logistics: kein direkter weg durch den kontor -> hub holt ab, verarbeiter nimmt aus dem lager") {
+    // Farm links vom Kontor, Muehle rechts: beide Strassen enden am Kontor-Footprint, sind aber nicht direkt verbunden.
+    auto build = [](const std::vector<sim::BuildingDef>& defs, u16& farm, u16& mill) {
+        sim::World w = makeFlatWorld(40, 12);
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {4, 4}, 1) == 1); // Footprint 4..6 x 4..6
+        farm = sim::placeBuilding(w, defs, kFarm, {0, 4}, 1);           // 0..1 x 4..5, Strasse (2,4),(3,4) bis zum Kontor
+        mill = sim::placeBuilding(w, defs, kMill, {9, 4}, 1);           // 9..10 x 4..5, Strasse (7,4),(8,4)
+        placeRoad(w, defs, {2, 4}); placeRoad(w, defs, {3, 4});
+        placeRoad(w, defs, {7, 4}); placeRoad(w, defs, {8, 4});
+        return w;
+    };
+    u16 farm = 0, mill = 0;
+
+    // Ohne Hub-Karren: die Muehle findet keinen Strassenweg zur Farm (kein Durchfahren des Kontors) und bleibt stehen
+    auto defs0 = makeTestDefs();
+    defs0[kKontor].carts = 0;
+    sim::World w0 = build(defs0, farm, mill);
+    sim::RoadScratch rs;
+    sim::roadReach(w0, defs0, rs);
+    std::vector<IVec2> path;
+    CHECK_FALSE(sim::roadPath(w0, defs0, {9, 4}, {2, 2}, {0, 4}, {2, 2}, 1, rs, path));
+    run(w0, defs0, 200);
+    CHECK(w0.buildings[farm].outStock == 2);
+    CHECK(w0.buildings[farm].outReserved == 0);
+    CHECK(w0.carts[static_cast<usize>(cartOf(w0, mill))].state == sim::CartState::Idle);
+    CHECK(w0.buildings[mill].status == sim::WorkStatus::MissingInput);
+
+    // Mit Kontor-Karren: Kontor holt bei der Farm ab (Pfad (3,4),(2,4) = 15 Ticks je Richtung, Lager bei 110), die
+    // Muehle holt im selben Tick per Fallback beim Kontor (Pfad (8,4),(7,4)): laden 125, zu Hause 140.
+    const auto defs = makeTestDefs();
+    sim::World w = build(defs, farm, mill);
+    const int mc = cartOf(w, mill);
+    REQUIRE(mc >= 0);
+    run(w, defs, 80);
+    CHECK(w.carts[0].state == sim::CartState::ToSource);
+    CHECK(w.carts[0].source == farm);
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::Idle);
+    run(w, defs, 30); // 110
+    CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::ToSource);
+    CHECK(w.carts[static_cast<usize>(mc)].fromStock);
+    CHECK(w.carts[static_cast<usize>(mc)].source == 1);
+    CHECK(w.carts[static_cast<usize>(mc)].path.size() == 2);
+    run(w, defs, 15); // 125
+    CHECK(w.islands[0].stock[gGrain] == 0);
+    CHECK(w.carts[static_cast<usize>(mc)].amount == 1);
+    run(w, defs, 15); // 140
+    CHECK(w.buildings[mill].inStock[0] == 1);
+}
+
+TEST_CASE("logistics: abriss der quelle waehrend der fahrt, abriss des heimatgebaeudes") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w, defs, {4, 3});
+    run(w, defs, 65); // Karren 0 unterwegs zum Holzfaeller
+    REQUIRE(w.carts[0].state == sim::CartState::ToSource);
+    REQUIRE(sim::demolish(w, defs, wc));
+    // Gleicher Slot, gleicher Ursprung, gleiche Def: der neue Holzfaeller hat leeren Puffer -> Karren laedt 0
+    const u16 wc2 = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    CHECK(wc2 == wc);
+    CHECK(w.buildings[wc2].outStock == 0);
+    run(w, defs, 5); // 70
+    CHECK(w.carts[0].state == sim::CartState::ToHome);
+    CHECK(w.carts[0].amount == 0);
+    CHECK(w.buildings[wc2].outStock == 0);
+    CHECK(w.buildings[wc2].outReserved == 0);
+    run(w, defs, 10); // 80
+    CHECK(w.carts[0].state == sim::CartState::Idle);
+    CHECK(w.islands[0].stock[gWood] == 0);
+
+    // Heimatgebaeude abreissen: Muehle mit Karren auf dem Hinweg zur Farm
+    auto defs2 = makeTestDefs();
+    defs2[kKontor].carts = 0;
+    sim::World w2 = makeFlatWorld(40, 12);
+    sim::placeBuilding(w2, defs2, kKontor, {1, 1}, 1);
+    const u16 farm = sim::placeBuilding(w2, defs2, kFarm, {6, 1}, 1);
+    const u16 mill = sim::placeBuilding(w2, defs2, kMill, {9, 1}, 1);
+    for (i32 x = 4; x <= 10; ++x) placeRoad(w2, defs2, {x, 3});
+    run(w2, defs2, 90);
+    REQUIRE(w2.carts.size() == 1);
+    REQUIRE(w2.carts[0].state == sim::CartState::ToSource);
+    CHECK(w2.buildings[farm].outReserved == 1);
+    REQUIRE(sim::demolish(w2, defs2, mill));
+    CHECK(w2.carts.empty());
+    CHECK(w2.buildings[farm].outReserved == 0); // Reservierung freigegeben
+    run(w2, defs2, 10);
+    CHECK(w2.buildings[farm].outStock == 1);
+}
+
+TEST_CASE("logistics: hub laesst dem verarbeiter den vortritt, bis der puffer voll ist") {
+    // Farm {6,1} und Muehle {9,1} an derselben Strasse: der Kontor holt Getreide nicht ab, solange die Muehle es direkt
+    // holen kann und der Farm-Puffer nicht voll ist.
+    {
+        const auto defs = makeTestDefs();
+        sim::World w = makeFlatWorld(40, 12);
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+        const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
+        for (i32 x = 4; x <= 10; ++x) placeRoad(w, defs, {x, 3});
+        const int mc = cartOf(w, mill);
+        run(w, defs, 80); // Getreide im Puffer: nur der Muehlen-Karren faehrt
+        CHECK(w.buildings[farm].outReserved == 1);
+        CHECK(w.carts[0].state == sim::CartState::Idle);
+        CHECK(w.carts[1].state == sim::CartState::Idle);
+        CHECK(w.carts[static_cast<usize>(mc)].state == sim::CartState::ToSource);
+        run(w, defs, 400);
+        CHECK(w.islands[0].stock[gGrain] == 0); // alles ging direkt an die Muehle
+        CHECK(w.buildings[mill].inStock[0] + w.buildings[mill].outStock > 0);
+    }
+    // Muehle mit vollem Eingangspuffer, die nie verbraucht (braucht 100 Getreide je Zyklus): sie zaehlt als erreichbarer
+    // Verarbeiter, holt aber nichts -> Farm-Puffer laeuft voll (4 bei 320), dann holt der Kontor ab (Pfad 3 Tiles, 20 Ticks)
+    {
+        auto defs = makeTestDefs();
+        defs[kMill].production.inputs = {{gGrain, 100}};
+        sim::World w = makeFlatWorld(40, 12);
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+        const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
+        w.buildings[mill].inStock[0] = 4;
+        for (i32 x = 4; x <= 10; ++x) placeRoad(w, defs, {x, 3});
+        run(w, defs, 319);
+        CHECK(w.buildings[farm].outStock == 3);
+        CHECK(w.buildings[farm].outReserved == 0);
+        CHECK(w.carts[0].state == sim::CartState::Idle);
+        run(w, defs, 1); // 320: Puffer voll -> beide Kontor-Karren fahren (je 2 reserviert)
+        CHECK(w.buildings[farm].outStock == 4);
+        CHECK(w.buildings[farm].outReserved == 4);
+        CHECK(w.carts[0].state == sim::CartState::ToSource);
+        CHECK(w.carts[1].state == sim::CartState::ToSource);
+        run(w, defs, 40); // 360: 4 Getreide im Lager, Puffer leer
+        CHECK(w.islands[0].stock[gGrain] == 4);
+        CHECK(w.buildings[farm].outStock == 0);
+    }
+    // Ohne erreichbaren Verarbeiter holt der Kontor sofort
+    {
+        const auto defs = makeTestDefs();
+        sim::World w = makeFlatWorld(40, 12);
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+        for (i32 x = 4; x <= 7; ++x) placeRoad(w, defs, {x, 3});
+        run(w, defs, 80);
+        CHECK(w.buildings[farm].outReserved == 1);
+        CHECK(w.carts[0].state == sim::CartState::ToSource);
+    }
+}
+
+TEST_CASE("logistics: kette bis nahrung im lager mit kontor-karren, puffer-grenzen") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+    const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
+    const u16 bakery = sim::placeBuilding(w, defs, kBakery, {12, 1}, 1);
+    for (i32 x = 4; x <= 13; ++x) placeRoad(w, defs, {x, 3});
+    REQUIRE(w.carts.size() == 4);
+    for (int t = 1; t <= 3000; ++t) {
+        sim::step(w, defs, {});
+        for (const u16 h : {farm, mill, bakery}) {
+            REQUIRE(w.buildings[h].outStock <= 4);
+            REQUIRE(w.buildings[h].outReserved <= w.buildings[h].outStock);
+            REQUIRE(w.buildings[h].inStock[0] <= 4 + 2); // Nachholen unter 4 plus eine Ladung
+        }
+        REQUIRE(w.islands[0].stock[gFood] <= 100);
+    }
+    CHECK(w.islands[0].stock[gFood] > 0);
+    CHECK(w.buildings[bakery].progress + w.buildings[bakery].outStock + w.islands[0].stock[gFood] > 0);
+    // Kontor-Karren konkurrieren um Getreide/Mehl: was sie holen, landet im Lager und dient der Muehle als Fallback
+    CHECK(w.islands[0].stock[gFood] >= 4);
 }

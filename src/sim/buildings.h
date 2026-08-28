@@ -41,12 +41,21 @@ struct BuildingDef {
         std::vector<GoodAmount> materials; // z.B. {wood, 3}
     } cost;                     // ab M5 aktiv
     struct Production {
-        std::vector<GoodAmount> inputs; // pro Zyklus aus dem Insel-Lager
+        std::vector<GoodAmount> inputs; // pro Zyklus aus dem eigenen Eingangspuffer (max kMaxInputs Eintraege)
         i32 outputGood = -1;            // -1 = keine Produktion
         i32 outputAmount = 0;
         i32 cycleTicks = 0;             // Ticks pro Zyklus (0,1 s je Tick)
         bool active() const { return outputGood >= 0 && cycleTicks > 0 && outputAmount > 0; }
+        bool processor() const { return active() && !inputs.empty(); }
     } production;
+    // Pull-Logistik (sim/logistics.h). Defaults aus dem "logistics"-Block in buildings.json, per Def ueberschreibbar.
+    i32 carts = 0;        // Karren dieses Gebaeudes (Hub: holt bei Betrieben im `radius`; Verarbeiter: holt Inputs)
+    i32 buffer = 4;       // Ausgangspuffer (Einheiten); voll => StorageFull
+    i32 inputBuffer = 4;  // Eingangspuffer je Input (Verarbeiter holt nach, solange darunter)
+    i32 fetchRadius = 10; // Verarbeiter: Chebyshev-Radius, in dem er bei Produzenten abholt
+    i32 cartSpeed = 20;   // Hundertstel-Tiles pro Tick (2 Tiles/s)
+    i32 cartCapacity = 2; // Einheiten pro Fahrt
+    i32 retryTicks = 10;  // Idle-Karren suchen alle N Ticks ein Ziel (gestaffelt nach Karren-Index)
 };
 
 using BuildingDefs = std::span<const BuildingDef>;
@@ -95,8 +104,11 @@ bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec
 // Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum.
 u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island);
 
-// Entfernt ein Gebaeude, gibt Footprint-Tiles frei, Slot wandert in die Free-List. false bei indestructible.
+// Entfernt ein Gebaeude (samt seiner Karren), gibt Footprint-Tiles frei, Slot wandert in die Free-List. false bei indestructible.
 bool demolish(World& w, BuildingDefs defs, u16 handle);
+
+// Gibt die Reservierung eines Karrens an seiner Quelle frei (wenn er auf dem Hinweg zu einem Produzenten ist).
+void releaseCartReservation(World& w, const Cart& c);
 
 // Startzustand: Kontor an der Kueste der Insel (Beach-Tile mit Wasser-Nachbar, moeglichst nah an der
 // BBox-Mitte), Anleger auf einem angrenzenden Wasser-Tile. Deterministisch. false, wenn kein Platz.

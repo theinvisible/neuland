@@ -31,4 +31,10 @@ bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, IVec
 bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, RoadScratch& s,
                    std::vector<IVec2>& path, u16* hubOut = nullptr);
 
+// Kuerzester Strassenweg (BFS) von einer Strasse neben `from` zu einer Strasse neben `to` (Karren-Fahrten), nur
+// ueber erreichbare Strassen (s.reach == island, aus roadReach) — **nicht** ueber Hub-Footprints: trennt ein
+// Kontor/Markthaus zwei Aeste, gibt es keine direkte Verbindung. `path` = Strassen-Tiles von from nach to.
+bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
+              RoadScratch& s, std::vector<IVec2>& path);
+
 } // namespace anno::sim
