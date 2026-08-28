@@ -151,6 +151,9 @@ bool Defs::loadBuildings(const std::string& file) {
     }
 
     const u32 defaultTerrain = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
+    // Def-Referenzen (Feld -> Hof, resource.buildings) werden nach dem Laden aller Defs aufgeloest
+    std::vector<std::pair<usize, std::string>> fieldFor;
+    std::vector<std::pair<usize, std::vector<std::string>>> resourceBuildings;
     for (const json& b : j.value("buildings", json::array())) {
         sim::BuildingDef def;
         def.id = b.value("id", "");
@@ -209,7 +212,18 @@ bool Defs::loadBuildings(const std::string& file) {
             }
             def.resource.radius = r.value("radius", 0);
             def.resource.tiles = std::max(1, r.value("tiles", 1));
-            if (!def.resource.active()) log::warn("defs: resource bei '{}' braucht terrain und radius > 0", def.id);
+            std::vector<std::string> ids;
+            for (const json& bid : r.value("buildings", json::array())) ids.push_back(bid.get<std::string>());
+            if (!ids.empty()) resourceBuildings.emplace_back(buildings_.size(), std::move(ids));
+            if (def.resource.terrainMask == 0 && !r.contains("buildings"))
+                log::warn("defs: resource bei '{}' braucht terrain oder buildings", def.id);
+            if (def.resource.radius <= 0) log::warn("defs: resource bei '{}' braucht radius > 0", def.id);
+        }
+        def.field = b.value("field", false);
+        if (b.contains("for")) fieldFor.emplace_back(buildings_.size(), b["for"].get<std::string>());
+        if (def.field && def.footprint != IVec2{1, 1}) {
+            log::warn("defs: Feld '{}' muss 1x1 sein", def.id);
+            def.footprint = {1, 1};
         }
         if (b.contains("cost")) {
             const json& c = b["cost"];
@@ -254,6 +268,17 @@ bool Defs::loadBuildings(const std::string& file) {
         if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
         buildings_.push_back(std::move(def));
     }
+    for (const auto& [idx, id] : fieldFor) {
+        const int owner = buildingIndex(id);
+        if (owner < 0) log::warn("defs: unbekannter Hof '{}' bei Feld '{}'", id, buildings_[idx].id);
+        else buildings_[idx].fieldFor = owner;
+    }
+    for (const auto& [idx, ids] : resourceBuildings)
+        for (const std::string& id : ids) {
+            const int ref = buildingIndex(id);
+            if (ref < 0) log::warn("defs: unbekanntes resource.buildings '{}' bei '{}'", id, buildings_[idx].id);
+            else buildings_[idx].resource.buildingDefs.push_back(static_cast<u16>(ref));
+        }
     log::info("defs: {} Gebaeude, {} Kategorien", buildings_.size(), categories_.size());
     return !buildings_.empty();
 }

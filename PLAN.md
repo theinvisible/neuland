@@ -18,7 +18,7 @@ Diplomatie, Fog-of-War, stufenloser Zoom, KI-Gegner, Multiplayer, Audio-Inhalte,
 2. **Sim ist deterministisch.** Fixed Tick 10 Hz, eigener RNG (`core/rng.h`, SplitMix64),
    kein `Date.now()`-Äquivalent, keine Float-Reihenfolge-Abhängigkeit über Plattformen.
    Determinismus wird per `terrainHash`/World-Hash getestet.
-3. **Spieler-Input nur über Commands.** Alle Aktionen (`PlaceBuilding`, `Demolish`, `SetTax`,
+3. **Spieler-Input nur über Commands.** Alle Aktionen (`PlaceBuilding`, `Demolish`, `PlantForest`, `SetTax`,
    `MoveShip`, `Transfer`, `FoundKontor`) sind Structs in einer Queue, angewendet am Tick-Anfang
    → Replay-fähig, testbar, später netzwerkfähig.
 4. **Lager ist pro Insel** — von Anfang an. Jedes Gebäude kennt seine Insel, Produktion/Verbrauch
@@ -154,9 +154,12 @@ Devlog 005 bestätigt. **Windows Smart App Control** blockiert frisch gelinkte E
 - Anbindung: Hub (`hub: true`, `radius`) derselben Insel im Rechteck-Chebyshev-Abstand **und**
   Straßenzugang (`sim/roads.h`: BFS über Straßen-Tiles von Hub-Nachbarn, Status `NoRoad`) —
   beides **on-the-fly pro Tick** (kein Zustand, robust für M7 `FoundKontor`)
-- Rohstoffbindung mit **Effizienz**: `resource { terrain[], radius, tiles }` → `Building::efficiency`
-  (%, beim Setzen aus der Tile-Zahl im Radius; Holzfäller Wald 20 Tiles / r3, Fischer Wasser 12 / r3);
-  `progress` zählt in Hundertsteln (`kProgressScale`), `+= efficiency` pro Tick. Farmen 100 %.
+- Rohstoffbindung mit **Effizienz**: `resource { terrain[], buildings[], radius, tiles }` →
+  `Building::efficiency` (%, **pro Tick** aus der Tile-Zahl im Radius; Holzfäller Wald 20 Tiles / r3, Fischer
+  Wasser 12 / r3, Getreidefarm 12 Getreidefelder / r3, Schaffarm 12 Weiden / r3); `progress` zählt in
+  Hundertsteln (`kProgressScale`), `+= efficiency` pro Tick. **Felder/Weiden** sind flache 1×1-Defs
+  (`field`, `for`), nur im Radius ihres Hofs baubar (`NoResourceOwner`), Mal-Drag im BuildMode; **Wald
+  pflanzen** per Command `PlantForest` (Gras → Wald im Radius eines Holzfällers), Devlog 009.
 - Ketten: Holzfäller→Holz · Fischer→Nahrung · Getreidefarm→Getreide→Mühle→Mehl→Bäckerei→Nahrung ·
   Schaffarm→Wolle→Weberei→Stoff (Werte in `buildings.json`)
 - `sim_headless` (`src/tools/`): Szenario (`assets/scenarios/*.json` → `Defs::loadScenario` →
@@ -183,7 +186,9 @@ Mehl 54, Stoff 59, Hash bei zwei Läufen identisch, ~570 k Ticks/s (Debug). Abwe
 `cycleTicks` statt `progress += rate`, Anbindung on-the-fly, Kapazität über `storage`/`hub`-Flag,
 `startStock`, `step(World&)` entfernt. Details Devlog 005. **Nachschliffe** (Devlog 006–008): Straßenpflicht
 + Effizienz, Bauradius/Auswahl/Panel, Markthaus braucht Straße zum Kontor, Pull-Logistik mit Sim-Karren
-(35/35 Tests; 10 min Demo: Holz 59, Nahrung 100, Mehl 32, Stoff 57, Hash `0c112ab2c3ed05eb`).
+(35/35 Tests; 10 min Demo: Holz 59, Nahrung 100, Mehl 32, Stoff 57, Hash `0c112ab2c3ed05eb`), Felder/Weiden +
+Wald pflanzen + Zykluszeiten Farm 30 s / Mühle 15 s / Bäckerei 10 s (Devlog 009: 37/37 Tests; Demo mit 12
+Feldern + 12 Weiden: Holz 57, Nahrung 80, Stoff 50, Hash `cd6c03bd6e34a207`, ~33 k Ticks/s).
 
 ### ⬜ M5 — Bevölkerung, Bedürfnisse, Geld, Aufstieg (20–28 h)
 
@@ -280,8 +285,10 @@ umfährt Inseln, 8-Richtungs-Sprite.
 - ImGui `NavEnableKeyboard` (app.cpp) setzt `WantCaptureKeyboard`, solange ein Fenster Nav-Fokus hat — nach
   dem Start schlucken die Panels Hotkeys 1–9/X bis zum ersten Klick ins Spielfeld (Devlog 007). Flag
   entfernen oder Fokus nach dem Start löschen; spätestens mit dem HUD (M8) klären
-- Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius) — Rodung
-  wäre eine spätere Design-Entscheidung
+- Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
+  (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
+- Sim-Tempo: seit Effizienz pro Tick, Feldern und Hub-BFS ~33 k Ticks/s (Debug) statt ~100 k — immer noch
+  hundertfach Echtzeit; bei Bedarf Effizienz nur bei Terrain-/Gebäudeänderung neu berechnen
 - Ohne Verbraucher ist das Lager (100/Ware) nach ~10 Minuten voll — M5 (Bevölkerung, Baukosten) ist die
   Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
 - Logistik: Überschuss beim Abladen verfällt (Karren, deren Ware während der Fahrt keinen Platz mehr fand);

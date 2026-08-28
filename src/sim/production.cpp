@@ -68,6 +68,8 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
             b.status = d.hub && !s.roads.hubActive[i] ? WorkStatus::NoRoad : WorkStatus::None;
             continue;
         }
+        // Effizienz pro Tick: Felder/Weiden kommen und gehen, Wald wird gepflanzt
+        if (d.resource.active()) b.efficiency = resourceEfficiency(w, defs, d, b.origin);
         if (!d.hub && !connectedTo(s, b, d.footprint)) {
             b.status = WorkStatus::NotConnected;
             continue;

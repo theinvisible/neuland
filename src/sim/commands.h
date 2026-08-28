@@ -21,7 +21,12 @@ struct Demolish {
     IVec2 tile{};
 };
 
-using Command = std::variant<PlaceBuilding, Demolish>;
+// Wald pflanzen: Gras -> Wald auf einem freien Tile im Radius eines Holzfaellers (buildings.h: canPlantForest).
+struct PlantForest {
+    IVec2 tile{};
+};
+
+using Command = std::variant<PlaceBuilding, Demolish, PlantForest>;
 
 // Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log).
 void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds);

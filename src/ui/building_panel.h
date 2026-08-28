@@ -11,6 +11,8 @@ namespace ui {
 struct BuildingPanelAction {
     bool close = false;
     bool demolish = false; // Game reiht sim::Demolish ein
+    bool plant = false;    // Holzfaeller: "Wald pflanzen" -> BuildMode::plantMode()
+    int selectDef = -1;    // Hof: "<Feld> anlegen" -> BuildMode::select(def)
 };
 
 // Infoblock eines Gebaeudes: Name, Footprint, Hub-Bauradius/Lager, Produktion, Status, Effizienz, Fortschritt.

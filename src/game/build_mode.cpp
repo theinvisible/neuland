@@ -5,6 +5,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -23,15 +24,31 @@ void BuildMode::demolishMode() {
     dragTiles_.clear();
 }
 
+void BuildMode::plantMode() {
+    mode_ = Mode::Plant;
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
 void BuildMode::cancel() {
     mode_ = Mode::None;
     dragStart_.reset();
     dragTiles_.clear();
 }
 
+bool BuildMode::paintDrag(sim::BuildingDefs defs) const {
+    return mode_ == Mode::Plant || (mode_ == Mode::Place && def_ < defs.size() && defs[def_].field);
+}
+
 void BuildMode::hover(IVec2 tile) {
     hover_ = tile;
-    if (dragStart_ && tile.x >= 0) updateDragLine(tile);
+    if (!dragStart_ || tile.x < 0) return;
+    if (paint_) addPaintTile(tile);
+    else updateDragLine(tile);
+}
+
+void BuildMode::addPaintTile(IVec2 t) {
+    if (std::find(dragTiles_.begin(), dragTiles_.end(), t) == dragTiles_.end()) dragTiles_.push_back(t);
 }
 
 // Manhattan-L: erst entlang x, dann entlang y. Ohne Duplikate.
@@ -45,7 +62,10 @@ void BuildMode::updateDragLine(IVec2 to) {
 }
 
 void BuildMode::leftDown(IVec2 tile, sim::BuildingDefs defs) {
-    if (mode_ != Mode::Place || tile.x < 0 || def_ >= defs.size() || !defs[def_].road) return;
+    if (tile.x < 0) return;
+    const bool road = mode_ == Mode::Place && def_ < defs.size() && defs[def_].road;
+    if (!road && !paintDrag(defs)) return;
+    paint_ = !road;
     dragStart_ = tile;
     dragTiles_.assign(1, tile);
 }
@@ -55,8 +75,8 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
     case Mode::None: break;
     case Mode::Place:
         if (def_ >= defs.size()) break;
-        if (defs[def_].road && dragStart_) {
-            if (tile.x >= 0) updateDragLine(tile);
+        if (dragStart_) {
+            if (tile.x >= 0) { if (paint_) addPaintTile(tile); else updateDragLine(tile); }
             for (const IVec2 t : dragTiles_) out.push_back(sim::PlaceBuilding{def_, t});
         } else if (tile.x >= 0) {
             out.push_back(sim::PlaceBuilding{def_, tile}); // Sim validiert erneut (Tick-Anfang)
@@ -65,9 +85,18 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
     case Mode::Demolish:
         if (tile.x >= 0 && w.buildingAt(tile.x, tile.y)) out.push_back(sim::Demolish{tile});
         break;
+    case Mode::Plant:
+        if (dragStart_) {
+            if (tile.x >= 0) addPaintTile(tile);
+            for (const IVec2 t : dragTiles_) out.push_back(sim::PlantForest{t});
+        } else if (tile.x >= 0) {
+            out.push_back(sim::PlantForest{tile});
+        }
+        break;
     }
     dragStart_.reset();
     dragTiles_.clear();
+    paint_ = false;
 }
 
 void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org,
@@ -87,19 +116,28 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         return;
     }
 
+    if (mode_ == Mode::Plant) {
+        if (sprites.cursor == gfx::kInvalidSprite) return;
+        const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
+        auto drawAt = [&](IVec2 t) {
+            const bool ok = sim::canPlantForest(w, defs, t) == sim::PlaceError::None;
+            gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+        };
+        if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
+        else drawAt(hover_);
+        return;
+    }
+
     if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
     const sim::BuildingDef& d = defs[def_];
     const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_], s);
-    if (d.road) {
-        if (dragStart_) {
-            for (const IVec2 t : dragTiles_) {
-                const bool ok = sim::canPlace(w, defs, def_, t) == sim::PlaceError::None;
-                gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
-            }
-        } else {
-            const bool ok = sim::canPlace(w, defs, def_, hover_) == sim::PlaceError::None;
-            gfx::drawTileSprite(batch, r, cam, org, hover_, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
-        }
+    if (d.road || d.field) {
+        auto drawAt = [&](IVec2 t) {
+            const bool ok = sim::canPlace(w, defs, def_, t) == sim::PlaceError::None;
+            gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+        };
+        if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
+        else drawAt(hover_);
         return;
     }
     const bool ok = sim::canPlace(w, defs, def_, hover_) == sim::PlaceError::None;
@@ -155,8 +193,18 @@ void BuildMode::drawMenu(const data::Defs& defs) {
                     if (d.production.active()) ImGui::TextDisabled("Puffer: %d, wird von Karren abgeholt", d.buffer);
                     if (d.carts > 0) ImGui::TextDisabled("Karren: %d (Kapazitaet %d)%s", d.carts, d.cartCapacity,
                                                          d.production.processor() ? " - holt Inputs beim Produzenten" : "");
-                    if (d.resource.active())
-                        ImGui::TextDisabled("Effizienz: %d passende Tiles im Radius %d = 100 %%", d.resource.tiles, d.resource.radius);
+                    if (d.resource.active()) {
+                        std::string what;
+                        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = "Wald-Tiles";
+                        else if (d.resource.terrainMask) what = "Wasser-Tiles";
+                        for (const u16 fd : d.resource.buildingDefs) {
+                            if (!what.empty()) what += "/";
+                            what += b[fd].name;
+                        }
+                        ImGui::TextDisabled("Effizienz: %d %s im Radius %d = 100 %%", d.resource.tiles, what.c_str(), d.resource.radius);
+                    }
+                    if (d.field && d.fieldFor >= 0)
+                        ImGui::TextDisabled("nur im Radius: %s (Ziehen = mehrere Tiles)", b[static_cast<usize>(d.fieldFor)].name.c_str());
                     if (d.coast) ImGui::TextDisabled("braucht Kueste");
                     if (d.fertilityGood >= 0) ImGui::TextDisabled("braucht Fruchtbarkeit: %s", defs.goods()[static_cast<usize>(d.fertilityGood)].name.c_str());
                     if (d.production.active() && !d.hub) ImGui::TextDisabled("braucht Strasse zu Kontor/Markthaus");
@@ -165,6 +213,8 @@ void BuildMode::drawMenu(const data::Defs& defs) {
             }
         }
         ImGui::SeparatorText("Aktion");
+        if (ImGui::Selectable("   Wald pflanzen", mode_ == Mode::Plant)) plantMode();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gras -> Wald im Radius eines Holzfaellers (Ziehen = mehrere Tiles)");
         if (ImGui::Selectable("X  Abreissen", mode_ == Mode::Demolish)) demolishMode();
         if (ImGui::Selectable("Esc  Abbrechen", mode_ == Mode::None)) cancel();
         ImGui::Separator();
@@ -172,8 +222,9 @@ void BuildMode::drawMenu(const data::Defs& defs) {
         case Mode::None: ImGui::TextDisabled("Modus: -"); break;
         case Mode::Place: ImGui::Text("Modus: %s setzen", def_ < b.size() ? b[def_].name.c_str() : "?"); break;
         case Mode::Demolish: ImGui::Text("Modus: Abreissen"); break;
+        case Mode::Plant: ImGui::Text("Modus: Wald pflanzen"); break;
         }
-        ImGui::TextDisabled("LMB: setzen  Ziehen: Strasse  RMB/Esc: abbrechen");
+        ImGui::TextDisabled("LMB: setzen  Ziehen: Strasse/Felder/Wald  RMB/Esc: abbrechen");
         ImGui::TextDisabled("Bauen nur im Bauradius von Kontor/Markthaus");
     }
     ImGui::End();

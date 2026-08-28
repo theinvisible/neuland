@@ -56,6 +56,8 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
         if (!(w.islands[island - 1].fertilityMask & bit)) return PlaceError::NoFertility;
     }
     if (!coastOk) return PlaceError::NoCoast;
+    // Felder/Weiden nur im resource-Radius eines passenden Hofs
+    if (d.field && d.fieldFor >= 0 && !coveredByResourceOwner(w, defs, origin, island, d.fieldFor, 0)) return PlaceError::NoResourceOwner;
     // Bauradius zuletzt: nur baubare Defs (Kontor/Anleger sind exempt), siehe buildings.h
     if (d.buildable && !inHubReach(w, defs, island, origin, d.footprint)) return PlaceError::OutOfReach;
     if (islandOut) *islandOut = island;
@@ -77,6 +79,7 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::NoFertility: return "Fruchtbarkeit fehlt";
     case PlaceError::NoCoast: return "braucht Kueste";
     case PlaceError::OutOfReach: return "ausserhalb des Bauradius";
+    case PlaceError::NoResourceOwner: return "kein passender Betrieb im Radius";
     }
     return "?";
 }
@@ -131,7 +134,7 @@ u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island)
     b.alive = true;
 
     const BuildingDef& d = defs[def];
-    b.efficiency = resourceEfficiency(w, d, origin);
+    b.efficiency = resourceEfficiency(w, defs, d, origin);
     for (i32 dy = 0; dy < d.footprint.y; ++dy)
         for (i32 dx = 0; dx < d.footprint.x; ++dx) w.at(origin.x + dx, origin.y + dy).building = h;
     if (d.kontor && island != 0) w.islands[island - 1].kontor = h;
@@ -228,25 +231,52 @@ bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u
     return true;
 }
 
-i32 countTerrainInRadius(const World& w, IVec2 origin, IVec2 footprint, i32 radius, u32 terrainMask) {
-    const IRect r = reachRect(origin, footprint, radius);
+i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res) {
+    const IRect r = reachRect(origin, footprint, res.radius);
     const i32 x0 = std::max(0, r.x), x1 = std::min(w.size.x - 1, r.right() - 1);
     const i32 y0 = std::max(0, r.y), y1 = std::min(w.size.y - 1, r.bottom() - 1);
     i32 count = 0;
     for (i32 y = y0; y <= y1; ++y)
         for (i32 x = x0; x <= x1; ++x) {
             if (x >= origin.x && x < origin.x + footprint.x && y >= origin.y && y < origin.y + footprint.y) continue;
-            if (terrainMask & terrainBit(w.at(x, y).terrain)) ++count;
+            const Tile& t = w.at(x, y);
+            if (res.terrainMask & terrainBit(t.terrain)) { ++count; continue; }
+            if (res.buildingDefs.empty()) continue;
+            const Building* b = w.building(t.building);
+            if (b && b->def < defs.size() && std::find(res.buildingDefs.begin(), res.buildingDefs.end(), b->def) != res.buildingDefs.end()) ++count;
         }
     return count;
 }
 
-u8 resourceEfficiency(const World& w, const BuildingDef& d, IVec2 origin) {
+u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin) {
     if (!d.resource.active()) return 100;
-    const i32 count = countTerrainInRadius(w, origin, d.footprint, d.resource.radius, d.resource.terrainMask);
+    const i32 count = countResourceTiles(w, defs, origin, d.footprint, d.resource);
     if (count <= 0) return 0;
     const i32 pct = count * 100 / std::max(1, d.resource.tiles);
     return static_cast<u8>(std::clamp(pct, 1, 100));
+}
+
+bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, i32 ownerDef, u32 ownerTerrain) {
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.island != island || b.def >= defs.size()) continue;
+        const BuildingDef& d = defs[b.def];
+        if (!d.resource.active()) continue;
+        const bool matches = (ownerDef >= 0 && b.def == static_cast<u16>(ownerDef)) || (ownerTerrain != 0 && (d.resource.terrainMask & ownerTerrain) != 0);
+        if (!matches) continue;
+        if (footprintDistance(b.origin, d.footprint, tile, {1, 1}) <= d.resource.radius) return true;
+    }
+    return false;
+}
+
+PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile) {
+    if (!w.inBounds(tile.x, tile.y)) return PlaceError::OutOfBounds;
+    const Tile& t = w.at(tile.x, tile.y);
+    if (t.terrain != Terrain::Grass) return PlaceError::BadTerrain;
+    if (t.building != 0) return PlaceError::Occupied;
+    if (t.island == 0) return PlaceError::NoIsland;
+    if (!coveredByResourceOwner(w, defs, tile, t.island, -1, terrainBit(Terrain::Forest))) return PlaceError::NoResourceOwner;
+    return PlaceError::None;
 }
 
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y) {

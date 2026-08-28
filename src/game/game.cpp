@@ -191,8 +191,20 @@ void Game::buildOverlayMask() {
         forRect(sim::reachRect(origin, fp, res.radius), [&](i32 x, i32 y, u8& o) {
             if (x >= origin.x && x < origin.x + fp.x && y >= origin.y && y < origin.y + fp.y) return;
             o |= kOvArea;
-            if (res.terrainMask & sim::terrainBit(world_.at(x, y).terrain)) o |= kOvHit;
+            const sim::Tile& t = world_.at(x, y);
+            if (res.terrainMask & sim::terrainBit(t.terrain)) o |= kOvHit;
+            if (const sim::Building* fb = world_.building(t.building); fb && !res.buildingDefs.empty() &&
+                std::find(res.buildingDefs.begin(), res.buildingDefs.end(), fb->def) != res.buildingDefs.end())
+                o |= kOvHit;
         });
+    };
+    // Alle Betriebe, die `pred` erfuellen, mit ihrem Rohstoff-Radius markieren (Felder/Wald: wo darf ich hin?)
+    auto markOwners = [&](auto&& pred) {
+        for (usize i = 1; i < world_.buildings.size(); ++i) {
+            const sim::Building& h = world_.buildings[i];
+            if (h.alive && h.def < bd.size() && bd[h.def].resource.active() && pred(bd[h.def], h.def))
+                markResource(h.origin, bd[h.def].footprint, bd[h.def].resource);
+        }
     };
 
     sim::roadReach(world_, bd, roads_); // nur aktive Hubs (Markthaus mit Strasse zum Kontor) haben einen Bauradius
@@ -207,13 +219,17 @@ void Game::buildOverlayMask() {
             if (h.alive && h.def < bd.size() && bd[h.def].hub && roads_.hubActive[i])
                 markReach(h.origin, bd[h.def].footprint, bd[h.def].radius, h.island);
         }
+        const sim::BuildingDef& sel = bd[buildMode_.selectedDef()];
+        if (sel.field && sel.fieldFor >= 0) // Felder: Radien aller passenden Hoefe
+            markOwners([&](const sim::BuildingDef&, u16 def) { return static_cast<i32>(def) == sel.fieldFor; });
         const IVec2 hv = ImGui::GetIO().WantCaptureMouse ? IVec2{-1, -1} : hoveredTile();
         if (hv.x >= 0) {
-            const sim::BuildingDef& d = bd[buildMode_.selectedDef()];
-            if (d.hub) markReach(hv, d.footprint, d.radius, world_.at(hv.x, hv.y).island);
-            if (d.resource.active()) markResource(hv, d.footprint, d.resource);
+            if (sel.hub) markReach(hv, sel.footprint, sel.radius, world_.at(hv.x, hv.y).island);
+            if (sel.resource.active()) markResource(hv, sel.footprint, sel.resource);
         }
     }
+    if (buildMode_.mode() == BuildMode::Mode::Plant) // Wald pflanzen: Radien aller Holzfaeller
+        markOwners([](const sim::BuildingDef& d, u16) { return (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) != 0; });
 }
 
 void Game::prepare(gfx::Frame& f) {
@@ -320,7 +336,9 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
                     gfx::drawTileSprite(batch_, sprites_.get(roadArm_[k], s), cam_, org, b.origin, gfx::kWhite, depth);
             continue;
         }
-        gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint);
+        // Felder/Weiden, die fuer den markierten Hof zaehlen, gruen toenen (wie Wald/Wasser-Tiles)
+        const bool hit = d.field && (overlay_[static_cast<usize>(b.origin.y) * world_.size.x + b.origin.x] & kOvHit);
+        gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint, hit ? kHitTint : gfx::kWhite);
 
         // Status-Icon ueber der Gebaeudemitte
         gfx::SpriteId icon = gfx::kInvalidSprite;
@@ -400,9 +418,12 @@ void Game::drawIslandPanel() {
             ImGui::Separator();
             const sim::BuildingDef& sel = defs_.buildings()[buildMode_.selectedDef()];
             if (sel.resource.active())
-                ImGui::Text("Bauplatz: %s  Effizienz %u %%", sim::placeErrorName(err), sim::resourceEfficiency(world_, sel, h));
+                ImGui::Text("Bauplatz: %s  Effizienz %u %%", sim::placeErrorName(err), sim::resourceEfficiency(world_, defs_.buildingDefs(), sel, h));
             else
                 ImGui::Text("Bauplatz: %s", sim::placeErrorName(err));
+        } else if (buildMode_.mode() == BuildMode::Mode::Plant) {
+            ImGui::Separator();
+            ImGui::Text("Wald pflanzen: %s", sim::placeErrorName(sim::canPlantForest(world_, defs_.buildingDefs(), h)));
         }
     }
     ImGui::End();
@@ -415,6 +436,8 @@ void Game::gui() {
         const ui::BuildingPanelAction a = ui::drawBuildingPanel(defs_, world_, defs_.buildingDefs(), selected_);
         if (a.demolish) commands_.push_back(sim::Demolish{b->origin});
         if (a.demolish || a.close) selected_ = 0;
+        if (a.plant) buildMode_.plantMode();                                     // Auswahl bleibt: Radius-Overlay zeigt, wo
+        if (a.selectDef >= 0) buildMode_.select(static_cast<u16>(a.selectDef)); // Felder/Wald erlaubt sind
     }
     if (!showDebug_) return;
     ui::drawDebugOverlay(*app_, world_);

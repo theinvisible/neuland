@@ -92,7 +92,8 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 | `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`) · `coast: true` = braucht Wasser-Nachbar |
 | `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
-| `resource { terrain [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"). Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3 |
+| `resource { terrain [...], buildings [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"); zählen Terrain (Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3) **oder** lebende Gebäude der genannten Defs (Getreidefarm: 12 `field_grain` in r3, Schaffarm: 12 `pasture`). Wird pro Tick neu berechnet |
+| `field: true`, `for: "<hof>"` | Feld/Weide: flaches 1×1-Nutztile ohne Produktion, nur im `resource`-Radius eines lebenden Hofs der Def `for` baubar („kein passender Betrieb im Radius"); im Szenario ohne Abstand/Straße |
 | `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs kommen am Zyklusstart aus dem eigenen Eingangspuffer (max. 2 Inputs), Output geht am Ende in den eigenen Ausgangspuffer (voll ⇒ „Lager voll") |
 | `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus/Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
 | `cost { money, <ware>: n }` | Baukosten (ab M5 aktiv) |
@@ -136,8 +137,8 @@ Siedlungen für `--demo` und `sim_headless`.
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
-| Baumenü (Fenster „Bauen") / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht) |
-| Linke Maustaste | im Baumodus: Gebäude setzen (bei Straßen Ziehen für einen Straßenzug, L-Linie); sonst: Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
+| Baumenü (Fenster „Bauen") / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Aktion „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers) |
+| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus abbrechen und Auswahl aufheben |
 | `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
@@ -150,14 +151,16 @@ Siedlung aus `assets/scenarios/demo.json` um das Kontor.
 Panels: „Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
 Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Bauradius/Lager bei Hubs,
 Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Puffer „3/4 Holz", Eingang „2/4 Getreide", Karren mit
-Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen), hinter `F1`
+Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen; Holzfäller: „Wald pflanzen",
+Höfe: „Getreidefeld anlegen"/„Weide anlegen" — die Auswahl bleibt, das Overlay zeigt den erlaubten Radius), hinter `F1`
 Debug/Render/Insel (Insel-Panel zeigt dieselben Infos für das Gebäude unter der Maus). Über Gebäuden mit
 Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt /
 Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 
 Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
-Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser) grün getönt. Im Baumodus wird der Bauradius aller Hubs
-blau angezeigt, dazu der Radius des Ghosts (Markthaus: künftiger Bauradius, Holzfäller: Wald-Radius).
+Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser/Felder/Weiden) grün getönt. Im Baumodus wird der Bauradius aller
+Hubs blau angezeigt, dazu der Radius des Ghosts (Markthaus: künftiger Bauradius, Holzfäller: Wald-Radius); beim
+Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die aller Holzfäller.
 
 ## Meilensteine
 

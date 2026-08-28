@@ -6,6 +6,7 @@
 
 #include <imgui.h>
 
+#include <cstdio>
 #include <string>
 
 namespace anno::ui {
@@ -43,8 +44,7 @@ void drawBuildingInfo(const data::Defs& defs, const sim::World& world, sim::Buil
         ImGui::Text("Status: %s", sim::workStatusName(b.status));
         if (d.resource.active())
             ImGui::Text("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency,
-                        sim::countTerrainInRadius(world, b.origin, d.footprint, d.resource.radius, d.resource.terrainMask),
-                        d.resource.tiles, d.resource.radius);
+                        sim::countResourceTiles(world, bd, b.origin, d.footprint, d.resource), d.resource.tiles, d.resource.radius);
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
         ImGui::ProgressBar(static_cast<f32>(b.progress) / goal, ImVec2(200.f, 0.f));
         ImGui::Text("Puffer: %d/%d %s%s", b.outStock, d.buffer, defs.goodName(d.production.outputGood),
@@ -87,7 +87,20 @@ BuildingPanelAction drawBuildingPanel(const data::Defs& defs, const sim::World& 
     if (ImGui::Begin("Gebaeude", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove)) {
         drawBuildingInfo(defs, world, bd, *b, handle);
         ImGui::Separator();
-        ImGui::BeginDisabled(bd[b->def].indestructible);
+        const sim::BuildingDef& d = bd[b->def];
+        // Rohstoff-Aktionen: Holzfaeller pflanzt Wald, Hoefe legen Felder/Weiden an (Bau nur in ihrem Radius)
+        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) {
+            if (ImGui::Button("Wald pflanzen")) a.plant = true;
+            ImGui::SameLine();
+        }
+        for (usize i = 0; i < bd.size(); ++i)
+            if (bd[i].field && bd[i].fieldFor == static_cast<i32>(b->def)) {
+                char label[64];
+                std::snprintf(label, sizeof label, "%s anlegen", bd[i].name.c_str());
+                if (ImGui::Button(label)) a.selectDef = static_cast<int>(i);
+                ImGui::SameLine();
+            }
+        ImGui::BeginDisabled(d.indestructible);
         if (ImGui::Button("Abreissen")) a.demolish = true;
         ImGui::EndDisabled();
         ImGui::SameLine();

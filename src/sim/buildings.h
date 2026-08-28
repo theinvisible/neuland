@@ -30,11 +30,14 @@ struct BuildingDef {
     i32 fertilityGood = -1;     // Index in goods, -1 = keine Fruchtbarkeit noetig
     i32 radius = 0;             // Hub: Reichweite der Anbindung (Chebyshev, Footprint zu Footprint)
     struct Resource {
-        u32 terrainMask = 0;    // Terrain-Bits, die im Radius gezaehlt werden (Holzfaeller: Wald, Fischer: Wasser)
+        u32 terrainMask = 0;            // Terrain-Bits, die im Radius gezaehlt werden (Holzfaeller: Wald, Fischer: Wasser)
+        std::vector<u16> buildingDefs;  // Def-Indizes, deren lebende Gebaeude im Radius zaehlen (Farm: Felder/Weiden)
         i32 radius = 0;
-        i32 tiles = 1;          // ab so vielen Tiles 100 % Effizienz; 0 Tiles = NoResource
-        bool active() const { return terrainMask != 0 && radius > 0; }
+        i32 tiles = 1;                  // ab so vielen Tiles 100 % Effizienz; 0 Tiles = NoResource
+        bool active() const { return (terrainMask != 0 || !buildingDefs.empty()) && radius > 0; }
     } resource;
+    bool field = false;   // flaches 1x1-Nutztile (Feld/Weide): zaehlt fuer resource.buildingDefs eines Hofs, Szenario ohne Abstand/Strasse
+    i32 fieldFor = -1;    // Def-Index des Hofs, in dessen resource.radius das Feld liegen muss (-1 = keine Bindung)
     i32 storage = 0;            // Hub: Lagerkapazitaet pro Ware, die dieses Gebaeude der Insel gibt
     struct Cost {
         i32 money = 0;
@@ -74,6 +77,7 @@ enum class PlaceError : u8 {
     NoFertility,
     NoCoast,
     OutOfReach,   // kein Hub (Kontor/Markthaus) der Insel, in dessen Bauradius der Footprint liegt
+    NoResourceOwner, // Feld/Weide ausserhalb des Radius eines passenden Hofs; Wald pflanzen ausserhalb eines Holzfaeller-Radius
 };
 const char* placeErrorName(PlaceError e);
 
@@ -117,10 +121,19 @@ bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u
 // Ist auf (x, y) eine Strasse? (fuer Auto-Varianten beim Rendern)
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y);
 
-// Anzahl Tiles im Chebyshev-Radius um den Footprint (Footprint selbst ausgenommen), deren Terrain in `terrainMask` liegt.
-i32 countTerrainInRadius(const World& w, IVec2 origin, IVec2 footprint, i32 radius, u32 terrainMask);
+// Anzahl Tiles im Chebyshev-Radius um den Footprint (Footprint selbst ausgenommen), die fuer `res` zaehlen:
+// Terrain in terrainMask oder ein lebendes Gebaeude, dessen Def in buildingDefs steht (Felder/Weiden).
+i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res);
 
 // Effizienz in % fuer Def `d` an `origin`: 100 ohne resource, sonst clamp(count*100/tiles, 1, 100), 0 bei keinem Tile.
-u8 resourceEfficiency(const World& w, const BuildingDef& d, IVec2 origin);
+// Wird pro Tick neu berechnet (produce), weil Felder gebaut/abgerissen und Wald gepflanzt werden kann.
+u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin);
+
+// Liegt `tile` im resource-Radius eines lebenden Gebaeudes der Insel, das als "Besitzer" passt: Def == ownerDef
+// (Felder: der Hof) oder resource.terrainMask & ownerTerrain != 0 (Wald pflanzen: jeder Holzfaeller)?
+bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, i32 ownerDef, u32 ownerTerrain);
+
+// Wald pflanzen (Command PlantForest): freies Gras-Tile im resource-Radius eines Betriebs, der Wald zaehlt.
+PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile);
 
 } // namespace anno::sim

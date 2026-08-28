@@ -95,22 +95,23 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
     for (const ScenarioItem& item : sc.items) {
         if (item.def >= defs.size()) continue;
         const IVec2 fp = defs[item.def].footprint;
+        const bool field = defs[item.def].field; // Felder/Weiden: kein Abstand, keine Strasse (canPlace bindet sie an den Hof)
         i32 count = item.count;
         for (i32 y = c.y - 8; y <= c.y + 10 && count > 0; ++y)
             for (i32 x = c.x - 10; x <= c.x + 10 && count > 0; ++x) {
                 u8 isl = 0;
                 if (canPlace(scratch, defs, item.def, {x, y}, false, &isl) != PlaceError::None || isl != sc.island) continue;
-                // Ein Tile Abstand zu anderen Gebaeuden (Strassen zaehlen nicht)
+                // Ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder zaehlen nicht)
                 bool spaced = true;
-                for (i32 dy = -1; dy <= fp.y && spaced; ++dy)
+                for (i32 dy = -1; dy <= fp.y && spaced && !field; ++dy)
                     for (i32 dx = -1; dx <= fp.x && spaced; ++dx)
-                        if (const Building* b = scratch.buildingAt(x + dx, y + dy); b && !defs[b->def].road) spaced = false;
+                        if (const Building* b = scratch.buildingAt(x + dx, y + dy); b && !defs[b->def].road && !defs[b->def].field) spaced = false;
                 if (!spaced) continue;
-                if (roads && !findRoadRoute(scratch, defs, static_cast<u16>(roadDef), {x, y}, fp, sc.island, route)) continue;
+                if (roads && !field && !findRoadRoute(scratch, defs, static_cast<u16>(roadDef), {x, y}, fp, sc.island, route)) continue;
 
                 placeBuilding(scratch, defs, item.def, {x, y}, isl);
                 out.push_back(PlaceBuilding{item.def, {x, y}});
-                if (roads)
+                if (roads && !field)
                     for (const IVec2 t : route) {
                         placeBuilding(scratch, defs, static_cast<u16>(roadDef), t, sc.island);
                         out.push_back(PlaceBuilding{static_cast<u16>(roadDef), t});

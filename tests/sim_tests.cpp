@@ -183,18 +183,20 @@ sim::World makeFlatWorld(i32 w, i32 h, sim::Terrain t = sim::Terrain::Grass) {
 // Minimale Defs ohne JSON. Good-Indizes wie goods.json: wood 0, food 3, grain 4, flour 5.
 //  0 house 2x2 · 1 fisher (Kueste) · 2 farm (Fruchtbarkeit grain, grain/80) · 3 road ·
 //  4 kontor 3x3 (hub, radius 12, storage 100; nicht baubar, unzerstoerbar) · 5 pier (Wasser) ·
-//  6 woodcutter (needsTerrain forest, radius 6, wood/60) · 7 mill (grain -> flour /40) ·
-//  8 bakery (flour -> 2 food /60) · 9 markthaus (hub, radius 10, storage 0)
-enum TestDef : u16 { kHouse, kFisher, kFarm, kRoad, kKontor, kPier, kWoodcutter, kMill, kBakery, kMarkthaus };
+//  6 woodcutter (resource forest, radius 3, tiles 1, wood/60) · 7 mill (grain -> flour /40) ·
+//  8 bakery (flour -> 2 food /60) · 9 markthaus (hub, radius 10, storage 0) · 10 field (1x1, fuer farm: 2 Felder in r3 = 100 %)
+enum TestDef : u16 { kHouse, kFisher, kFarm, kRoad, kKontor, kPier, kWoodcutter, kMill, kBakery, kMarkthaus, kField };
 enum TestGood : i32 { gWood = 0, gFood = 3, gGrain = 4, gFlour = 5 };
 
 std::vector<sim::BuildingDef> makeTestDefs() {
     const u32 land = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
-    std::vector<sim::BuildingDef> d(10);
+    std::vector<sim::BuildingDef> d(11);
     for (sim::BuildingDef& b : d) { b.footprint = {2, 2}; b.terrainMask = land; }
     d[kHouse].id = "house";
     d[kFisher].id = "fisher"; d[kFisher].coast = true;
     d[kFarm].id = "farm"; d[kFarm].fertilityGood = gGrain;
+    d[kFarm].resource.buildingDefs = {kField}; d[kFarm].resource.radius = 3; d[kFarm].resource.tiles = 2;
+    d[kField].id = "field"; d[kField].footprint = {1, 1}; d[kField].field = true; d[kField].fieldFor = kFarm;
     d[kFarm].production.outputGood = gGrain; d[kFarm].production.outputAmount = 1; d[kFarm].production.cycleTicks = 80;
     d[kRoad].id = "road"; d[kRoad].footprint = {1, 1}; d[kRoad].road = true;
     d[kKontor].id = "kontor"; d[kKontor].footprint = {3, 3}; d[kKontor].coast = true; d[kKontor].kontor = true;
@@ -202,7 +204,8 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     d[kKontor].indestructible = true; d[kKontor].buildable = false;
     d[kPier].id = "pier"; d[kPier].footprint = {1, 1}; d[kPier].terrainMask = sim::terrainBit(sim::Terrain::Water);
     d[kPier].indestructible = true; d[kPier].buildable = false;
-    d[kWoodcutter].id = "woodcutter"; d[kWoodcutter].resource = {sim::terrainBit(sim::Terrain::Forest), 6, 1};
+    d[kWoodcutter].id = "woodcutter"; d[kWoodcutter].resource.terrainMask = sim::terrainBit(sim::Terrain::Forest);
+    d[kWoodcutter].resource.radius = 3; d[kWoodcutter].resource.tiles = 1;
     d[kWoodcutter].production.outputGood = gWood; d[kWoodcutter].production.outputAmount = 1; d[kWoodcutter].production.cycleTicks = 60;
     d[kMill].id = "mill"; d[kMill].production.inputs = {{gGrain, 1}};
     d[kMill].production.outputGood = gFlour; d[kMill].production.outputAmount = 1; d[kMill].production.cycleTicks = 40;
@@ -230,6 +233,12 @@ void run(sim::World& w, sim::BuildingDefs defs, int ticks) {
 
 // Strasse direkt setzen (Insel 1)
 u16 placeRoad(sim::World& w, sim::BuildingDefs defs, IVec2 t) { return sim::placeBuilding(w, defs, kRoad, t, 1); }
+
+// Zwei Felder ueber einer Farm (100 % bei tiles = 2), direkt gesetzt (Insel 1)
+void placeFields(sim::World& w, sim::BuildingDefs defs, IVec2 farmOrigin) {
+    sim::placeBuilding(w, defs, kField, {farmOrigin.x, farmOrigin.y - 1}, 1);
+    sim::placeBuilding(w, defs, kField, {farmOrigin.x + 1, farmOrigin.y - 1}, 1);
+}
 
 // Erster Ursprung auf der Insel, an dem Def `def` gesetzt werden kann (Zeilenreihenfolge).
 IVec2 findSpot(const sim::World& w, sim::BuildingDefs defs, u16 def, u8 island) {
@@ -563,7 +572,21 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     REQUIRE(def("mill").production.inputs.size() == 1);
     CHECK(def("mill").production.inputs[0].first == defs.goodIndex("grain"));
     CHECK(def("mill").production.inputs[0].second == 1);
-    CHECK(def("mill").production.cycleTicks == 40);
+    CHECK(def("mill").production.cycleTicks == 150);
+    CHECK(def("bakery").production.cycleTicks == 100);
+    CHECK(def("farm_grain").production.cycleTicks == 300);
+    // Felder/Weiden: flache 1x1-Defs, an ihren Hof gebunden, zaehlen fuer dessen Effizienz
+    CHECK(def("field_grain").field);
+    CHECK(def("field_grain").footprint == IVec2{1, 1});
+    CHECK(def("field_grain").fieldFor == defs.buildingIndex("farm_grain"));
+    CHECK(def("pasture").fieldFor == defs.buildingIndex("farm_sheep"));
+    REQUIRE(def("farm_grain").resource.buildingDefs.size() == 1);
+    CHECK(def("farm_grain").resource.buildingDefs[0] == static_cast<u16>(defs.buildingIndex("field_grain")));
+    CHECK(def("farm_grain").resource.active());
+    CHECK(def("farm_grain").resource.radius == 3);
+    CHECK(def("farm_grain").resource.tiles == 12);
+    CHECK(def("farm_sheep").resource.buildingDefs[0] == static_cast<u16>(defs.buildingIndex("pasture")));
+    CHECK_FALSE(def("field_grain").production.active());
     CHECK(def("bakery").production.outputAmount == 2);
     CHECK_FALSE(def("house").production.active());
     CHECK(def("house").cost.money == 50);
@@ -635,7 +658,7 @@ TEST_CASE("logistics: muehle holt direkt bei der farm, baeckerei bei der muehle 
     defs[kKontor].carts = 0;
     sim::World w = makeFlatWorld(40, 12);
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
-    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1); placeFields(w, defs, {6, 1});
     const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
     const u16 bakery = sim::placeBuilding(w, defs, kBakery, {12, 1}, 1);
     for (i32 x = 4; x <= 13; ++x) placeRoad(w, defs, {x, 3}); // Strasse laengs unter Kontor, Farm, Muehle, Baeckerei
@@ -926,7 +949,68 @@ TEST_CASE("production: effizienz skaliert den ausstoss") {
     CHECK(w0.buildings[wc0].status == sim::WorkStatus::NoResource);
     CHECK(w0.islands[0].stock[gWood] == 0);
     // Vorschau-Helfer liefert dasselbe wie das gesetzte Gebaeude
-    CHECK(sim::resourceEfficiency(w, defs[kWoodcutter], {4, 4}) == 50);
+    CHECK(sim::resourceEfficiency(w, defs, defs[kWoodcutter], {4, 4}) == 50);
+}
+
+TEST_CASE("buildings: felder nur im radius des hofs, effizienz folgt den feldern pro tick") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    CHECK(sim::canPlace(w, defs, kField, {6, 0}) == sim::PlaceError::NoResourceOwner); // kein Hof
+    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1); // 6..7 x 1..2, Radius 3 -> x 3..10, y 0..5
+    placeRoad(w, defs, {4, 3}); placeRoad(w, defs, {5, 3}); placeRoad(w, defs, {6, 3});
+    CHECK(sim::canPlace(w, defs, kField, {6, 0}) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, kField, {10, 5}) == sim::PlaceError::None);           // Abstand 3
+    CHECK(sim::canPlace(w, defs, kField, {11, 1}) == sim::PlaceError::NoResourceOwner); // Abstand 4
+    CHECK(w.buildings[farm].efficiency == 0);
+    run(w, defs, 1);
+    CHECK(w.buildings[farm].status == sim::WorkStatus::NoResource);
+
+    const sim::Command one[1] = {sim::PlaceBuilding{kField, {6, 0}}};
+    sim::step(w, defs, one);
+    CHECK(w.buildings[farm].efficiency == 50); // 1/2 Felder, im selben Tick neu berechnet
+    CHECK(w.buildings[farm].status == sim::WorkStatus::Working);
+    const sim::Command two[1] = {sim::PlaceBuilding{kField, {7, 0}}};
+    sim::step(w, defs, two);
+    CHECK(w.buildings[farm].efficiency == 100);
+    CHECK(sim::countResourceTiles(w, defs, {6, 1}, {2, 2}, defs[kFarm].resource) == 2);
+    const sim::Building* field = w.buildingAt(6, 0);
+    REQUIRE(field != nullptr);
+    CHECK(field->status == sim::WorkStatus::None);
+    const sim::Command gone[1] = {sim::Demolish{{6, 0}}};
+    sim::step(w, defs, gone);
+    CHECK(w.buildings[farm].efficiency == 50);
+    // Feld ausserhalb per Command wird abgelehnt
+    const sim::Command outside[1] = {sim::PlaceBuilding{kField, {11, 1}}};
+    sim::step(w, defs, outside);
+    CHECK(w.buildingAt(11, 1) == nullptr);
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoResourceOwner)) == "kein passender Betrieb im Radius");
+}
+
+TEST_CASE("commands: wald pflanzen nur auf gras im holzfaeller-radius, effizienz steigt") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1); // 4..5 x 4..5, Radius 3
+    placeRoad(w, defs, {4, 3});
+    CHECK(w.buildings[wc].efficiency == 0);
+    CHECK(sim::canPlantForest(w, defs, {5, 8}) == sim::PlaceError::None);            // Abstand 3
+    CHECK(sim::canPlantForest(w, defs, {5, 9}) == sim::PlaceError::NoResourceOwner);  // Abstand 4
+    CHECK(sim::canPlantForest(w, defs, {4, 3}) == sim::PlaceError::Occupied);         // Strasse
+    CHECK(sim::canPlantForest(w, defs, {4, 4}) == sim::PlaceError::Occupied);         // Holzfaeller selbst
+    CHECK(sim::canPlantForest(w, defs, {-1, 0}) == sim::PlaceError::OutOfBounds);
+
+    const u64 th = sim::terrainHash(w);
+    const sim::Command cmds[2] = {sim::PlantForest{{5, 8}}, sim::PlantForest{{5, 9}}};
+    sim::step(w, defs, cmds);
+    CHECK(w.at(5, 8).terrain == sim::Terrain::Forest);
+    CHECK(w.at(5, 9).terrain == sim::Terrain::Grass); // abgelehnt
+    CHECK(sim::terrainHash(w) != th);
+    CHECK(w.buildings[wc].efficiency == 100); // tiles = 1
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    CHECK(sim::canPlantForest(w, defs, {5, 8}) == sim::PlaceError::BadTerrain); // schon Wald
+    run(w, defs, 59);
+    CHECK(w.buildings[wc].outStock == 1);
 }
 
 TEST_CASE("scenario: demo-siedlung ist komplett per strasse angebunden") {
@@ -1213,6 +1297,7 @@ TEST_CASE("logistics: kein direkter weg durch den kontor -> hub holt ab, verarbe
         sim::World w = makeFlatWorld(40, 12);
         REQUIRE(sim::placeBuilding(w, defs, kKontor, {4, 4}, 1) == 1); // Footprint 4..6 x 4..6
         farm = sim::placeBuilding(w, defs, kFarm, {0, 4}, 1);           // 0..1 x 4..5, Strasse (2,4),(3,4) bis zum Kontor
+        placeFields(w, defs, {0, 4});                                    // Felder (0,3),(1,3)
         mill = sim::placeBuilding(w, defs, kMill, {9, 4}, 1);           // 9..10 x 4..5, Strasse (7,4),(8,4)
         placeRoad(w, defs, {2, 4}); placeRoad(w, defs, {3, 4});
         placeRoad(w, defs, {7, 4}); placeRoad(w, defs, {8, 4});
@@ -1284,7 +1369,7 @@ TEST_CASE("logistics: abriss der quelle waehrend der fahrt, abriss des heimatgeb
     defs2[kKontor].carts = 0;
     sim::World w2 = makeFlatWorld(40, 12);
     sim::placeBuilding(w2, defs2, kKontor, {1, 1}, 1);
-    const u16 farm = sim::placeBuilding(w2, defs2, kFarm, {6, 1}, 1);
+    const u16 farm = sim::placeBuilding(w2, defs2, kFarm, {6, 1}, 1); placeFields(w2, defs2, {6, 1});
     const u16 mill = sim::placeBuilding(w2, defs2, kMill, {9, 1}, 1);
     for (i32 x = 4; x <= 10; ++x) placeRoad(w2, defs2, {x, 3});
     run(w2, defs2, 90);
@@ -1305,7 +1390,7 @@ TEST_CASE("logistics: hub laesst dem verarbeiter den vortritt, bis der puffer vo
         const auto defs = makeTestDefs();
         sim::World w = makeFlatWorld(40, 12);
         REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
-        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1); placeFields(w, defs, {6, 1});
         const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
         for (i32 x = 4; x <= 10; ++x) placeRoad(w, defs, {x, 3});
         const int mc = cartOf(w, mill);
@@ -1325,7 +1410,7 @@ TEST_CASE("logistics: hub laesst dem verarbeiter den vortritt, bis der puffer vo
         defs[kMill].production.inputs = {{gGrain, 100}};
         sim::World w = makeFlatWorld(40, 12);
         REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
-        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1); placeFields(w, defs, {6, 1});
         const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
         w.buildings[mill].inStock[0] = 4;
         for (i32 x = 4; x <= 10; ++x) placeRoad(w, defs, {x, 3});
@@ -1347,7 +1432,7 @@ TEST_CASE("logistics: hub laesst dem verarbeiter den vortritt, bis der puffer vo
         const auto defs = makeTestDefs();
         sim::World w = makeFlatWorld(40, 12);
         REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
-        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+        const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1); placeFields(w, defs, {6, 1});
         for (i32 x = 4; x <= 7; ++x) placeRoad(w, defs, {x, 3});
         run(w, defs, 80);
         CHECK(w.buildings[farm].outReserved == 1);
@@ -1359,7 +1444,7 @@ TEST_CASE("logistics: kette bis nahrung im lager mit kontor-karren, puffer-grenz
     const auto defs = makeTestDefs();
     sim::World w = makeFlatWorld(40, 12);
     sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
-    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1); placeFields(w, defs, {6, 1});
     const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
     const u16 bakery = sim::placeBuilding(w, defs, kBakery, {12, 1}, 1);
     for (i32 x = 4; x <= 13; ++x) placeRoad(w, defs, {x, 3});

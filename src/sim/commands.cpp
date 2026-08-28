@@ -28,6 +28,15 @@ struct Applier {
         if (h == 0) return;
         if (!demolish(w, defs, h)) log::debug("cmd Demolish @ {}/{} abgelehnt", c.tile.x, c.tile.y);
     }
+
+    void operator()(const PlantForest& c) const {
+        const PlaceError err = canPlantForest(w, defs, c.tile);
+        if (err != PlaceError::None) {
+            log::debug("cmd PlantForest @ {}/{} abgelehnt: {}", c.tile.x, c.tile.y, placeErrorName(err));
+            return;
+        }
+        w.at(c.tile.x, c.tile.y).terrain = Terrain::Forest; // Effizienz der Holzfaeller folgt im selben Tick (produce)
+    }
 };
 
 } // namespace

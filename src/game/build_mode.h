@@ -15,11 +15,11 @@ namespace anno {
 
 namespace data { class Defs; }
 
-// Bau-Interaktion: Auswahl im Baumenue, Ghost unter der Maus (gruen/rot), Strassen-Drag, Abriss.
-// Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
+// Bau-Interaktion: Auswahl im Baumenue, Ghost unter der Maus (gruen/rot), Strassen-Drag (L-Linie), Felder/Wald
+// als Mal-Drag (alle ueberfahrenen Tiles), Abriss. Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
 class BuildMode {
 public:
-    enum class Mode { None, Place, Demolish };
+    enum class Mode { None, Place, Demolish, Plant }; // Plant = Wald pflanzen (PlantForest-Commands)
 
     struct Sprites {
         const std::vector<gfx::SpriteId>* buildings = nullptr; // Index = Def-Index
@@ -28,6 +28,7 @@ public:
 
     void select(u16 def);
     void demolishMode();
+    void plantMode();
     void cancel();
     Mode mode() const { return mode_; }
     bool active() const { return mode_ != Mode::None; }
@@ -49,12 +50,15 @@ public:
 
 private:
     void updateDragLine(IVec2 to);
+    void addPaintTile(IVec2 t);
+    bool paintDrag(sim::BuildingDefs defs) const; // Mal-Drag statt L-Linie (Felder, Wald)
 
     Mode mode_ = Mode::None;
     u16 def_ = 0;
     IVec2 hover_{-1, -1};
-    std::optional<IVec2> dragStart_; // nur Strassen
+    std::optional<IVec2> dragStart_; // Strassen (L-Linie), Felder/Wald (Malen)
     std::vector<IVec2> dragTiles_;
+    bool paint_ = false;             // aktueller Drag ist Malen (Felder/Wald) statt L-Linie
 };
 
 } // namespace anno
