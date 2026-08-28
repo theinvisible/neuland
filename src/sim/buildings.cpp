@@ -1,0 +1,192 @@
+#include "sim/buildings.h"
+
+#include "core/log.h"
+
+namespace anno::sim {
+
+namespace {
+
+constexpr IVec2 kNeighbors4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+bool hasWaterNeighbor(const World& w, IVec2 p) {
+    for (const IVec2 n : kNeighbors4) {
+        const IVec2 q = p + n;
+        if (w.inBounds(q.x, q.y) && isWater(w.at(q.x, q.y).terrain)) return true;
+    }
+    return false;
+}
+
+u8 adjacentLandIsland(const World& w, IVec2 p) {
+    for (const IVec2 n : kNeighbors4) {
+        const IVec2 q = p + n;
+        if (w.inBounds(q.x, q.y) && isLand(w.at(q.x, q.y).terrain)) return w.at(q.x, q.y).island;
+    }
+    return 0;
+}
+
+PlaceError canPlaceDef(const World& w, const BuildingDef& d, IVec2 origin, u8* islandOut) {
+    u8 island = 0;
+    bool coastOk = !d.coast;
+    for (i32 dy = 0; dy < d.footprint.y; ++dy) {
+        for (i32 dx = 0; dx < d.footprint.x; ++dx) {
+            const IVec2 p{origin.x + dx, origin.y + dy};
+            if (!w.inBounds(p.x, p.y)) return PlaceError::OutOfBounds;
+            const Tile& t = w.at(p.x, p.y);
+            if (!(d.terrainMask & terrainBit(t.terrain))) return PlaceError::BadTerrain;
+            if (t.building != 0) return PlaceError::Occupied;
+            if (isLand(t.terrain)) {
+                if (island == 0) island = t.island;
+                else if (island != t.island) return PlaceError::MixedIsland;
+            }
+            if (!coastOk && hasWaterNeighbor(w, p)) coastOk = true;
+        }
+    }
+    if (island == 0) {
+        // Reines Wasser-Gebaeude (Anleger): Insel des angrenzenden Landes
+        for (i32 dy = 0; dy < d.footprint.y && island == 0; ++dy)
+            for (i32 dx = 0; dx < d.footprint.x && island == 0; ++dx)
+                island = adjacentLandIsland(w, {origin.x + dx, origin.y + dy});
+        if (island == 0) return PlaceError::NoIsland;
+    }
+    if (d.fertilityGood >= 0) {
+        const u32 bit = 1u << static_cast<u32>(d.fertilityGood);
+        if (!(w.islands[island - 1].fertilityMask & bit)) return PlaceError::NoFertility;
+    }
+    if (!coastOk) return PlaceError::NoCoast;
+    if (islandOut) *islandOut = island;
+    return PlaceError::None;
+}
+
+} // namespace
+
+const char* placeErrorName(PlaceError e) {
+    switch (e) {
+    case PlaceError::None: return "ok";
+    case PlaceError::BadDef: return "unbekannter Gebaeudetyp";
+    case PlaceError::NotBuildable: return "nicht baubar";
+    case PlaceError::OutOfBounds: return "ausserhalb der Karte";
+    case PlaceError::BadTerrain: return "Untergrund ungeeignet";
+    case PlaceError::Occupied: return "belegt";
+    case PlaceError::MixedIsland: return "mehrere Inseln";
+    case PlaceError::NoIsland: return "kein Land angrenzend";
+    case PlaceError::NoFertility: return "Fruchtbarkeit fehlt";
+    case PlaceError::NoCoast: return "braucht Kueste";
+    }
+    return "?";
+}
+
+PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, bool allowUnbuildable, u8* islandOut) {
+    if (def >= defs.size()) return PlaceError::BadDef;
+    const BuildingDef& d = defs[def];
+    if (!allowUnbuildable && !d.buildable) return PlaceError::NotBuildable;
+    return canPlaceDef(w, d, origin, islandOut);
+}
+
+u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island) {
+    u16 h = 0;
+    if (w.freeHead != 0) {
+        h = w.freeHead;
+        w.freeHead = w.buildings[h].next;
+    } else {
+        if (w.buildings.size() >= 0xFFFF) {
+            log::warn("buildings: Handle-Raum voll");
+            return 0;
+        }
+        h = static_cast<u16>(w.buildings.size());
+        w.buildings.emplace_back();
+    }
+    Building& b = w.buildings[h];
+    b = {};
+    b.def = def;
+    b.island = island;
+    b.origin = origin;
+    b.alive = true;
+
+    const BuildingDef& d = defs[def];
+    for (i32 dy = 0; dy < d.footprint.y; ++dy)
+        for (i32 dx = 0; dx < d.footprint.x; ++dx) w.at(origin.x + dx, origin.y + dy).building = h;
+    if (d.kontor && island != 0) w.islands[island - 1].kontor = h;
+    return h;
+}
+
+bool demolish(World& w, BuildingDefs defs, u16 handle) {
+    if (handle == 0 || handle >= w.buildings.size()) return false;
+    Building& b = w.buildings[handle];
+    if (!b.alive || b.def >= defs.size()) return false;
+    const BuildingDef& d = defs[b.def];
+    if (d.indestructible) return false;
+
+    for (i32 dy = 0; dy < d.footprint.y; ++dy)
+        for (i32 dx = 0; dx < d.footprint.x; ++dx) {
+            Tile& t = w.at(b.origin.x + dx, b.origin.y + dy);
+            if (t.building == handle) t.building = 0;
+        }
+    if (d.kontor && b.island != 0 && w.islands[b.island - 1].kontor == handle) w.islands[b.island - 1].kontor = 0;
+    b.alive = false;
+    b.next = w.freeHead;
+    w.freeHead = handle;
+    return true;
+}
+
+bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island) {
+    if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
+    const Island& isl = w.islands[island - 1];
+    const IVec2 center{isl.bbox.x + isl.bbox.w / 2, isl.bbox.y + isl.bbox.h / 2};
+
+    // Zwei Durchgaenge: erst mit Kuestenpflicht (wie Def), dann als Fallback ohne.
+    BuildingDef d = defs[kontorDef];
+    IVec2 best{-1, -1};
+    for (int pass = 0; pass < 2 && best.x < 0; ++pass) {
+        if (pass == 1) {
+            log::warn("startkontor: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
+            d.coast = false;
+        }
+        i64 bestDist = INT64_MAX;
+        for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y) {
+            for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
+                if (w.at(x, y).island != island) continue;
+                u8 found = 0;
+                if (canPlaceDef(w, d, {x, y}, &found) != PlaceError::None || found != island) continue;
+                const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
+                const i64 dist = cx * cx + cy * cy;
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = {x, y};
+                }
+            }
+        }
+    }
+    if (best.x < 0) {
+        log::error("startkontor: kein Platz fuer das Kontor auf '{}'", isl.name);
+        return false;
+    }
+    const u16 h = placeBuilding(w, defs, kontorDef, best, island);
+    log::info("startkontor: '{}' bei {}/{} (Handle {})", isl.name, best.x, best.y, h);
+
+    if (pierDef < defs.size()) {
+        bool placed = false;
+        for (i32 dy = 0; dy < d.footprint.y && !placed; ++dy)
+            for (i32 dx = 0; dx < d.footprint.x && !placed; ++dx)
+                for (const IVec2 n : kNeighbors4) {
+                    const IVec2 q{best.x + dx + n.x, best.y + dy + n.y};
+                    u8 found = 0;
+                    if (canPlace(w, defs, pierDef, q, true, &found) == PlaceError::None && found == island) {
+                        placeBuilding(w, defs, pierDef, q, island);
+                        placed = true;
+                        break;
+                    }
+                }
+        if (!placed) log::warn("startkontor: kein Platz fuer den Anleger auf '{}'", isl.name);
+    }
+    return true;
+}
+
+bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y) {
+    if (!w.inBounds(x, y)) return false;
+    const u16 h = w.at(x, y).building;
+    if (h == 0 || h >= w.buildings.size()) return false;
+    const Building& b = w.buildings[h];
+    return b.alive && b.def < defs.size() && defs[b.def].road;
+}
+
+} // namespace anno::sim

@@ -1,0 +1,29 @@
+{
+  "categories": ["infrastruktur", "wohnen", "rohstoffe", "verarbeitung"],
+  "buildings": [
+    { "id": "kontor", "name": "Kontor", "category": "infrastruktur", "footprint": [3, 3], "sprite": "buildings/kontor",
+      "radius": 12, "coast": true, "kontor": true, "indestructible": true, "buildable": false },
+    { "id": "pier", "name": "Anleger", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/pier",
+      "terrain": ["water"], "indestructible": true, "buildable": false },
+    { "id": "road", "name": "Strasse", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/road_base",
+      "cost": { "money": 5 }, "road": true },
+    { "id": "markthaus", "name": "Markthaus", "category": "infrastruktur", "footprint": [2, 2], "sprite": "buildings/markthaus",
+      "cost": { "money": 200, "wood": 10 }, "radius": 10 },
+    { "id": "house", "name": "Haus", "category": "wohnen", "footprint": [2, 2], "sprite": "buildings/house",
+      "cost": { "money": 50, "wood": 3 } },
+    { "id": "woodcutter", "name": "Holzfaeller", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/woodcutter",
+      "cost": { "money": 50, "wood": 2 }, "radius": 6, "production": { "output": "wood", "rate": 1 } },
+    { "id": "fisher", "name": "Fischer", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/fisher",
+      "cost": { "money": 60, "wood": 3 }, "coast": true, "production": { "output": "food", "rate": 1 } },
+    { "id": "farm_grain", "name": "Getreidefarm", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/farm_grain",
+      "cost": { "money": 80, "wood": 4 }, "fertility": "grain", "production": { "output": "grain", "rate": 1 } },
+    { "id": "farm_sheep", "name": "Schaffarm", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/farm_sheep",
+      "cost": { "money": 80, "wood": 4 }, "fertility": "wool", "production": { "output": "wool", "rate": 1 } },
+    { "id": "mill", "name": "Muehle", "category": "verarbeitung", "footprint": [2, 2], "sprite": "buildings/mill",
+      "cost": { "money": 100, "wood": 6 }, "production": { "input": ["grain"], "output": "flour", "rate": 1 } },
+    { "id": "bakery", "name": "Baeckerei", "category": "verarbeitung", "footprint": [2, 2], "sprite": "buildings/bakery",
+      "cost": { "money": 100, "wood": 6, "tools": 2 }, "production": { "input": ["flour"], "output": "food", "rate": 1 } },
+    { "id": "weaver", "name": "Weberei", "category": "verarbeitung", "footprint": [2, 2], "sprite": "buildings/weaver",
+      "cost": { "money": 120, "wood": 6, "tools": 2 }, "production": { "input": ["wool"], "output": "cloth", "rate": 1 } }
+  ]
+}

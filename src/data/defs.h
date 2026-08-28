@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "sim/buildings.h"
 #include "sim/mapgen.h"
 
 #include <string>
@@ -25,15 +26,24 @@ public:
 
     const sim::MapGenConfig& mapgen() const { return mapgen_; }
 
+    // Gebaeude: Index in buildings() = Building::def. Sprite-Namen prueft Game::init (braucht die SpriteLibrary).
+    const std::vector<sim::BuildingDef>& buildings() const { return buildings_; }
+    sim::BuildingDefs buildingDefs() const { return buildings_; }
+    int buildingIndex(std::string_view id) const;
+    const std::vector<std::string>& categories() const { return categories_; }
+
     // "Getreide, Wolle" aus einer Fruchtbarkeits-Maske
     std::string fertilityNames(u32 mask) const;
 
 private:
     bool loadGoods(const std::string& file);
     bool loadIslands(const std::string& file);
+    bool loadBuildings(const std::string& file);
 
     std::vector<GoodDef> goods_;
     sim::MapGenConfig mapgen_;
+    std::vector<sim::BuildingDef> buildings_;
+    std::vector<std::string> categories_;
 };
 
 } // namespace anno::data

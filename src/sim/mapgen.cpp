@@ -48,6 +48,8 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
     w.size = cfg.size;
     w.tiles.assign(static_cast<usize>(cfg.size.x) * cfg.size.y, Tile{});
     w.islands.clear();
+    w.buildings.assign(1, Building{}); // Slot 0 reserviert
+    w.freeHead = 0;
     w.tick = 0;
 
     const u32 seed = static_cast<u32>(cfg.seed ^ (cfg.seed >> 32));

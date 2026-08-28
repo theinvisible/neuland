@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 using nlohmann::json;
@@ -27,7 +28,116 @@ bool parseFile(const std::string& file, json& out) {
 } // namespace
 
 bool Defs::load(const std::string& defsDir) {
-    return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json");
+    return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
+           loadBuildings(defsDir + "/buildings.json");
+}
+
+namespace {
+// Terrain-Namen in buildings.json -> Bit in BuildingDef::terrainMask
+const struct {
+    const char* name;
+    sim::Terrain terrain;
+} kTerrainNames[] = {
+    {"deep_water", sim::Terrain::DeepWater}, {"water", sim::Terrain::Water},   {"beach", sim::Terrain::Beach},
+    {"grass", sim::Terrain::Grass},          {"forest", sim::Terrain::Forest}, {"mountain", sim::Terrain::Mountain},
+};
+
+u32 parseTerrainMask(const json& arr, const std::string& id) {
+    u32 mask = 0;
+    for (const json& t : arr) {
+        const std::string name = t.get<std::string>();
+        bool found = false;
+        for (const auto& e : kTerrainNames)
+            if (name == e.name) {
+                mask |= sim::terrainBit(e.terrain);
+                found = true;
+            }
+        if (!found) log::warn("defs: unbekanntes Terrain '{}' bei Gebaeude '{}'", name, id);
+    }
+    return mask;
+}
+} // namespace
+
+bool Defs::loadBuildings(const std::string& file) {
+    json j;
+    if (!parseFile(file, j)) return false;
+    buildings_.clear();
+    categories_.clear();
+    for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
+
+    const u32 defaultTerrain = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
+    for (const json& b : j.value("buildings", json::array())) {
+        sim::BuildingDef def;
+        def.id = b.value("id", "");
+        def.name = b.value("name", def.id);
+        def.sprite = b.value("sprite", "");
+        if (def.id.empty() || def.sprite.empty()) {
+            log::warn("defs: Gebaeude ohne id/sprite in {} uebersprungen", file);
+            continue;
+        }
+        const std::string cat = b.value("category", "");
+        const auto catIt = std::find(categories_.begin(), categories_.end(), cat);
+        if (catIt == categories_.end()) {
+            log::warn("defs: unbekannte Kategorie '{}' bei Gebaeude '{}'", cat, def.id);
+            def.category = 0;
+        } else {
+            def.category = static_cast<u8>(catIt - categories_.begin());
+        }
+        if (b.contains("footprint") && b["footprint"].is_array() && b["footprint"].size() == 2) {
+            def.footprint.x = std::clamp(b["footprint"][0].get<i32>(), 1, 4);
+            def.footprint.y = std::clamp(b["footprint"][1].get<i32>(), 1, 4);
+        }
+        def.terrainMask = b.contains("terrain") ? parseTerrainMask(b["terrain"], def.id) : defaultTerrain;
+        if (def.terrainMask == 0) {
+            log::warn("defs: Gebaeude '{}' hat kein gueltiges Terrain, nutze Default", def.id);
+            def.terrainMask = defaultTerrain;
+        }
+        def.coast = b.value("coast", false);
+        def.road = b.value("road", false);
+        def.kontor = b.value("kontor", false);
+        def.indestructible = b.value("indestructible", false);
+        def.buildable = b.value("buildable", true);
+        def.radius = b.value("radius", 0);
+        if (b.contains("fertility")) {
+            const std::string fid = b["fertility"].get<std::string>();
+            def.fertilityGood = goodIndex(fid);
+            if (def.fertilityGood < 0) log::warn("defs: unbekannte Fruchtbarkeit '{}' bei Gebaeude '{}'", fid, def.id);
+        }
+        if (b.contains("cost")) {
+            const json& c = b["cost"];
+            def.cost.money = c.value("money", 0);
+            def.cost.wood = c.value("wood", 0);
+            def.cost.tools = c.value("tools", 0);
+            def.cost.bricks = c.value("bricks", 0);
+        }
+        if (b.contains("production")) {
+            const json& p = b["production"];
+            for (const json& in : p.value("input", json::array())) {
+                const int idx = goodIndex(in.get<std::string>());
+                if (idx < 0) {
+                    log::warn("defs: unbekannte Eingangsware '{}' bei Gebaeude '{}'", in.get<std::string>(), def.id);
+                    continue;
+                }
+                def.production.inputs.push_back(idx);
+            }
+            const std::string out = p.value("output", "");
+            if (!out.empty()) {
+                def.production.output = goodIndex(out);
+                if (def.production.output < 0) log::warn("defs: unbekannte Ausgangsware '{}' bei Gebaeude '{}'", out, def.id);
+            }
+            def.production.rate = p.value("rate", 0);
+        }
+        if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
+        buildings_.push_back(std::move(def));
+    }
+    log::info("defs: {} Gebaeude, {} Kategorien", buildings_.size(), categories_.size());
+    return !buildings_.empty();
+}
+
+int Defs::buildingIndex(std::string_view id) const {
+    for (usize i = 0; i < buildings_.size(); ++i)
+        if (buildings_[i].id == id) return static_cast<int>(i);
+    return -1;
 }
 
 bool Defs::loadGoods(const std::string& file) {

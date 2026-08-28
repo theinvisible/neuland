@@ -1,0 +1,166 @@
+#include "game/build_mode.h"
+
+#include "data/defs.h"
+#include "gfx/footprint_draw.h"
+
+#include <imgui.h>
+
+#include <cstdio>
+
+namespace anno {
+
+void BuildMode::select(u16 def) {
+    mode_ = Mode::Place;
+    def_ = def;
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
+void BuildMode::demolishMode() {
+    mode_ = Mode::Demolish;
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
+void BuildMode::cancel() {
+    mode_ = Mode::None;
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
+void BuildMode::hover(IVec2 tile) {
+    hover_ = tile;
+    if (dragStart_ && tile.x >= 0) updateDragLine(tile);
+}
+
+// Manhattan-L: erst entlang x, dann entlang y. Ohne Duplikate.
+void BuildMode::updateDragLine(IVec2 to) {
+    dragTiles_.clear();
+    const IVec2 from = *dragStart_;
+    const i32 sx = to.x >= from.x ? 1 : -1;
+    const i32 sy = to.y >= from.y ? 1 : -1;
+    for (i32 x = from.x; x != to.x + sx; x += sx) dragTiles_.push_back({x, from.y});
+    for (i32 y = from.y + sy; y != to.y + sy; y += sy) dragTiles_.push_back({to.x, y});
+}
+
+void BuildMode::leftDown(IVec2 tile, sim::BuildingDefs defs) {
+    if (mode_ != Mode::Place || tile.x < 0 || def_ >= defs.size() || !defs[def_].road) return;
+    dragStart_ = tile;
+    dragTiles_.assign(1, tile);
+}
+
+void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, std::vector<sim::Command>& out) {
+    switch (mode_) {
+    case Mode::None: break;
+    case Mode::Place:
+        if (def_ >= defs.size()) break;
+        if (defs[def_].road && dragStart_) {
+            if (tile.x >= 0) updateDragLine(tile);
+            for (const IVec2 t : dragTiles_) out.push_back(sim::PlaceBuilding{def_, t});
+        } else if (tile.x >= 0) {
+            out.push_back(sim::PlaceBuilding{def_, tile}); // Sim validiert erneut (Tick-Anfang)
+        }
+        break;
+    case Mode::Demolish:
+        if (tile.x >= 0 && w.buildingAt(tile.x, tile.y)) out.push_back(sim::Demolish{tile});
+        break;
+    }
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
+void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org,
+                          const sim::World& w, sim::BuildingDefs defs, const Sprites& sprites) const {
+    if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
+    const f32 s = cam.scale();
+
+    if (mode_ == Mode::Demolish) {
+        const sim::Building* b = w.buildingAt(hover_.x, hover_.y);
+        if (!b || sprites.cursor == gfx::kInvalidSprite) return;
+        const sim::BuildingDef& d = defs[b->def];
+        const u32 color = d.indestructible ? gfx::rgbaPremul(200, 200, 200, 120) : gfx::kGhostBad;
+        const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
+        for (i32 dy = 0; dy < d.footprint.y; ++dy)
+            for (i32 dx = 0; dx < d.footprint.x; ++dx)
+                gfx::drawTileSprite(batch, r, cam, org, b->origin + IVec2{dx, dy}, color, gfx::kGhostDepth);
+        return;
+    }
+
+    if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
+    const sim::BuildingDef& d = defs[def_];
+    const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_], s);
+    if (d.road) {
+        if (dragStart_) {
+            for (const IVec2 t : dragTiles_) {
+                const bool ok = sim::canPlace(w, defs, def_, t) == sim::PlaceError::None;
+                gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+            }
+        } else {
+            const bool ok = sim::canPlace(w, defs, def_, hover_) == sim::PlaceError::None;
+            gfx::drawTileSprite(batch, r, cam, org, hover_, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+        }
+        return;
+    }
+    const bool ok = sim::canPlace(w, defs, def_, hover_) == sim::PlaceError::None;
+    gfx::drawFootprint(batch, r, cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+}
+
+std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {
+    std::vector<u16> order;
+    const auto& b = defs.buildings();
+    for (usize c = 0; c < defs.categories().size(); ++c)
+        for (usize i = 0; i < b.size(); ++i)
+            if (b[i].buildable && b[i].category == c) order.push_back(static_cast<u16>(i));
+    return order;
+}
+
+void BuildMode::drawMenu(const data::Defs& defs) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 10.f, 10.f), ImGuiCond_FirstUseEver, ImVec2(1.f, 0.f));
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    if (ImGui::Begin("Bauen", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        const auto& b = defs.buildings();
+        int hotkey = 1;
+        for (usize c = 0; c < defs.categories().size(); ++c) {
+            bool any = false;
+            for (const sim::BuildingDef& d : b) any = any || (d.buildable && d.category == c);
+            if (!any) continue;
+            ImGui::SeparatorText(defs.categories()[c].c_str());
+            for (usize i = 0; i < b.size(); ++i) {
+                const sim::BuildingDef& d = b[i];
+                if (!d.buildable || d.category != c) continue;
+                const bool selected = mode_ == Mode::Place && def_ == i;
+                char label[96];
+                if (hotkey <= 9) std::snprintf(label, sizeof label, "%d  %s", hotkey, d.name.c_str());
+                else std::snprintf(label, sizeof label, "   %s", d.name.c_str());
+                ++hotkey;
+                if (ImGui::Selectable(label, selected)) select(static_cast<u16>(i));
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    ImGui::Text("%dx%d Tiles", d.footprint.x, d.footprint.y);
+                    ImGui::Text("Kosten: %d Gold", d.cost.money);
+                    if (d.cost.wood) ImGui::Text("  %d Holz", d.cost.wood);
+                    if (d.cost.tools) ImGui::Text("  %d Werkzeug", d.cost.tools);
+                    if (d.cost.bricks) ImGui::Text("  %d Ziegel", d.cost.bricks);
+                    if (d.coast) ImGui::TextDisabled("braucht Kueste");
+                    if (d.fertilityGood >= 0) ImGui::TextDisabled("braucht Fruchtbarkeit: %s", defs.goods()[static_cast<usize>(d.fertilityGood)].name.c_str());
+                    if (d.radius) ImGui::TextDisabled("Radius %d", d.radius);
+                    ImGui::EndTooltip();
+                }
+            }
+        }
+        ImGui::SeparatorText("Aktion");
+        if (ImGui::Selectable("X  Abreissen", mode_ == Mode::Demolish)) demolishMode();
+        if (ImGui::Selectable("Esc  Abbrechen", mode_ == Mode::None)) cancel();
+        ImGui::Separator();
+        switch (mode_) {
+        case Mode::None: ImGui::TextDisabled("Modus: -"); break;
+        case Mode::Place: ImGui::Text("Modus: %s setzen", def_ < b.size() ? b[def_].name.c_str() : "?"); break;
+        case Mode::Demolish: ImGui::Text("Modus: Abreissen"); break;
+        }
+        ImGui::TextDisabled("LMB: setzen  Ziehen: Strasse  RMB/Esc: abbrechen");
+    }
+    ImGui::End();
+}
+
+} // namespace anno

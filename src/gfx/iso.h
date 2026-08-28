@@ -2,6 +2,7 @@
 #include "core/math.h"
 #include "core/types.h"
 
+#include <algorithm>
 #include <cmath>
 
 // Iso-Geometrie und Kamera. "Welt-Pixel" = Pixel bei Scale 1.0 (Basis-Tile 64x32).
@@ -27,6 +28,44 @@ constexpr Vec2 worldToTile(Vec2 w) {
     const f32 b = w.y / (kTileH / 2);
     return {(a + b) * 0.5f, (b - a) * 0.5f};
 }
+
+// --- Mehr-Tile-Footprints (Gebaeude w x h Tiles, origin = oben-links) -------------------------------
+// Sprite-Konvention: viewBox "0 0 (w+h)*32 H" (H Vielfaches von 16), Boden-Raute buendig unten, ihre
+// untere Ecke bei x = w*32. Der Sprite wird an footprintAnchor() (untere Rauten-Ecke) verankert und in
+// (w+h) Streifen von 32 Welt-Pixeln gezeichnet, jeder mit eigener Sortiertiefe — nur so sortieren hohe
+// Nachbar-Tiles (Wald/Berg) an den Flanken korrekt vor/hinter dem Gebaeude.
+
+// Untere Ecke der Footprint-Raute in Welt-Pixeln (= Rauten-Unterkante von Tile (ox+w-1, oy+h-1)).
+constexpr Vec2 footprintAnchor(IVec2 origin, IVec2 fp) {
+    return {static_cast<f32>((origin.x - origin.y + fp.x - fp.y) * (kTileW / 2)),
+            static_cast<f32>((origin.x + origin.y + fp.x + fp.y - 2) * (kTileH / 2) + kTileH)};
+}
+// Linker Rand der Footprint-Raute (Welt-Pixel).
+constexpr f32 footprintLeft(IVec2 origin, IVec2 fp) { return footprintAnchor(origin, fp).x - static_cast<f32>(fp.x * (kTileW / 2)); }
+constexpr int footprintStrips(IVec2 fp) { return fp.x + fp.y; }
+
+// Sortiertiefe fuer Streifen k (Welt-x in [left + k*32, left + (k+1)*32)). Der Streifen liegt zwischen den
+// Mitten der Tile-Spalten c = tx - ty = (ox-oy-h)+k und c+1; Tiefe = groesste Tile-Summe (tx+ty) der
+// Footprint-Tiles in diesen Spalten + 0.5 (nach dem Terrain-Tile gleicher Summe, vor allem davor).
+constexpr f32 footprintStripDepth(IVec2 origin, IVec2 fp, int k) {
+    const i32 c0 = origin.x - origin.y - fp.y + k;
+    i32 best = 0;
+    bool found = false;
+    for (i32 c = c0; c <= c0 + 1; ++c) {
+        // Footprint-Tile (ox+dx, oy+dy) liegt in Spalte c, wenn dx - dy == c - (ox - oy) =: d.
+        const i32 d = c - (origin.x - origin.y);
+        const i32 dyMax = std::min(fp.y - 1, fp.x - 1 - d);
+        const i32 dyMin = std::max(0, -d);
+        if (dyMax < dyMin) continue;
+        const i32 sum = origin.x + origin.y + (dyMax + d) + dyMax; // groesstes dx+dy in dieser Spalte
+        if (!found || sum > best) best = sum;
+        found = true;
+    }
+    return static_cast<f32>(best) + 0.5f;
+}
+
+// Sortiertiefe eines 1x1-Tiles (Terrain: ohne Offset; Gebaeude/Strasse darauf: +0.5).
+constexpr f32 tileDepth(IVec2 t) { return static_cast<f32>(t.x + t.y); }
 
 struct Camera {
     Vec2 center;        // Welt-Pixel, auf den die Bildschirmmitte zeigt

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <polygon points="64,47.25 128.75,80 64,112.75 -0.75,80" fill="#c9b35a"/>
+  <!-- Feldstreifen (entlang der x-Richtung) -->
+  <g fill="#e2cc66">
+    <polygon points="20,70 84,102 90,99 26,67"/>
+    <polygon points="32,64 96,96 102,93 38,61"/>
+    <polygon points="44,58 108,90 114,87 50,55"/>
+  </g>
+  <g fill="#a68c3a" opacity="0.6">
+    <polygon points="14,73 78,105 80,104 16,72"/>
+    <polygon points="26,67 90,99 92,98 28,66"/>
+    <polygon points="38,61 102,93 104,92 40,60"/>
+    <polygon points="50,55 114,87 116,86 52,54"/>
+  </g>
+  <!-- Scheune links hinten -->
+  <polygon points="8,72 32,84 32,60 8,48" fill="#c0503a"/>
+  <polygon points="32,84 56,72 56,48 32,60" fill="#963c2c"/>
+  <polygon points="32,40 56,48 8,48" fill="#6b4a2b"/>
+  <polygon points="8,48 56,48 32,60" fill="#5a3b25"/>
+  <polygon points="16,74 22,77 22,65 16,62" fill="#3e2a1a"/>
+</svg>

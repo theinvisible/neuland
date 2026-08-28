@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <!-- 2x2-Footprint: Boden-Raute 128x64 buendig unten (y 48..112), untere Ecke bei x=64 -->
+  <polygon points="64,47.25 128.75,80 64,112.75 -0.75,80" fill="#8fae5c"/>
+  <polygon points="20,80 64,102 64,66 20,44" fill="#e3d6bb"/>
+  <polygon points="64,102 108,80 108,44 64,66" fill="#c2b192"/>
+  <polygon points="64,22 108,44 20,44" fill="#b0603a"/>
+  <polygon points="20,44 108,44 64,66" fill="#8c4a2c"/>
+  <!-- Tuer, Fenster -->
+  <polygon points="36,84 46,89 46,71 36,66" fill="#5a3b25"/>
+  <polygon points="76,89 86,84 86,70 76,75" fill="#6f8fb0"/>
+  <polygon points="92,81 100,77 100,65 92,69" fill="#6f8fb0"/>
+  <!-- Schornstein -->
+  <polygon points="84,34 90,31 90,44 84,47" fill="#7a6a5a"/>
+</svg>

@@ -30,10 +30,23 @@ struct Island {
     u32 landTiles = 0;
 };
 
+// Gesetztes Gebaeude. Regeln (Footprint, Terrain ...) stehen in sim::BuildingDef (sim/buildings.h),
+// referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.
+struct Building {
+    u16 def = 0;    // Index in den BuildingDefs
+    u8 island = 0;  // Island::id (bei Wasser-Gebaeuden die des angrenzenden Landes)
+    u8 rot = 0;     // Rotation, in M3 ungenutzt
+    IVec2 origin{}; // oben-links des Footprints
+    bool alive = false;
+    u16 next = 0;   // Free-List-Verkettung (nur wenn !alive)
+};
+
 struct World {
     IVec2 size{};
     std::vector<Tile> tiles;
-    std::vector<Island> islands; // Index = id - 1
+    std::vector<Island> islands;      // Index = id - 1
+    std::vector<Building> buildings{1}; // Slot 0 reserviert (Handle 0 = kein Gebaeude)
+    u16 freeHead = 0;                 // Kopf der Free-List, 0 = leer
     u64 tick = 0;
 
     bool inBounds(i32 x, i32 y) const { return x >= 0 && y >= 0 && x < size.x && y < size.y; }
@@ -44,12 +57,22 @@ struct World {
         const u8 id = at(x, y).island;
         return id ? &islands[id - 1] : nullptr;
     }
+    // Lebendes Gebaeude zu einem Handle, sonst nullptr.
+    const Building* building(u16 handle) const {
+        if (handle == 0 || handle >= buildings.size() || !buildings[handle].alive) return nullptr;
+        return &buildings[handle];
+    }
+    // Gebaeude auf einem Tile, sonst nullptr.
+    const Building* buildingAt(i32 x, i32 y) const { return inBounds(x, y) ? building(at(x, y).building) : nullptr; }
 };
 
-// Ein Simulationsschritt.
+// Ein Simulationsschritt ohne Commands (Wrapper; die Vollversion steht in sim/commands.h).
 void step(World& w);
 
 // Hash ueber Terrain + Insel-IDs — fuer Determinismus-Tests.
 u64 terrainHash(const World& w);
+
+// Hash ueber den kompletten Sim-Zustand (Terrain, Gebaeude, Kontore, Tick) — Command-Replay-Tests.
+u64 worldHash(const World& w);
 
 } // namespace anno::sim

@@ -18,6 +18,30 @@ endif()
 find_program(ANNO_DXC NAMES dxc dxc.exe HINTS ${_dxc_hints} NO_DEFAULT_PATH)
 find_program(ANNO_DXC NAMES dxc dxc.exe)
 
+# Der PATH-Fallback findet unter vcvars den Windows-SDK-dxc ("Windows Kits\..."). Der listet -spirv
+# zwar in --help, bricht aber zur Laufzeit ab ("SPIR-V CodeGen not available"). Deshalb: Pfad-Filter
+# plus echter Probe-Compile; Ergebnis pro Pfad cachen, damit der Probe nicht bei jedem Configure laeuft.
+if(ANNO_DXC AND ANNO_DXC MATCHES "Windows Kits")
+    message(STATUS "dxc aus dem Windows SDK ignoriert (kein SPIR-V): ${ANNO_DXC}")
+    set(ANNO_DXC "" CACHE FILEPATH "dxc mit SPIR-V-Codegen" FORCE)
+endif()
+if(ANNO_DXC AND NOT ANNO_DXC_PROBED STREQUAL ANNO_DXC)
+    set(_probe_src "${CMAKE_BINARY_DIR}/dxc_probe.hlsl")
+    set(_probe_out "${CMAKE_BINARY_DIR}/dxc_probe.spv")
+    file(WRITE "${_probe_src}" "float4 main() : SV_Position { return float4(0, 0, 0, 1); }\n")
+    execute_process(
+        COMMAND "${ANNO_DXC}" -T vs_6_0 -E main -spirv -fspv-target-env=vulkan1.1 -Fo "${_probe_out}" "${_probe_src}"
+        RESULT_VARIABLE _probe_result
+        OUTPUT_QUIET ERROR_VARIABLE _probe_err)
+    if(_probe_result EQUAL 0)
+        set(ANNO_DXC_PROBED "${ANNO_DXC}" CACHE INTERNAL "dxc-Pfad, dessen SPIR-V-Probe erfolgreich war")
+    else()
+        string(STRIP "${_probe_err}" _probe_err)
+        message(STATUS "dxc ohne SPIR-V-Codegen ignoriert: ${ANNO_DXC} (${_probe_err})")
+        set(ANNO_DXC "" CACHE FILEPATH "dxc mit SPIR-V-Codegen" FORCE)
+    endif()
+endif()
+
 set(ANNO_SHADER_OUTPUTS "")
 
 # anno_add_shader(<basename> <vs|ps>)  z.B. anno_add_shader(sprite.vert vs)

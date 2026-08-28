@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <polygon points="64,47.25 128.75,80 64,112.75 -0.75,80" fill="#86b25a"/>
+  <!-- Zaun um die Weide (rechte Haelfte) -->
+  <g stroke="#7a5a3a" stroke-width="1.5" fill="none">
+    <path d="M64 58 L120 86"/>
+    <path d="M64 61 L120 89"/>
+    <path d="M120 86 L92 100"/>
+    <path d="M120 89 L92 103"/>
+    <path d="M64 58 L48 66"/>
+    <path d="M64 61 L48 69"/>
+  </g>
+  <g fill="#7a5a3a">
+    <rect x="63" y="54" width="2" height="9"/>
+    <rect x="91" y="68" width="2" height="9"/>
+    <rect x="119" y="82" width="2" height="9"/>
+    <rect x="105" y="92" width="2" height="9"/>
+    <rect x="47" y="62" width="2" height="9"/>
+  </g>
+  <!-- Schafe -->
+  <g fill="#f4f1e8" stroke="#bdb8ad" stroke-width="0.8">
+    <ellipse cx="82" cy="76" rx="5" ry="3.5"/>
+    <ellipse cx="98" cy="84" rx="5" ry="3.5"/>
+    <ellipse cx="88" cy="90" rx="5" ry="3.5"/>
+  </g>
+  <g fill="#3a3a3a">
+    <circle cx="86" cy="76" r="1.2"/>
+    <circle cx="102" cy="84" r="1.2"/>
+    <circle cx="92" cy="90" r="1.2"/>
+  </g>
+  <!-- Stall links -->
+  <polygon points="8,72 32,84 32,60 8,48" fill="#a97c50"/>
+  <polygon points="32,84 56,72 56,48 32,60" fill="#815c3a"/>
+  <polygon points="32,40 56,48 8,48" fill="#5b4636"/>
+  <polygon points="8,48 56,48 32,60" fill="#463427"/>
+</svg>

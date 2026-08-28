@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">
+  <!-- Halbarm zur -y-Nachbarkante (rechts-oben), Kantenmitte (48,8) -->
+  <polygon points="40,20 24,12 42,3 58,11" fill="#b08d5b"/>
+  <polygon points="34,17 30,15 46,7 50,9" fill="#c4a273" opacity="0.6"/>
+</svg>

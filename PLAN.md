@@ -54,7 +54,9 @@ Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · ab M4 `
 - Windows-Build ohne CLion: `tools\build-win.cmd [debug|release]`
 - Shader: HLSL → dxc → SPIR-V + DXIL, Blobs eingecheckt in `shaders/compiled/`.
   **Windows-SDK-dxc kann kein SPIR-V** → GitHub-Release des DirectXShaderCompiler verwenden
-  (liegt unter `H:\DEV\tools\dxc`, Suchpfade siehe `cmake/Shaders.cmake`).
+  (`tools/dxc/` gitignored oder `H:\DEV\tools\dxc`, Suchpfade siehe `cmake/Shaders.cmake`; CMake
+  filtert `Windows Kits` und macht einen SPIR-V-Probe-Compile, sonst Blobs).
+- **Smart App Control (Win 11)** blockiert frisch gebaute unsignierte EXEs — für die Entwicklung aus.
 
 ---
 
@@ -87,29 +89,43 @@ DPI), Log/Math/Typen, leere Sim, doctest-Gerüst, CMake-Presets, `build-win.cmd`
 - Picking Screen→Tile, Insel-Panel (Name, Terrain, Fruchtbarkeit, Status), `--overview`
 - Tests: Defs-Parsing, Mapgen-Determinismus, Land↔Insel-Konsistenz, kein Insel-Randkontakt
 
-### ⬜ M3 — Bauen (18–25 h)
+### ✅ M3 — Bauen (fertig, Sichtprüfung offen — s. Ist-Stand)
 
 **Sichtbar:** Baumenü (ImGui), Gebäude mit Ghost-Vorschau (grün/rot) setzen, Straßen ziehen,
 Abreißen. Kontor + Schiffsanleger stehen beim Start auf Nordland.
 
-- `assets/defs/buildings.json`: id, name, footprint (w×h), sprite, kategorie, kosten
-  (Geld/Holz/Werkzeug/Ziegel — aktiv ab M5), radius (Einzugsbereich), produktion (genutzt ab M4)
-- `data/DefRegistry`: buildings.json laden, Waren-IDs → Indizes auflösen, Sprite-Namen validieren
-- `sim/buildings`: Building {def, island, origin, rot}; World bekommt `std::vector<Building>`
-  (Slot 0 reserviert, Free-List); `Tile::building` = Handle
-- `sim/commands`: Command-Queue (std::variant), `applyCommands()` am Tick-Anfang;
-  `PlaceBuilding` (Validierung: Footprint frei + Land + gleiche Insel + Fruchtbarkeit),
-  `Demolish`, `PlaceRoad` (Straße als 1×1-Gebäudetyp mit Auto-Varianten-Sprite)
-- `game/BuildMode`: Auswahl aus Baumenü, Ghost folgt Maus (grün/rot nach Validierung),
-  Drag für Straßenzüge, Abriss-Modus
-- Startzustand: Kontor an der Küste von Nordland (Platzsuche: Beach-Tile mit Wasser-Nachbar)
-- SVGs: kontor (3×3), markthaus (2×2), house (2×2), woodcutter (2×2), fisher (2×2, Küste),
-  farm_grain/farm_sheep (2×2 + Feld-Optik), mill (2×2), bakery (2×2), weaver (2×2),
-  road (4 Richtungs-Varianten), Ghost-Tint über Batch-Farbe
-- Iso-Tiefe für Mehr-Tile-Gebäude: depth = (origin.x + footprint.w - 1) + (origin.y + footprint.h - 1)
-- Tests: PlaceBuilding-Validierung (Wasser, Überlappung, falsche Insel), Demolish gibt Tiles frei,
-  Command-Replay deterministisch
+- `assets/defs/buildings.json`: id, name, footprint (w×h), sprite, category, cost
+  (Geld/Holz/Werkzeug/Ziegel — aktiv ab M5), radius (Einzugsbereich), production (genutzt ab M4),
+  terrain (bebaubar, Default Gras+Strand), coast, fertility, road/kontor/indestructible/buildable
+- `sim::BuildingDef` (Plain-Struct in `sim/buildings.h`, Muster `IslandGenDef`) — von `data::Defs`
+  befüllt (`loadBuildings`, Waren-IDs → Indizes). Sprite-Namen prüft `Game::init` (Defs ist headless).
+  *Statt* einer eigenen `DefRegistry`.
+- `sim/buildings`: `Building {def, island, origin, rot, alive, next}`; `World::buildings` (Slot 0
+  reserviert, Free-List `freeHead`), `Tile::building` = Handle; `canPlace()` mit `PlaceError`
+  (Terrain, belegt, Inseln gemischt, kein Land, Fruchtbarkeit, Küste, nicht baubar), `placeBuilding`,
+  `demolish`, `placeStartKontor` (Beach+Wasser-Nachbar, nah an der BBox-Mitte, Fallback ohne Küste,
+  Anleger auf Wasser-Nachbartile mit Insel des angrenzenden Landes), `isRoad`, `worldHash()`
+- `sim/commands`: `std::variant<PlaceBuilding, Demolish>` (Demolish per Tile → replay-stabil),
+  `applyCommands()` + `step(World&, BuildingDefs, span<Command>)` am Tick-Anfang. *Kein* `PlaceRoad`:
+  Straße ist 1×1-Gebäudetyp, BuildMode emittiert pro Drag-Tile ein `PlaceBuilding`.
+- `game/BuildMode`: Auswahl (Menü/Hotkeys 1–9), Ghost (premultiplied Tint `kGhostOk/kGhostBad`),
+  Straßen-Drag als Manhattan-L, Abriss-Modus (X), Abbruch per Rechtsklick ohne Bewegung / Esc
+- Startzustand: Kontor bei Nordland 68/33 + Anleger; Kamera startet auf dem Kontor; `--demo` reiht eine
+  Demo-Siedlung als Commands ein
+- SVGs (`assets/svg/buildings/`): kontor 3×3 (192×160), 9× 2×2 (128×112), road_base + Halbarme
+  road_px/nx/py/ny (Kompositing statt 16 Varianten), pier (64×48)
+- Iso-Tiefe für Mehr-Tile-Gebäude: **Streifen** statt Skalar — Sprite in (w+h) Streifen à 32 Welt-px,
+  Tiefe je Streifen = max(tx+ty) der Footprint-Tiles in den überdeckten Spalten + 0.5
+  (`gfx/iso.h: footprintAnchor/footprintStripDepth`, `gfx/footprint_draw.h`). Ein Skalar sortiert
+  hohe Nachbar-Tiles (Wald) an den Flanken falsch.
+- Tests: Defs-Parsing, canPlace-Fälle (synthetische Welt), Demolish/Free-List, Startkontor,
+  Command-Replay (gleiche Liste ⇒ gleicher `worldHash`, vertauschte Reihenfolge ⇒ anders,
+  Teil-Straße), Footprint-Anker/Streifen-Tiefen
 - **Abnahme:** 2×2/3×3-Gebäude sortieren korrekt vor/hinter Terrain und einander; Abriss sauber.
+
+**Ist-Stand (2026-08-28):** Code komplett, Build (MSVC /W4) warnungsfrei, ctest 13/13 grün.
+**Windows Smart App Control** blockiert frisch gelinkte EXEs für einige Minuten — Sichtprüfung
+(Screenshots Zoom 0/2/5, Abnahme-Sortierung im Bild) siehe Devlog 004.
 
 ### ⬜ M4 — Sim-Core: Produktion & Insellager (20–28 h)
 
@@ -214,5 +230,10 @@ umfährt Inseln, 8-Richtungs-Sprite.
 ## Offene Punkte
 
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
+- Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
+- Rechtsklick-ohne-Bewegung bricht den Baumodus ab — kollidiert mit M6 „Rechtsklick auf Wasser = Schiff
+  fahren"; dort Prioritäten festlegen (Baumodus aktiv → abbrechen, sonst Schiff)
+- Anzeigenamen in `buildings.json`/`goods.json` müssen ASCII bleiben, bis das HUD-Font (M8) da ist
+- Wald ist nicht bebaubar (Ressource für M4) — falls Inseln zu voll: Holzfäller rodet ab M4?
 - Schrift im HUD (M8): Font-Wahl (Liberation Sans? Inter?) und Lizenz
 - Sound bleibt außen vor (nur Hooks), Assets-Stil-Pass nach dem POC

@@ -19,6 +19,18 @@ struct SpriteRegion {
     bool valid() const { return texture != nullptr; }
 };
 
+// Horizontaler Teilausschnitt [px0, px1) einer Region (fuer Streifen-Rendering von Mehr-Tile-Sprites).
+inline SpriteRegion sliceX(const SpriteRegion& r, u32 px0, u32 px1) {
+    SpriteRegion s = r;
+    if (r.w == 0) return s;
+    const f32 du = (r.u1 - r.u0) / static_cast<f32>(r.w);
+    s.x = r.x + px0;
+    s.w = px1 - px0;
+    s.u0 = r.u0 + du * static_cast<f32>(px0);
+    s.u1 = r.u0 + du * static_cast<f32>(px1);
+    return s;
+}
+
 // Mehrseitiger Textur-Atlas mit Shelf-Packer. CPU-Kopie der Pixel bleibt erhalten (Debug-Dump, Re-Upload).
 class SpriteAtlas {
 public:

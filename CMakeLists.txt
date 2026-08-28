@@ -33,6 +33,8 @@ add_library(anno_core STATIC
     src/core/log.cpp
     src/sim/world.cpp
     src/sim/mapgen.cpp
+    src/sim/buildings.cpp
+    src/sim/commands.cpp
     src/data/defs.cpp
 )
 target_include_directories(anno_core PUBLIC src)
@@ -57,6 +59,7 @@ add_executable(anno
     src/gfx/sprite_batch.cpp
     src/gfx/stb_impl.cpp
     src/game/game.cpp
+    src/game/build_mode.cpp
     src/ui/debug_panels.cpp
 )
 target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb)

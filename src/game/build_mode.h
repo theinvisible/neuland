@@ -1,0 +1,60 @@
+#pragma once
+#include "core/math.h"
+#include "core/types.h"
+#include "gfx/iso.h"
+#include "gfx/sprite_batch.h"
+#include "gfx/sprite_library.h"
+#include "sim/buildings.h"
+#include "sim/commands.h"
+#include "sim/world.h"
+
+#include <optional>
+#include <vector>
+
+namespace anno {
+
+namespace data { class Defs; }
+
+// Bau-Interaktion: Auswahl im Baumenue, Ghost unter der Maus (gruen/rot), Strassen-Drag, Abriss.
+// Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
+class BuildMode {
+public:
+    enum class Mode { None, Place, Demolish };
+
+    struct Sprites {
+        const std::vector<gfx::SpriteId>* buildings = nullptr; // Index = Def-Index
+        gfx::SpriteId cursor = gfx::kInvalidSprite;            // ui/tile_cursor
+    };
+
+    void select(u16 def);
+    void demolishMode();
+    void cancel();
+    Mode mode() const { return mode_; }
+    bool active() const { return mode_ != Mode::None; }
+    u16 selectedDef() const { return def_; }
+
+    void hover(IVec2 tile); // (-1,-1) = ausserhalb der Karte
+    void leftDown(IVec2 tile, sim::BuildingDefs defs);
+    void leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, std::vector<sim::Command>& out);
+
+    // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden).
+    void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::World& w,
+                   sim::BuildingDefs defs, const Sprites& sprites) const;
+
+    // ImGui-Fenster "Bauen" (immer sichtbar).
+    void drawMenu(const data::Defs& defs);
+
+    // Reihenfolge der baubaren Defs im Menue (Kategorie, dann Def-Index) — fuer Hotkeys 1..9.
+    static std::vector<u16> menuOrder(const data::Defs& defs);
+
+private:
+    void updateDragLine(IVec2 to);
+
+    Mode mode_ = Mode::None;
+    u16 def_ = 0;
+    IVec2 hover_{-1, -1};
+    std::optional<IVec2> dragStart_; // nur Strassen
+    std::vector<IVec2> dragTiles_;
+};
+
+} // namespace anno

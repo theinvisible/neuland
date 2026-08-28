@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <polygon points="64,47.25 128.75,80 64,112.75 -0.75,80" fill="#b9a67a"/>
+  <polygon points="16,80 64,104 64,60 16,36" fill="#dccaa4"/>
+  <polygon points="64,104 112,80 112,36 64,60" fill="#b6a07a"/>
+  <polygon points="64,12 112,36 16,36" fill="#4f6d8f"/>
+  <polygon points="16,36 112,36 64,60" fill="#3b5470"/>
+  <!-- Arkaden -->
+  <g fill="#5a4a3a">
+    <polygon points="24,84 32,88 32,72 24,68"/>
+    <polygon points="38,91 46,95 46,79 38,75"/>
+    <polygon points="52,98 60,102 60,86 52,82"/>
+    <polygon points="70,102 78,98 78,82 70,86"/>
+    <polygon points="84,95 92,91 92,75 84,79"/>
+    <polygon points="98,88 106,84 106,68 98,72"/>
+  </g>
+  <!-- Giebel-Schild -->
+  <polygon points="58,32 70,32 70,24 58,24" fill="#c8362e"/>
+</svg>

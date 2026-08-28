@@ -13,6 +13,15 @@ constexpr u32 rgba(u8 r, u8 g, u8 b, u8 a = 255) {
 }
 constexpr u32 kWhite = rgba(255, 255, 255);
 
+// Tint fuer halbtransparente Overlays: der Shader multipliziert die premultiplied Textur mit dem Tint
+// (sprite.frag.hlsl), Blend ist ONE / ONE_MINUS_SRC_ALPHA — RGB muss deshalb mit A vormultipliziert
+// sein, sonst wird das Overlay ueberhell.
+constexpr u32 rgbaPremul(u8 r, u8 g, u8 b, u8 a) {
+    return rgba(static_cast<u8>(r * a / 255), static_cast<u8>(g * a / 255), static_cast<u8>(b * a / 255), a);
+}
+constexpr u32 kGhostOk = rgbaPremul(90, 230, 90, 170);
+constexpr u32 kGhostBad = rgbaPremul(240, 70, 70, 170);
+
 // Instanz-Layout, muss zu sprite.vert.hlsl passen (48 Bytes).
 struct SpriteInstance {
     f32 x, y, w, h;

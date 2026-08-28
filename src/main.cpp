@@ -10,7 +10,7 @@ int main(int argc, char** argv) {
     cfg.title = "anno-poc";
     anno::GameOptions opts;
 
-    // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --novsync
+    // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --novsync
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -23,6 +23,8 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(a, "--overview") == 0) {
             opts.overview = true;
+        } else if (std::strcmp(a, "--demo") == 0) {
+            opts.demo = true;
         } else if (std::strcmp(a, "--novsync") == 0) {
             cfg.vsync = false;
         } else {
