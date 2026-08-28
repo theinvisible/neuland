@@ -81,7 +81,9 @@ enum class PlaceError : u8 {
     NoCoast,
     OutOfReach,   // kein Hub (Kontor/Markthaus) der Insel, in dessen Bauradius der Footprint liegt
     NoResourceOwner, // Feld/Weide ausserhalb des Radius eines passenden Hofs; Wald pflanzen ausserhalb eines Holzfaeller-Radius
-    NoMaterials,     // Baumaterial (cost.materials) fehlt im Insel-Lager
+    NoMaterials,     // Baumaterial (cost.materials) fehlt im Insel-Lager (Kontor gruenden: im Laderaum)
+    IslandSettled,   // Kontor gruenden: Insel hat schon ein Kontor
+    ShipTooFar,      // Kontor gruenden: Schiff nicht in NavDef::foundRadius (oder unterwegs)
 };
 const char* placeErrorName(PlaceError e);
 
@@ -121,6 +123,18 @@ void releaseCartReservation(World& w, const Cart& c);
 // Startzustand: Kontor an der Kueste der Insel (Beach-Tile mit Wasser-Nachbar, moeglichst nah an der
 // BBox-Mitte), Anleger auf einem angrenzenden Wasser-Tile. Deterministisch. false, wenn kein Platz.
 bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island);
+
+// Def-Index des (ersten) Kontors bzw. Anlegers in den Defs, -1 wenn keiner.
+i32 kontorDefIndex(BuildingDefs defs);
+i32 pierDefIndex(BuildingDefs defs);
+
+// Bester Kontor-Platz einer Insel (Kuestenpflicht wie die Def, Fallback ohne; naechst zur BBox-Mitte) und das
+// Wasser-Tile des Anlegers daneben (pier = (-1,-1), wenn keiner passt). Ohne die Welt zu aendern — fuer
+// placeStartKontor und die Szenario-Zeitleiste (sail/found auf eine unbesiedelte Insel). false, wenn kein Platz.
+bool kontorSpot(const World& w, BuildingDefs defs, u8 island, IVec2& origin, IVec2& pier);
+
+// Anleger auf ein Wasser-Tile 4-adjazent zum Footprint setzen (erstes passendes). Handle, 0 wenn kein Platz.
+u16 placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef);
 
 // Ist auf (x, y) eine Strasse? (fuer Auto-Varianten beim Rendern)
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y);

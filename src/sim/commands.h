@@ -39,7 +39,22 @@ struct MoveShip {
     IVec2 target{};
 };
 
-using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax, MoveShip>;
+// Umladen am Anleger einer Insel mit Kontor: amount > 0 = Insel-Lager -> Laderaum, < 0 = Laderaum -> Insel-Lager.
+// Teilmengen werden ausgefuehrt (Bestand, Laderaum-Platz, Lagerkapazitaet), der Rest verfaellt (sim/ship.h).
+struct Transfer {
+    u16 ship = 0;
+    i32 good = -1;
+    i32 amount = 0;
+};
+
+// Kontor auf einer unbesiedelten Insel gruenden: Schiff im NavDef::foundRadius, Kontor-cost.materials an Bord
+// (sim/ship.h canFoundKontor). Setzt Kontor + Anleger, die Insel gehoert dem Spieler (eigenes Lager).
+struct FoundKontor {
+    u16 ship = 0;
+    IVec2 origin{};
+};
+
+using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax, MoveShip, Transfer, FoundKontor>;
 
 // Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log). PlaceBuilding bezahlt (payCost).
 void applyCommands(World& w, const SimDefs& defs, std::span<const Command> cmds);

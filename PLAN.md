@@ -246,9 +246,22 @@ echten Karte); Fahrt zur Südinsel 5 Wegpunkte, Hash `03e89a922c212bf7`; Demo-30
   fester Seed), Ankunft ohne Oszillieren
 - **Abnahme:** Schiff fährt flüssig (Interpolation), reagiert sofort, bleibt nie hängen.
 
-### ⬜ M7 — Seehandel & zweite Insel besiedeln (25–35 h)
+### ✅ M7 — Seehandel & zweite Insel besiedeln (fertig)
 
 **Sichtbar:** Der komplette Anno-Loop bis zum ersten Bürger.
+
+**Ist-Stand (2026-08-28, Devlog 012):** Laderaum `Ship::hold` (4 Slots × 50, gehasht), Command `Transfer{ship, good,
+±amount}` am Anleger einer Insel mit Kontor (Bestand/Platz/Kapazität begrenzen, Rest verfällt), Command
+`FoundKontor{ship, origin}` mit `canFoundKontor` (neue Fehler `IslandSettled`, `ShipTooFar`; `nav.foundRadius` 4;
+Kontor-`cost` 500 Gold + 20 Holz + 5 Werkzeug aus dem Laderaum), `kontorSpot`/`placePierNextTo` aus `placeStartKontor`
+herausgelöst. Insel B: `farm_tobacco`/`field_tobacco`, `farm_sugar`/`field_sugar`, `distillery`. **Zeitleiste** im
+Szenario (`TimelineStep` Sail/Found/Load/Unload/Build mit symbolischen Insel-Zielen, `timelineCommands` für `--demo`,
+`sim_headless`, Test). UI: Panel „Schiff" mit Laderaum + Umladen-Tabelle + „Kontor gruenden" (BuildMode `Found`,
+Ghost per `canFoundKontor`), Lager-Panel mit Insel-Combo, Taste N → nächste Insel, `anno --skip N`.
+**Abweichungen:** Spieler setzt Kontor B per Ghost (Rückfrage), Farmen mit Feldern (Rückfrage), kein extra
+Anleger-Marker (Ghost zeigt das Kontor, Anleger automatisch), Kontor-Kosten in `buildings.json` statt eigener Def.
+58/58 Tests (5 neu); Demo 25 min: erster Bürger nach 9,7 Spielminuten, 80 Einwohner (30 Siedler, 50 Bürger), Gold
+6154, Hash `10b8b456b5fcc68c` stabil (Devlog 012). Demo-Szenario hat jetzt 5 Fischer (Bürger essen mehr).
 
 - Docking: Schiff adjazent zu Kontor-Küste → `Docked`; Laderaum 4 Slots × 50 t
 - `Transfer`-Command (Kontor↔Schiff, Ware, Menge) + Transfer-UI (ImGui: Slots + Insellager)
@@ -302,12 +315,18 @@ echten Karte); Fahrt zur Südinsel 5 Wegpunkte, Hash `03e89a922c212bf7`; Demo-30
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
 - Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben
-  (erledigt). Offen: Ziel auf Land wird zum *nächsten* Wasser-Tile — bei Klick ins Inselinnere ist das oft die
-  eigene Küste; M7 löst das über explizite Anleger-/Küstenziele
+  (erledigt). Ziel auf Land wird zum *nächsten* Wasser-Tile — bei Klick ins Inselinnere ist das oft die eigene Küste;
+  die Zeitleiste (M7) nutzt deshalb symbolische Anleger-Ziele. Für den Spieler wäre „Rechtsklick auf ein Kontor/einen
+  Anleger = dorthin fahren" die nächste Verbesserung (M8/M9)
+- Seehandel ist rein manuell (Umladen per Buttons +10/+50/−10/alle); Handelsrouten bleiben bewusst außen vor. Der
+  Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung
+- Kontor B hat kein Startlager; Baumaterial muss per Schiff kommen. Ein Kontor je Insel (`Island::kontor`), Abriss des
+  Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
 - Anzeigenamen in `buildings.json`/`goods.json` müssen ASCII bleiben, bis das HUD-Font (M8) da ist
 - ImGui `NavEnableKeyboard` (app.cpp) setzt `WantCaptureKeyboard`, solange ein Fenster Nav-Fokus hat — nach
-  dem Start schlucken die Panels Hotkeys 1–9/X bis zum ersten Klick ins Spielfeld (Devlog 007). Flag
-  entfernen oder Fokus nach dem Start löschen; spätestens mit dem HUD (M8) klären
+  dem Start **und nach jedem neu erscheinenden Panel** (Gebaeude/Schiff nach einer Auswahl bekommt den Fokus)
+  schlucken die Panels Hotkeys 1–9/X/Tab/N bis zum nächsten Klick ins Spielfeld (Devlog 007, 012). Flag
+  entfernen oder `ImGuiWindowFlags_NoFocusOnAppearing`/`NoNavInputs` für die Spiel-Panels; spätestens mit dem HUD (M8) klären
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: seit Effizienz pro Tick, Feldern und Hub-BFS ~33 k Ticks/s (Debug) statt ~100 k — immer noch

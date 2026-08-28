@@ -76,6 +76,10 @@ u64 worldHash(const World& w) {
         h = fnv1a(&s.target.x, sizeof s.target.x, h);
         h = fnv1a(&s.target.y, sizeof s.target.y, h);
         h = fnv1a(&s.dockedAt, sizeof s.dockedAt, h);
+        for (const HoldSlot& hs : s.hold) {
+            h = fnv1a(&hs.good, sizeof hs.good, h);
+            h = fnv1a(&hs.amount, sizeof hs.amount, h);
+        }
         for (const IVec2 p : s.path) {
             h = fnv1a(&p.x, sizeof p.x, h);
             h = fnv1a(&p.y, sizeof p.y, h);

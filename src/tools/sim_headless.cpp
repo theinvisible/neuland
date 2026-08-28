@@ -83,13 +83,19 @@ int main(int argc, char** argv) {
     if (!ship) log::warn("kein Startschiff");
 
     std::vector<sim::Command> cmds;
+    sim::Scenario sc; // inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     if (useScenario) {
-        sim::Scenario sc;
         if (!defs.loadScenario(scenarioFile, sc)) return 1;
         cmds = sim::buildSettlement(world, bd, sc);
-        log::info("szenario: {} Commands", cmds.size());
+        log::info("szenario: {} Commands, {} Zeitleisten-Schritte", cmds.size(), sc.timeline.size());
     }
     if (sail.x >= 0 && ship) cmds.push_back(sim::MoveShip{ship, sail});
+    u64 firstCitizenTick = 0; // erster Tick mit einem bewohnten Haus der Stufe >= 2
+    auto checkCitizen = [&]() {
+        if (firstCitizenTick) return;
+        for (usize i = 1; i < world.buildings.size(); ++i)
+            if (world.buildings[i].alive && world.buildings[i].tier >= 2 && world.buildings[i].residents > 0) { firstCitizenTick = world.tick; return; }
+    };
 
     std::ofstream csv;
     if (!csvFile.empty()) {
@@ -116,10 +122,14 @@ int main(int argc, char** argv) {
 
     // Nur die Tick-Schleife messen
     const auto t0 = std::chrono::steady_clock::now();
+    if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
     sim::step(world, sd, cmds); // Tick 1 traegt die Szenario-Commands
     writeCsv();
     for (u64 t = 1; t < ticks; ++t) {
-        sim::step(world, sd, {});
+        cmds.clear();
+        if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
+        sim::step(world, sd, cmds);
+        checkCitizen();
         if (t % every == 0) writeCsv();
     }
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
@@ -134,8 +144,11 @@ int main(int argc, char** argv) {
         for (usize t = 0; t < defs.population().tiers.size(); ++t)
             std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner  Steuer %u%%\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
                         stats[t].satisfied, stats[t].residents, world.taxRate[t]);
+        if (firstCitizenTick) std::printf("  erster Buerger bei Tick %llu (%.1f Spielminuten)\n", static_cast<unsigned long long>(firstCitizenTick),
+                                          static_cast<f64>(firstCitizenTick) / sim::kTicksPerMinute);
     }
     for (const sim::Island& isl : world.islands) {
+        if (!isl.kontor) continue; // nur besiedelte Inseln haben ein Lager
         const i32 cap = sim::islandCapacity(world, bd, isl.id);
         std::printf("\n== Insel %u '%s'  (Kapazitaet %d pro Ware)\n", isl.id, isl.name.c_str(), cap);
         std::printf("  %-12s %8s\n", "Ware", "Bestand");
@@ -184,7 +197,11 @@ int main(int argc, char** argv) {
         std::printf("\n== Schiff %zu '%s': %s bei %d/%d (Heading %u%s)", i + 1, defs.ships()[s.def].name.c_str(), sim::shipStateName(s.state), t.x, t.y,
                     s.heading, s.noPath ? ", kein Weg" : "");
         if (s.state == sim::ShipState::Moving) std::printf(", Ziel %d/%d, %zu Wegpunkte offen", s.target.x, s.target.y, s.path.size() - s.pathIdx);
-        std::printf("\n");
+        std::printf("\n  Laderaum:");
+        bool any = false;
+        for (const sim::HoldSlot& h : s.hold)
+            if (h.good >= 0 && h.amount > 0) { std::printf(" %s %d", defs.goodName(h.good), h.amount); any = true; }
+        std::printf("%s\n", any ? "" : " leer");
     }
     std::printf("\n%llu Ticks (%.1f Spielminuten) in %.3f s = %.0f Ticks/s\nworldHash %016llx\n",
                 static_cast<unsigned long long>(world.tick), static_cast<f64>(world.tick) / sim::kTicksPerMinute, sec,

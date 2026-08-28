@@ -124,4 +124,55 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
     return out;
 }
 
+namespace {
+// Anleger-Tile einer Insel: besiedelt -> ihr Anleger-Gebaeude (sonst Kontor-Ursprung), unbesiedelt -> prospektiver
+// Anleger neben dem besten Kontor-Platz (kontorSpot). (-1,-1) wenn nichts passt.
+IVec2 pierTarget(const World& w, BuildingDefs defs, u8 island) {
+    if (island == 0 || island > w.islands.size()) return {-1, -1};
+    if (const Building* k = w.building(w.islands[island - 1].kontor)) {
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& b = w.buildings[i];
+            if (b.alive && b.island == island && b.def < defs.size() && defs[b.def].pier) return b.origin;
+        }
+        return k->origin;
+    }
+    IVec2 origin, pier;
+    if (!kontorSpot(w, defs, island, origin, pier)) return {-1, -1};
+    return pier.x >= 0 ? pier : origin;
+}
+} // namespace
+
+void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 tick, u16 ship, std::vector<Command>& out) {
+    for (const TimelineStep& st : sc.timeline) {
+        if (st.tick != tick) continue;
+        switch (st.kind) {
+        case TimelineStep::Kind::Sail: {
+            const IVec2 t = st.tile.x >= 0 ? st.tile : pierTarget(w, d.buildings, st.island);
+            if (t.x >= 0) out.push_back(MoveShip{ship, t});
+            break;
+        }
+        case TimelineStep::Kind::Found: {
+            IVec2 origin, pier;
+            if (kontorSpot(w, d.buildings, st.island, origin, pier)) out.push_back(FoundKontor{ship, origin});
+            break;
+        }
+        case TimelineStep::Kind::Load:
+            for (const GoodAmount& g : st.goods) out.push_back(Transfer{ship, g.first, g.second});
+            break;
+        case TimelineStep::Kind::Unload:
+            for (const GoodAmount& g : st.goods) out.push_back(Transfer{ship, g.first, -g.second});
+            break;
+        case TimelineStep::Kind::Build: {
+            Scenario sub;
+            sub.island = st.island;
+            sub.roads = st.roads;
+            sub.items = st.items;
+            const std::vector<Command> cmds = buildSettlement(w, d.buildings, sub);
+            out.insert(out.end(), cmds.begin(), cmds.end());
+            break;
+        }
+        }
+    }
+}
+
 } // namespace anno::sim

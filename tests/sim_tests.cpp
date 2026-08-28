@@ -179,7 +179,7 @@ sim::World makeFlatWorld(i32 w, i32 h, sim::Terrain t = sim::Terrain::Grass) {
         isl.id = id;
         isl.name = id == 1 ? "A" : "B";
         isl.bbox = {id == 1 ? 0 : w / 2, 0, w / 2, h};
-        isl.fertilityMask = id == 1 ? (1u << 4) : (1u << 8); // A: Good 4, B: Good 8
+        isl.fertilityMask = id == 1 ? (1u << 4) : ((1u << 8) | (1u << 9)); // A: Getreide (4), B: Tabak (8) + Zucker (9)
         world.islands.push_back(isl);
     }
     return world;
@@ -190,12 +190,15 @@ sim::World makeFlatWorld(i32 w, i32 h, sim::Terrain t = sim::Terrain::Grass) {
 //  4 kontor 3x3 (hub, radius 12, storage 100; nicht baubar, unzerstoerbar) · 5 pier (Wasser) ·
 //  6 woodcutter (resource forest, radius 3, tiles 1, wood/60) · 7 mill (grain -> flour /40) ·
 //  8 bakery (flour -> 2 food /60) · 9 markthaus (hub, radius 10, storage 0) · 10 field (1x1, fuer farm: 2 Felder in r3 = 100 %)
-enum TestDef : u16 { kHouse, kFisher, kFarm, kRoad, kKontor, kPier, kWoodcutter, kMill, kBakery, kMarkthaus, kField };
-enum TestGood : i32 { gWood = 0, gFood = 3, gGrain = 4, gFlour = 5, gCloth = 7 };
+//  M7: 11 tobaccoFarm (Fruchtbarkeit tobacco 8, Felder 12) · 12 tobaccoField · 13 sugarFarm (9, Felder 14) · 14 sugarField ·
+//  15 distillery (sugar -> alcohol 10 /150). Kontor kostet 100 Gold + 20 Holz + 5 Werkzeug (nur FoundKontor bezahlt).
+enum TestDef : u16 { kHouse, kFisher, kFarm, kRoad, kKontor, kPier, kWoodcutter, kMill, kBakery, kMarkthaus, kField,
+                     kTobaccoFarm, kTobaccoField, kSugarFarm, kSugarField, kDistillery };
+enum TestGood : i32 { gWood = 0, gTools = 1, gFood = 3, gGrain = 4, gFlour = 5, gCloth = 7, gTobacco = 8, gSugar = 9, gAlcohol = 10 };
 
 std::vector<sim::BuildingDef> makeTestDefs() {
     const u32 land = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
-    std::vector<sim::BuildingDef> d(11);
+    std::vector<sim::BuildingDef> d(16);
     for (sim::BuildingDef& b : d) { b.footprint = {2, 2}; b.terrainMask = land; }
     d[kHouse].id = "house"; d[kHouse].residence = true; // Einwohner-Karren: siehe makeTestPop (carts 1 unten)
     d[kFisher].id = "fisher"; d[kFisher].coast = true;
@@ -217,10 +220,21 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     d[kBakery].id = "bakery"; d[kBakery].production.inputs = {{gFlour, 1}};
     d[kBakery].production.outputGood = gFood; d[kBakery].production.outputAmount = 2; d[kBakery].production.cycleTicks = 60;
     d[kMarkthaus].id = "markthaus"; d[kMarkthaus].hub = true; d[kMarkthaus].radius = 10; d[kMarkthaus].storage = 0;
+    d[kKontor].cost.money = 100; d[kKontor].cost.materials = {{gWood, 20}, {gTools, 5}};
+    d[kTobaccoFarm].id = "farm_tobacco"; d[kTobaccoFarm].fertilityGood = gTobacco; d[kTobaccoFarm].cost.materials = {{gWood, 4}};
+    d[kTobaccoFarm].resource.buildingDefs = {kTobaccoField}; d[kTobaccoFarm].resource.radius = 3; d[kTobaccoFarm].resource.tiles = 2;
+    d[kTobaccoFarm].production.outputGood = gTobacco; d[kTobaccoFarm].production.outputAmount = 1; d[kTobaccoFarm].production.cycleTicks = 80;
+    d[kTobaccoField].id = "field_tobacco"; d[kTobaccoField].footprint = {1, 1}; d[kTobaccoField].field = true; d[kTobaccoField].fieldFor = kTobaccoFarm;
+    d[kSugarFarm].id = "farm_sugar"; d[kSugarFarm].fertilityGood = gSugar; d[kSugarFarm].cost.materials = {{gWood, 4}};
+    d[kSugarFarm].resource.buildingDefs = {kSugarField}; d[kSugarFarm].resource.radius = 3; d[kSugarFarm].resource.tiles = 2;
+    d[kSugarFarm].production.outputGood = gSugar; d[kSugarFarm].production.outputAmount = 1; d[kSugarFarm].production.cycleTicks = 80;
+    d[kSugarField].id = "field_sugar"; d[kSugarField].footprint = {1, 1}; d[kSugarField].field = true; d[kSugarField].fieldFor = kSugarFarm;
+    d[kDistillery].id = "distillery"; d[kDistillery].production.inputs = {{gSugar, 1}};
+    d[kDistillery].production.outputGood = gAlcohol; d[kDistillery].production.outputAmount = 1; d[kDistillery].production.cycleTicks = 40;
     // Logistik: retryTicks 1 macht die Karren-Zeiten exakt (Dispatch im Tick der Fertigstellung), Speed 20 = 10 Ticks/Tile,
     // Kapazitaet 2, Puffer 4. Kontor 2 Karren, Markthaus 1, Verarbeiter 1.
     for (sim::BuildingDef& b : d) { b.retryTicks = 1; b.cartSpeed = 20; b.cartCapacity = 2; b.buffer = 4; b.inputBuffer = 4; b.fetchRadius = 10; }
-    d[kKontor].carts = 2; d[kMarkthaus].carts = 1; d[kMill].carts = 1; d[kBakery].carts = 1; d[kHouse].carts = 1;
+    d[kKontor].carts = 2; d[kMarkthaus].carts = 1; d[kMill].carts = 1; d[kBakery].carts = 1; d[kHouse].carts = 1; d[kDistillery].carts = 1;
     return d;
 }
 
@@ -2183,4 +2197,350 @@ TEST_CASE("ship: determinismus und hash") {
     CHECK(a.ships[0].pos == sim::tileCenterQ({5, 5}));
     CHECK(b.ships[0].pos == a.ships[0].pos);
     CHECK(b.ships[0].heading == a.ships[0].heading);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M7: Laderaum/Transfer, Kontor gruenden, Zeitleiste, Demo bis zum ersten Buerger
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+const std::string kDemoScenario = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
+
+// Zwei Inseln als Landbloecke in einer Wasserwelt 40x20: A (Insel 1) x 2..12, B (Insel 2, unbesiedelt) x 26..36, y 6..14.
+sim::World makeTwoIslands() {
+    sim::World w = makeFlatWorld(40, 20, sim::Terrain::Water);
+    landBlock(w, {2, 6, 11, 9}, 1);
+    landBlock(w, {26, 6, 11, 9}, 2);
+    return w;
+}
+
+template <class T> const T* cmdAs(const sim::Command& c) { return std::get_if<T>(&c); }
+} // namespace
+
+TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitleiste)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const int tf = defs.buildingIndex("farm_tobacco"), tfield = defs.buildingIndex("field_tobacco");
+    const int sf = defs.buildingIndex("farm_sugar"), sfield = defs.buildingIndex("field_sugar");
+    const int di = defs.buildingIndex("distillery"), k = defs.buildingIndex("kontor");
+    REQUIRE(tf >= 0); REQUIRE(tfield >= 0); REQUIRE(sf >= 0); REQUIRE(sfield >= 0); REQUIRE(di >= 0); REQUIRE(k >= 0);
+    const auto& b = defs.buildings();
+    CHECK(b[static_cast<usize>(tf)].fertilityGood == defs.goodIndex("tobacco"));
+    CHECK(b[static_cast<usize>(sf)].fertilityGood == defs.goodIndex("sugar"));
+    CHECK(b[static_cast<usize>(tfield)].field);
+    CHECK(b[static_cast<usize>(tfield)].fieldFor == tf);
+    CHECK(b[static_cast<usize>(sfield)].fieldFor == sf);
+    REQUIRE(b[static_cast<usize>(tf)].resource.buildingDefs.size() == 1);
+    CHECK(b[static_cast<usize>(tf)].resource.buildingDefs[0] == static_cast<u16>(tfield));
+    CHECK(b[static_cast<usize>(tf)].production.outputGood == defs.goodIndex("tobacco"));
+    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 300);
+    REQUIRE(b[static_cast<usize>(di)].production.inputs.size() == 1);
+    CHECK(b[static_cast<usize>(di)].production.inputs[0].first == defs.goodIndex("sugar"));
+    CHECK(b[static_cast<usize>(di)].production.outputGood == defs.goodIndex("alcohol"));
+    CHECK(b[static_cast<usize>(di)].production.cycleTicks == 150);
+    CHECK(b[static_cast<usize>(di)].carts == 1);
+    CHECK(b[static_cast<usize>(k)].cost.money == 500);
+    REQUIRE(b[static_cast<usize>(k)].cost.materials.size() == 2);
+    auto hasAmount = [](const std::vector<sim::GoodAmount>& v, sim::GoodAmount g) { return std::find(v.begin(), v.end(), g) != v.end(); }; // JSON-Objekte kommen alphabetisch
+    CHECK(hasAmount(b[static_cast<usize>(k)].cost.materials, {defs.goodIndex("wood"), 20}));
+    CHECK(hasAmount(b[static_cast<usize>(k)].cost.materials, {defs.goodIndex("tools"), 5}));
+    CHECK_FALSE(b[static_cast<usize>(k)].buildable);
+    CHECK(defs.nav().foundRadius == 4);
+    CHECK(sim::kontorDefIndex(defs.buildingDefs()) == k);
+    CHECK(sim::pierDefIndex(defs.buildingDefs()) == defs.buildingIndex("pier"));
+
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    REQUIRE(sc.timeline.size() >= 5);
+    for (usize i = 1; i < sc.timeline.size(); ++i) CHECK(sc.timeline[i - 1].tick <= sc.timeline[i].tick);
+    using K = sim::TimelineStep::Kind;
+    CHECK(sc.timeline[0].kind == K::Load);
+    REQUIRE(sc.timeline[0].goods.size() == 2);
+    CHECK(hasAmount(sc.timeline[0].goods, {defs.goodIndex("wood"), 40}));
+    CHECK(hasAmount(sc.timeline[0].goods, {defs.goodIndex("tools"), 8}));
+    CHECK(sc.timeline[1].kind == K::Sail);
+    CHECK(sc.timeline[1].island == 2);
+    CHECK(sc.timeline[2].kind == K::Found);
+    CHECK(sc.timeline[2].island == 2);
+    CHECK(sc.timeline[3].kind == K::Unload);
+    CHECK(sc.timeline[4].kind == K::Build);
+    CHECK(sc.timeline[4].island == 2);
+    CHECK(sc.timeline[4].items.size() == 5);
+}
+
+TEST_CASE("ship: laderaum transfer round-trip am kontor-anleger") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeFlatWorld(12, 8);
+    for (i32 x = 0; x < 6; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
+    REQUIRE(sim::placeBuilding(w, bdefs, kKontor, {2, 1}, 1) != 0);
+    REQUIRE(sim::placeBuilding(w, bdefs, kPier, {3, 0}, 1) != 0);
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    sim::World w2 = w; // Determinismus
+    auto& stock = w.islands[0].stock;
+    stock[gWood] = 100; stock[gTools] = 20; stock[gFood] = 30; stock[gGrain] = 20;
+    w2.islands[0].stock = stock;
+    const sim::Ship& s = w.ships[0];
+    REQUIRE(sim::dockedIsland(w, bdefs, s) == 1);
+    CHECK(sim::holdFree(s, sdefs[0], gWood) == 200); // 4 leere Slots x 50
+
+    std::vector<sim::Command> cmds{sim::Transfer{1, gWood, 30}};
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(s.hold[0].good == gWood); CHECK(s.hold[0].amount == 30); CHECK(stock[gWood] == 70);
+    cmds = {sim::Transfer{1, gWood, 30}}; // fuellt Slot 0 auf 50, Rest 10 in Slot 1
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(s.hold[0].amount == 50); CHECK(s.hold[1].good == gWood); CHECK(s.hold[1].amount == 10); CHECK(stock[gWood] == 40);
+    CHECK(sim::holdTotal(s, gWood) == 60);
+    cmds = {sim::Transfer{1, gTools, 10}, sim::Transfer{1, gFood, 5}};
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(s.hold[2].good == gTools); CHECK(s.hold[2].amount == 10); CHECK(stock[gTools] == 10);
+    CHECK(s.hold[3].good == gFood); CHECK(s.hold[3].amount == 5); CHECK(stock[gFood] == 25);
+    cmds = {sim::Transfer{1, gGrain, 5}}; // kein freier Slot
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(sim::holdTotal(s, gGrain) == 0); CHECK(stock[gGrain] == 20);
+    cmds = {sim::Transfer{1, gWood, 40}}; // Holz-Slots voll? Slot 1 hat noch 40 Platz
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(sim::holdTotal(s, gWood) == 100); CHECK(stock[gWood] == 0);
+    cmds = {sim::Transfer{1, gWood, 10}}; // Lager leer -> nichts
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(sim::holdTotal(s, gWood) == 100);
+
+    // Entladen: alles Holz zurueck, Slots werden frei; Werkzeug ueber Bestand -> nur 10; Nahrung ueber Kapazitaet -> geclampt
+    cmds = {sim::Transfer{1, gWood, -100}, sim::Transfer{1, gTools, -100}};
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(stock[gWood] == 100); CHECK(stock[gTools] == 20);
+    CHECK(s.hold[0].good == -1); CHECK(s.hold[1].good == -1); CHECK(s.hold[2].good == -1);
+    CHECK(sim::holdTotal(s, gTools) == 0);
+    stock[gFood] = 98; w2.islands[0].stock[gFood] = 98;
+    cmds = {sim::Transfer{1, gFood, -5}};
+    sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
+    CHECK(stock[gFood] == 100); CHECK(sim::holdTotal(s, gFood) == 3);
+    CHECK(sim::worldHash(w) == sim::worldHash(w2));
+
+    // Nicht gedockt: Transfer wird ignoriert
+    cmds = {sim::MoveShip{1, {0, 0}}};
+    sim::step(w, sd, cmds);
+    run(w, sd, 12);
+    REQUIRE(s.state == sim::ShipState::Idle);
+    cmds = {sim::Transfer{1, gWood, 10}};
+    sim::step(w, sd, cmds);
+    CHECK(sim::holdTotal(s, gWood) == 0); CHECK(stock[gWood] == 100);
+    // Ungueltige Ware / Menge 0 / falsche Schiffs-Nr.: ignoriert, kein Absturz
+    cmds = {sim::Transfer{1, -1, 10}, sim::Transfer{1, gWood, 0}, sim::Transfer{9, gWood, 10}};
+    sim::step(w, sd, cmds);
+    CHECK(stock[gWood] == 100);
+}
+
+TEST_CASE("ship: kontor gruenden auf der zweiten insel") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1));
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    w.islands[0].stock[gWood] = 100; w.islands[0].stock[gTools] = 20;
+    const sim::Ship& s = w.ships[0];
+    CHECK(s.state == sim::ShipState::Docked);
+
+    IVec2 originB, pierB;
+    REQUIRE(sim::kontorSpot(w, bdefs, 2, originB, pierB));
+    CHECK(pierB.x >= 0);
+    CHECK(sim::isNavigable(w, pierB.x, pierB.y));
+    CHECK(w.at(originB.x, originB.y).island == 2);
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, originB) == sim::PlaceError::ShipTooFar); // Schiff liegt an A
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, {0, 0}) == sim::PlaceError::BadTerrain);   // Wasser
+    // Auf A (besiedelt) an einem gueltigen Platz: IslandSettled hat Vorrang vor der Distanz
+    IVec2 originA, pierA;
+    REQUIRE(sim::kontorSpot(w, bdefs, 1, originA, pierA)); // findet einen anderen Platz (der erste ist belegt)
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, originA) == sim::PlaceError::IslandSettled);
+
+    // Hinfahren (Wasserstrasse y = 5 zwischen den Inseln), ohne Material
+    std::vector<sim::Command> cmds{sim::MoveShip{1, pierB}};
+    sim::step(w, sd, cmds);
+    for (int t = 0; t < 300 && s.state == sim::ShipState::Moving; ++t) run(w, sd, 1);
+    REQUIRE(s.state == sim::ShipState::Idle);
+    CHECK(sim::posTile(s.pos) == pierB);
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, originB) == sim::PlaceError::NoMaterials);
+    sim::loadHold(w.ships[0], sdefs[0], gWood, 30);
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, originB) == sim::PlaceError::NoMaterials); // Werkzeug fehlt
+    sim::loadHold(w.ships[0], sdefs[0], gTools, 5);
+    u8 isl = 0;
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, originB, &isl) == sim::PlaceError::None);
+    CHECK(isl == 2);
+    // Zu weit: Platz am anderen Ende von B waere > foundRadius -> ShipTooFar (falls dort ueberhaupt Kueste ist)
+    CHECK(sim::footprintDistance(pierB, {1, 1}, originB, {3, 3}) <= kTestNav.foundRadius);
+
+    const i64 moneyBefore = w.money;
+    cmds = {sim::FoundKontor{1, originB}};
+    sim::step(w, sd, cmds);
+    const sim::Building* kB = w.building(w.islands[1].kontor);
+    REQUIRE(kB != nullptr);
+    CHECK(kB->origin == originB);
+    CHECK(kB->def == kKontor);
+    CHECK(kB->island == 2);
+    CHECK(w.money == moneyBefore - bdefs[kKontor].cost.money);
+    CHECK(sim::holdTotal(s, gWood) == 10);
+    CHECK(sim::holdTotal(s, gTools) == 0);
+    const u16 pierHandle = sim::pierNear(w, bdefs, pierB);
+    REQUIRE(pierHandle != 0);
+    CHECK(w.buildings[pierHandle].origin == pierB);
+    CHECK(s.state == sim::ShipState::Docked);
+    CHECK(s.dockedAt == pierHandle);
+    CHECK(sim::dockedIsland(w, bdefs, s) == 2);
+    CHECK(sim::islandCapacity(w, bdefs, 2) == 100);
+    // Nochmal gruenden: Insel schon besiedelt (auch an einem anderen Platz)
+    CHECK(sim::canFoundKontor(w, bdefs, sdefs, kTestNav, 1, originB) == sim::PlaceError::Occupied);
+    cmds = {sim::FoundKontor{1, {originB.x + 4, originB.y}}};
+    const u64 hBefore = sim::worldHash(w);
+    sim::step(w, sd, cmds);
+    CHECK(w.islands[1].kontor == w.at(originB.x, originB.y).building);
+    CHECK(sim::worldHash(w) != hBefore); // ein Tick ist vergangen, aber kein zweites Kontor
+    int kontors = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) if (w.buildings[i].alive && w.buildings[i].def == kKontor) ++kontors;
+    CHECK(kontors == 2);
+
+    // Bauen auf B: Material muss im B-Lager liegen -> per Transfer entladen
+    const IVec2 farmAt{originB.x, originB.y + 4}; // suedlich des Kontors im Landblock
+    REQUIRE(w.at(farmAt.x, farmAt.y).island == 2);
+    CHECK(sim::canPlace(w, bdefs, kTobaccoFarm, farmAt) == sim::PlaceError::NoMaterials);
+    cmds = {sim::Transfer{1, gWood, -10}};
+    sim::step(w, sd, cmds);
+    CHECK(w.islands[1].stock[gWood] == 10);
+    CHECK(sim::canPlace(w, bdefs, kTobaccoFarm, farmAt) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, bdefs, kSugarFarm, farmAt) == sim::PlaceError::None); // Insel B: Tabak + Zucker
+    cmds = {sim::PlaceBuilding{kTobaccoFarm, farmAt}};
+    sim::step(w, sd, cmds);
+    REQUIRE(w.buildingAt(farmAt.x, farmAt.y) != nullptr);
+    CHECK(w.islands[1].stock[gWood] == 6);
+    CHECK(sim::canPlace(w, bdefs, kTobaccoField, {farmAt.x - 2, farmAt.y}) == sim::PlaceError::None);        // im Radius 3
+    CHECK(sim::canPlace(w, bdefs, kTobaccoField, {farmAt.x + 7, farmAt.y}) == sim::PlaceError::NoResourceOwner); // ausserhalb
+    // Fruchtbarkeit: Tabakfarm auf A geht nicht
+    CHECK(sim::canPlace(w, bdefs, kTobaccoFarm, {originA.x, originA.y}) == sim::PlaceError::NoFertility);
+}
+
+TEST_CASE("scenario: zeitleiste mit symbolischen zielen") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1));
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    IVec2 originB, pierB;
+    REQUIRE(sim::kontorSpot(w, bdefs, 2, originB, pierB));
+
+    using K = sim::TimelineStep::Kind;
+    sim::Scenario sc;
+    auto step = [&](u64 tick, K kind, u8 island) { sim::TimelineStep st; st.tick = tick; st.kind = kind; st.island = island; sc.timeline.push_back(st); return &sc.timeline.back(); };
+    step(5, K::Sail, 2);
+    step(7, K::Found, 2);
+    step(9, K::Load, 0)->goods = {{gWood, 10}};
+    step(11, K::Unload, 0)->goods = {{gWood, 10}, {gTools, 2}};
+    step(13, K::Build, 2)->items = {{kTobaccoFarm, 1}};
+    step(15, K::Sail, 1);
+    sim::TimelineStep tileStep; tileStep.tick = 17; tileStep.kind = K::Sail; tileStep.tile = {20, 3}; sc.timeline.push_back(tileStep);
+
+    std::vector<sim::Command> out;
+    sim::timelineCommands(w, sd, sc, 4, 1, out);
+    CHECK(out.empty());
+    sim::timelineCommands(w, sd, sc, 5, 1, out);
+    REQUIRE(out.size() == 1);
+    REQUIRE(cmdAs<sim::MoveShip>(out[0]) != nullptr);
+    CHECK(cmdAs<sim::MoveShip>(out[0])->target == pierB); // unbesiedelt: prospektiver Anleger
+    CHECK(cmdAs<sim::MoveShip>(out[0])->ship == 1);
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 7, 1, out);
+    REQUIRE(out.size() == 1);
+    REQUIRE(cmdAs<sim::FoundKontor>(out[0]) != nullptr);
+    CHECK(cmdAs<sim::FoundKontor>(out[0])->origin == originB);
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 9, 1, out);
+    REQUIRE(out.size() == 1);
+    CHECK(cmdAs<sim::Transfer>(out[0])->good == gWood);
+    CHECK(cmdAs<sim::Transfer>(out[0])->amount == 10);
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 11, 1, out);
+    REQUIRE(out.size() == 2);
+    CHECK(cmdAs<sim::Transfer>(out[0])->amount == -10);
+    CHECK(cmdAs<sim::Transfer>(out[1])->good == gTools);
+    CHECK(cmdAs<sim::Transfer>(out[1])->amount == -2);
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 13, 1, out);
+    CHECK(out.empty()); // Insel B hat noch kein Kontor -> buildSettlement liefert nichts
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 15, 1, out);
+    REQUIRE(out.size() == 1);
+    IVec2 originA, pierA;
+    (void)originA; (void)pierA;
+    const sim::Building* kA = w.building(w.islands[0].kontor);
+    REQUIRE(kA != nullptr);
+    CHECK(sim::pierNear(w, bdefs, cmdAs<sim::MoveShip>(out[0])->target) != 0); // besiedelt: echter Anleger
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 17, 1, out);
+    REQUIRE(out.size() == 1);
+    CHECK(cmdAs<sim::MoveShip>(out[0])->target == IVec2{20, 3});
+
+    // Nach der Gruendung: Sail 2 zielt auf den echten Anleger, Build liefert Bauten (Material im B-Lager)
+    REQUIRE(sim::placeBuilding(w, bdefs, kKontor, originB, 2) != 0);
+    REQUIRE(sim::placePierNextTo(w, bdefs, originB, {3, 3}, 2, kPier) != 0);
+    w.islands[1].stock[gWood] = 20;
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 5, 1, out);
+    REQUIRE(out.size() == 1);
+    CHECK(sim::pierNear(w, bdefs, cmdAs<sim::MoveShip>(out[0])->target) == w.at(cmdAs<sim::MoveShip>(out[0])->target.x, cmdAs<sim::MoveShip>(out[0])->target.y).building);
+    out.clear();
+    sim::timelineCommands(w, sd, sc, 13, 1, out);
+    REQUIRE(!out.empty());
+    bool farm = false;
+    for (const sim::Command& c : out)
+        if (const auto* p = cmdAs<sim::PlaceBuilding>(c); p && p->def == kTobaccoFarm) farm = true;
+    CHECK(farm);
+}
+
+TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deterministisch)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    REQUIRE(!sc.timeline.empty());
+    const int tobacco = defs.goodIndex("tobacco"), alcohol = defs.goodIndex("alcohol");
+
+    auto play = [&](u64 ticks, u64& firstCitizen, i32& maxImport, u64& kontorBTick) {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        REQUIRE(sim::placeStartKontor(w, sd.buildings, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1));
+        REQUIRE(sim::placeStartShip(w, sd.buildings, sd.ships, 0, 1) == 1);
+        std::vector<sim::Command> cmds = sim::buildSettlement(w, sd.buildings, sc);
+        firstCitizen = 0; maxImport = 0; kontorBTick = 0;
+        for (u64 t = 0; t < ticks; ++t) {
+            sim::timelineCommands(w, sd, sc, w.tick, 1, cmds);
+            sim::step(w, sd, cmds);
+            cmds.clear();
+            if (!kontorBTick && w.islands[1].kontor) kontorBTick = w.tick;
+            maxImport = std::max(maxImport, w.islands[0].stock[static_cast<usize>(tobacco)] + w.islands[0].stock[static_cast<usize>(alcohol)]);
+            if (!firstCitizen)
+                for (usize i = 1; i < w.buildings.size(); ++i)
+                    if (w.buildings[i].alive && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { firstCitizen = w.tick; break; }
+        }
+        return w;
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    u64 first1 = 0, first2 = 0, kb1 = 0, kb2 = 0;
+    i32 imp1 = 0, imp2 = 0;
+    const sim::World a = play(25 * sim::kTicksPerMinute, first1, imp1, kb1);
+    const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
+    const sim::World b = play(25 * sim::kTicksPerMinute, first2, imp2, kb2);
+    INFO("Kontor B bei Tick ", kb1, ", Import max ", imp1, ", erster Buerger bei Tick ", first1, ", Geld ", a.money);
+    CHECK(kb1 > 0);
+    CHECK(kb1 < 2500);
+    CHECK(imp1 > 0);
+    CHECK(first1 > 0);
+    CHECK(first1 <= 25 * sim::kTicksPerMinute);
+    CHECK(a.money > 0);
+    CHECK(a.ships[0].state != sim::ShipState::Moving); // Zeitleiste endet mit Entladen an A
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    CHECK(first1 == first2);
+    CHECK(sec < 5.0);
 }

@@ -16,11 +16,30 @@ struct ScenarioItem {
     i32 count = 1;
 };
 
+// Zeitleiste (M7): Schritte zu festen Sim-Ticks fuer Schiff 1 — Handel und Besiedelung der zweiten Insel skriptbar
+// (--demo, sim_headless, Abnahmetest). Ziele sind symbolisch (Insel) und werden erst beim Ausfuehren aus der Welt
+// aufgeloest (kontorSpot / Anleger), damit das Szenario nicht an Koordinaten haengt.
+struct TimelineStep {
+    enum class Kind : u8 { Sail, Found, Load, Unload, Build };
+    Kind kind = Kind::Sail;
+    u64 tick = 0;                    // World::tick, bei dem die Commands angewendet werden
+    u8 island = 0;                   // Sail: Anleger der Insel (unbesiedelt: prospektiver) · Found/Build: Insel
+    IVec2 tile{-1, -1};              // Sail: explizites Ziel statt Insel
+    std::vector<GoodAmount> goods;   // Load/Unload (Transfer +/-)
+    std::vector<ScenarioItem> items; // Build: Siedlung um das Kontor der Insel (buildSettlement)
+    bool roads = true;               // Build
+};
+
 struct Scenario {
     u8 island = 1;
     bool roads = true;
     std::vector<ScenarioItem> items;
+    std::vector<TimelineStep> timeline;
 };
+
+// Commands aller Zeitleisten-Schritte mit step.tick == tick fuer Schiff `ship` (Nr. + 1), an `out` angehaengt.
+// Aufruf pro Tick vor sim::step mit w.tick.
+void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 tick, u16 ship, std::vector<Command>& out);
 
 // Setzt die Gebaeude der Liste in Zeilenreihenfolge um das Kontor der Insel (Suchfenster ~10 Tiles), mit
 // einem Tile Abstand zueinander. Mit `roads` bekommt jedes Gebaeude per BFS eine Strasse zum naechsten Hub

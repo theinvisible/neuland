@@ -126,15 +126,17 @@ bool Game::init(App& app) {
     cam_.zoomLevel = std::clamp(opts_.zoomLevel, 0, gfx::kZoomLevels - 1);
     cam_.dpiScale = app.stats().displayScale;
     if (opts_.demo) queueDemoSettlement();
+    for (int i = 0; i < opts_.skipTicks; ++i) tick(sim::kTickSeconds); // vorspulen (deterministisch, inkl. Zeitleiste)
+    if (opts_.skipTicks > 0) log::info("{} Ticks vorgespult", opts_.skipTicks);
     return true;
 }
 
 // --demo: Szenario aus assets/scenarios/demo.json als Commands einreihen (laeuft im ersten Tick).
 void Game::queueDemoSettlement() {
-    sim::Scenario sc;
-    if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), sc)) return;
-    commands_ = sim::buildSettlement(world_, defs_.buildingDefs(), sc);
-    log::info("demo: {} Commands eingereiht", commands_.size());
+    if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), demo_)) return;
+    commands_ = sim::buildSettlement(world_, defs_.buildingDefs(), demo_);
+    demoActive_ = !demo_.timeline.empty() && !world_.ships.empty();
+    log::info("demo: {} Commands eingereiht, {} Zeitleisten-Schritte", commands_.size(), demo_.timeline.size());
 }
 
 void Game::shutdown() {
@@ -144,6 +146,7 @@ void Game::shutdown() {
 }
 
 void Game::tick(f64 /*dt*/) {
+    if (demoActive_) sim::timelineCommands(world_, defs_.simDefs(), demo_, world_.tick, 1, commands_); // Schiff 1
     sim::step(world_, defs_.simDefs(), commands_);
     commands_.clear();
 }
@@ -323,7 +326,7 @@ void Game::prepare(gfx::Frame& f) {
         BuildMode::Sprites bs;
         bs.buildings = &buildingSprite_;
         bs.cursor = cursorSprite_;
-        buildMode_.drawGhost(batch_, sprites_, cam_, org, world_, defs_.buildingDefs(), bs);
+        buildMode_.drawGhost(batch_, sprites_, cam_, org, world_, defs_.simDefs(), bs);
 
         const IVec2 h = hoveredTile();
         if (cursorSprite_ != gfx::kInvalidSprite && h.x >= 0) {
@@ -406,7 +409,7 @@ void Game::drawRenderPanel() {
         ImGui::Separator();
         ImGui::TextDisabled("WASD/Pfeile: Pan  Rad/+/-: Zoom  MMB/RMB: Drag  F2: Atlas-Dump");
         ImGui::TextDisabled("LMB: bauen/waehlen  1-9: Gebaeude  X: Abriss  Esc: abbrechen");
-        ImGui::TextDisabled("Schiff: LMB waehlen, RMB auf Wasser fahren, Tab naechstes Schiff");
+        ImGui::TextDisabled("Schiff: LMB waehlen, RMB auf Wasser fahren, Tab naechstes Schiff, N naechste Insel");
     }
     ImGui::End();
 }
@@ -454,6 +457,10 @@ void Game::drawIslandPanel() {
         } else if (buildMode_.mode() == BuildMode::Mode::Plant) {
             ImGui::Separator();
             ImGui::Text("Wald pflanzen: %s", sim::placeErrorName(sim::canPlantForest(world_, defs_.buildingDefs(), h)));
+        } else if (buildMode_.mode() == BuildMode::Mode::Found) {
+            ImGui::Separator();
+            const sim::SimDefs sd = defs_.simDefs();
+            ImGui::Text("Kontor gruenden: %s", sim::placeErrorName(sim::canFoundKontor(world_, sd.buildings, sd.ships, sd.navDef(), buildMode_.foundShip(), h)));
         }
     }
     ImGui::End();
@@ -461,12 +468,21 @@ void Game::drawIslandPanel() {
 
 void Game::gui() {
     buildMode_.drawMenu(defs_);
-    ui::drawStockPanel(defs_, world_, defs_.buildingDefs(), 1);
+    // Lager-Panel folgt der Auswahl: Insel des gewaehlten Gebaeudes bzw. des gedockten Schiffs
+    if (const sim::Building* b = selectedBuilding(); b && b->island) stockIsland_ = b->island;
+    else if (selectedShip_ != 0 && selectedShip_ <= world_.ships.size())
+        if (const u8 di = sim::dockedIsland(world_, defs_.buildingDefs(), world_.ships[selectedShip_ - 1])) stockIsland_ = di;
+    ui::drawStockPanel(defs_, world_, defs_.buildingDefs(), stockIsland_);
     const ui::CityPanelAction ca = ui::drawCityPanel(defs_, world_);
     if (ca.taxTier >= 0) commands_.push_back(sim::SetTax{static_cast<u8>(ca.taxTier), static_cast<u8>(std::clamp(ca.taxPercent, 0, 200))});
     if (selectedShip_ != 0) {
         if (selectedShip_ > world_.ships.size()) selectedShip_ = 0;
         const ui::ShipPanelAction a = ui::drawShipPanel(defs_, world_, selectedShip_);
+        for (const ui::ShipPanelAction::Move& m : a.transfers) commands_.push_back(sim::Transfer{selectedShip_, m.good, m.amount});
+        if (a.found && selectedShip_) {
+            const i32 kd = sim::kontorDefIndex(defs_.buildingDefs());
+            if (kd >= 0) buildMode_.foundMode(static_cast<u16>(kd), selectedShip_);
+        }
         if (a.close) selectedShip_ = 0;
         if (a.stop && selectedShip_) orderShip(sim::posTile(world_.ships[selectedShip_ - 1].pos));
         if (a.toPier && selectedShip_) {
@@ -508,6 +524,9 @@ void Game::event(const SDL_Event& e) {
             break;
         case SDLK_TAB:
             if (!io.WantCaptureKeyboard) selectNextShip();
+            break;
+        case SDLK_N: // naechste besiedelte Insel (Shift+Tab kam als Tastenkombination nicht zuverlaessig durch ImGui)
+            if (!io.WantCaptureKeyboard) focusNextIsland();
             break;
         case SDLK_X:
             if (!io.WantCaptureKeyboard) buildMode_.demolishMode();
@@ -586,6 +605,20 @@ void Game::event(const SDL_Event& e) {
 void Game::orderShip(IVec2 target) {
     if (selectedShip_ == 0 || selectedShip_ > world_.ships.size()) return;
     commands_.push_back(sim::MoveShip{selectedShip_, target});
+}
+
+void Game::focusNextIsland() {
+    // naechste besiedelte Insel nach stockIsland_ (zyklisch), Kamera auf ihr Kontor
+    const usize n = world_.islands.size();
+    for (usize k = 1; k <= n; ++k) {
+        const u8 id = static_cast<u8>((stockIsland_ - 1 + k) % n + 1);
+        const sim::Building* kontor = world_.building(world_.islands[id - 1].kontor);
+        if (!kontor) continue;
+        stockIsland_ = id;
+        const IVec2 fp = kontor->def < defs_.buildings().size() ? defs_.buildings()[kontor->def].footprint : IVec2{3, 3};
+        cam_.center = gfx::tileToWorld(static_cast<f32>(kontor->origin.x) + fp.x * 0.5f, static_cast<f32>(kontor->origin.y) + fp.y * 0.5f);
+        return;
+    }
 }
 
 void Game::selectNextShip() {

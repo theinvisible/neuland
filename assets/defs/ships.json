@@ -1,5 +1,5 @@
 {
-  "nav": { "coastPenalty": 3 },
+  "nav": { "coastPenalty": 3, "foundRadius": 4 },
   "ships": [
     { "id": "schooner", "name": "Schoner", "sprite": "units/ship", "speed": 3.0, "turnTicks": 2,
       "holdSlots": 4, "slotCapacity": 50 }

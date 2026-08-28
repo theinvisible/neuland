@@ -3,6 +3,7 @@
   "logistics": { "cartSpeed": 2.0, "cartCapacity": 2, "outputBuffer": 4, "inputBuffer": 4, "fetchRadius": 10, "retryTicks": 10 },
   "buildings": [
     { "id": "kontor", "name": "Kontor", "category": "infrastruktur", "footprint": [3, 3], "sprite": "buildings/kontor",
+      "cost": { "money": 500, "wood": 20, "tools": 5 },
       "hub": true, "radius": 12, "storage": 100, "carts": 2, "coast": true, "kontor": true, "indestructible": true, "buildable": false },
     { "id": "pier", "name": "Anleger", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/pier",
       "terrain": ["water"], "indestructible": true, "buildable": false, "pier": true },
@@ -36,6 +37,19 @@
       "production": { "input": { "flour": 1 }, "output": "food", "outputAmount": 2, "cycleTicks": 100 } },
     { "id": "weaver", "name": "Weberei", "category": "verarbeitung", "footprint": [2, 2], "sprite": "buildings/weaver",
       "cost": { "money": 120, "wood": 6, "tools": 2 }, "upkeep": 8,
-      "production": { "input": { "wool": 1 }, "output": "cloth", "outputAmount": 1, "cycleTicks": 80 } }
+      "production": { "input": { "wool": 1 }, "output": "cloth", "outputAmount": 1, "cycleTicks": 80 } },
+    { "id": "farm_tobacco", "name": "Tabakfarm", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/farm_tobacco",
+      "cost": { "money": 80, "wood": 4 }, "upkeep": 5, "fertility": "tobacco", "resource": { "buildings": ["field_tobacco"], "radius": 3, "tiles": 12 },
+      "production": { "output": "tobacco", "outputAmount": 1, "cycleTicks": 300 } },
+    { "id": "field_tobacco", "name": "Tabakfeld", "category": "rohstoffe", "footprint": [1, 1], "sprite": "buildings/field_tobacco",
+      "cost": { "money": 5 }, "field": true, "for": "farm_tobacco" },
+    { "id": "farm_sugar", "name": "Zuckerrohrfarm", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/farm_sugar",
+      "cost": { "money": 80, "wood": 4 }, "upkeep": 5, "fertility": "sugar", "resource": { "buildings": ["field_sugar"], "radius": 3, "tiles": 12 },
+      "production": { "output": "sugar", "outputAmount": 1, "cycleTicks": 300 } },
+    { "id": "field_sugar", "name": "Zuckerrohrfeld", "category": "rohstoffe", "footprint": [1, 1], "sprite": "buildings/field_sugar",
+      "cost": { "money": 5 }, "field": true, "for": "farm_sugar" },
+    { "id": "distillery", "name": "Brennerei", "category": "verarbeitung", "footprint": [2, 2], "sprite": "buildings/distillery",
+      "cost": { "money": 150, "wood": 6, "tools": 2 }, "upkeep": 8,
+      "production": { "input": { "sugar": 1 }, "output": "alcohol", "outputAmount": 1, "cycleTicks": 150 } }
   ]
 }

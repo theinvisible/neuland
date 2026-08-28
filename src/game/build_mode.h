@@ -19,7 +19,7 @@ namespace data { class Defs; }
 // als Mal-Drag (alle ueberfahrenen Tiles), Abriss. Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
 class BuildMode {
 public:
-    enum class Mode { None, Place, Demolish, Plant }; // Plant = Wald pflanzen (PlantForest-Commands)
+    enum class Mode { None, Place, Demolish, Plant, Found }; // Plant = Wald pflanzen · Found = Kontor gruenden (Schiff)
 
     struct Sprites {
         const std::vector<gfx::SpriteId>* buildings = nullptr; // Index = Def-Index
@@ -29,6 +29,9 @@ public:
     void select(u16 def);
     void demolishMode();
     void plantMode();
+    // Kontor gruenden: Ghost = Kontor-Def, Gueltigkeit ueber sim::canFoundKontor fuer Schiff `ship` (Nr. + 1).
+    void foundMode(u16 kontorDef, u16 ship);
+    u16 foundShip() const { return ship_; }
     void cancel();
     Mode mode() const { return mode_; }
     bool active() const { return mode_ != Mode::None; }
@@ -38,9 +41,9 @@ public:
     void leftDown(IVec2 tile, sim::BuildingDefs defs);
     void leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, std::vector<sim::Command>& out);
 
-    // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden).
+    // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
     void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::World& w,
-                   sim::BuildingDefs defs, const Sprites& sprites) const;
+                   const sim::SimDefs& sd, const Sprites& sprites) const;
 
     // ImGui-Fenster "Bauen" (immer sichtbar).
     void drawMenu(const data::Defs& defs);
@@ -55,6 +58,7 @@ private:
 
     Mode mode_ = Mode::None;
     u16 def_ = 0;
+    u16 ship_ = 0; // Mode::Found: Schiff, das das Kontor gruendet
     IVec2 hover_{-1, -1};
     std::optional<IVec2> dragStart_; // Strassen (L-Linie), Felder/Wald (Malen)
     std::vector<IVec2> dragTiles_;

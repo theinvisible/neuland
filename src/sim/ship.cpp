@@ -156,4 +156,108 @@ void updateShips(World& w, BuildingDefs bdefs, ShipDefs sdefs) {
     }
 }
 
+// --- Laderaum -----------------------------------------------------------------------------------------------
+
+i32 holdSlotsUsable(const ShipDef& d) { return std::clamp<i32>(d.holdSlots, 0, static_cast<i32>(kMaxHoldSlots)); }
+
+i32 holdTotal(const Ship& s, i32 good) {
+    i32 n = 0;
+    for (const HoldSlot& h : s.hold)
+        if (h.good == good) n += h.amount;
+    return n;
+}
+
+i32 holdFree(const Ship& s, const ShipDef& d, i32 good) {
+    i32 n = 0;
+    for (i32 k = 0; k < holdSlotsUsable(d); ++k) {
+        const HoldSlot& h = s.hold[static_cast<usize>(k)];
+        if (h.good == good) n += std::max(0, d.slotCapacity - h.amount);
+        else if (h.good < 0 || h.amount == 0) n += d.slotCapacity;
+    }
+    return n;
+}
+
+i32 loadHold(Ship& s, const ShipDef& d, i32 good, i32 amount) {
+    if (good < 0 || amount <= 0) return 0;
+    i32 left = amount;
+    // erst gleiche Slots auffuellen, dann leere belegen
+    for (int pass = 0; pass < 2 && left > 0; ++pass)
+        for (i32 k = 0; k < holdSlotsUsable(d) && left > 0; ++k) {
+            HoldSlot& h = s.hold[static_cast<usize>(k)];
+            const bool empty = h.good < 0 || h.amount == 0;
+            if (pass == 0 ? h.good != good || empty : !empty) continue;
+            h.good = good;
+            const i32 take = std::min(left, d.slotCapacity - h.amount);
+            if (take <= 0) continue;
+            h.amount += take;
+            left -= take;
+        }
+    return amount - left;
+}
+
+i32 unloadHold(Ship& s, i32 good, i32 amount) {
+    if (good < 0 || amount <= 0) return 0;
+    i32 left = amount;
+    for (HoldSlot& h : s.hold) {
+        if (h.good != good || left <= 0) continue;
+        const i32 take = std::min(left, h.amount);
+        h.amount -= take;
+        left -= take;
+        if (h.amount == 0) h.good = -1;
+    }
+    return amount - left;
+}
+
+bool holdHas(const Ship& s, std::span<const GoodAmount> mats) {
+    for (const GoodAmount& m : mats)
+        if (holdTotal(s, m.first) < m.second) return false;
+    return true;
+}
+
+u8 dockedIsland(const World& w, BuildingDefs bdefs, const Ship& s) {
+    if (s.state != ShipState::Docked) return 0;
+    const Building* pier = w.building(s.dockedAt);
+    if (!pier || pier->def >= bdefs.size() || !bdefs[pier->def].pier || pier->island == 0) return 0;
+    return w.islands[pier->island - 1].kontor ? pier->island : 0;
+}
+
+void dockShip(World& w, BuildingDefs bdefs, Ship& s) { arrive(w, bdefs, s); }
+
+// --- Kontor gruenden ----------------------------------------------------------------------------------------
+
+PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin, u8* islandOut) {
+    const i32 kontorDef = kontorDefIndex(bdefs);
+    if (kontorDef < 0 || ship == 0 || ship > w.ships.size() || w.ships[ship - 1].def >= sdefs.size()) return PlaceError::BadDef;
+    const Ship& s = w.ships[ship - 1];
+    const BuildingDef& d = bdefs[static_cast<usize>(kontorDef)];
+    u8 island = 0;
+    const PlaceError err = canPlace(w, bdefs, static_cast<u16>(kontorDef), origin, true, &island);
+    if (err != PlaceError::None) return err;
+    if (islandOut) *islandOut = island;
+    if (island == 0 || w.islands[island - 1].kontor != 0) return PlaceError::IslandSettled;
+    if (s.state == ShipState::Moving || footprintDistance(posTile(s.pos), {1, 1}, origin, d.footprint) > nav.foundRadius) return PlaceError::ShipTooFar;
+    if (!holdHas(s, d.cost.materials)) return PlaceError::NoMaterials;
+    return PlaceError::None;
+}
+
+bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin) {
+    u8 island = 0;
+    const PlaceError err = canFoundKontor(w, bdefs, sdefs, nav, ship, origin, &island);
+    if (err != PlaceError::None) {
+        log::debug("cmd FoundKontor @ {}/{} abgelehnt: {}", origin.x, origin.y, placeErrorName(err));
+        return false;
+    }
+    const i32 kontorDef = kontorDefIndex(bdefs), pierDef = pierDefIndex(bdefs);
+    const BuildingDef& d = bdefs[static_cast<usize>(kontorDef)];
+    Ship& s = w.ships[ship - 1];
+    for (const GoodAmount& m : d.cost.materials) unloadHold(s, m.first, m.second); // Material verbaut
+    w.money -= d.cost.money;
+    const u16 h = placeBuilding(w, bdefs, static_cast<u16>(kontorDef), origin, island);
+    u16 pier = 0;
+    if (pierDef >= 0) pier = placePierNextTo(w, bdefs, origin, d.footprint, island, static_cast<u16>(pierDef));
+    log::info("Kontor gegruendet auf '{}' bei {}/{} (Handle {}, Anleger {})", w.islands[island - 1].name, origin.x, origin.y, h, pier);
+    dockShip(w, bdefs, s); // Docked, wenn der neue Anleger nebenan liegt, sonst Idle
+    return true;
+}
+
 } // namespace anno::sim

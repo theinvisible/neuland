@@ -2,7 +2,7 @@
   "island": 1,
   "roads": true,
   "buildings": [
-    { "id": "fisher", "count": 1 },
+    { "id": "fisher", "count": 5 },
     { "id": "house", "count": 4 },
     { "id": "woodcutter", "count": 1 },
     { "id": "farm_grain", "count": 1 },
@@ -13,5 +13,30 @@
     { "id": "pasture", "count": 12 },
     { "id": "weaver", "count": 1 },
     { "id": "markthaus", "count": 1 }
+  ],
+  "timeline": [
+    { "tick": 1500, "load":   { "wood": 40, "tools": 8 } },
+    { "tick": 1600, "sail":   { "island": 2 } },
+    { "tick": 2000, "found":  { "island": 2 } },
+    { "tick": 2100, "unload": { "wood": 40, "tools": 8 } },
+    { "tick": 2110, "build":  { "island": 2, "buildings": [
+        { "id": "farm_tobacco", "count": 1 }, { "id": "field_tobacco", "count": 12 },
+        { "id": "farm_sugar", "count": 1 }, { "id": "field_sugar", "count": 12 },
+        { "id": "distillery", "count": 1 } ] } },
+    { "tick": 4500, "load":   { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 4510, "sail":   { "island": 1 } },
+    { "tick": 4900, "unload": { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 4910, "sail":   { "island": 2 } },
+    { "tick": 7500, "load":   { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 7510, "sail":   { "island": 1 } },
+    { "tick": 7900, "unload": { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 7910, "sail":   { "island": 2 } },
+    { "tick": 10500, "load":  { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 10510, "sail":  { "island": 1 } },
+    { "tick": 10900, "unload": { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 10910, "sail":  { "island": 2 } },
+    { "tick": 13500, "load":  { "tobacco": 50, "alcohol": 50 } },
+    { "tick": 13510, "sail":  { "island": 1 } },
+    { "tick": 13900, "unload": { "tobacco": 50, "alcohol": 50 } }
   ]
 }

@@ -8,8 +8,14 @@
 
 namespace anno::ui {
 
-void drawStockPanel(const data::Defs& defs, const sim::World& world, sim::BuildingDefs bd, u8 island) {
-    if (island == 0 || island > world.islands.size()) return;
+void drawStockPanel(const data::Defs& defs, const sim::World& world, sim::BuildingDefs bd, u8& island) {
+    // Angezeigte Insel muss besiedelt sein; sonst die erste besiedelte nehmen
+    if (island == 0 || island > world.islands.size() || !world.islands[island - 1].kontor) {
+        island = 0;
+        for (const sim::Island& i : world.islands)
+            if (i.kontor) { island = i.id; break; }
+        if (island == 0) return;
+    }
     const sim::Island& isl = world.islands[island - 1];
     const i32 cap = sim::islandCapacity(world, bd, island);
 
@@ -32,7 +38,22 @@ void drawStockPanel(const data::Defs& defs, const sim::World& world, sim::Buildi
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 10.f, io.DisplaySize.y - 10.f), ImGuiCond_FirstUseEver, ImVec2(1.f, 1.f));
     ImGui::SetNextWindowBgAlpha(0.85f);
     if (ImGui::Begin("Lager", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::Text("%s  (Kapazitaet %d je Ware)", isl.name.c_str(), cap);
+        int settled = 0;
+        for (const sim::Island& i : world.islands) settled += i.kontor ? 1 : 0;
+        if (settled > 1) {
+            ImGui::SetNextItemWidth(140.f);
+            if (ImGui::BeginCombo("##insel", isl.name.c_str())) {
+                for (const sim::Island& i : world.islands) {
+                    if (!i.kontor) continue;
+                    if (ImGui::Selectable(i.name.c_str(), i.id == island)) island = i.id;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::Text("(Kapazitaet %d je Ware)", cap);
+        } else {
+            ImGui::Text("%s  (Kapazitaet %d je Ware)", isl.name.c_str(), cap);
+        }
         ImGui::TextDisabled("Betriebe: %d aktiv, %d warten", working, idle);
         if (ImGui::BeginTable("stock", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
             ImGui::TableSetupColumn("Ware");

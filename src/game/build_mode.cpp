@@ -30,6 +30,14 @@ void BuildMode::plantMode() {
     dragTiles_.clear();
 }
 
+void BuildMode::foundMode(u16 kontorDef, u16 ship) {
+    mode_ = Mode::Found;
+    def_ = kontorDef;
+    ship_ = ship;
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
 void BuildMode::cancel() {
     mode_ = Mode::None;
     dragStart_.reset();
@@ -93,6 +101,12 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
             out.push_back(sim::PlantForest{tile});
         }
         break;
+    case Mode::Found:
+        if (tile.x >= 0) {
+            out.push_back(sim::FoundKontor{ship_, tile}); // Sim validiert (canFoundKontor)
+            mode_ = Mode::None;                            // ein Kontor je Klick
+        }
+        break;
     }
     dragStart_.reset();
     dragTiles_.clear();
@@ -100,9 +114,18 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
 }
 
 void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org,
-                          const sim::World& w, sim::BuildingDefs defs, const Sprites& sprites) const {
+                          const sim::World& w, const sim::SimDefs& sd, const Sprites& sprites) const {
     if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
     const f32 s = cam.scale();
+    const sim::BuildingDefs defs = sd.buildings;
+
+    if (mode_ == Mode::Found) {
+        if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
+        const sim::BuildingDef& d = defs[def_];
+        const bool ok = sim::canFoundKontor(w, defs, sd.ships, sd.navDef(), ship_, hover_) == sim::PlaceError::None;
+        gfx::drawFootprint(batch, lib.get((*sprites.buildings)[def_], s), cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+        return;
+    }
 
     if (mode_ == Mode::Demolish) {
         const sim::Building* b = w.buildingAt(hover_.x, hover_.y);
@@ -227,6 +250,7 @@ void BuildMode::drawMenu(const data::Defs& defs) {
         case Mode::Place: ImGui::Text("Modus: %s setzen", def_ < b.size() ? b[def_].name.c_str() : "?"); break;
         case Mode::Demolish: ImGui::Text("Modus: Abreissen"); break;
         case Mode::Plant: ImGui::Text("Modus: Wald pflanzen"); break;
+        case Mode::Found: ImGui::Text("Modus: Kontor gruenden (Schiff %u)", ship_); break;
         }
         ImGui::TextDisabled("LMB: setzen  Ziehen: Strasse/Felder/Wald  RMB/Esc: abbrechen");
         ImGui::TextDisabled("Bauen nur im Bauradius von Kontor/Markthaus");

@@ -50,4 +50,27 @@ u16 pierNear(const World& w, BuildingDefs bdefs, IVec2 tile);
 
 const char* shipStateName(ShipState s);
 
+// --- Laderaum (M7) -------------------------------------------------------------------------------------------
+// Slots: je eine Ware bis slotCapacity; nutzbar sind min(holdSlots, kMaxHoldSlots) Slots.
+i32 holdSlotsUsable(const ShipDef& d);
+i32 holdTotal(const Ship& s, i32 good);                        // geladene Menge einer Ware
+i32 holdFree(const Ship& s, const ShipDef& d, i32 good);       // Platz fuer diese Ware (gleiche Slots auffuellen + leere Slots)
+i32 loadHold(Ship& s, const ShipDef& d, i32 good, i32 amount); // laedt bis holdFree; Rueckgabe = tatsaechlich geladen
+i32 unloadHold(Ship& s, i32 good, i32 amount);                 // entlaedt bis holdTotal; leere Slots werden frei
+bool holdHas(const Ship& s, std::span<const GoodAmount> mats);
+
+// Insel des Anlegers, an dem das Schiff liegt — nur wenn die Insel ein Kontor hat (Transfer-Partner), sonst 0.
+u8 dockedIsland(const World& w, BuildingDefs bdefs, const Ship& s);
+// Schiff anhalten: Pfad weg, Docked bei Anleger im Abstand <= 1, sonst Idle.
+void dockShip(World& w, BuildingDefs bdefs, Ship& s);
+
+// Kontor gruenden (Command FoundKontor): Kontor-Def (kontorDefIndex) an `origin` wie canPlace mit allowUnbuildable,
+// Insel ohne Kontor (IslandSettled), Schiff nicht unterwegs und im NavDef::foundRadius zum Footprint (ShipTooFar),
+// Kontor-cost.materials im Laderaum (NoMaterials). `islandOut` = Insel des Platzes.
+PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin,
+                          u8* islandOut = nullptr);
+// Fuehrt aus (vorher canFoundKontor): Kontor + Anleger setzen, Material aus dem Laderaum, cost.money abziehen,
+// Schiff dockt, wenn der neue Anleger nebenan liegt. false, wenn canFoundKontor fehlschlaegt.
+bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin);
+
 } // namespace anno::sim

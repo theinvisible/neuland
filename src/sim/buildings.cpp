@@ -83,6 +83,8 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::OutOfReach: return "ausserhalb des Bauradius";
     case PlaceError::NoResourceOwner: return "kein passender Betrieb im Radius";
     case PlaceError::NoMaterials: return "Material fehlt";
+    case PlaceError::IslandSettled: return "Insel schon besiedelt";
+    case PlaceError::ShipTooFar: return "Schiff zu weit weg";
     }
     return "?";
 }
@@ -181,17 +183,47 @@ bool demolish(World& w, BuildingDefs defs, u16 handle) {
     return true;
 }
 
-bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island) {
-    if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
+i32 kontorDefIndex(BuildingDefs defs) {
+    for (usize i = 0; i < defs.size(); ++i)
+        if (defs[i].kontor) return static_cast<i32>(i);
+    return -1;
+}
+
+i32 pierDefIndex(BuildingDefs defs) {
+    for (usize i = 0; i < defs.size(); ++i)
+        if (defs[i].pier) return static_cast<i32>(i);
+    return -1;
+}
+
+namespace {
+// Erstes Wasser-Tile 4-adjazent zum Footprint, auf das der Anleger passt; (-1,-1) wenn keins.
+IVec2 pierSpot(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef) {
+    if (pierDef >= defs.size()) return {-1, -1};
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (i32 dx = 0; dx < fp.x; ++dx)
+            for (const IVec2 n : kNeighbors4) {
+                const IVec2 q{origin.x + dx + n.x, origin.y + dy + n.y};
+                if (q.x >= origin.x && q.x < origin.x + fp.x && q.y >= origin.y && q.y < origin.y + fp.y) continue;
+                u8 found = 0;
+                if (canPlace(w, defs, pierDef, q, true, &found) == PlaceError::None && found == island) return q;
+            }
+    return {-1, -1};
+}
+} // namespace
+
+bool kontorSpot(const World& w, BuildingDefs defs, u8 island, IVec2& origin, IVec2& pier) {
+    origin = pier = {-1, -1};
+    const i32 kontorDef = kontorDefIndex(defs);
+    if (kontorDef < 0 || island == 0 || island > w.islands.size()) return false;
     const Island& isl = w.islands[island - 1];
     const IVec2 center{isl.bbox.x + isl.bbox.w / 2, isl.bbox.y + isl.bbox.h / 2};
 
     // Zwei Durchgaenge: erst mit Kuestenpflicht (wie Def), dann als Fallback ohne.
-    BuildingDef d = defs[kontorDef];
+    BuildingDef d = defs[static_cast<usize>(kontorDef)];
     IVec2 best{-1, -1};
     for (int pass = 0; pass < 2 && best.x < 0; ++pass) {
         if (pass == 1) {
-            log::warn("startkontor: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
+            log::warn("kontorSpot: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
             d.coast = false;
         }
         i64 bestDist = INT64_MAX;
@@ -209,28 +241,31 @@ bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u
             }
         }
     }
-    if (best.x < 0) {
+    if (best.x < 0) return false;
+    origin = best;
+    const i32 pierDef = pierDefIndex(defs);
+    if (pierDef >= 0) pier = pierSpot(w, defs, best, d.footprint, island, static_cast<u16>(pierDef));
+    return true;
+}
+
+u16 placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef) {
+    const IVec2 q = pierSpot(w, defs, origin, fp, island, pierDef);
+    if (q.x < 0) return 0;
+    return placeBuilding(w, defs, pierDef, q, island);
+}
+
+bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island) {
+    if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
+    const Island& isl = w.islands[island - 1];
+    IVec2 best, pier;
+    if (!kontorSpot(w, defs, island, best, pier)) {
         log::error("startkontor: kein Platz fuer das Kontor auf '{}'", isl.name);
         return false;
     }
     const u16 h = placeBuilding(w, defs, kontorDef, best, island);
     log::info("startkontor: '{}' bei {}/{} (Handle {})", isl.name, best.x, best.y, h);
-
-    if (pierDef < defs.size()) {
-        bool placed = false;
-        for (i32 dy = 0; dy < d.footprint.y && !placed; ++dy)
-            for (i32 dx = 0; dx < d.footprint.x && !placed; ++dx)
-                for (const IVec2 n : kNeighbors4) {
-                    const IVec2 q{best.x + dx + n.x, best.y + dy + n.y};
-                    u8 found = 0;
-                    if (canPlace(w, defs, pierDef, q, true, &found) == PlaceError::None && found == island) {
-                        placeBuilding(w, defs, pierDef, q, island);
-                        placed = true;
-                        break;
-                    }
-                }
-        if (!placed) log::warn("startkontor: kein Platz fuer den Anleger auf '{}'", isl.name);
-    }
+    if (pierDef < defs.size() && !placePierNextTo(w, defs, best, defs[kontorDef].footprint, island, pierDef))
+        log::warn("startkontor: kein Platz fuer den Anleger auf '{}'", isl.name);
     return true;
 }
 

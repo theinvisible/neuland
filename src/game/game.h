@@ -11,6 +11,7 @@
 #include "platform/app.h"
 #include "sim/commands.h"
 #include "sim/roads.h"
+#include "sim/scenario.h"
 #include "sim/world.h"
 
 #include <memory>
@@ -22,6 +23,7 @@ struct GameOptions {
     int zoomLevel = gfx::kDefaultZoomLevel;
     bool overview = false; // Kamera auf Kartenmitte statt erster Insel
     bool demo = false;     // Demo-Siedlung per Commands um das Kontor setzen (Sichtpruefung)
+    int skipTicks = 0;     // so viele Sim-Ticks beim Start vorspulen (Sichtpruefung spaeter Zustaende, z.B. --demo --skip 2000)
 };
 
 class Game final : public IGame {
@@ -50,6 +52,7 @@ private:
     void buildOverlayMask(); // overlay_ pro Frame aus Auswahl + Baumodus
     void orderShip(IVec2 target); // MoveShip fuer das ausgewaehlte Schiff einreihen
     void selectNextShip();        // Tab: naechstes Schiff waehlen + Kamera zentrieren
+    void focusNextIsland();       // N: Kamera auf das Kontor der naechsten besiedelten Insel
 
     GameOptions opts_;
     App* app_ = nullptr;
@@ -57,6 +60,9 @@ private:
     data::Defs defs_;
     sim::World world_;
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
+    sim::Scenario demo_;                 // --demo: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
+    bool demoActive_ = false;
+    u8 stockIsland_ = 1;                 // im Lager-Panel gezeigte Insel (folgt der Auswahl)
     BuildMode buildMode_;
     CartRenderer carts_;
     ShipRenderer ships_;

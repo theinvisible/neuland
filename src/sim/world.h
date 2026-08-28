@@ -108,6 +108,13 @@ constexpr i32 kPosScale = 1000;
 enum class ShipState : u8 { Idle, Moving, Docked };
 constexpr int kShipStateCount = 3;
 
+// Laderaum (M7): je Slot eine Ware bis ShipDef::slotCapacity; ShipDef::holdSlots (<= kMaxHoldSlots) Slots nutzbar.
+constexpr usize kMaxHoldSlots = 4;
+struct HoldSlot {
+    i32 good = -1; // -1 = leer
+    i32 amount = 0;
+};
+
 struct Ship {
     u16 def = 0;              // Index in den ShipDefs
     ShipState state = ShipState::Idle;
@@ -120,6 +127,7 @@ struct Ship {
     u32 pathIdx = 0;
     IVec2 target{-1, -1};     // Ziel-Tile fuer Marker/Panel, (-1,-1) = keins
     u16 dockedAt = 0;         // Handle des Anlegers, an dem das Schiff liegt (Docked), sonst 0
+    std::array<HoldSlot, kMaxHoldSlots> hold{}; // Laderaum (Command Transfer, sim/ship.h)
 };
 
 struct World {

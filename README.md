@@ -33,7 +33,8 @@ Lädt Defs + Karte, setzt Startkontor + Startschiff und das Szenario (Command-Li
 Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
 Ticks eine Zeile `tick,island,capacity,money,residents,<waren...>` — zum Tunen von `buildings.json`/`population.json`.
 `--sail X,Y` schickt das Startschiff bei Tick 1 dorthin (Land → nächstes Wasser); die Endausgabe zeigt je Schiff
-Zustand, Position, Heading und offene Wegpunkte. `--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
+Zustand, Position, Heading, offene Wegpunkte und Laderaum, dazu „erster Buerger bei Tick N" und die Lager aller
+besiedelten Inseln. Die Zeitleiste des Szenarios (s. u.) wird pro Tick abgespielt. `--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
 `T<Stufe> <Einwohner>E <Vorrat>`) und Status sowie die Karren nach Zustand; die Kopfzeile zeigt Gold, Steuern/Unterhalt
 je Minute und die Bevölkerung je Stufe.
 
@@ -114,6 +115,20 @@ Das Startschiff (erster Typ) liegt am Anleger des Kontors (`Docked`). `MoveShip`
 Eckenschneiden) einen Wegpunktpfad; Ziel auf Land ⇒ nächstes Wasser-Tile, eigenes Tile ⇒ Stopp. Position ist
 Festkomma (1/1000 Tile), das Rendering interpoliert zwischen den Ticks; am Ziel neben einem Anleger ⇒ `Docked`.
 
+**Seehandel (M7):** Am Anleger einer Insel mit Kontor lädt `Transfer{ship, good, ±amount}` zwischen Insel-Lager und
+Laderaum um (`holdSlots` Slots × `slotCapacity`; eine Ware darf mehrere Slots belegen; begrenzt durch Bestand, Platz
+und Lagerkapazität, der Rest verfällt). **Kontor gründen** (`FoundKontor{ship, origin}`): Schiff liegt im
+`nav.foundRadius` vor einer unbesiedelten Insel, das Kontor-`cost` (`buildings.json`: 500 Gold, 20 Holz, 5 Werkzeug)
+ist an Bord ⇒ Kontor + Anleger entstehen, die Insel bekommt ein eigenes Lager (leer — Baumaterial kommt per Schiff).
+Insel B (Suedgold) hat die Fruchtbarkeiten Tabak/Zuckerrohr: `farm_tobacco`/`field_tobacco`, `farm_sugar`/`field_sugar`,
+`distillery` (Zuckerrohr → Alkohol) — Siedler brauchen Alkohol **oder** Tabak für den Aufstieg zum Bürger.
+
+**Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
+`{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
+`"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Insel-Ziele werden erst beim Ausführen aufgelöst
+(Anleger der Insel; unbesiedelt: prospektiver Anleger neben dem besten Kontor-Platz). `--demo`, `sim_headless` und der
+Abnahmetest spielen dieselbe Zeitleiste ab; `demo.json` erreicht den ersten Bürger nach ~10 Spielminuten.
+
 ### Bevölkerung & Geld (`assets/defs/population.json`)
 
 | Feld | Bedeutung |
@@ -173,13 +188,14 @@ Siedlungen für `--demo` und `sim_headless`.
 | Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Schiff (Panel „Schiff") oder Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben |
-| `Tab` | nächstes Schiff auswählen und Kamera darauf zentrieren |
+| `Tab` / `N` | nächstes Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel |
 | `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
 | `F1` | Debug-Overlay an/aus |
 | `F2` | Atlas-Seite 0 als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --novsync` — `--demo` setzt per Commands die
-Siedlung aus `assets/scenarios/demo.json` um das Kontor.
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --novsync` — `--demo` setzt per Commands die
+Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste (Schiff, Kontor B, Handel) ab;
+`--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B im Aufbau).
 
 Panels: „Stadt" (links oben: Gold, ±Gold/min, Einwohner je Stufe, Steuer-Slider je Stufe 0–200 %),
 „Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
@@ -189,7 +205,10 @@ Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Puffer „3/4 Holz", E
 Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen; Holzfäller: „Wald pflanzen",
 Höfe: „Getreidefeld anlegen"/„Weide anlegen" — die Auswahl bleibt, das Overlay zeigt den erlaubten Radius), „Schiff"
 (links unten statt „Gebaeude", wenn ein Schiff gewählt ist: Zustand, Position/Heading, Ziel und offene Wegpunkte,
-Tempo, Buttons Stopp / Zum Anleger / Schliessen; unterwegs liegt ein Zielmarker auf dem Ziel-Tile), hinter `F1`
+Tempo, Laderaum-Slots; am Kontor-Anleger Tabelle „Umladen" mit Buttons +10/+50 (Lager → Schiff) und −10/alle
+(Schiff → Lager); vor einer unbesiedelten Insel Abschnitt „Kontor gruenden" mit Materialliste und Button → Ghost an
+der Küste setzen; Buttons Stopp / Zum Anleger / Schliessen; unterwegs liegt ein Zielmarker auf dem Ziel-Tile). „Lager"
+bekommt eine Insel-Combo, sobald zwei Inseln besiedelt sind, und folgt der Auswahl (Gebäude-Insel, gedocktes Schiff). Hinter `F1`
 Debug/Render/Insel (Insel-Panel zeigt dieselben Infos für das Gebäude unter der Maus). Über Gebäuden mit
 Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt /
 Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -202,7 +221,7 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 ## Meilensteine
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
-M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ·
+M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
 M8 HUD+Save · M9 Polish.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt

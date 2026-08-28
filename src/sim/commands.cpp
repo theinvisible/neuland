@@ -52,6 +52,31 @@ struct Applier {
     }
 
     void operator()(const MoveShip& c) const { orderMove(w, defs, sd.ships, sd.navDef(), c.ship, c.target, nav); }
+
+    void operator()(const Transfer& c) const {
+        if (c.ship == 0 || c.ship > w.ships.size() || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods) || c.amount == 0) return;
+        Ship& s = w.ships[c.ship - 1];
+        if (s.def >= sd.ships.size()) return;
+        const ShipDef& d = sd.ships[s.def];
+        const u8 island = dockedIsland(w, defs, s);
+        if (island == 0) {
+            log::debug("cmd Transfer Schiff {}: nicht an einem Kontor-Anleger", c.ship);
+            return;
+        }
+        i32& stock = w.islands[island - 1].stock[static_cast<usize>(c.good)];
+        if (c.amount > 0) {
+            const i32 n = std::min({c.amount, stock, holdFree(s, d, c.good)});
+            if (n <= 0) return;
+            stock -= loadHold(s, d, c.good, n);
+        } else {
+            const i32 room = std::max(0, islandCapacity(w, defs, island) - stock);
+            const i32 n = std::min({-c.amount, holdTotal(s, c.good), room});
+            if (n <= 0) return;
+            stock += unloadHold(s, c.good, n);
+        }
+    }
+
+    void operator()(const FoundKontor& c) const { foundKontor(w, defs, sd.ships, sd.navDef(), c.ship, c.origin); }
 };
 
 } // namespace

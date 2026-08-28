@@ -365,16 +365,50 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
     out = {};
     out.island = static_cast<u8>(std::clamp(j.value("island", 1), 1, 255));
     out.roads = j.value("roads", true);
-    for (const json& b : j.value("buildings", json::array())) {
-        const std::string id = b.value("id", "");
-        const int def = buildingIndex(id);
-        if (def < 0) {
-            log::warn("scenario: unbekanntes Gebaeude '{}' in {}", id, file);
+    auto parseItems = [&](const json& arr, std::vector<sim::ScenarioItem>& items) {
+        for (const json& b : arr) {
+            const std::string id = b.value("id", "");
+            const int def = buildingIndex(id);
+            if (def < 0) {
+                log::warn("scenario: unbekanntes Gebaeude '{}' in {}", id, file);
+                continue;
+            }
+            items.push_back({static_cast<u16>(def), std::max(1, b.value("count", 1))});
+        }
+    };
+    parseItems(j.value("buildings", json::array()), out.items);
+    // Zeitleiste: { "tick": N, "sail": {"island": 2} | {"tile": [x,y]} | "found": {"island": 2} |
+    //              "load"/"unload": {"wood": 40} | "build": {"island": 2, "roads": true, "buildings": [...]} }
+    for (const json& s : j.value("timeline", json::array())) {
+        sim::TimelineStep st;
+        st.tick = s.value("tick", 0ull);
+        using K = sim::TimelineStep::Kind;
+        if (s.contains("sail")) {
+            st.kind = K::Sail;
+            const json& a = s["sail"];
+            st.island = static_cast<u8>(a.value("island", 0));
+            if (a.contains("tile") && a["tile"].is_array() && a["tile"].size() == 2) st.tile = {a["tile"][0].get<i32>(), a["tile"][1].get<i32>()};
+        } else if (s.contains("found")) {
+            st.kind = K::Found;
+            st.island = static_cast<u8>(s["found"].value("island", 0));
+        } else if (s.contains("load") || s.contains("unload")) {
+            const bool load = s.contains("load");
+            st.kind = load ? K::Load : K::Unload;
+            parseGoodAmounts(s[load ? "load" : "unload"], *this, load ? "load" : "unload", "timeline", st.goods);
+        } else if (s.contains("build")) {
+            st.kind = K::Build;
+            const json& b = s["build"];
+            st.island = static_cast<u8>(b.value("island", out.island));
+            st.roads = b.value("roads", true);
+            parseItems(b.value("buildings", json::array()), st.items);
+        } else {
+            log::warn("scenario: Zeitleisten-Schritt bei Tick {} ohne sail/found/load/unload/build", st.tick);
             continue;
         }
-        out.items.push_back({static_cast<u16>(def), std::max(1, b.value("count", 1))});
+        out.timeline.push_back(std::move(st));
     }
-    log::info("scenario: {} — {} Eintraege, Insel {}", file, out.items.size(), out.island);
+    std::stable_sort(out.timeline.begin(), out.timeline.end(), [](const sim::TimelineStep& a, const sim::TimelineStep& b) { return a.tick < b.tick; });
+    log::info("scenario: {} — {} Eintraege, Insel {}, {} Zeitleisten-Schritte", file, out.items.size(), out.island, out.timeline.size());
     return true;
 }
 
@@ -425,7 +459,10 @@ bool Defs::loadShips(const std::string& file) {
     if (!parseFile(file, j)) return false;
     ships_.clear();
     nav_ = {};
-    if (j.contains("nav") && j["nav"].is_object()) nav_.coastPenalty = std::max(1, j["nav"].value("coastPenalty", 3));
+    if (j.contains("nav") && j["nav"].is_object()) {
+        nav_.coastPenalty = std::max(1, j["nav"].value("coastPenalty", 3));
+        nav_.foundRadius = std::max(1, j["nav"].value("foundRadius", 4));
+    }
     for (const json& s : j.value("ships", json::array())) {
         sim::ShipDef def;
         def.id = s.value("id", "");

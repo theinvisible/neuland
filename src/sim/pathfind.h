@@ -13,6 +13,7 @@ namespace anno::sim {
 
 struct NavDef {
     i32 coastPenalty = 3; // Kostenfaktor fuer Wasser-Tiles mit Land-Nachbar (>= 1)
+    i32 foundRadius = 4;  // Kontor gruenden: max. Chebyshev-Abstand Schiffs-Tile -> Kontor-Footprint (sim/ship.h)
 };
 
 struct NavScratch {
