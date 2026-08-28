@@ -24,6 +24,7 @@ struct BuildingDef {
     bool coast = false;         // mind. ein Footprint-Tile braucht einen Wasser-4-Nachbarn
     bool road = false;          // Strasse: 1x1, Auto-Varianten-Sprite
     bool kontor = false;        // setzt Island::kontor
+    bool pier = false;          // Anleger: Schiffe docken im Chebyshev-Abstand <= 1 an (sim/ship.h)
     bool hub = false;           // Kontor/Markthaus: bindet Gebaeude in `radius` an, `storage` = Lagerkapazitaet
     bool indestructible = false;
     bool buildable = true;      // im Baumenue / per Command setzbar

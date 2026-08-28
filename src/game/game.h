@@ -3,6 +3,7 @@
 #include "data/defs.h"
 #include "game/build_mode.h"
 #include "game/carts.h"
+#include "game/ships.h"
 #include "gfx/iso.h"
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
@@ -47,6 +48,8 @@ private:
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
     void buildOverlayMask(); // overlay_ pro Frame aus Auswahl + Baumodus
+    void orderShip(IVec2 target); // MoveShip fuer das ausgewaehlte Schiff einreihen
+    void selectNextShip();        // Tab: naechstes Schiff waehlen + Kamera zentrieren
 
     GameOptions opts_;
     App* app_ = nullptr;
@@ -56,6 +59,9 @@ private:
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     BuildMode buildMode_;
     CartRenderer carts_;
+    ShipRenderer ships_;
+    ShipRenderer::Sprites shipSprites_;
+    u16 selectedShip_ = 0; // ausgewaehltes Schiff (Nr. + 1), exklusiv zu selected_
 
     std::unique_ptr<gfx::ISvgRasterizer> raster_;
     gfx::SpriteLibrary sprites_;

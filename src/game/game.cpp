@@ -11,6 +11,7 @@
 #include "ui/building_panel.h"
 #include "ui/city_panel.h"
 #include "ui/debug_panels.h"
+#include "ui/ship_panel.h"
 #include "ui/stock_panel.h"
 
 #include <SDL3/SDL.h>
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 
 namespace anno {
 
@@ -84,6 +86,14 @@ bool Game::init(App& app) {
     if (overlaySprite_ == gfx::kInvalidSprite) log::warn("sprite ui/tile_overlay fehlt — Radius-Anzeige aus");
     walkerSprite_ = sprites_.find("units/walker");
     if (walkerSprite_ == gfx::kInvalidSprite) log::warn("sprite units/walker fehlt — Einwohner werden als Karren gezeichnet");
+    for (int h = 0; h < 8; ++h) {
+        char name[64];
+        std::snprintf(name, sizeof name, "%s_%d", defs_.ships().empty() ? "units/ship" : defs_.ships()[0].sprite.c_str(), h);
+        shipSprites_.heading[static_cast<usize>(h)] = sprites_.find(name);
+        if (shipSprites_.heading[static_cast<usize>(h)] == gfx::kInvalidSprite) log::warn("sprite fehlt: {} — Schiff unsichtbar", name);
+    }
+    shipSprites_.marker = sprites_.find("ui/move_marker");
+    shipSprites_.select = overlaySprite_;
     tierSprite_.clear();
     for (const sim::PopulationDef::Tier& t : defs_.population().tiers) {
         const gfx::SpriteId id = sprites_.find(t.sprite);
@@ -100,6 +110,8 @@ bool Game::init(App& app) {
     if (kontorDef >= 0 && !world_.islands.empty())
         sim::placeStartKontor(world_, defs_.buildingDefs(), static_cast<u16>(kontorDef),
                               pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1);
+    if (!defs_.ships().empty() && !world_.islands.empty() && !sim::placeStartShip(world_, defs_.buildingDefs(), defs_.shipDefs(), 0, 1))
+        log::warn("kein Startschiff (kein Wasser am Kontor?)");
 
     // Start ueber dem Kontor / der ersten Insel (oder Kartenmitte bei --overview)
     if (opts_.overview || world_.islands.empty()) {
@@ -296,6 +308,7 @@ void Game::prepare(gfx::Frame& f) {
 
     prepareBuildings(f, org);
     carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_);
+    ships_.draw(batch_, sprites_, shipSprites_, cam_, org, world_, defs_.shipDefs(), tickAlpha_, selectedShip_);
 
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
     if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
@@ -383,8 +396,8 @@ void Game::drawRenderPanel() {
         ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Tile %.0fx%.0f px", cam_.zoomLevel, gfx::kZoomLevels - 1,
                     cam_.zoom(), cam_.scale(), gfx::kTileW * cam_.scale(), gfx::kTileH * cam_.scale());
         ImGui::Text("Kamera %.0f / %.0f", cam_.center.x, cam_.center.y);
-        ImGui::Text("Tiles sichtbar: %u  Gebaeude: %u  Karren: %u  Sprites: %u  Draws: %u  Dropped: %u", visibleTiles_,
-                    visibleBuildings_, static_cast<u32>(world_.carts.size()), batch_.count(), batch_.drawCalls(), batch_.dropped());
+        ImGui::Text("Tiles sichtbar: %u  Gebaeude: %u  Karren: %u  Schiffe: %u  Sprites: %u  Draws: %u  Dropped: %u", visibleTiles_,
+                    visibleBuildings_, static_cast<u32>(world_.carts.size()), static_cast<u32>(world_.ships.size()), batch_.count(), batch_.drawCalls(), batch_.dropped());
         ImGui::Text("Prepare: %.2f ms", prepareMs_);
         ImGui::Separator();
         ImGui::Text("Sprites: %u  Scale-Stufen: %u  Atlas-Seiten: %u", st.sprites, st.levels,
@@ -392,7 +405,8 @@ void Game::drawRenderPanel() {
         ImGui::Text("Gerastert: %u  Cache-Hits: %u", st.rasterized, st.cacheHits);
         ImGui::Separator();
         ImGui::TextDisabled("WASD/Pfeile: Pan  Rad/+/-: Zoom  MMB/RMB: Drag  F2: Atlas-Dump");
-        ImGui::TextDisabled("LMB: bauen  1-9: Gebaeude  X: Abriss  Esc: abbrechen");
+        ImGui::TextDisabled("LMB: bauen/waehlen  1-9: Gebaeude  X: Abriss  Esc: abbrechen");
+        ImGui::TextDisabled("Schiff: LMB waehlen, RMB auf Wasser fahren, Tab naechstes Schiff");
     }
     ImGui::End();
 }
@@ -450,6 +464,18 @@ void Game::gui() {
     ui::drawStockPanel(defs_, world_, defs_.buildingDefs(), 1);
     const ui::CityPanelAction ca = ui::drawCityPanel(defs_, world_);
     if (ca.taxTier >= 0) commands_.push_back(sim::SetTax{static_cast<u8>(ca.taxTier), static_cast<u8>(std::clamp(ca.taxPercent, 0, 200))});
+    if (selectedShip_ != 0) {
+        if (selectedShip_ > world_.ships.size()) selectedShip_ = 0;
+        const ui::ShipPanelAction a = ui::drawShipPanel(defs_, world_, selectedShip_);
+        if (a.close) selectedShip_ = 0;
+        if (a.stop && selectedShip_) orderShip(sim::posTile(world_.ships[selectedShip_ - 1].pos));
+        if (a.toPier && selectedShip_) {
+            for (usize i = 1; i < world_.buildings.size(); ++i) { // Anleger der Heimatinsel
+                const sim::Building& pb = world_.buildings[i];
+                if (pb.alive && pb.island == 1 && pb.def < defs_.buildings().size() && defs_.buildings()[pb.def].pier) { orderShip(pb.origin); break; }
+            }
+        }
+    }
     if (const sim::Building* b = selectedBuilding()) {
         const ui::BuildingPanelAction a = ui::drawBuildingPanel(defs_, world_, defs_.buildingDefs(), selected_);
         if (a.demolish) commands_.push_back(sim::Demolish{b->origin});
@@ -477,8 +503,11 @@ void Game::event(const SDL_Event& e) {
         }
         case SDLK_ESCAPE:
             if (buildMode_.active()) buildMode_.cancel();
-            else if (selected_ != 0) selected_ = 0;
+            else if (selected_ != 0 || selectedShip_ != 0) { selected_ = 0; selectedShip_ = 0; }
             else app_->requestQuit();
+            break;
+        case SDLK_TAB:
+            if (!io.WantCaptureKeyboard) selectNextShip();
             break;
         case SDLK_X:
             if (!io.WantCaptureKeyboard) buildMode_.demolishMode();
@@ -522,14 +551,23 @@ void Game::event(const SDL_Event& e) {
         if (e.button.button == SDL_BUTTON_LEFT) {
             const IVec2 t = io.WantCaptureMouse ? IVec2{-1, -1} : hoveredTile();
             if (buildMode_.active()) buildMode_.leftUp(t, world_, defs_.buildingDefs(), commands_);
-            else if (t.x >= 0) selectTile(t); // Klick auf Gebaeude waehlt aus, auf Strasse/frei hebt auf
+            else if (!io.WantCaptureMouse) {
+                // Klick auf ein Schiff waehlt es aus (vor Gebaeuden), sonst Gebaeude; Strasse/frei hebt auf
+                const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+                selectedShip_ = ships_.hit(sprites_, shipSprites_, cam_, org, world_, defs_.shipDefs(), tickAlpha_, mousePx_);
+                if (selectedShip_) selected_ = 0;
+                else if (t.x >= 0) selectTile(t);
+            }
         }
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
             dragging_ = false;
-            // Rechtsklick ohne Bewegung = Baumodus abbrechen + Auswahl aufheben (Drag bleibt Kamera-Pan)
+            // Rechtsklick ohne Bewegung (Drag bleibt Kamera-Pan): Baumodus abbrechen; sonst ausgewaehltes Schiff zum
+            // Tile schicken (Land -> naechstes Wasser, eigenes Tile = Stopp); sonst Auswahl aufheben
             if (e.button.button == SDL_BUTTON_RIGHT && length(mousePx_ - rmbDownPx_) < 4.f * app_->stats().pixelDensity) {
-                buildMode_.cancel();
-                selected_ = 0;
+                const IVec2 t = io.WantCaptureMouse ? IVec2{-1, -1} : hoveredTile();
+                if (buildMode_.active()) buildMode_.cancel();
+                else if (selectedShip_ != 0 && t.x >= 0) orderShip(t);
+                else { selected_ = 0; selectedShip_ = 0; }
             }
         }
         break;
@@ -543,6 +581,19 @@ void Game::event(const SDL_Event& e) {
     default:
         break;
     }
+}
+
+void Game::orderShip(IVec2 target) {
+    if (selectedShip_ == 0 || selectedShip_ > world_.ships.size()) return;
+    commands_.push_back(sim::MoveShip{selectedShip_, target});
+}
+
+void Game::selectNextShip() {
+    if (world_.ships.empty()) return;
+    selectedShip_ = static_cast<u16>(selectedShip_ % world_.ships.size() + 1);
+    selected_ = 0;
+    const Vec2 p = ShipRenderer::position(world_.ships[selectedShip_ - 1], defs_.shipDefs(), tickAlpha_);
+    cam_.center = gfx::tileToWorld(p.x, p.y);
 }
 
 } // namespace anno

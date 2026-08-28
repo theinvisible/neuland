@@ -4,6 +4,7 @@
 #include "sim/mapgen.h"
 #include "sim/population.h"
 #include "sim/scenario.h"
+#include "sim/ship.h"
 
 #include <string>
 #include <string_view>
@@ -38,7 +39,13 @@ public:
 
     // Bevoelkerung (population.json): Stufen, Beduerfnisse, Wirtschaftswerte. simDefs() buendelt alles fuer sim::step.
     const sim::PopulationDef& population() const { return population_; }
-    sim::SimDefs simDefs() const { return {buildings_, &population_}; }
+    sim::SimDefs simDefs() const { return {buildings_, &population_, ships_, &nav_}; }
+
+    // Schiffe (ships.json): Typen + Navigationswerte. Index in ships() = Ship::def.
+    const std::vector<sim::ShipDef>& ships() const { return ships_; }
+    sim::ShipDefs shipDefs() const { return ships_; }
+    int shipIndex(std::string_view id) const;
+    const sim::NavDef& nav() const { return nav_; }
 
     // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
     bool loadScenario(const std::string& file, sim::Scenario& out) const;
@@ -51,12 +58,15 @@ private:
     bool loadIslands(const std::string& file);
     bool loadBuildings(const std::string& file);
     bool loadPopulation(const std::string& file);
+    bool loadShips(const std::string& file);
 
     std::vector<GoodDef> goods_;
     sim::MapGenConfig mapgen_;
     std::vector<sim::BuildingDef> buildings_;
     std::vector<std::string> categories_;
     sim::PopulationDef population_;
+    std::vector<sim::ShipDef> ships_;
+    sim::NavDef nav_;
 };
 
 } // namespace anno::data

@@ -103,12 +103,32 @@ struct Cart {
     u32 total() const { return static_cast<u32>(path.size() + 1) * 100; } // Hops: Home-Mitte -> Strassen -> Ziel-Mitte
 };
 
+// Schiffe (M6, sim/ship.h): Festkomma-Position in 1/kPosScale Tile, Wegpunktpfad in 8 Richtungen, Heading = Sprite-Index.
+constexpr i32 kPosScale = 1000;
+enum class ShipState : u8 { Idle, Moving, Docked };
+constexpr int kShipStateCount = 3;
+
+struct Ship {
+    u16 def = 0;              // Index in den ShipDefs
+    ShipState state = ShipState::Idle;
+    IVec2 pos{};              // Mitte des Tiles t = t * kPosScale + kPosScale / 2
+    u8 heading = 0;           // 0..7 (pathfind.h kDir8), dreht je turnTicks einen Schritt auf targetHeading zu
+    u8 targetHeading = 0;
+    u8 turnAcc = 0;
+    bool noPath = false;      // letzter Fahrbefehl hatte kein Ziel auf dem Wasser erreichbar
+    std::vector<IVec2> path;  // Wegpunkte (Tile-Koordinaten), path[pathIdx] = naechster
+    u32 pathIdx = 0;
+    IVec2 target{-1, -1};     // Ziel-Tile fuer Marker/Panel, (-1,-1) = keins
+    u16 dockedAt = 0;         // Handle des Anlegers, an dem das Schiff liegt (Docked), sonst 0
+};
+
 struct World {
     IVec2 size{};
     std::vector<Tile> tiles;
     std::vector<Island> islands;        // Index = id - 1
     std::vector<Building> buildings{1}; // Slot 0 reserviert (Handle 0 = kein Gebaeude)
     std::vector<Cart> carts;            // Reihenfolge = Erzeugung (placeBuilding), Abriss entfernt per erase_if
+    std::vector<Ship> ships;            // Index = Schiffs-Nr. (Commands: Nr. + 1); Schiffe werden im POC nicht entfernt
     u16 freeHead = 0;                   // Kopf der Free-List, 0 = leer
     u64 tick = 0;
     // Wirtschaft (sim/economy.h): Gold des Spielers (darf negativ werden), Akkumulator in 1/kMoneyScale Gold,

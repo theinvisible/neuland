@@ -25,14 +25,15 @@ Binaries landen in `build/<preset>/bin/`.
 
 ```
 bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
-                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--quiet]
+                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--sail X,Y] [--quiet]
 ```
 
-Lädt Defs + Karte, setzt das Startkontor und das Szenario (Command-Liste), simuliert N Ticks
+Lädt Defs + Karte, setzt Startkontor + Startschiff und das Szenario (Command-Liste), simuliert N Ticks
 (600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
 Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
 Ticks eine Zeile `tick,island,capacity,money,residents,<waren...>` — zum Tunen von `buildings.json`/`population.json`.
-`--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
+`--sail X,Y` schickt das Startschiff bei Tick 1 dorthin (Land → nächstes Wasser); die Endausgabe zeigt je Schiff
+Zustand, Position, Heading und offene Wegpunkte. `--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
 `T<Stufe> <Einwohner>E <Vorrat>`) und Status sowie die Karren nach Zustand; die Kopfzeile zeigt Gold, Steuern/Unterhalt
 je Minute und die Bevölkerung je Stufe.
 
@@ -45,8 +46,8 @@ je Minute und die Bevölkerung je Stufe.
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop, Fenster, Input, ImGui-Integration |
 | `src/gfx` | SDL_GPU-Device, Sprite-Batcher, Atlas, SVG-Rasterizer |
-| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, ab M8 Save) |
-| `src/ui` | Debug-Panels, Lager-Panel (ImGui), später HUD |
+| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, ab M8 Save) |
+| `src/ui` | Debug-Panels, Stadt-/Lager-/Gebäude-/Schiff-Panel (ImGui), später HUD |
 | `src/tools` | `sim_headless` (Balancing-CLI) |
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | Sprites (SVG) |
@@ -100,7 +101,18 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 | `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus/Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
 | `cost { money, <ware>: n }` | Baukosten: Geld wird beim Setzen abgezogen (darf negativ werden), Waren müssen im Insel-Lager liegen („Material fehlt") |
 | `residence: true`, `upkeep` | Wohnhaus (Stufen aus `population.json`, Einwohner-Karren) · Unterhalt in Gold/min |
-| `kontor`, `indestructible`, `buildable`, `road` | Flags |
+| `kontor`, `pier`, `indestructible`, `buildable`, `road` | Flags (`pier`: Anleger — Schiffe docken im Abstand ≤ 1 an) |
+
+### Schiffe (`assets/defs/ships.json`)
+
+| Feld | Bedeutung |
+|---|---|
+| `nav { coastPenalty }` | Kostenfaktor für Wasser-Tiles neben Land/Kartenrand in der Pfadsuche (3 = Schiff hält sich in offenem Wasser, enge Kanäle bleiben befahrbar) |
+| `ships[] { id, name, sprite, speed, turnTicks, holdSlots, slotCapacity }` | Schiffstyp: Sprite-Präfix (`units/ship` → `ship_0..7` je Heading), Tempo in Tiles/s, Ticks je 45°-Drehschritt, Laderaum (ab M7) |
+
+Das Startschiff (erster Typ) liegt am Anleger des Kontors (`Docked`). `MoveShip` plant per A\* (8 Richtungen, kein
+Eckenschneiden) einen Wegpunktpfad; Ziel auf Land ⇒ nächstes Wasser-Tile, eigenes Tile ⇒ Stopp. Position ist
+Festkomma (1/1000 Tile), das Rendering interpoliert zwischen den Ticks; am Ziel neben einem Anleger ⇒ `Docked`.
 
 ### Bevölkerung & Geld (`assets/defs/population.json`)
 
@@ -158,9 +170,10 @@ Siedlungen für `--demo` und `sim_headless`.
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
 | Baumenü (Fenster „Bauen") / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Aktion „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers) |
-| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
+| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Schiff (Panel „Schiff") oder Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
-| Rechtsklick (ohne Ziehen) | Baumodus abbrechen und Auswahl aufheben |
+| Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben |
+| `Tab` | nächstes Schiff auswählen und Kamera darauf zentrieren |
 | `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
 | `F1` | Debug-Overlay an/aus |
 | `F2` | Atlas-Seite 0 als PNG in den Cache-Ordner dumpen |
@@ -174,7 +187,9 @@ Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Ba
 Stufe/Einwohner/Bedürfnisse mit Vorrat und Aufstiegsbalken,
 Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Puffer „3/4 Holz", Eingang „2/4 Getreide", Karren mit
 Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen; Holzfäller: „Wald pflanzen",
-Höfe: „Getreidefeld anlegen"/„Weide anlegen" — die Auswahl bleibt, das Overlay zeigt den erlaubten Radius), hinter `F1`
+Höfe: „Getreidefeld anlegen"/„Weide anlegen" — die Auswahl bleibt, das Overlay zeigt den erlaubten Radius), „Schiff"
+(links unten statt „Gebaeude", wenn ein Schiff gewählt ist: Zustand, Position/Heading, Ziel und offene Wegpunkte,
+Tempo, Buttons Stopp / Zum Anleger / Schliessen; unterwegs liegt ein Zielmarker auf dem Ziel-Tile), hinter `F1`
 Debug/Render/Insel (Insel-Panel zeigt dieselben Infos für das Gebäude unter der Maus). Über Gebäuden mit
 Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt /
 Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -187,7 +202,7 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 ## Meilensteine
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
-M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff · M7 Seehandel ·
+M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ·
 M8 HUD+Save · M9 Polish.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt

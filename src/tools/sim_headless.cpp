@@ -9,6 +9,7 @@
 #include "sim/population.h"
 #include "sim/production.h"
 #include "sim/scenario.h"
+#include "sim/ship.h"
 #include "sim/world.h"
 
 #include <array>
@@ -32,6 +33,7 @@ void usage() {
               "  --csv <file>  pro --every Ticks eine Zeile: tick,island,capacity,<waren...>\n"
               "  --every N     CSV-Intervall in Ticks (Default 100)\n"
               "  --list        alle Gebaeude (ohne Strassen) mit Handle, Ursprung, Status, Effizienz auflisten\n"
+              "  --sail X,Y    Schiff bei Tick 1 nach X,Y schicken (Land -> naechstes Wasser)\n"
               "  --quiet       nur Endtabelle ausgeben");
 }
 
@@ -44,6 +46,7 @@ int main(int argc, char** argv) {
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
     bool useScenario = true, quiet = false, list = false;
+    IVec2 sail{-1, -1};
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -57,6 +60,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--every") && i + 1 < argc) every = static_cast<u64>(std::max(1ll, std::atoll(argv[++i])));
         else if (!std::strcmp(a, "--quiet")) quiet = true;
         else if (!std::strcmp(a, "--list")) list = true;
+        else if (!std::strcmp(a, "--sail") && i + 1 < argc) { if (std::sscanf(argv[++i], "%d,%d", &sail.x, &sail.y) != 2) { usage(); return 2; } }
         else { usage(); return !std::strcmp(a, "--help") || !std::strcmp(a, "-h") ? 0 : 2; }
     }
     if (quiet) log::setMinLevel(log::Level::Warn);
@@ -74,6 +78,9 @@ int main(int argc, char** argv) {
         log::error("kein Startkontor");
         return 1;
     }
+    const int shipDef = defs.ships().empty() ? -1 : 0;
+    const u16 ship = shipDef < 0 ? 0 : sim::placeStartShip(world, bd, defs.shipDefs(), static_cast<u16>(shipDef), 1);
+    if (!ship) log::warn("kein Startschiff");
 
     std::vector<sim::Command> cmds;
     if (useScenario) {
@@ -82,6 +89,7 @@ int main(int argc, char** argv) {
         cmds = sim::buildSettlement(world, bd, sc);
         log::info("szenario: {} Commands", cmds.size());
     }
+    if (sail.x >= 0 && ship) cmds.push_back(sim::MoveShip{ship, sail});
 
     std::ofstream csv;
     if (!csvFile.empty()) {
@@ -169,6 +177,14 @@ int main(int argc, char** argv) {
         int states[sim::kCartStateCount] = {};
         for (const sim::Cart& c : world.carts) ++states[static_cast<usize>(c.state)];
         std::printf("  Karren: %zu (frei %d, unterwegs %d, Rueckweg %d)\n", world.carts.size(), states[0], states[1], states[2]);
+    }
+    for (usize i = 0; i < world.ships.size(); ++i) {
+        const sim::Ship& s = world.ships[i];
+        const IVec2 t = sim::posTile(s.pos);
+        std::printf("\n== Schiff %zu '%s': %s bei %d/%d (Heading %u%s)", i + 1, defs.ships()[s.def].name.c_str(), sim::shipStateName(s.state), t.x, t.y,
+                    s.heading, s.noPath ? ", kein Weg" : "");
+        if (s.state == sim::ShipState::Moving) std::printf(", Ziel %d/%d, %zu Wegpunkte offen", s.target.x, s.target.y, s.path.size() - s.pathIdx);
+        std::printf("\n");
     }
     std::printf("\n%llu Ticks (%.1f Spielminuten) in %.3f s = %.0f Ticks/s\nworldHash %016llx\n",
                 static_cast<unsigned long long>(world.tick), static_cast<f64>(world.tick) / sim::kTicksPerMinute, sec,

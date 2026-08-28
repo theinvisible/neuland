@@ -1,0 +1,65 @@
+#include "game/ships.h"
+
+#include "gfx/footprint_draw.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace anno {
+
+Vec2 ShipRenderer::position(const sim::Ship& s, sim::ShipDefs defs, f32 alpha) {
+    Vec2 p{static_cast<f32>(s.pos.x) / sim::kPosScale, static_cast<f32>(s.pos.y) / sim::kPosScale};
+    if (s.state != sim::ShipState::Moving || s.def >= defs.size() || s.pathIdx >= s.path.size()) return p;
+    // Zwischen zwei Ticks in Richtung des naechsten Wegpunkts weiterschieben, nie darueber hinaus
+    const IVec2 wq = sim::tileCenterQ(s.path[s.pathIdx]);
+    const Vec2 wp{static_cast<f32>(wq.x) / sim::kPosScale, static_cast<f32>(wq.y) / sim::kPosScale};
+    const Vec2 d = wp - p;
+    const f32 dist = length(d);
+    if (dist <= 0.f) return p;
+    const f32 step = std::min(dist, std::clamp(alpha, 0.f, 1.f) * static_cast<f32>(defs[s.def].speedQ) / sim::kPosScale);
+    return p + d * (step / dist);
+}
+
+Rect ShipRenderer::spriteRect(const gfx::SpriteRegion& r, const gfx::Camera& cam, Vec2 org, Vec2 pos) {
+    // 1x1-Konvention wie Karren: Rautenmitte des Sprites auf dem Fuss (Wasserlinie)
+    const f32 s = cam.scale();
+    const Vec2 foot = cam.worldToScreen(gfx::tileToWorld(pos.x, pos.y), org);
+    return {foot.x - static_cast<f32>(gfx::kTileW / 2) * s, foot.y + static_cast<f32>(gfx::kTileH / 2) * s - static_cast<f32>(r.h),
+            static_cast<f32>(r.w), static_cast<f32>(r.h)};
+}
+
+void ShipRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org,
+                        const sim::World& w, sim::ShipDefs defs, f32 alpha, u16 selected) const {
+    const f32 s = cam.scale();
+    for (usize i = 0; i < w.ships.size(); ++i) {
+        const sim::Ship& ship = w.ships[i];
+        const gfx::SpriteId id = sp.heading[ship.heading % 8];
+        if (id == gfx::kInvalidSprite) continue;
+        const gfx::SpriteRegion& r = lib.get(id, s);
+        if (!r.valid()) continue;
+        const Vec2 pos = position(ship, defs, alpha);
+        const Rect rc = spriteRect(r, cam, org, pos);
+        const IVec2 tile{static_cast<i32>(std::floor(pos.x)), static_cast<i32>(std::floor(pos.y))};
+        if (selected == i + 1 && sp.select != gfx::kInvalidSprite)
+            gfx::drawTileSprite(batch, lib.get(sp.select, s), cam, org, tile, gfx::rgbaPremul(255, 255, 255, 110), gfx::overlayDepth(tile));
+        batch.draw(r, rc.x, rc.y, gfx::kWhite, gfx::entityDepth(pos));
+        if (ship.state == sim::ShipState::Moving && ship.target.x >= 0 && sp.marker != gfx::kInvalidSprite)
+            gfx::drawTileSprite(batch, lib.get(sp.marker, s), cam, org, ship.target, gfx::kWhite, gfx::overlayDepth(ship.target));
+    }
+}
+
+u16 ShipRenderer::hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, const sim::World& w,
+                      sim::ShipDefs defs, f32 alpha, Vec2 screenPx) const {
+    u16 best = 0;
+    for (usize i = 0; i < w.ships.size(); ++i) {
+        const sim::Ship& ship = w.ships[i];
+        const gfx::SpriteId id = sp.heading[ship.heading % 8];
+        if (id == gfx::kInvalidSprite) continue;
+        const gfx::SpriteRegion& r = lib.get(id, cam.scale());
+        if (!r.valid()) continue;
+        if (spriteRect(r, cam, org, position(ship, defs, alpha)).contains(screenPx)) best = static_cast<u16>(i + 1);
+    }
+    return best;
+}
+
+} // namespace anno

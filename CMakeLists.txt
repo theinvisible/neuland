@@ -40,6 +40,8 @@ add_library(anno_core STATIC
     src/sim/logistics.cpp
     src/sim/population.cpp
     src/sim/economy.cpp
+    src/sim/pathfind.cpp
+    src/sim/ship.cpp
     src/sim/scenario.cpp
     src/data/defs.cpp
 )
@@ -67,10 +69,12 @@ add_executable(anno
     src/game/game.cpp
     src/game/build_mode.cpp
     src/game/carts.cpp
+    src/game/ships.cpp
     src/ui/debug_panels.cpp
     src/ui/stock_panel.cpp
     src/ui/building_panel.cpp
     src/ui/city_panel.cpp
+    src/ui/ship_panel.cpp
 )
 target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb)
 set_target_properties(anno PROPERTIES

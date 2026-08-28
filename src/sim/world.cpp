@@ -62,6 +62,25 @@ u64 worldHash(const World& w) {
             h = fnv1a(&p.y, sizeof p.y, h);
         }
     }
+    for (const Ship& s : w.ships) {
+        const u8 state = static_cast<u8>(s.state), noPath = s.noPath ? 1 : 0;
+        h = fnv1a(&s.def, sizeof s.def, h);
+        h = fnv1a(&state, sizeof state, h);
+        h = fnv1a(&s.pos.x, sizeof s.pos.x, h);
+        h = fnv1a(&s.pos.y, sizeof s.pos.y, h);
+        h = fnv1a(&s.heading, sizeof s.heading, h);
+        h = fnv1a(&s.targetHeading, sizeof s.targetHeading, h);
+        h = fnv1a(&s.turnAcc, sizeof s.turnAcc, h);
+        h = fnv1a(&noPath, sizeof noPath, h);
+        h = fnv1a(&s.pathIdx, sizeof s.pathIdx, h);
+        h = fnv1a(&s.target.x, sizeof s.target.x, h);
+        h = fnv1a(&s.target.y, sizeof s.target.y, h);
+        h = fnv1a(&s.dockedAt, sizeof s.dockedAt, h);
+        for (const IVec2 p : s.path) {
+            h = fnv1a(&p.x, sizeof p.x, h);
+            h = fnv1a(&p.y, sizeof p.y, h);
+        }
+    }
     for (const Island& isl : w.islands) {
         h = fnv1a(&isl.kontor, sizeof isl.kontor, h);
         h = fnv1a(isl.stock.data(), sizeof(i32) * kMaxGoods, h); // std::array<i32> hat kein Padding

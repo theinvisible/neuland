@@ -2,6 +2,7 @@
 #include "core/types.h"
 #include "sim/buildings.h"
 #include "sim/production.h"
+#include "sim/ship.h"
 #include "sim/world.h"
 
 #include <array>
@@ -46,10 +47,15 @@ struct PopulationDef {
 struct SimDefs {
     BuildingDefs buildings;
     const PopulationDef* population = nullptr;
+    ShipDefs ships;                       // leer = keine Schiffe (alte Tests)
+    const NavDef* nav = nullptr;          // nullptr = Default-NavDef
+    const NavDef& navDef() const;
     const PopulationDef& pop() const;
 };
 extern const PopulationDef kNoPopulation;
 inline const PopulationDef& SimDefs::pop() const { return population ? *population : kNoPopulation; }
+extern const NavDef kDefaultNav;
+inline const NavDef& SimDefs::navDef() const { return nav ? *nav : kDefaultNav; }
 
 // Ein Bevoelkerungsschritt (nach runCarts): Verbrauch aus dem Hausvorrat, Zufriedenheit, Zuzug/Abwanderung,
 // Auf-/Abstieg, Status (Working / MissingInput / NotConnected / NoRoad). Erwartet s.roads aus produce().

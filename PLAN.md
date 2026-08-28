@@ -144,7 +144,7 @@ Devlog 005 bestätigt. **Windows Smart App Control** blockiert frisch gelinkte E
 **Sichtbar:** Lagerbestand pro Insel steigt live (Lager-Panel), Gebäude zeigen Aktiv/Idle mit Grund
 (Icon + Insel-Panel), Marktkarren fährt kosmetisch Gebäude→Kontor.
 
-- Tick-Reihenfolge in `sim::step`: Commands → Produktion → (M5: Verbrauch → Bevölkerung) → (M6: Schiffe) → tick++
+- Tick-Reihenfolge in `sim::step`: Commands → Produktion → Karren → Bevölkerung → Wirtschaft (M5) → Schiffe (M6) → tick++
 - `Island::stock` (`array<i32, kMaxGoods=32>`), Kapazität = Summe `storage` der Hubs (`islandCapacity`);
   `startStock` aus `islands.json`
 - Produktion (`sim/production.h`): Zyklus mit `cycleTicks`, Inputs am Zyklusstart aus dem eigenen
@@ -218,10 +218,21 @@ Bürger brauchen Alkohol/Tabak ⇒ nur über M7 erreichbar (Design-Anker steht).
   30 Spielminuten positiv (headless)
 - **Abnahme:** Aufstiegs-Loop Pioniere→Siedler spielbar, Balancing über JSON iterierbar.
 
-### ⬜ M6 — Schiff: Bewegung & Steuerung (18–28 h)
+### ✅ M6 — Schiff: Bewegung & Steuerung (fertig)
 
 **Sichtbar:** Schiff liegt am Kontor, Klick wählt aus, Rechtsklick auf Wasser → fährt hin,
 umfährt Inseln, 8-Richtungs-Sprite.
+
+**Ist-Stand (2026-08-28, Devlog 011):** `assets/defs/ships.json` (`nav.coastPenalty`, Schiffstypen mit `speed`,
+`turnTicks`, `holdSlots/slotCapacity` für M7), `sim/pathfind.*` (A\* 8-verbunden auf dem Tile-Grid, Küsten-Penalty,
++1 je Richtungswechsel, Wegpunkte an Richtungswechseln, `nearestWater`), `sim/ship.*` (`Ship` in `World::ships`,
+gehasht; `spawnShip`, `placeStartShip` am Anleger `pier: true`, `orderMove`, `updateShips`), Command `MoveShip`,
+Tick: … → Wirtschaft → Schiffe → tick++. Game: `game/ships.*` (Renderer mit Tick-Alpha, Hit-Test), `ui/ship_panel.*`,
+Tab wählt/zentriert, Rechtsklick-Prioritäten (Baumodus → Schiff → Auswahl aufheben), `sim_headless --sail X,Y`.
+**Abweichungen:** Festkomma (1/1000 Tile, `isqrt`) statt f32; 8-Richtungs-A\* auf dem vollen Grid statt 2×-Grid +
+String-Pulling (Heading = Sprite-Index, keine Winkel); Küstenabstand als Kosten statt Verbot; Heading dreht in
+45°-Schritten statt interpoliert. 53/53 Tests (8 neu, inkl. Property-Test „strandet nie" mit 200 Zufallszielen auf der
+echten Karte); Fahrt zur Südinsel 5 Wegpunkte, Hash `03e89a922c212bf7`; Demo-30-min-Hash jetzt `f8529fb16e015200`.
 
 - `sim/ship`: kontinuierliche Position (Tile-Koordinaten als f32), Geschwindigkeit,
   Heading-Interpolation, Zustände Idle/Moving/Docked
@@ -290,8 +301,9 @@ umfährt Inseln, 8-Richtungs-Sprite.
 
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
 - Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
-- Rechtsklick-ohne-Bewegung bricht den Baumodus ab — kollidiert mit M6 „Rechtsklick auf Wasser = Schiff
-  fahren"; dort Prioritäten festlegen (Baumodus aktiv → abbrechen, sonst Schiff)
+- Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben
+  (erledigt). Offen: Ziel auf Land wird zum *nächsten* Wasser-Tile — bei Klick ins Inselinnere ist das oft die
+  eigene Küste; M7 löst das über explizite Anleger-/Küstenziele
 - Anzeigenamen in `buildings.json`/`goods.json` müssen ASCII bleiben, bis das HUD-Font (M8) da ist
 - ImGui `NavEnableKeyboard` (app.cpp) setzt `WantCaptureKeyboard`, solange ein Fenster Nav-Fokus hat — nach
   dem Start schlucken die Panels Hotkeys 1–9/X bis zum ersten Klick ins Spielfeld (Devlog 007). Flag

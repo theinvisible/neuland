@@ -7,6 +7,7 @@
 namespace anno::sim {
 
 const PopulationDef kNoPopulation{};
+const NavDef kDefaultNav{};
 
 bool needMet(const Building& b, usize slot) { return b.residents == 0 || (slot < kMaxInputs && b.inStock[slot] > 0); }
 

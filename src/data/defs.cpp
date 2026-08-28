@@ -44,7 +44,7 @@ int terrainByName(const std::string& name) {
 
 bool Defs::load(const std::string& defsDir) {
     return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
-           loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json");
+           loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json") && loadShips(defsDir + "/ships.json");
 }
 
 // population.json: economy-Block + tiers[] mit needs[] (goods = Alternativliste). Raten/Steuern in Hundertsteln.
@@ -264,6 +264,7 @@ bool Defs::loadBuildings(const std::string& file) {
         def.coast = b.value("coast", false);
         def.road = b.value("road", false);
         def.kontor = b.value("kontor", false);
+        def.pier = b.value("pier", false);
         def.hub = b.value("hub", false);
         def.indestructible = b.value("indestructible", false);
         def.buildable = b.value("buildable", true);
@@ -407,6 +408,42 @@ std::string Defs::fertilityNames(u32 mask) const {
         out += goods_[i].name;
     }
     return out.empty() ? "-" : out;
+}
+
+} // namespace anno::data
+
+namespace anno::data {
+
+int Defs::shipIndex(std::string_view id) const {
+    for (usize i = 0; i < ships_.size(); ++i)
+        if (ships_[i].id == id) return static_cast<int>(i);
+    return -1;
+}
+
+bool Defs::loadShips(const std::string& file) {
+    json j;
+    if (!parseFile(file, j)) return false;
+    ships_.clear();
+    nav_ = {};
+    if (j.contains("nav") && j["nav"].is_object()) nav_.coastPenalty = std::max(1, j["nav"].value("coastPenalty", 3));
+    for (const json& s : j.value("ships", json::array())) {
+        sim::ShipDef def;
+        def.id = s.value("id", "");
+        def.name = s.value("name", def.id);
+        def.sprite = s.value("sprite", "units/ship");
+        const f64 tilesPerSecond = s.value("speed", 3.0);
+        def.speedQ = std::max(1, static_cast<i32>(tilesPerSecond * sim::kPosScale * sim::kTickSeconds + 0.5));
+        def.turnTicks = std::max(1, s.value("turnTicks", 2));
+        def.holdSlots = std::max(0, s.value("holdSlots", 4));
+        def.slotCapacity = std::max(1, s.value("slotCapacity", 50));
+        if (def.id.empty()) {
+            log::warn("defs: Schiff ohne id in {}", file);
+            continue;
+        }
+        ships_.push_back(std::move(def));
+    }
+    log::info("defs: {} Schiffstypen, Kuesten-Penalty {}", ships_.size(), nav_.coastPenalty);
+    return true;
 }
 
 } // namespace anno::data

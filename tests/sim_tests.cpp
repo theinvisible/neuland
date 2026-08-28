@@ -11,7 +11,10 @@
 #include "sim/production.h"
 #include "sim/roads.h"
 #include "sim/scenario.h"
+#include "sim/ship.h"
+#include "sim/pathfind.h"
 #include "sim/world.h"
+#include "core/rng.h"
 
 #include <chrono>
 #include <cmath>
@@ -205,7 +208,7 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     d[kKontor].hub = true; d[kKontor].radius = 12; d[kKontor].storage = 100;
     d[kKontor].indestructible = true; d[kKontor].buildable = false;
     d[kPier].id = "pier"; d[kPier].footprint = {1, 1}; d[kPier].terrainMask = sim::terrainBit(sim::Terrain::Water);
-    d[kPier].indestructible = true; d[kPier].buildable = false;
+    d[kPier].indestructible = true; d[kPier].buildable = false; d[kPier].pier = true;
     d[kWoodcutter].id = "woodcutter"; d[kWoodcutter].resource.terrainMask = sim::terrainBit(sim::Terrain::Forest);
     d[kWoodcutter].resource.radius = 3; d[kWoodcutter].resource.tiles = 1;
     d[kWoodcutter].production.outputGood = gWood; d[kWoodcutter].production.outputAmount = 1; d[kWoodcutter].production.cycleTicks = 60;
@@ -1794,4 +1797,390 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
     CHECK(sim::taxPerMinuteH(a, sd) > sim::upkeepPerMinuteH(a, bd)); // laufende Bilanz positiv
     const i32 cap = sim::islandCapacity(a, bd, 1);
     for (usize g = 0; g < sim::kMaxGoods; ++g) CHECK(a.islands[0].stock[g] <= cap);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M6: Schiffe — Pfadsuche, Bewegung, Docking, Determinismus
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::vector<sim::ShipDef> makeTestShipDefs() {
+    sim::ShipDef s;
+    s.id = "schooner"; s.name = "Schoner"; s.sprite = "units/ship";
+    s.speedQ = 300; s.turnTicks = 2; // 3 Tiles/s, 45 Grad je 2 Ticks
+    return {s};
+}
+const sim::NavDef kTestNav{3};
+
+// Laeuft den Wegpunktpfad tileweise ab (8er-Schritte) und prueft: nur Wasser, keine Ecke geschnitten. Gibt Schritte zurueck.
+int walkPath(const sim::World& w, IVec2 from, const std::vector<IVec2>& path) {
+    int steps = 0;
+    IVec2 cur = from;
+    for (const IVec2 wp : path) {
+        const IVec2 d = wp - cur;
+        REQUIRE((d.x == 0 || d.y == 0 || std::abs(d.x) == std::abs(d.y))); // 8-Richtungs-Segment
+        const i32 sx = (d.x > 0) - (d.x < 0), sy = (d.y > 0) - (d.y < 0);
+        while (!(cur == wp)) {
+            if (sx && sy) {
+                CHECK(sim::isNavigable(w, cur.x + sx, cur.y));
+                CHECK(sim::isNavigable(w, cur.x, cur.y + sy));
+            }
+            cur = {cur.x + sx, cur.y + sy};
+            CHECK(sim::isNavigable(w, cur.x, cur.y));
+            ++steps;
+        }
+    }
+    return steps;
+}
+
+void landBlock(sim::World& w, IRect r, u8 island = 1) {
+    for (i32 y = r.y; y < r.bottom(); ++y)
+        for (i32 x = r.x; x < r.right(); ++x) { w.at(x, y).terrain = sim::Terrain::Grass; w.at(x, y).island = island; }
+}
+
+} // namespace
+
+TEST_CASE("defs: ships laden") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    REQUIRE(defs.ships().size() == 1);
+    CHECK(defs.ships()[0].id == "schooner");
+    CHECK(defs.shipIndex("schooner") == 0);
+    CHECK(defs.ships()[0].speedQ == 300); // 3 Tiles/s
+    CHECK(defs.ships()[0].turnTicks == 2);
+    CHECK(defs.ships()[0].holdSlots == 4);
+    CHECK(defs.nav().coastPenalty == 3);
+    CHECK(defs.simDefs().ships.size() == 1);
+    const int pier = defs.buildingIndex("pier");
+    REQUIRE(pier >= 0);
+    CHECK(defs.buildings()[static_cast<usize>(pier)].pier);
+}
+
+TEST_CASE("pathfind: geradeaus, diagonal, um eine insel herum, binnensee, ziel auf land") {
+    sim::World w = makeFlatWorld(30, 30, sim::Terrain::Water);
+    sim::NavScratch s;
+    std::vector<IVec2> path;
+
+    REQUIRE(sim::findWaterPath(w, kTestNav, {2, 15}, {20, 15}, s, path));
+    REQUIRE(path.size() == 1);
+    CHECK(path[0] == IVec2{20, 15});
+    CHECK(walkPath(w, {2, 15}, path) == 18);
+
+    REQUIRE(sim::findWaterPath(w, kTestNav, {2, 2}, {12, 12}, s, path));
+    REQUIRE(path.size() == 1);
+    CHECK(path[0] == IVec2{12, 12});
+
+    REQUIRE(sim::findWaterPath(w, kTestNav, {5, 5}, {5, 5}, s, path));
+    CHECK(path.empty());
+
+    // Landblock x 10..14, y 8..22 zwischen Start und Ziel
+    landBlock(w, {10, 8, 5, 15});
+    REQUIRE(sim::findWaterPath(w, kTestNav, {5, 15}, {20, 15}, s, path));
+    CHECK(path.size() >= 3); // ausweichen, vorbei, zurueck
+    for (const IVec2 p : path) CHECK(sim::isNavigable(w, p.x, p.y));
+    const int steps = walkPath(w, {5, 15}, path);
+    CHECK(steps > 15);  // laenger als die Luftlinie
+    CHECK(steps <= 40); // aber kein Irrweg
+    CHECK(path.back() == IVec2{20, 15});
+
+    // Ziel auf Land: naechstes Wasser-Tile wird angefahren
+    REQUIRE(sim::findWaterPath(w, kTestNav, {5, 15}, {12, 15}, s, path));
+    REQUIRE(!path.empty());
+    CHECK(sim::isNavigable(w, path.back().x, path.back().y));
+    CHECK(std::max(std::abs(path.back().x - 12), std::abs(path.back().y - 15)) == 3); // Blockrand (x 9 oder 15)
+
+    // Binnensee: Wasser (25,25) rundum von Land umschlossen
+    landBlock(w, {24, 24, 3, 3});
+    w.at(25, 25).terrain = sim::Terrain::Water; w.at(25, 25).island = 0;
+    CHECK_FALSE(sim::findWaterPath(w, kTestNav, {2, 2}, {25, 25}, s, path));
+    CHECK_FALSE(sim::findWaterPath(w, kTestNav, {25, 25}, {2, 2}, s, path));
+    // Start auf Land ist ungueltig
+    CHECK_FALSE(sim::findWaterPath(w, kTestNav, {12, 15}, {2, 2}, s, path));
+    CHECK(sim::nearestWater(w, {12, 15}) == IVec2{9, 15});
+}
+
+TEST_CASE("pathfind: kuestenabstand als kosten — offenes wasser bevorzugt, enge kanaele befahrbar") {
+    // Kuestenstreifen y 0..1: der direkte Weg entlang y = 2 kostet 3x, der Umweg ueber y = 3 ist billiger
+    sim::World w = makeFlatWorld(40, 12, sim::Terrain::Water);
+    landBlock(w, {0, 0, 40, 2});
+    sim::NavScratch s;
+    std::vector<IVec2> path;
+    REQUIRE(sim::findWaterPath(w, kTestNav, {2, 2}, {37, 2}, s, path));
+    REQUIRE(path.size() == 3);
+    CHECK(path[0] == IVec2{3, 3});
+    CHECK(path[1] == IVec2{37, 3}); // orthogonal in das Penalty-Tile (30) ist billiger als diagonal (42)
+    CHECK(path[2] == IVec2{37, 2});
+    // Ohne Penalty: geradeaus
+    REQUIRE(sim::findWaterPath(w, sim::NavDef{1}, {2, 2}, {37, 2}, s, path));
+    REQUIRE(path.size() == 1);
+    CHECK(path[0] == IVec2{37, 2});
+
+    // Kanal 3 breit (y 2..4): Mitte ohne Penalty -> gerade Linie in der Mitte
+    sim::World c = makeFlatWorld(40, 7, sim::Terrain::Grass);
+    for (i32 y = 2; y <= 4; ++y)
+        for (i32 x = 0; x < 40; ++x) { c.at(x, y).terrain = sim::Terrain::Water; c.at(x, y).island = 0; }
+    REQUIRE(sim::findWaterPath(c, kTestNav, {1, 3}, {38, 3}, s, path));
+    REQUIRE(path.size() == 1);
+    CHECK(path[0] == IVec2{38, 3});
+    // Kanal 1 breit: trotz Penalty befahrbar
+    for (i32 x = 0; x < 40; ++x) { c.at(x, 2).terrain = sim::Terrain::Grass; c.at(x, 2).island = 1; c.at(x, 4).terrain = sim::Terrain::Grass; c.at(x, 4).island = 1; }
+    REQUIRE(sim::findWaterPath(c, kTestNav, {1, 3}, {38, 3}, s, path));
+    REQUIRE(path.size() == 1);
+    CHECK(path[0] == IVec2{38, 3});
+}
+
+TEST_CASE("ship: bewegung exakt, ankunft ohne oszillieren, heading dreht schrittweise") {
+    const std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeFlatWorld(30, 30, sim::Terrain::Water);
+    const u16 ship = sim::spawnShip(w, sdefs, 0, {2, 15}, 0);
+    REQUIRE(ship == 1);
+    CHECK(w.ships[0].state == sim::ShipState::Idle);
+    CHECK(w.ships[0].pos == IVec2{2500, 15500});
+
+    // 10 Tiles geradeaus (+x): 10000 / 300 -> 34 Ticks, Position linear
+    std::vector<sim::Command> cmds{sim::MoveShip{ship, {12, 15}}};
+    sim::step(w, sd, cmds);
+    CHECK(w.ships[0].state == sim::ShipState::Moving);
+    CHECK(w.ships[0].target == IVec2{12, 15});
+    CHECK(w.ships[0].pos == IVec2{2800, 15500}); // Tick 1 faehrt schon
+    run(w, sd, 9);
+    CHECK(w.ships[0].pos == IVec2{5500, 15500});
+    run(w, sd, 23);
+    CHECK(w.ships[0].state == sim::ShipState::Moving);
+    CHECK(w.ships[0].pos == IVec2{12400, 15500});
+    run(w, sd, 1);
+    CHECK(w.ships[0].state == sim::ShipState::Idle);
+    CHECK(w.ships[0].pos == IVec2{12500, 15500});
+    CHECK(w.ships[0].path.empty());
+    CHECK(w.ships[0].target == IVec2{-1, -1});
+    run(w, sd, 10);
+    CHECK(w.ships[0].pos == IVec2{12500, 15500}); // steht
+
+    // Diagonal 10 Tiles: isqrt(2 * 10000^2) = 14142 -> 48 Ticks, bleibt auf der Diagonale
+    sim::World d = makeFlatWorld(30, 30, sim::Terrain::Water);
+    REQUIRE(sim::spawnShip(d, sdefs, 0, {2, 2}, 1) == 1);
+    cmds = {sim::MoveShip{1, {12, 12}}};
+    sim::step(d, sd, cmds);
+    run(d, sd, 46);
+    CHECK(d.ships[0].state == sim::ShipState::Moving);
+    CHECK(d.ships[0].pos.x == d.ships[0].pos.y);
+    CHECK(d.ships[0].pos.x < 12500);
+    run(d, sd, 1);
+    CHECK(d.ships[0].state == sim::ShipState::Idle);
+    CHECK(d.ships[0].pos == IVec2{12500, 12500});
+
+    // Heading: 0 -> 4 (Gegenrichtung) in 4 Schritten je 2 Ticks; 1 -> 7 ueber den kuerzeren Weg (2 Schritte)
+    sim::World h = makeFlatWorld(30, 30, sim::Terrain::Water);
+    REQUIRE(sim::spawnShip(h, sdefs, 0, {20, 15}, 0) == 1);
+    cmds = {sim::MoveShip{1, {5, 15}}};
+    sim::step(h, sd, cmds);
+    CHECK(h.ships[0].targetHeading == 4);
+    CHECK(h.ships[0].heading == 0);
+    run(h, sd, 6); // Tick 7
+    CHECK(h.ships[0].heading == 3);
+    run(h, sd, 1); // Tick 8
+    CHECK(h.ships[0].heading == 4);
+    sim::World h2 = makeFlatWorld(30, 30, sim::Terrain::Water);
+    REQUIRE(sim::spawnShip(h2, sdefs, 0, {5, 15}, 1) == 1);
+    cmds = {sim::MoveShip{1, {15, 5}}}; // +x -y = Richtung 7
+    sim::step(h2, sd, cmds);
+    CHECK(h2.ships[0].targetHeading == 7);
+    run(h2, sd, 1);
+    CHECK(h2.ships[0].heading == 0);
+    run(h2, sd, 2);
+    CHECK(h2.ships[0].heading == 7);
+}
+
+TEST_CASE("ship: neues ziel unterwegs, stopp auf eigenem tile, kein weg") {
+    const std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeFlatWorld(30, 30, sim::Terrain::Water);
+    REQUIRE(sim::spawnShip(w, sdefs, 0, {2, 15}, 0) == 1);
+    std::vector<sim::Command> cmds{sim::MoveShip{1, {22, 15}}};
+    sim::step(w, sd, cmds);
+    run(w, sd, 14); // Tick 15: x = 2500 + 15 * 300 = 7000, Tile 7 (Mitte 7500)
+    CHECK(w.ships[0].pos == IVec2{7000, 15500});
+
+    // Neues Ziel quer zur Fahrt: erst zurueck zur Tile-Mitte (500), dann 10 Tiles -> 10500 / 300 = 35 Ticks
+    cmds = {sim::MoveShip{1, {7, 25}}};
+    sim::step(w, sd, cmds); // Tick 16
+    REQUIRE(w.ships[0].path.size() == 2);
+    CHECK(w.ships[0].path[0] == IVec2{7, 15});
+    CHECK(w.ships[0].path[1] == IVec2{7, 25});
+    CHECK(w.ships[0].pos == IVec2{7300, 15500});
+    run(w, sd, 33); // Tick 49
+    CHECK(w.ships[0].state == sim::ShipState::Moving);
+    run(w, sd, 1); // Tick 50
+    CHECK(w.ships[0].state == sim::ShipState::Idle);
+    CHECK(w.ships[0].pos == IVec2{7500, 25500});
+
+    // Neues Ziel in Fahrtrichtung: kein Zwischenstopp an der Mitte noetig (Schiff liegt auf der Linie)
+    sim::World v = makeFlatWorld(30, 30, sim::Terrain::Water);
+    REQUIRE(sim::spawnShip(v, sdefs, 0, {2, 15}, 0) == 1);
+    cmds = {sim::MoveShip{1, {22, 15}}};
+    sim::step(v, sd, cmds);
+    run(v, sd, 15); // Tick 16: x = 2500 + 16 * 300 = 7300 (vor der Mitte 7500, auf der Linie)
+    cmds = {sim::MoveShip{1, {25, 15}}};
+    sim::step(v, sd, cmds);
+    REQUIRE(v.ships[0].path.size() == 1); // auf der Linie -> direkt weiter, kein Zwischenwegpunkt
+    run(v, sd, 3); // 7300 + 4*300 = 8500 (Mitte 7500 wurde ohne Halt passiert)
+    CHECK(v.ships[0].pos == IVec2{8500, 15500});
+    // Gegenrichtung von jenseits der Mitte (8800): Linie stimmt, kein Rueckweg zur Mitte noetig
+    run(v, sd, 1); // 8800
+    cmds = {sim::MoveShip{1, {2, 15}}};
+    sim::step(v, sd, cmds);
+    REQUIRE(v.ships[0].path.size() == 1);
+    CHECK(v.ships[0].path[0] == IVec2{2, 15});
+    CHECK(v.ships[0].pos == IVec2{8500, 15500});
+
+    // Stopp: Ziel = eigenes Tile
+    cmds = {sim::MoveShip{1, sim::posTile(v.ships[0].pos)}};
+    sim::step(v, sd, cmds);
+    CHECK(v.ships[0].state == sim::ShipState::Idle);
+    CHECK(v.ships[0].path.empty());
+    CHECK(v.ships[0].pos == IVec2{8500, 15500});
+
+    // Kein Weg: Binnensee -> Schiff bleibt, noPath gesetzt; naechster gueltiger Befehl loescht das Flag
+    landBlock(v, {24, 24, 3, 3});
+    v.at(25, 25).terrain = sim::Terrain::Water; v.at(25, 25).island = 0;
+    cmds = {sim::MoveShip{1, {25, 25}}};
+    sim::step(v, sd, cmds);
+    CHECK(v.ships[0].state == sim::ShipState::Idle);
+    CHECK(v.ships[0].noPath);
+    cmds = {sim::MoveShip{1, {20, 20}}};
+    sim::step(v, sd, cmds);
+    CHECK(v.ships[0].state == sim::ShipState::Moving);
+    CHECK_FALSE(v.ships[0].noPath);
+    // Ungueltige Schiffs-Nr. wird ignoriert
+    cmds = {sim::MoveShip{7, {20, 20}}};
+    sim::step(v, sd, cmds);
+    CHECK(v.ships.size() == 1);
+}
+
+TEST_CASE("ship: startschiff am anleger, docking bei ankunft") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeFlatWorld(12, 8);
+    for (i32 x = 0; x < 6; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
+    const u16 kontor = sim::placeBuilding(w, bdefs, kKontor, {2, 1}, 1); // 3x3, Kueste bei y = 0
+    REQUIRE(kontor != 0);
+    const u16 pier = sim::placeBuilding(w, bdefs, kPier, {3, 0}, 1);
+    REQUIRE(pier != 0);
+
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    const sim::Ship& s = w.ships[0];
+    CHECK(s.state == sim::ShipState::Docked);
+    CHECK(s.dockedAt == pier);
+    CHECK(s.pos == sim::tileCenterQ({3, 0}));
+    CHECK(s.heading == 6); // vom Kontor weg = -y
+    CHECK(sim::pierNear(w, bdefs, {4, 0}) == pier);
+    CHECK(sim::pierNear(w, bdefs, {0, 0}) == 0);
+
+    // Wegfahren (3 Tiles nach -x: 3000 / 300 = 10 Ticks) -> Idle, kein Anleger in der Naehe
+    std::vector<sim::Command> cmds{sim::MoveShip{1, {0, 0}}};
+    sim::step(w, sd, cmds);
+    CHECK(s.state == sim::ShipState::Moving);
+    CHECK(s.dockedAt == 0);
+    run(w, sd, 9);
+    CHECK(s.state == sim::ShipState::Idle);
+    CHECK(s.pos == sim::tileCenterQ({0, 0}));
+    // Zurueck neben den Anleger -> Docked
+    cmds = {sim::MoveShip{1, {2, 0}}};
+    sim::step(w, sd, cmds);
+    run(w, sd, 6);
+    CHECK(s.state == sim::ShipState::Docked);
+    CHECK(s.dockedAt == pier);
+    // Insel ohne Kontor: kein Startschiff
+    CHECK(sim::placeStartShip(w, bdefs, sdefs, 0, 2) == 0);
+    // Kontor ohne Anleger: Wasser neben dem Kontor, Idle
+    sim::World k = makeFlatWorld(12, 8);
+    for (i32 x = 0; x < 6; ++x) { k.at(x, 0).terrain = sim::Terrain::Water; k.at(x, 0).island = 0; }
+    REQUIRE(sim::placeBuilding(k, bdefs, kKontor, {2, 1}, 1) != 0);
+    REQUIRE(sim::placeStartShip(k, bdefs, sdefs, 0, 1) == 1);
+    CHECK(k.ships[0].state == sim::ShipState::Idle);
+    CHECK(sim::isNavigable(k, sim::posTile(k.ships[0].pos).x, sim::posTile(k.ships[0].pos).y));
+}
+
+TEST_CASE("ship: strandet nie — zufaellige ziele auf der echten karte (property)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
+    REQUIRE(sim::placeStartKontor(w, sd.buildings, static_cast<u16>(kontor), static_cast<u16>(pier), 1));
+    REQUIRE(sim::placeStartShip(w, sd.buildings, sd.ships, 0, 1) == 1);
+    CHECK(w.ships[0].state == sim::ShipState::Docked);
+
+    Rng rng(42);
+    int trips = 0, unreachable = 0, landTargets = 0;
+    u64 totalTicks = 0;
+    for (int i = 0; i < 200; ++i) {
+        const IVec2 target{rng.range(0, w.size.x), rng.range(0, w.size.y)};
+        if (!sim::isNavigable(w, target.x, target.y)) ++landTargets;
+        std::vector<sim::Command> cmds{sim::MoveShip{1, target}};
+        sim::step(w, sd, cmds);
+        const sim::Ship& s = w.ships[0];
+        if (s.noPath) { ++unreachable; continue; }
+        // Schranke: Pfadlaenge / Geschwindigkeit + Reserve (Ankunft, sonst "haengt")
+        i64 lenQ = 0;
+        IVec2 prev = sim::posTile(s.pos);
+        for (const IVec2 wp : s.path) {
+            const i64 dx = static_cast<i64>(wp.x - prev.x) * sim::kPosScale, dy = static_cast<i64>(wp.y - prev.y) * sim::kPosScale;
+            lenQ += sim::isqrt(dx * dx + dy * dy);
+            prev = wp;
+        }
+        const u64 bound = static_cast<u64>(lenQ / 300) + 8;
+        walkPath(w, sim::posTile(w.ships[0].pos), s.path); // nur Wasser, keine Ecke geschnitten
+        u64 t = 0;
+        for (; t < bound && s.state == sim::ShipState::Moving; ++t) {
+            sim::step(w, sd, {});
+            const IVec2 tile = sim::posTile(s.pos);
+            REQUIRE(sim::isNavigable(w, tile.x, tile.y));
+        }
+        REQUIRE(s.state != sim::ShipState::Moving); // angekommen innerhalb der Schranke
+        CHECK(sim::posTile(s.pos) == sim::nearestWater(w, target));
+        totalTicks += t;
+        ++trips;
+    }
+    CHECK(trips + unreachable == 200);
+    CHECK(trips >= 150);       // die Karte ist ueberwiegend offenes Meer
+    CHECK(landTargets > 0);    // Land-Ziele kamen vor und wurden umgelenkt
+    CHECK(unreachable <= 10);  // hoechstens ein paar eingeschlossene Wasser-Tiles
+    CHECK(totalTicks > 0);
+}
+
+TEST_CASE("ship: determinismus und hash") {
+    const std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    auto make = [&]() {
+        sim::World w = makeFlatWorld(30, 30, sim::Terrain::Water);
+        landBlock(w, {12, 10, 4, 10});
+        return w;
+    };
+    sim::World a = make(), b = make();
+    const u64 h0 = sim::worldHash(a);
+    REQUIRE(sim::spawnShip(a, sdefs, 0, {2, 15}, 0) == 1);
+    REQUIRE(sim::spawnShip(b, sdefs, 0, {2, 15}, 0) == 1);
+    CHECK(sim::worldHash(a) != h0); // Schiffe sind Sim-Zustand
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    const std::vector<sim::Command> c1{sim::MoveShip{1, {25, 15}}}, c2{sim::MoveShip{1, {5, 5}}};
+    sim::step(a, sd, c1); sim::step(b, sd, c1);
+    run(a, sd, 20); run(b, sd, 20);
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    const u64 mid = sim::worldHash(a);
+    sim::step(a, sd, c2); sim::step(b, sd, c2);
+    run(a, sd, 100); run(b, sd, 100);
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    CHECK(sim::worldHash(a) != mid);
+    CHECK(a.ships[0].state == sim::ShipState::Idle);
+    CHECK(a.ships[0].pos == sim::tileCenterQ({5, 5}));
+    CHECK(b.ships[0].pos == a.ships[0].pos);
+    CHECK(b.ships[0].heading == a.ships[0].heading);
 }

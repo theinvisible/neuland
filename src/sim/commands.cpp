@@ -5,6 +5,7 @@
 #include "sim/logistics.h"
 #include "sim/population.h"
 #include "sim/production.h"
+#include "sim/ship.h"
 
 #include <algorithm>
 
@@ -14,7 +15,9 @@ namespace {
 
 struct Applier {
     World& w;
+    const SimDefs& sd;
     BuildingDefs defs;
+    NavScratch& nav;
 
     void operator()(const PlaceBuilding& c) const {
         u8 island = 0;
@@ -47,23 +50,29 @@ struct Applier {
         }
         w.at(c.tile.x, c.tile.y).terrain = Terrain::Forest; // Effizienz der Holzfaeller folgt im selben Tick (produce)
     }
+
+    void operator()(const MoveShip& c) const { orderMove(w, defs, sd.ships, sd.navDef(), c.ship, c.target, nav); }
 };
 
 } // namespace
 
-void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds) {
-    const Applier apply{w, defs};
+void applyCommands(World& w, const SimDefs& defs, std::span<const Command> cmds) {
+    static thread_local NavScratch nav; // nur Arbeitsspeicher
+    const Applier apply{w, defs, defs.buildings, nav};
     for (const Command& c : cmds) std::visit(apply, c);
 }
 
-// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> (M6: Schiffe) -> tick++
+void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds) { applyCommands(w, SimDefs{defs, nullptr}, cmds); }
+
+// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> tick++
 void step(World& w, const SimDefs& defs, std::span<const Command> cmds) {
     static thread_local ProduceScratch scratch; // nur Arbeitsspeicher, kein Sim-Zustand
-    applyCommands(w, defs.buildings, cmds);
+    applyCommands(w, defs, cmds);
     produce(w, defs.buildings, scratch);
     runCarts(w, defs, scratch);
     updatePopulation(w, defs, scratch);
     updateEconomy(w, defs);
+    updateShips(w, defs.buildings, defs.ships);
     ++w.tick;
 }
 

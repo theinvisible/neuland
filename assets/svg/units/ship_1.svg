@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Schoner, Heading 1 (Tile-Richtung 1,1). 1x1-Konvention wie cart.svg: Wasserlinie auf der Rautenmitte (y = 48). Prozedural aus der Bodenebene projiziert. -->
+  <ellipse cx="32" cy="49" rx="22" ry="6" fill="#0a2a3a" opacity="0.22"/>
+  <polygon points="32.0,67.0 22.5,60.7 22.5,43.2 26.9,39.0 37.1,39.0 41.5,43.2 41.5,60.7 " fill="#4a2c17" stroke="#2a170a" stroke-width="1"/>
+  <polygon points="32.0,62.0 22.5,55.7 22.5,38.2 26.9,34.0 37.1,34.0 41.5,38.2 41.5,55.7 " fill="#8a5a32" stroke="#3b2412" stroke-width="1"/>
+  <line x1="32.0" y1="48.0" x2="32.0" y2="60.6" stroke="#5a3a1a" stroke-width="1.5"/>
+  <polygon points="32.0,16.0 32.0,42.0 20.2,45.0 20.2,22.0" fill="#f1e9d2" stroke="#b9ad8f" stroke-width="0.8"/>
+  <rect x="31.0" y="12" width="2" height="36" fill="#3b2a1a"/>
+  <polygon points="32.0,12 23.0,15 32.0,18" fill="#c0392b"/>
+</svg>

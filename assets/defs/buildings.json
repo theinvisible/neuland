@@ -5,7 +5,7 @@
     { "id": "kontor", "name": "Kontor", "category": "infrastruktur", "footprint": [3, 3], "sprite": "buildings/kontor",
       "hub": true, "radius": 12, "storage": 100, "carts": 2, "coast": true, "kontor": true, "indestructible": true, "buildable": false },
     { "id": "pier", "name": "Anleger", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/pier",
-      "terrain": ["water"], "indestructible": true, "buildable": false },
+      "terrain": ["water"], "indestructible": true, "buildable": false, "pier": true },
     { "id": "road", "name": "Strasse", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/road_base",
       "cost": { "money": 5 }, "road": true },
     { "id": "markthaus", "name": "Markthaus", "category": "infrastruktur", "footprint": [2, 2], "sprite": "buildings/markthaus",
