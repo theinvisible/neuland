@@ -80,6 +80,20 @@ u64 worldHash(const World& w) {
             h = fnv1a(&hs.good, sizeof hs.good, h);
             h = fnv1a(&hs.amount, sizeof hs.amount, h);
         }
+        // Handelsroute (auch inaktiv: Konfiguration ist Zustand)
+        const u8 routeActive = s.route.active ? 1 : 0;
+        h = fnv1a(&routeActive, sizeof routeActive, h);
+        h = fnv1a(&s.route.next, sizeof s.route.next, h);
+        h = fnv1a(&s.route.timer, sizeof s.route.timer, h);
+        for (const RouteStop& st : s.route.stops) {
+            const u32 n = static_cast<u32>(st.goods.size());
+            h = fnv1a(&st.island, sizeof st.island, h);
+            h = fnv1a(&n, sizeof n, h);
+            for (const GoodAmount& g : st.goods) {
+                h = fnv1a(&g.first, sizeof g.first, h);
+                h = fnv1a(&g.second, sizeof g.second, h);
+            }
+        }
         for (const IVec2 p : s.path) {
             h = fnv1a(&p.x, sizeof p.x, h);
             h = fnv1a(&p.y, sizeof p.y, h);

@@ -114,13 +114,15 @@ void Hud::endFrame() {
         Rect box{in_.pos.x + s(16), in_.pos.y + s(16), w + 2 * pad, h + 2 * pad};
         if (box.right() > lay_.sidebar.x && lay_.sidebar.contains(in_.pos)) box.x = lay_.sidebar.x - box.w - s(4); // links neben die Leiste
         box = rounded(clampToScreen(box, lay_.sidebar.right(), lay_.sidebar.h));
-        panel(box, gfx::kWhite, Layer::TooltipBg);
+        layerBase_ = 20.f; // ueber allem, auch ueber Overlay-Panels
+        panel(box, gfx::kWhite, Layer::PanelBg);
         f32 y = box.y + pad;
         for (const auto& [part, line] : rows) {
             const u32 fpx = line->tone == Tone::Title ? titlePx() : smallPx();
-            text(part, box.x + pad, y, fpx, toneColor(line->tone), Layer::TooltipText);
+            text(part, box.x + pad, y, fpx, toneColor(line->tone), Layer::Text);
             y += lineHeight(fpx) + 2.f;
         }
+        layerBase_ = 0.f;
     }
     // Wenn kein Widget mehr aktiv ist und keine Taste gedrueckt: Capture loslassen (Sicherheit gegen haengende Drags)
     if (!in_.down[0] && active_ != 0 && !in_.pressed[0]) active_ = 0;
@@ -143,7 +145,7 @@ void Hud::nineSlice(gfx::SpriteId id, u32 borderLp, Rect dst, u32 tint, Layer l)
         const IRect& sr = n.src[k];
         if (d.w <= 0.f || d.h <= 0.f || sr.w <= 0 || sr.h <= 0) continue;
         const gfx::SpriteRegion sub = gfx::sliceRect(r, static_cast<u32>(sr.x), static_cast<u32>(sr.y), static_cast<u32>(sr.right()), static_cast<u32>(sr.bottom()));
-        batch_->drawRect(sub, d.x, d.y, d.w, d.h, tint, layerDepth(l));
+        batch_->drawRect(sub, d.x, d.y, d.w, d.h, tint, depth(l));
     }
 }
 
@@ -157,7 +159,7 @@ void Hud::fill(Rect r, u32 color, Layer l) {
     if (!p.valid()) return;
     // Nur den Kern des Pixel-Sprites nehmen (Rand ist durch Padding/Antialias weich)
     const gfx::SpriteRegion core = p.w > 2 && p.h > 2 ? gfx::sliceRect(p, 1, 1, p.w - 1, p.h - 1) : p;
-    batch_->drawRect(core, r.x, r.y, r.w, r.h, color, layerDepth(l));
+    batch_->drawRect(core, r.x, r.y, r.w, r.h, color, depth(l));
 }
 
 void Hud::icon(gfx::SpriteId id, Rect dst, u32 tint, Layer l) {
@@ -166,12 +168,35 @@ void Hud::icon(gfx::SpriteId id, Rect dst, u32 tint, Layer l) {
     if (!r.valid() || r.w == 0 || r.h == 0) return;
     const f32 sc = std::min({dst.w / static_cast<f32>(r.w), dst.h / static_cast<f32>(r.h), 1.f});
     const f32 w = std::round(static_cast<f32>(r.w) * sc), h = std::round(static_cast<f32>(r.h) * sc);
-    batch_->drawRect(r, dst.x + std::round((dst.w - w) * 0.5f), dst.y + std::round((dst.h - h) * 0.5f), w, h, tint, layerDepth(l));
+    batch_->drawRect(r, dst.x + std::round((dst.w - w) * 0.5f), dst.y + std::round((dst.h - h) * 0.5f), w, h, tint, depth(l));
+}
+
+void Hud::image(const gfx::SpriteRegion& r, Rect dst, u32 tint, Layer l) {
+    dst = rounded(dst);
+    if (!r.valid() || dst.w <= 0.f || dst.h <= 0.f) return;
+    batch_->drawRect(r, dst.x, dst.y, dst.w, dst.h, tint, depth(l));
+}
+
+void Hud::dots(Vec2 a, Vec2 b, f32 step, f32 size, u32 color, Layer l) {
+    const f32 len = length(b - a);
+    const int n = std::max(1, static_cast<int>(len / std::max(1.f, step)));
+    for (int i = 0; i <= n; ++i) {
+        const Vec2 p = lerp(a, b, static_cast<f32>(i) / static_cast<f32>(n));
+        fill({p.x - size * 0.5f, p.y - size * 0.5f, size, size}, color, l);
+    }
+}
+
+bool Hud::hotspot(const char* id, Rect r, bool* hover, bool* held) {
+    bool h = false, d = false;
+    const bool clicked = behave(makeId(id), r, true, h, d);
+    if (hover) *hover = h;
+    if (held) *held = d;
+    return clicked;
 }
 
 f32 Hud::text(std::string_view utf8, f32 x, f32 y, u32 fontPx, u32 color, Layer l) {
     if (!font_ || !font_->valid()) return x;
-    return font_->draw(*batch_, utf8, x, y, fontPx, color, layerDepth(l));
+    return font_->draw(*batch_, utf8, x, y, fontPx, color, depth(l));
 }
 
 void Hud::textRight(std::string_view utf8, Rect r, u32 fontPx, u32 color, Layer l) {

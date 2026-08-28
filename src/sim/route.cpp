@@ -1,0 +1,98 @@
+#include "sim/route.h"
+
+#include "core/log.h"
+#include "sim/production.h"
+
+#include <algorithm>
+
+namespace anno::sim {
+
+u16 islandPier(const World& w, BuildingDefs bdefs, u8 island) {
+    if (island == 0) return 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (b.alive && b.island == island && b.def < bdefs.size() && bdefs[b.def].pier) return static_cast<u16>(i);
+    }
+    return 0;
+}
+
+i32 transferAtDock(World& w, BuildingDefs bdefs, const ShipDef& d, Ship& s, u8 island, i32 good, i32 amount) {
+    if (island == 0 || island > w.islands.size() || good < 0 || good >= static_cast<i32>(kMaxGoods) || amount == 0) return 0;
+    i32& stock = w.islands[island - 1].stock[static_cast<usize>(good)];
+    if (amount > 0) {
+        const i32 n = std::min({amount, stock, holdFree(s, d, good)});
+        if (n <= 0) return 0;
+        const i32 moved = loadHold(s, d, good, n);
+        stock -= moved;
+        return moved;
+    }
+    const i32 room = std::max(0, islandCapacity(w, bdefs, island) - stock);
+    const i32 n = std::min({-amount, holdTotal(s, good), room});
+    if (n <= 0) return 0;
+    const i32 moved = unloadHold(s, good, n);
+    stock += moved;
+    return moved;
+}
+
+bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute& r, const char** why) {
+    auto fail = [&](const char* msg) {
+        if (why) *why = msg;
+        return false;
+    };
+    if (ship == 0 || ship > w.ships.size()) return fail("kein Schiff");
+    const Ship& s = w.ships[ship - 1];
+    if (s.def >= d.ships.size()) return fail("Schiffstyp unbekannt");
+    const i32 maxHold = holdSlotsUsable(d.ships[s.def]) * d.ships[s.def].slotCapacity;
+    for (usize k = 0; k < kRouteStops; ++k) {
+        const RouteStop& st = r.stops[k];
+        if (st.island == 0 || st.island > w.islands.size()) return fail("Stop ohne Insel");
+        if (!w.building(w.islands[st.island - 1].kontor)) return fail("Insel ohne Kontor");
+        if (!islandPier(w, d.buildings, st.island)) return fail("Insel ohne Anleger");
+        for (usize i = 0; i < st.goods.size(); ++i) {
+            const GoodAmount& g = st.goods[i];
+            if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods)) return fail("unbekannte Ware");
+            if (g.second == 0) return fail("Menge 0");
+            if (std::abs(g.second) > maxHold) return fail("Menge groesser als der Laderaum");
+            for (usize j = 0; j < i; ++j)
+                if (st.goods[j].first == g.first) return fail("Ware doppelt an einem Stop");
+        }
+    }
+    if (r.stops[0].island == r.stops[1].island) return fail("beide Stops auf derselben Insel");
+    if (why) *why = "ok";
+    return true;
+}
+
+void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
+    for (usize i = 0; i < w.ships.size(); ++i) {
+        Ship& s = w.ships[i];
+        TradeRoute& r = s.route;
+        if (!r.active || s.def >= d.ships.size()) continue;
+        if (s.state == ShipState::Moving) continue;
+        if (r.timer > 0) {
+            --r.timer;
+            continue;
+        }
+        if (r.next >= kRouteStops) r.next = 0;
+        const RouteStop& stop = r.stops[r.next];
+        const ShipDef& def = d.ships[s.def];
+        if (dockedIsland(w, d.buildings, s) == stop.island && stop.island != 0) { // am Zielstop: umschlagen
+            for (const GoodAmount& g : stop.goods)
+                if (g.second < 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second);
+            for (const GoodAmount& g : stop.goods)
+                if (g.second > 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second - holdTotal(s, g.first));
+            r.next = static_cast<u8>((r.next + 1) % kRouteStops);
+            r.timer = kRouteDwellTicks;
+            continue;
+        }
+        const u16 pier = islandPier(w, d.buildings, stop.island);
+        if (!pier) { // Insel verloren (kein Anleger mehr) -> Route stoppen
+            log::debug("route Schiff {}: Insel {} ohne Anleger, Route gestoppt", i + 1, stop.island);
+            r.active = false;
+            continue;
+        }
+        orderMove(w, d.buildings, d.ships, d.navDef(), static_cast<u16>(i + 1), w.buildings[pier].origin, nav);
+        if (s.state != ShipState::Moving) r.timer = kRouteRetryTicks; // kein Weg / steht schon dort ohne Dock -> spaeter erneut
+    }
+}
+
+} // namespace anno::sim

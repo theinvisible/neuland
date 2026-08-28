@@ -4,6 +4,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Simulation. Darf nichts aus platform/, gfx/, ui/ oder SDL includen — laeuft headless in Tests.
@@ -115,6 +116,24 @@ struct HoldSlot {
     i32 amount = 0;
 };
 
+using GoodAmount = std::pair<i32, i32>; // (Good-Index, Menge)
+
+// Handelsroute (M9, sim/route.h): Pendelverkehr zwischen zwei Kontor-Anlegern. goods wie Command Transfer:
+// amount > 0 = "an Bord auffuellen bis amount", amount < 0 = "bis |amount| ins Insel-Lager entladen".
+constexpr usize kRouteStops = 2;
+constexpr u16 kRouteDwellTicks = 20; // Liegezeit am Anleger nach dem Umschlag (2 s)
+constexpr u16 kRouteRetryTicks = 50; // Wartezeit nach erfolglosem Fahrbefehl (kein Weg)
+struct RouteStop {
+    u8 island = 0;                 // Island::id, 0 = nicht gesetzt
+    std::vector<GoodAmount> goods; // je Ware hoechstens ein Eintrag
+};
+struct TradeRoute {
+    bool active = false;
+    std::array<RouteStop, kRouteStops> stops{};
+    u8 next = 0;   // Index des Stops, der als naechstes angefahren/abgefertigt wird
+    u16 timer = 0; // Restticks Liegezeit (Docked) bzw. Retry-Wartezeit (Idle/noPath)
+};
+
 struct Ship {
     u16 def = 0;              // Index in den ShipDefs
     ShipState state = ShipState::Idle;
@@ -128,6 +147,7 @@ struct Ship {
     IVec2 target{-1, -1};     // Ziel-Tile fuer Marker/Panel, (-1,-1) = keins
     u16 dockedAt = 0;         // Handle des Anlegers, an dem das Schiff liegt (Docked), sonst 0
     std::array<HoldSlot, kMaxHoldSlots> hold{}; // Laderaum (Command Transfer, sim/ship.h)
+    TradeRoute route;                           // Handelsroute (sim/route.h), Konfiguration bleibt auch inaktiv erhalten
 };
 
 struct World {

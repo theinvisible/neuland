@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Rotes Ausrufezeichen: nicht verbunden / kein Rohstoff im Radius -->
-  <circle cx="16" cy="16" r="13" fill="#d34a3a" stroke="#5a1c14" stroke-width="2"/>
-  <rect x="14" y="7" width="4" height="12" rx="1.5" fill="#fff4f0"/>
-  <circle cx="16" cy="24" r="2.4" fill="#fff4f0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- Rotes Ausrufezeichen: nicht verbunden / keine Strasse / kein Rohstoff (M9: 24x24 statt 32x32) -->
+  <circle cx="12" cy="12" r="10" fill="#d1453b" stroke="#5a1710" stroke-width="1.6"/>
+  <rect x="10.5" y="5" width="3" height="9" rx="1.2" fill="#fff3ee"/>
+  <circle cx="12" cy="18" r="1.8" fill="#fff3ee"/>
 </svg>

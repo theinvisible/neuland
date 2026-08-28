@@ -173,7 +173,14 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::World& world, u16 shi
     if (s.state == sim::ShipState::Moving) add(out, Tone::Normal, fmt("Ziel %d/%d  (%zu Wegpunkte offen)", s.target.x, s.target.y, s.path.size() - s.pathIdx));
     else if (s.noPath) add(out, Tone::Warn, "Kein Weg zum letzten Ziel");
     if (d) add(out, Tone::Dim, fmt("Tempo %.1f Tiles/s", static_cast<f64>(d->speedQ) / sim::kPosScale / sim::kTickSeconds));
-    add(out, Tone::Dim, "Rechtsklick auf Wasser: fahren");
+    if (s.route.active) {
+        auto name = [&](u8 isl) { return isl >= 1 && isl <= world.islands.size() ? world.islands[isl - 1].name : std::string("?"); };
+        add(out, Tone::Ok, fmt("Route: %s ⇄ %s · nächster Stop %s", name(s.route.stops[0].island).c_str(), name(s.route.stops[1].island).c_str(),
+                               name(s.route.stops[s.route.next % sim::kRouteStops].island).c_str()));
+        if (s.route.timer > 0 && s.noPath) add(out, Tone::Warn, fmt("wartet (kein Weg), neuer Versuch in %u Ticks", s.route.timer));
+        else if (s.route.timer > 0) add(out, Tone::Dim, fmt("Liegezeit %u Ticks", s.route.timer));
+    }
+    add(out, Tone::Dim, "Rechtsklick: fahren · auf Kontor/Anleger: anlegen");
     return out;
 }
 

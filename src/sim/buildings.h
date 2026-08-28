@@ -12,7 +12,7 @@
 // assets/defs/buildings.json, die Sim bekommt die Liste explizit als Span (World bleibt reiner Zustand).
 namespace anno::sim {
 
-using GoodAmount = std::pair<i32, i32>; // (Good-Index, Menge)
+// GoodAmount = std::pair<i32, i32> (Good-Index, Menge) liegt in world.h (auch von TradeRoute genutzt).
 
 struct BuildingDef {
     std::string id;     // stabiler Bezeichner, z.B. "fisher"

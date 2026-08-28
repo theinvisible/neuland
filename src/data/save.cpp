@@ -349,6 +349,18 @@ json shipJson(const SaveDefs& d, const sim::Ship& s) {
         else hold.push_back(json{{"good", goodJson(d, h.good)}, {"amount", h.amount}});
     }
     j["hold"] = hold;
+    json route;
+    route["active"] = s.route.active;
+    route["next"] = s.route.next;
+    route["timer"] = s.route.timer;
+    json stops = json::array();
+    for (const sim::RouteStop& st : s.route.stops) {
+        json goods = json::array();
+        for (const sim::GoodAmount& g : st.goods) goods.push_back(json{{"good", goodJson(d, g.first)}, {"amount", g.second}});
+        stops.push_back(json{{"island", st.island}, {"goods", goods}});
+    }
+    route["stops"] = stops;
+    j["route"] = route;
     return j;
 }
 sim::Ship readShip(const SaveDefs& d, const json& j) {
@@ -370,6 +382,19 @@ sim::Ship readShip(const SaveDefs& d, const json& j) {
         if (hold[k].is_null()) continue;
         s.hold[k].good = toGood(d, field(hold[k], "good", "ship.hold"), "ship.hold");
         s.hold[k].amount = num<i32>(hold[k], "amount", "ship.hold");
+    }
+    const json& route = field(j, "route", "ship");
+    s.route.active = boolean(route, "active", "ship.route");
+    s.route.next = num<u8>(route, "next", "ship.route");
+    s.route.timer = num<u16>(route, "timer", "ship.route");
+    const json& stops = field(route, "stops", "ship.route");
+    if (!stops.is_array() || stops.size() != sim::kRouteStops) fail(LoadError::Corrupt, "ship.route: stops");
+    for (usize k = 0; k < sim::kRouteStops; ++k) {
+        const int island = num<int>(stops[k], "island", "ship.route.stop");
+        if (island < 0 || island > 255) fail(LoadError::Corrupt, "ship.route: island");
+        s.route.stops[k].island = static_cast<u8>(island);
+        for (const json& g : field(stops[k], "goods", "ship.route.stop"))
+            s.route.stops[k].goods.emplace_back(toGood(d, field(g, "good", "ship.route.goods"), "ship.route.goods"), num<i32>(g, "amount", "ship.route.goods"));
     }
     return s;
 }
@@ -579,6 +604,26 @@ bool saveGame(const std::string& path, const sim::World& w, const SaveDefs& d, c
     }
     log::info("save: {} geschrieben (Tick {}, {} Bytes)", path, w.tick, bytes.size());
     return true;
+}
+
+SaveInfo saveInfo(const std::string& path) {
+    SaveInfo info;
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        info.error = LoadError::FileNotFound;
+        return info;
+    }
+    info.exists = true;
+    const std::vector<u8> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    json j;
+    info.error = decodeSave(bytes, j);
+    if (info.error != LoadError::None) return info;
+    if (!j.is_object() || !j.contains("tick") || !j["tick"].is_number_unsigned()) {
+        info.error = LoadError::Corrupt;
+        return info;
+    }
+    info.tick = j["tick"].get<u64>();
+    return info;
 }
 
 LoadError loadGame(const std::string& path, const SaveDefs& d, sim::World& w, SaveMeta& meta) {

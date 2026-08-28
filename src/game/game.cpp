@@ -6,6 +6,7 @@
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
 #include "sim/production.h"
+#include "sim/route.h"
 #include "sim/scenario.h"
 #include "sim/economy.h"
 #include "ui/debug_panel.h"
@@ -74,6 +75,11 @@ bool Game::init(App& app) {
             return false;
         }
     }
+    const char* foamNames[4] = {"tiles/foam_px", "tiles/foam_nx", "tiles/foam_py", "tiles/foam_ny"};
+    for (int i = 0; i < 4; ++i) {
+        foamSprite_[i] = sprites_.find(foamNames[i]);
+        if (foamSprite_[i] == gfx::kInvalidSprite) log::warn("sprite fehlt: {} — kein Kuestenschaum", foamNames[i]);
+    }
     iconWarn_ = sprites_.find("ui/status_warn");
     iconError_ = sprites_.find("ui/status_error");
     cartSprite_ = sprites_.find("units/cart");
@@ -140,6 +146,7 @@ bool Game::init(App& app) {
         hud_.init(&batch_, &sprites_, &font_, hudSprites_);
         hud_.setViewport(app.stats().pixelWidth, app.stats().pixelHeight, uiScale());
     }
+    if (!minimap_.init(app.gpu().handle())) log::warn("Minimap-Atlas fehlt — keine Minimap");
 
     // Startzustand: Kontor + Anleger an der Kueste der ersten Insel
     const int kontorDef = defs_.buildingIndex("kontor");
@@ -171,7 +178,7 @@ bool Game::init(App& app) {
 
 std::string Game::quickSavePath() const { return paths::save("quick.sav"); }
 
-void Game::quickSave() {
+bool Game::saveTo(const std::string& p) {
     data::SaveMeta m;
     m.demoActive = demoActive_;
     m.stockIsland = stockIsland_;
@@ -179,13 +186,12 @@ void Game::quickSave() {
     m.camY = cam_.center.y;
     m.zoomLevel = cam_.zoomLevel;
     m.timeScale = app_->stats().timeScale;
-    const std::string p = quickSavePath();
-    if (data::saveGame(p, world_, defs_.saveDefs(), m)) toast("Gespeichert: quick.sav (Tick " + std::to_string(world_.tick) + ")");
+    const std::string name = p.substr(p.find_last_of('/') + 1);
+    const bool ok = data::saveGame(p, world_, defs_.saveDefs(), m);
+    if (ok) toast("Gespeichert: " + name + " (Tick " + std::to_string(world_.tick) + ")");
     else toast("Speichern fehlgeschlagen: " + p, true);
-}
-
-void Game::quickLoad() {
-    loadFrom(quickSavePath());
+    slotInfoNext_ = 0.0; // Slot-Liste neu lesen
+    return ok;
 }
 
 bool Game::loadFrom(const std::string& path) {
@@ -221,6 +227,7 @@ void Game::queueDemoSettlement() {
 
 void Game::shutdown() {
     log::info("Game shutdown after {} ticks", world_.tick);
+    minimap_.shutdown();
     font_.shutdown();
     batch_.shutdown();
     sprites_.shutdown();
@@ -230,6 +237,8 @@ void Game::tick(f64 /*dt*/) {
     if (demoActive_) sim::timelineCommands(world_, defs_.simDefs(), demo_, world_.tick, 1, commands_); // Schiff 1
     sim::step(world_, defs_.simDefs(), commands_);
     commands_.clear();
+    // Autosave alle 5 Spielminuten (nicht waehrend --skip: app_ laeuft, aber realTime_ ist noch 0)
+    if (world_.tick % (5 * sim::kTicksPerMinute) == 0 && realTime_ > 0.0 && pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
 }
 
 Vec2 Game::mouseToPixels(f32 x, f32 y) const {
@@ -245,9 +254,10 @@ IVec2 Game::hoveredTile() const {
 }
 
 void Game::frame(f64 dt, f32 alpha) {
-    if (pendingSave_) { // Tick-Grenze: die Ticks dieses Frames sind durch, commands_ ist leer
-        pendingSave_ = false;
-        quickSave();
+    if (!pendingSavePath_.empty()) { // Tick-Grenze: die Ticks dieses Frames sind durch, commands_ ist leer
+        const std::string p = pendingSavePath_;
+        pendingSavePath_.clear();
+        saveTo(p);
     }
     cam_.dpiScale = app_->stats().displayScale;
     tickAlpha_ = alpha;
@@ -266,10 +276,29 @@ void Game::frame(f64 dt, f32 alpha) {
         if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) dir.y += 1;
         if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) dir.x -= 1;
         if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) dir.x += 1;
+        // Edge-Scroll (M9): Maus am Rand des freien Viewports, nicht waehrend eines Drags, Fenster hat den Mausfokus
+        if (!dragging_ && !mouseOnUi() && !showHelp_ && (SDL_GetWindowFlags(app_->window()) & SDL_WINDOW_MOUSE_FOCUS)) {
+            const Rect v = hud_.layout().viewport;
+            const f32 m = hud_.s(24);
+            if (v.contains(mousePx_)) {
+                if (mousePx_.x < v.x + m) dir.x -= 1;
+                if (mousePx_.x > v.right() - m) dir.x += 1;
+                if (mousePx_.y < v.y + m) dir.y -= 1;
+                if (mousePx_.y > v.bottom() - m) dir.y += 1;
+            }
+        }
         if (dir.x != 0 || dir.y != 0) {
             const f32 speedPx = (keys[SDL_SCANCODE_LSHIFT] ? 1600.f : 800.f) * cam_.dpiScale;
             cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
         }
+    }
+    // Fahrbefehl ohne Weg: einmal melden
+    if (selectedShip_ != 0 && selectedShip_ <= world_.ships.size()) {
+        const bool noPath = world_.ships[selectedShip_ - 1].noPath;
+        if (noPath && !noPathToasted_) toast("Kein Seeweg zum Ziel", true);
+        noPathToasted_ = noPath;
+    } else {
+        noPathToasted_ = false;
     }
 }
 
@@ -385,11 +414,25 @@ void Game::prepare(gfx::Frame& f) {
             const f32 x = top.x - halfW;
             const f32 y = top.y + tileH - static_cast<f32>(r.h); // Anker: Rauten-Unterkante
             if (x + static_cast<f32>(r.w) < 0 || x > vw || y + static_cast<f32>(r.h) < 0 || y > vh) continue;
-            // Flache Kacheln (64x32) in den Boden-Layer, nur hohe (Wald/Berg) nehmen am Tiefensort teil
-            const f32 depth = static_cast<f32>(r.h) == tileH ? gfx::kGroundDepth : static_cast<f32>(tx + ty);
+            // Flache Kacheln (64x32) in den Boden-Layer, nur hohe (Wald/Berg) nehmen am Tiefensort teil;
+            // Wasser in ein eigenes Band mit der Wasser-Pipeline (ein Run, animiert im Shader)
+            const bool flat = static_cast<f32>(r.h) == tileH;
+            const bool water = sim::isWater(world_.at(tx, ty).terrain);
+            const f32 depth = !flat ? static_cast<f32>(tx + ty) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
             const u8 ov = overlay_[static_cast<usize>(ty) * world_.size.x + tx];
-            batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth);
+            batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
+            if (water && foamSprite_[0] != gfx::kInvalidSprite) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
+                static const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                const f32 pulse = static_cast<f32>(std::sin(realTime_ * 2.0 + static_cast<f64>(tx + ty) * 0.7));
+                const u8 alpha = static_cast<u8>(std::clamp(90.f + 70.f * pulse, 0.f, 255.f));
+                for (int k = 0; k < 4; ++k) {
+                    const i32 nx = tx + n4[k].x, ny = ty + n4[k].y;
+                    if (!world_.inBounds(nx, ny) || !sim::isLand(world_.at(nx, ny).terrain)) continue;
+                    const gfx::SpriteRegion& fr = sprites_.get(foamSprite_[k], s);
+                    batch_.draw(fr, x, top.y + tileH - static_cast<f32>(fr.h), gfx::rgbaPremul(255, 255, 255, alpha), gfx::kFoamDepth);
+                }
+            }
             if (overlayOn && (ov & (kOvReach | kOvArea))) {
                 const gfx::SpriteRegion& o = sprites_.get(overlaySprite_, s);
                 const f32 oy = top.y + tileH - static_cast<f32>(o.h);
@@ -427,10 +470,38 @@ void Game::prepare(gfx::Frame& f) {
         }
     }
 
+    // Bau-/Abriss-Blitze (M9): Footprint-Tiles kurz aufleuchten lassen
+    if (overlaySprite_ != gfx::kInvalidSprite) {
+        const gfx::SpriteRegion& r = sprites_.get(overlaySprite_, s);
+        constexpr f64 kEffectSeconds = 0.45;
+        for (const Effect& e : effects_) {
+            const f64 age = realTime_ - e.t0;
+            if (age < 0 || age > kEffectSeconds) continue;
+            const u8 a = static_cast<u8>(200.0 * (1.0 - age / kEffectSeconds));
+            const u32 tint = e.ok ? gfx::rgbaPremul(255, 255, 255, a) : gfx::rgbaPremul(255, 80, 60, a);
+            for (const IVec2 t : e.tiles) gfx::drawTileSprite(batch_, r, cam_, org, t, tint, gfx::kGhostDepth - 1.f);
+        }
+        std::erase_if(effects_, [&](const Effect& e) { return realTime_ - e.t0 > kEffectSeconds; });
+    }
+
+    // Minimap-Basisbild alle 2 s neu (Terrain aendert sich nur durch Wald pflanzen, Gebaeude kommen dazu)
+    if (realTime_ >= minimapNext_) {
+        minimap_.rebuild(world_, defs_.buildingDefs());
+        minimapNext_ = realTime_ + 2.0;
+    }
+
     buildHud(f); // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
+
+    // Atlas-Prewarm (M9): pro Frame hoechstens einen Sprite der Nachbar-Zoomstufen rastern
+    for (const int dz : {-1, 1}) {
+        const int lvl = cam_.zoomLevel + dz;
+        if (lvl < 0 || lvl >= gfx::kZoomLevels) continue;
+        if (sprites_.prewarmStep(gfx::kZoomScales[lvl] * cam_.dpiScale)) break;
+    }
 
     sprites_.flush(f.cmd);
     font_.flush(f.cmd);
+    minimap_.flush(f.cmd);
     batch_.upload(f.cmd);
     prepareMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
@@ -473,20 +544,34 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: icon = iconWarn_; break;
         default: break;
         }
-        if (icon != gfx::kInvalidSprite) {
+        if (icon != gfx::kInvalidSprite) { // leicht schwebend (+-2 px), Phase je Gebaeude
             const gfx::SpriteRegion& ir = sprites_.get(icon, s);
-            batch_.draw(ir, rc.x + rc.w * 0.5f - static_cast<f32>(ir.w) * 0.5f, rc.y - static_cast<f32>(ir.h) * 0.75f,
+            const f32 bob = 2.f * s * static_cast<f32>(std::sin(realTime_ * 3.0 + static_cast<f64>(i) * 1.3));
+            batch_.draw(ir, rc.x + rc.w * 0.5f - static_cast<f32>(ir.w) * 0.5f, rc.y - static_cast<f32>(ir.h) * 0.75f + bob,
                         gfx::kWhite, gfx::kGhostDepth - 1.f);
         }
     }
 }
 
 void Game::render(gfx::Frame& f) {
-    batch_.render(f.cmd, f.pass, f.width, f.height);
+    const Vec2 org = cam_.origin(f.width, f.height); // wie in prepare(): Wellen sind weltfest
+    gfx::WaterParams water;
+    water.origin[0] = org.x;
+    water.origin[1] = org.y;
+    water.time = static_cast<f32>(std::fmod(realTime_, 16.0)); // Shader-Frequenzen sind Vielfache von 2*pi/16
+    water.scale = cam_.scale();
+    batch_.render(f.cmd, f.pass, f.width, f.height, water);
 }
 
+// Rechtsklick-Ziel: Anleger -> dorthin; Kontor/Gebaeude einer besiedelten Insel -> deren Anleger; sonst das Tile selbst
+// (Land -> naechstes Wasser, eigenes Tile = Stopp; sim/ship.h orderMove).
 void Game::orderShip(IVec2 target) {
     if (selectedShip_ == 0 || selectedShip_ > world_.ships.size()) return;
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    if (const sim::Building* b = world_.buildingAt(target.x, target.y); b && b->def < bd.size()) {
+        if (bd[b->def].pier) target = b->origin;
+        else if (const u16 pier = sim::islandPier(world_, bd, b->island)) target = world_.buildings[pier].origin;
+    }
     commands_.push_back(sim::MoveShip{selectedShip_, target});
 }
 

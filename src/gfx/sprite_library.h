@@ -36,6 +36,10 @@ public:
     // Alle Atlanten hochladen — vor dem Render-Pass.
     void flush(SDL_GPUCommandBuffer* cmd);
 
+    // Prewarm (M9): rastert EINEN noch fehlenden Sprite der Scale-Stufe (Hauptthread, ~1 ms). false = Stufe komplett.
+    // Game ruft das einmal pro Frame fuer die Nachbar-Zoomstufen auf, damit der Stufenwechsel nicht ruckelt.
+    bool prewarmStep(f32 scale);
+
     const Stats& stats() const { return stats_; }
     u32 pageCount(f32 scale);
     bool dumpAtlas(f32 scale, u32 page, const std::string& pngPath);

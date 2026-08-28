@@ -25,13 +25,16 @@ Binaries landen in `build/<preset>/bin/`.
 
 ```
 bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
-                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--sail X,Y] [--quiet]
+                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
 ```
 
 Lädt Defs + Karte, setzt Startkontor + Startschiff und das Szenario (Command-Liste), simuliert N Ticks
 (600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
 Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
-Ticks eine Zeile `tick,island,capacity,money,residents,<waren...>` — zum Tunen von `buildings.json`/`population.json`.
+Ticks eine Zeile `tick,island,capacity,money,residents,houses,working,idle,<waren...>` — zum Tunen von
+`buildings.json`/`population.json`; `--report` druckt je Spielminute Gold, Bilanz, Einwohner je Stufe, Häuser und aktive
+Betriebe. Szenarien: `demo.json` (kompletter Loop mit Handelsroute ab Tick 4500), `start.json` (Startlayout ohne
+Zeitleiste), `bis_buerger.json` (Demo ohne Seehandel — bleibt bei Siedlern).
 `--sail X,Y` schickt das Startschiff bei Tick 1 dorthin (Land → nächstes Wasser); die Endausgabe zeigt je Schiff
 Zustand, Position, Heading, offene Wegpunkte und Laderaum, dazu „erster Buerger bei Tick N" und die Lager aller
 besiedelten Inseln. Die Zeitleiste des Szenarios (s. u.) wird pro Tick abgespielt. `--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
@@ -201,7 +204,11 @@ Siedlungen für `--demo` und `sim_headless`.
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel |
 | `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
-| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\iteas\anno-poc\saves\quick.sav`, auch als Buttons oben rechts) |
+| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\iteas\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave alle 5 Spielminuten) |
+| `H` / `?` | Tastenübersicht ein/aus |
+| Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
+| Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
+| Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags |
 | `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
@@ -235,7 +242,23 @@ RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf d
 `worldHash` gegen den gespeicherten geprüft — jede Änderung an der Datei fällt als „Prüfsumme"/„Zustands-Hash passt
 nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
 Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
-`sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`).
+`sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Spielstände sind an
+die Save-Version gebunden (aktuell 2, seit der Handelsroute) — ältere Dateien werden mit „Spielstand-Version passt nicht"
+abgelehnt.
+
+**Handelsroute** (M9, `sim/route.*`): Im Info-Tab eines Schiffs Abschnitt „Handelsroute" — zwei Stops (Button rotiert
+durch besiedelte Inseln mit Anleger), je Ware pro Stop „–/Laden/Entladen" und eine Menge (10/25/50: bis dahin auffüllen
+bzw. entladen), „Route starten/stoppen", „Löschen". Das Schiff pendelt selbstständig (Liegezeit 2 s je Stop, Retry nach
+5 s ohne Seeweg); ein manueller Fahrbefehl oder „Kontor gründen" stoppt die Route, die Konfiguration bleibt. Aktive
+Routen erscheinen als gepunktete Linie in der Minimap. Szenarien können eine Route per Zeitleisten-Schritt
+`{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...} }, { "island": 1, "unload": {...} } ] } }` setzen —
+`demo.json` nutzt das ab Tick 4500 statt einzelner Fahrten.
+
+**Wasser & Polish** (M9): Wasser-Tiles laufen über eine zweite Pipeline (`shaders/water.frag.hlsl`: weltfeste Wellen +
+Glanz aus `SV_Position`, Zeit/Kamera als Fragment-Uniform; fehlt der Shader, bleibt Wasser statisch), Küstenschaum als
+Richtungs-Sprites `tiles/foam_{px,nx,py,ny}` an Land-Kanten. Bauen/Abreißen quittiert ein kurzer Blitz auf dem
+Footprint, Fehlklicks einen Toast mit Grund; Status-Icons schweben leicht. Die Nachbar-Zoomstufen werden im Hintergrund
+vorgerastert (ein Sprite je Frame), Zoomwechsel ruckeln nicht.
 
 Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
 Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser/Felder/Weiden) grün getönt. Im Baumodus wird der Bauradius aller
@@ -246,7 +269,7 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
-M8 HUD+Save ✅ · M9 Polish.
+M8 HUD+Save ✅ · M9 Polish ✅.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

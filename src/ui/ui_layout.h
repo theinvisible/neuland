@@ -14,17 +14,20 @@ namespace anno::ui {
 struct HudMetrics {
     f32 sidebarW = 300, topBarH = 36, tabH = 30, pad = 8, rowH = 22, buttonH = 28, iconSz = 24;
     f32 gridCell = 64, gridGap = 4, scrollBarW = 4, tooltipMaxW = 320;
+    f32 minimapH = 180; // Minimap-Rahmen unten in der Seitenleiste (M9), 0 = keine Minimap
     u32 fontSmall = 12, fontBody = 14, fontTitle = 18;
 };
 
 struct HudLayout {
     Rect topBar, sidebar, tabBar, content, viewport; // Framebuffer-px
+    Rect minimap;                                    // Rahmen unten in der Seitenleiste (w = Content-Breite), h = 0 ohne Minimap
     f32 uiScale = 1.f;
 };
 
 inline f32 lp(f32 logical, f32 uiScale) { return std::round(logical * uiScale); }
 
 // Seitenleiste rechts ueber die volle Hoehe, Top-Bar links davon, Viewport = Rest (freier Blick auf die Welt).
+// Unten in der Seitenleiste die Minimap; der Tab-Inhalt liegt zwischen Tab-Leiste und Minimap.
 inline HudLayout computeLayout(u32 fbW, u32 fbH, f32 uiScale, const HudMetrics& m = {}) {
     HudLayout l;
     l.uiScale = uiScale;
@@ -34,9 +37,26 @@ inline HudLayout computeLayout(u32 fbW, u32 fbH, f32 uiScale, const HudMetrics& 
     l.topBar = {0.f, 0.f, W - sw, th};
     l.tabBar = {l.sidebar.x + pad, pad, sw - 2 * pad, tabH};
     const f32 cy = pad + tabH + pad;
-    l.content = {l.sidebar.x + pad, cy, sw - 2 * pad, std::max(0.f, H - cy - pad)};
+    const f32 mmH = m.minimapH > 0.f ? std::min(lp(m.minimapH, uiScale), std::max(0.f, H - cy - 2 * pad)) : 0.f;
+    l.minimap = {l.sidebar.x + pad, H - pad - mmH, sw - 2 * pad, mmH};
+    const f32 contentBottom = mmH > 0.f ? l.minimap.y - pad : H - pad;
+    l.content = {l.sidebar.x + pad, cy, sw - 2 * pad, std::max(0.f, contentBottom - cy)};
     l.viewport = {0.f, th, W - sw, std::max(0.f, H - th)};
     return l;
+}
+
+// Minimap: quadratische Karte (Tile x -> rechts, y -> unten) zentriert im Rahmen, `inset` px Rand.
+inline Rect minimapMapRect(Rect frame, f32 inset) {
+    const f32 side = std::max(0.f, std::min(frame.w, frame.h) - 2 * inset);
+    return {std::round(frame.x + (frame.w - side) * 0.5f), std::round(frame.y + (frame.h - side) * 0.5f), side, side};
+}
+inline Vec2 tileToMinimap(Rect map, IVec2 worldSize, Vec2 tile) {
+    const f32 sx = worldSize.x > 0 ? map.w / static_cast<f32>(worldSize.x) : 0.f, sy = worldSize.y > 0 ? map.h / static_cast<f32>(worldSize.y) : 0.f;
+    return {map.x + tile.x * sx, map.y + tile.y * sy};
+}
+inline Vec2 minimapToTile(Rect map, IVec2 worldSize, Vec2 px) {
+    if (map.w <= 0.f || map.h <= 0.f) return {};
+    return {(px.x - map.x) / map.w * static_cast<f32>(worldSize.x), (px.y - map.y) / map.h * static_cast<f32>(worldSize.y)};
 }
 
 // 9-Slice: Quelle in Sprite-px (Atlas-Region, bereits im Zielmassstab gerastert), Ziel in Framebuffer-px.

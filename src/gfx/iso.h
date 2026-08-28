@@ -70,6 +70,8 @@ constexpr f32 tileDepth(IVec2 t) { return static_cast<f32>(t.x + t.y); }
 // Boden-Layer: flache Sprites (64x32 Terrain, Strassen) verdecken nie etwas und liegen vor allem anderen
 // im Sort — so kann kein Karren/Schiff hinter einer flachen Kachel "klippen".
 constexpr f32 kGroundDepth = -1e5f;
+constexpr f32 kWaterDepth = kGroundDepth - 0.5f; // Wasser-Kacheln: eigenes Band -> ein Run mit der Wasser-Pipeline (M9)
+constexpr f32 kFoamDepth = kGroundDepth + 0.25f;  // Kuestenschaum: ueber dem Land, unter Strassen (kRoadDepth = +0.5)
 constexpr f32 kRoadDepth = kGroundDepth + 0.5f;
 
 // Flaechen-Overlay (Radius-Anzeige) auf Tile t: nach Boden und Strassen, vor dem hohen Terrain-Tile gleicher

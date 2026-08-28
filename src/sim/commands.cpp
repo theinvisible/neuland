@@ -5,6 +5,7 @@
 #include "sim/logistics.h"
 #include "sim/population.h"
 #include "sim/production.h"
+#include "sim/route.h"
 #include "sim/ship.h"
 
 #include <algorithm>
@@ -51,32 +52,44 @@ struct Applier {
         w.at(c.tile.x, c.tile.y).terrain = Terrain::Forest; // Effizienz der Holzfaeller folgt im selben Tick (produce)
     }
 
-    void operator()(const MoveShip& c) const { orderMove(w, defs, sd.ships, sd.navDef(), c.ship, c.target, nav); }
+    void operator()(const MoveShip& c) const {
+        if (c.ship != 0 && c.ship <= w.ships.size()) w.ships[c.ship - 1].route.active = false; // manueller Befehl stoppt die Route
+        orderMove(w, defs, sd.ships, sd.navDef(), c.ship, c.target, nav);
+    }
 
     void operator()(const Transfer& c) const {
         if (c.ship == 0 || c.ship > w.ships.size() || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods) || c.amount == 0) return;
         Ship& s = w.ships[c.ship - 1];
         if (s.def >= sd.ships.size()) return;
-        const ShipDef& d = sd.ships[s.def];
         const u8 island = dockedIsland(w, defs, s);
         if (island == 0) {
             log::debug("cmd Transfer Schiff {}: nicht an einem Kontor-Anleger", c.ship);
             return;
         }
-        i32& stock = w.islands[island - 1].stock[static_cast<usize>(c.good)];
-        if (c.amount > 0) {
-            const i32 n = std::min({c.amount, stock, holdFree(s, d, c.good)});
-            if (n <= 0) return;
-            stock -= loadHold(s, d, c.good, n);
-        } else {
-            const i32 room = std::max(0, islandCapacity(w, defs, island) - stock);
-            const i32 n = std::min({-c.amount, holdTotal(s, c.good), room});
-            if (n <= 0) return;
-            stock += unloadHold(s, c.good, n);
-        }
+        transferAtDock(w, defs, sd.ships[s.def], s, island, c.good, c.amount);
     }
 
-    void operator()(const FoundKontor& c) const { foundKontor(w, defs, sd.ships, sd.navDef(), c.ship, c.origin); }
+    void operator()(const FoundKontor& c) const {
+        if (c.ship != 0 && c.ship <= w.ships.size()) w.ships[c.ship - 1].route.active = false;
+        foundKontor(w, defs, sd.ships, sd.navDef(), c.ship, c.origin);
+    }
+
+    void operator()(const SetRoute& c) const {
+        const char* why = nullptr;
+        if (!validateRoute(w, sd, c.ship, c.route, &why)) {
+            log::debug("cmd SetRoute Schiff {} abgelehnt: {}", c.ship, why ? why : "?");
+            return;
+        }
+        Ship& s = w.ships[c.ship - 1];
+        s.route = c.route;
+        s.route.timer = 0;
+        s.route.next = dockedIsland(w, defs, s) == c.route.stops[1].island ? 1 : 0; // liegt es schon an Stop 2, dort beginnen
+    }
+
+    void operator()(const ClearRoute& c) const {
+        if (c.ship == 0 || c.ship > w.ships.size()) return;
+        w.ships[c.ship - 1].route = TradeRoute{};
+    }
 };
 
 } // namespace
@@ -89,15 +102,17 @@ void applyCommands(World& w, const SimDefs& defs, std::span<const Command> cmds)
 
 void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds) { applyCommands(w, SimDefs{defs, nullptr}, cmds); }
 
-// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> tick++
+// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> Routen -> tick++
 void step(World& w, const SimDefs& defs, std::span<const Command> cmds) {
     static thread_local ProduceScratch scratch; // nur Arbeitsspeicher, kein Sim-Zustand
+    static thread_local NavScratch routeNav;
     applyCommands(w, defs, cmds);
     produce(w, defs.buildings, scratch);
     runCarts(w, defs, scratch);
     updatePopulation(w, defs, scratch);
     updateEconomy(w, defs);
     updateShips(w, defs.buildings, defs.ships);
+    updateRoutes(w, defs, routeNav);
     ++w.tick;
 }
 

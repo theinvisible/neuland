@@ -71,16 +71,16 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
 const char* placeErrorName(PlaceError e) {
     switch (e) {
     case PlaceError::None: return "ok";
-    case PlaceError::BadDef: return "unbekannter Gebaeudetyp";
+    case PlaceError::BadDef: return "unbekannter Gebäudetyp";
     case PlaceError::NotBuildable: return "nicht baubar";
-    case PlaceError::OutOfBounds: return "ausserhalb der Karte";
+    case PlaceError::OutOfBounds: return "außerhalb der Karte";
     case PlaceError::BadTerrain: return "Untergrund ungeeignet";
     case PlaceError::Occupied: return "belegt";
     case PlaceError::MixedIsland: return "mehrere Inseln";
     case PlaceError::NoIsland: return "kein Land angrenzend";
     case PlaceError::NoFertility: return "Fruchtbarkeit fehlt";
-    case PlaceError::NoCoast: return "braucht Kueste";
-    case PlaceError::OutOfReach: return "ausserhalb des Bauradius";
+    case PlaceError::NoCoast: return "braucht Küste";
+    case PlaceError::OutOfReach: return "außerhalb des Bauradius";
     case PlaceError::NoResourceOwner: return "kein passender Betrieb im Radius";
     case PlaceError::NoMaterials: return "Material fehlt";
     case PlaceError::IslandSettled: return "Insel schon besiedelt";

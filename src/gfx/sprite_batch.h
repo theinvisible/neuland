@@ -31,20 +31,30 @@ struct SpriteInstance {
     f32 depth;               // nur fuer die Sortierung
     SDL_GPUTexture* texture; // nur fuer die Sortierung / Run-Bildung (8 Bytes)
     u32 clip;                // Index in die Clip-Liste des Frames, 0 = kein Clip (Scissor, HUD-Scrollbereiche)
-    u32 pad_;
+    u32 flags;               // kFlagWater: Wasser-Pipeline (water.frag, M9); sonst 0
 };
 static_assert(sizeof(SpriteInstance) == 56);
 
-// Sammelt Sprites pro Frame, sortiert nach Tiefe, ein Draw-Call pro (Textur, Clip)-Run.
+constexpr u32 kFlagWater = 1u;
+
+// Fragment-Uniforms der Wasser-Pipeline (water.frag.hlsl, cbuffer Water): Kamera-Ursprung, Zeit [0,16), Scale.
+struct WaterParams {
+    f32 origin[2] = {0.f, 0.f};
+    f32 time = 0.f;
+    f32 scale = 1.f;
+};
+
+// Sammelt Sprites pro Frame, sortiert nach Tiefe, ein Draw-Call pro (Textur, Clip, Pipeline)-Run.
 class SpriteBatch {
 public:
     bool init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capacity = 65536);
     void shutdown();
 
     void begin();
-    // Pixel-Position wird gerundet, Groesse = Region-Groesse.
-    void draw(const SpriteRegion& r, f32 x, f32 y, u32 color = kWhite, f32 depth = 0.f);
-    void drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color = kWhite, f32 depth = 0.f);
+    // Pixel-Position wird gerundet, Groesse = Region-Groesse. flags: kFlagWater (wird maskiert, wenn water.frag fehlt).
+    void draw(const SpriteRegion& r, f32 x, f32 y, u32 color = kWhite, f32 depth = 0.f, u32 flags = 0);
+    void drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color = kWhite, f32 depth = 0.f, u32 flags = 0);
+    bool hasWater() const { return pipelines_[1] != nullptr; }
 
     // Clip-Stack (Scissor in Framebuffer-px): alle folgenden Sprites werden auf das Rechteck beschnitten
     // (Schnitt mit dem aktuellen Clip); komplett ausserhalb liegende Sprites werden verworfen. Weltcode nutzt
@@ -54,8 +64,8 @@ public:
 
     // Sortiert + laedt in den Vertex-Buffer. Ausserhalb eines Render-Pass aufrufen.
     void upload(SDL_GPUCommandBuffer* cmd);
-    // Zeichnet innerhalb des Render-Pass.
-    void render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH);
+    // Zeichnet innerhalb des Render-Pass. `water` nur fuer Runs mit kFlagWater.
+    void render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water = {});
 
     u32 count() const { return static_cast<u32>(sprites_.size()); }
     u32 drawCalls() const { return static_cast<u32>(runs_.size()); }
@@ -65,13 +75,16 @@ private:
     struct Run {
         SDL_GPUTexture* texture;
         u32 clip;
+        u32 flags;
         u32 first, count;
     };
+    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat target);
     std::vector<IRect> clips_;    // Index 0 = kein Clip
     std::vector<u32> clipStack_;  // aktueller Clip = back()
 
     SDL_GPUDevice* dev_ = nullptr;
-    SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
+    SDL_GPUGraphicsPipeline* pipelines_[2] = {nullptr, nullptr}; // [0] sprite.frag, [1] water.frag (optional)
+    u32 flagMask_ = 0;                                           // kFlagWater nur, wenn die Wasser-Pipeline existiert
     SDL_GPUBuffer* vbo_ = nullptr;
     SDL_GPUTransferBuffer* tbo_ = nullptr;
     SDL_GPUSampler* sampler_ = nullptr;

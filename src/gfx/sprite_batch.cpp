@@ -23,7 +23,54 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
     SDL_GPUShader* vs = loadShader(dev, "sprite.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     SDL_GPUShader* fs = loadShader(dev, "sprite.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
     if (!vs || !fs) return false;
+    pipelines_[0] = makePipeline(vs, fs, target);
+    SDL_ReleaseGPUShader(dev, fs);
+    if (!pipelines_[0]) {
+        SDL_ReleaseGPUShader(dev, vs);
+        log::error("sprite pipeline failed: {}", SDL_GetError());
+        return false;
+    }
+    // Wasser-Pipeline (M9): optional — fehlt der Shader, bleibt Wasser statisch (Flags werden maskiert)
+    if (SDL_GPUShader* wfs = loadShader(dev, "water.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1)) {
+        pipelines_[1] = makePipeline(vs, wfs, target);
+        SDL_ReleaseGPUShader(dev, wfs);
+    }
+    SDL_ReleaseGPUShader(dev, vs);
+    if (pipelines_[1]) flagMask_ = kFlagWater;
+    else log::warn("water shader fehlt oder baut nicht — Wasser statisch");
 
+    SDL_GPUBufferCreateInfo binfo{};
+    binfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    binfo.size = capacity * sizeof(SpriteInstance);
+    vbo_ = SDL_CreateGPUBuffer(dev, &binfo);
+    SDL_GPUTransferBufferCreateInfo tinfo{};
+    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tinfo.size = binfo.size;
+    tbo_ = SDL_CreateGPUTransferBuffer(dev, &tinfo);
+    if (!vbo_ || !tbo_) {
+        log::error("sprite buffers failed: {}", SDL_GetError());
+        return false;
+    }
+
+    SDL_GPUSamplerCreateInfo sinfo{};
+    sinfo.min_filter = SDL_GPU_FILTER_LINEAR;
+    sinfo.mag_filter = SDL_GPU_FILTER_LINEAR;
+    sinfo.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    sinfo.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    sinfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    sinfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    sampler_ = SDL_CreateGPUSampler(dev, &sinfo);
+    if (!sampler_) {
+        log::error("sampler failed: {}", SDL_GetError());
+        return false;
+    }
+
+    sprites_.reserve(capacity);
+    log::info("sprite batch: capacity {} ({} KB), Wasser-Pipeline {}", capacity, binfo.size / 1024, pipelines_[1] ? "ja" : "nein");
+    return true;
+}
+
+SDL_GPUGraphicsPipeline* SpriteBatch::makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat target) {
     SDL_GPUVertexBufferDescription vbDesc{};
     vbDesc.slot = 0;
     vbDesc.pitch = sizeof(SpriteInstance);
@@ -58,44 +105,7 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
     info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     info.target_info.color_target_descriptions = &colorTarget;
     info.target_info.num_color_targets = 1;
-
-    pipeline_ = SDL_CreateGPUGraphicsPipeline(dev, &info);
-    SDL_ReleaseGPUShader(dev, vs);
-    SDL_ReleaseGPUShader(dev, fs);
-    if (!pipeline_) {
-        log::error("sprite pipeline failed: {}", SDL_GetError());
-        return false;
-    }
-
-    SDL_GPUBufferCreateInfo binfo{};
-    binfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    binfo.size = capacity * sizeof(SpriteInstance);
-    vbo_ = SDL_CreateGPUBuffer(dev, &binfo);
-    SDL_GPUTransferBufferCreateInfo tinfo{};
-    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tinfo.size = binfo.size;
-    tbo_ = SDL_CreateGPUTransferBuffer(dev, &tinfo);
-    if (!vbo_ || !tbo_) {
-        log::error("sprite buffers failed: {}", SDL_GetError());
-        return false;
-    }
-
-    SDL_GPUSamplerCreateInfo sinfo{};
-    sinfo.min_filter = SDL_GPU_FILTER_LINEAR;
-    sinfo.mag_filter = SDL_GPU_FILTER_LINEAR;
-    sinfo.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-    sinfo.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    sinfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    sinfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    sampler_ = SDL_CreateGPUSampler(dev, &sinfo);
-    if (!sampler_) {
-        log::error("sampler failed: {}", SDL_GetError());
-        return false;
-    }
-
-    sprites_.reserve(capacity);
-    log::info("sprite batch: capacity {} ({} KB)", capacity, binfo.size / 1024);
-    return true;
+    return SDL_CreateGPUGraphicsPipeline(dev_, &info);
 }
 
 void SpriteBatch::shutdown() {
@@ -103,11 +113,13 @@ void SpriteBatch::shutdown() {
     if (sampler_) SDL_ReleaseGPUSampler(dev_, sampler_);
     if (tbo_) SDL_ReleaseGPUTransferBuffer(dev_, tbo_);
     if (vbo_) SDL_ReleaseGPUBuffer(dev_, vbo_);
-    if (pipeline_) SDL_ReleaseGPUGraphicsPipeline(dev_, pipeline_);
+    for (SDL_GPUGraphicsPipeline*& p : pipelines_) {
+        if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
+        p = nullptr;
+    }
     sampler_ = nullptr;
     tbo_ = nullptr;
     vbo_ = nullptr;
-    pipeline_ = nullptr;
     dev_ = nullptr;
 }
 
@@ -135,11 +147,11 @@ void SpriteBatch::popClip() {
     if (clipStack_.size() > 1) clipStack_.pop_back();
 }
 
-void SpriteBatch::draw(const SpriteRegion& r, f32 x, f32 y, u32 color, f32 depth) {
-    drawRect(r, x, y, static_cast<f32>(r.w), static_cast<f32>(r.h), color, depth);
+void SpriteBatch::draw(const SpriteRegion& r, f32 x, f32 y, u32 color, f32 depth, u32 flags) {
+    drawRect(r, x, y, static_cast<f32>(r.w), static_cast<f32>(r.h), color, depth, flags);
 }
 
-void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color, f32 depth) {
+void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color, f32 depth, u32 flags) {
     if (!r.valid()) return;
     const u32 clip = clipStack_.back();
     if (clip != 0) { // komplett ausserhalb des Clips -> weg
@@ -165,7 +177,7 @@ void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u3
     s.depth = depth;
     s.texture = r.texture;
     s.clip = clip;
-    s.pad_ = 0;
+    s.flags = flags & flagMask_; // Wasser-Flag nur, wenn die Pipeline existiert (sonst Sprite-Pipeline)
     sprites_.push_back(s);
 }
 
@@ -177,8 +189,9 @@ void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
         return a.depth < b.depth;
     });
     for (u32 i = 0; i < sprites_.size(); ++i) {
-        if (runs_.empty() || runs_.back().texture != sprites_[i].texture || runs_.back().clip != sprites_[i].clip)
-            runs_.push_back({sprites_[i].texture, sprites_[i].clip, i, 1});
+        if (runs_.empty() || runs_.back().texture != sprites_[i].texture || runs_.back().clip != sprites_[i].clip ||
+            runs_.back().flags != sprites_[i].flags)
+            runs_.push_back({sprites_[i].texture, sprites_[i].clip, sprites_[i].flags, i, 1});
         else
             ++runs_.back().count;
     }
@@ -195,17 +208,21 @@ void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
     SDL_EndGPUCopyPass(copy);
 }
 
-void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH) {
+void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water) {
     if (runs_.empty()) return;
-    SDL_BindGPUGraphicsPipeline(pass, pipeline_);
     SDL_GPUBufferBinding vb{vbo_, 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     const Uniforms u{{static_cast<f32>(viewportW), static_cast<f32>(viewportH)}, {0, 0}};
-    SDL_PushGPUVertexUniformData(cmd, 0, &u, sizeof u);
     const SDL_Rect full{0, 0, static_cast<int>(viewportW), static_cast<int>(viewportH)};
-    u32 curClip = 0;
+    u32 curClip = 0, curFlags = ~0u;
     bool anyClip = false;
     for (const Run& run : runs_) {
+        if (run.flags != curFlags) { // Pipeline-Wechsel: Uniforms neu pushen
+            curFlags = run.flags;
+            SDL_BindGPUGraphicsPipeline(pass, pipelines_[curFlags & kFlagWater]);
+            SDL_PushGPUVertexUniformData(cmd, 0, &u, sizeof u);
+            if (curFlags & kFlagWater) SDL_PushGPUFragmentUniformData(cmd, 0, &water, sizeof water);
+        }
         if (run.clip != curClip) {
             curClip = run.clip;
             anyClip = true;

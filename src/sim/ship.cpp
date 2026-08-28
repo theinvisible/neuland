@@ -1,6 +1,7 @@
 #include "sim/ship.h"
 
 #include "core/log.h"
+#include "sim/route.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +19,7 @@ i64 isqrt(i64 n) {
 const char* shipStateName(ShipState s) {
     switch (s) {
     case ShipState::Idle: return "Wartet";
-    case ShipState::Moving: return "Faehrt";
+    case ShipState::Moving: return "Fährt";
     case ShipState::Docked: return "Liegt am Anleger";
     }
     return "?";
@@ -51,12 +52,7 @@ u16 placeStartShip(World& w, BuildingDefs bdefs, ShipDefs sdefs, u16 def, u8 isl
     const IVec2 kfp = bdefs[kontor->def].footprint;
     const IVec2 kc{kontor->origin.x * 2 + kfp.x, kontor->origin.y * 2 + kfp.y}; // Kontor-Mitte, verdoppelt (Integer)
 
-    // Anleger der Insel (erster lebender Pier-Handle)
-    u16 pier = 0;
-    for (usize i = 1; i < w.buildings.size() && !pier; ++i) {
-        const Building& b = w.buildings[i];
-        if (b.alive && b.island == island && b.def < bdefs.size() && bdefs[b.def].pier) pier = static_cast<u16>(i);
-    }
+    const u16 pier = islandPier(w, bdefs, island); // Anleger der Insel (erster lebender Pier-Handle)
     IVec2 tile{-1, -1};
     if (pier) tile = w.buildings[pier].origin;
     else {

@@ -7,6 +7,7 @@
 #include "sim/economy.h"
 #include "sim/population.h"
 #include "sim/production.h"
+#include "sim/route.h"
 #include "sim/ship.h"
 #include "ui/debug_panel.h"
 #include "ui/info_model.h"
@@ -107,7 +108,7 @@ void Game::event(const SDL_Event& e) {
         const std::vector<u16> order = BuildMode::menuOrder(defs_);
         const f32 ts = app_->stats().timeScale;
         switch (e.key.key) {
-        case SDLK_F5: pendingSave_ = true; break;
+        case SDLK_F5: quickSave(); break;
         case SDLK_F9: quickLoad(); break;
         case SDLK_F2: {
             const std::string p = paths::cache("atlas_dump.png");
@@ -117,10 +118,12 @@ void Game::event(const SDL_Event& e) {
             break;
         }
         case SDLK_ESCAPE:
-            if (buildMode_.active()) buildMode_.cancel();
+            if (showHelp_) showHelp_ = false;
+            else if (buildMode_.active()) buildMode_.cancel();
             else if (selected_ != 0 || selectedShip_ != 0) clearSelection();
             else app_->requestQuit();
             break;
+        case SDLK_H: showHelp_ = !showHelp_; break;
         case SDLK_TAB: selectNextShip(); break;
         case SDLK_N: focusNextIsland(); break;
         case SDLK_X: buildMode_.demolishMode(); tab_ = Tab::Build; break;
@@ -168,8 +171,11 @@ void Game::event(const SDL_Event& e) {
         const bool onUi = hud_.contains(mousePx_) || debugMouse;
         if (e.button.button == SDL_BUTTON_LEFT) {
             const IVec2 t = onUi ? IVec2{-1, -1} : hoveredTile(); // Bau-Drag, der ueber dem HUD endet, setzt nichts
-            if (buildMode_.active()) buildMode_.leftUp(t, world_, defs_.buildingDefs(), commands_);
-            else if (!onUi) {
+            if (buildMode_.active()) {
+                const usize before = commands_.size();
+                buildMode_.leftUp(t, world_, defs_.buildingDefs(), commands_);
+                buildFeedback(before);
+            } else if (!onUi) {
                 // Klick auf ein Schiff waehlt es aus (vor Gebaeuden), sonst Gebaeude; Strasse/frei hebt auf
                 const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
                 const u16 ship = ships_.hit(sprites_, shipSprites_, cam_, org, world_, defs_.shipDefs(), tickAlpha_, mousePx_);
@@ -273,7 +279,178 @@ void Game::buildHud(const gfx::Frame& f) {
     hud_.beginFrame(f.width, f.height, uiScale(), uiScale());
     hudTopBar();
     hudSidebar();
+    if (showSaves_) hudSavePanel();
+    if (showHelp_) hudHelp();
     hud_.endFrame();
+}
+
+void Game::hudSavePanel() {
+    if (realTime_ >= slotInfoNext_) { // Slot-Infos lesen (kleine Dateien), hoechstens 1x je Sekunde
+        for (usize i = 0; i < 5; ++i) slotInfo_[i] = data::saveInfo(paths::save(kSaveSlots[i].file));
+        slotInfoNext_ = realTime_ + 1.0;
+    }
+    const ui::HudLayout& L = hud_.layout();
+    const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
+    const f32 rowH = hud_.s(30), h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(8) + hud_.s(28);
+    const Rect box{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h};
+    hud_.beginOverlay();
+    hud_.panel(box);
+    hud_.hotspot("saves-bg", box);
+    hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
+    Rect r = hud_.row(28);
+    hud_.text("Spielstände", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+    const f32 bw = hud_.s(84), bgap = hud_.s(4), bh = hud_.s(24);
+    for (usize i = 0; i < 5; ++i) {
+        r = hud_.row(30);
+        const data::SaveInfo& info = slotInfo_[i];
+        std::string state;
+        if (!info.exists) state = "leer";
+        else if (info.error != data::LoadError::None) state = data::loadErrorName(info.error);
+        else state = fmt("Tick %llu · %s", static_cast<unsigned long long>(info.tick), ui::clockText(info.tick).c_str());
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
+        hud_.text(kSaveSlots[i].label, r.x, ty, hud_.bodyPx(), ui::col::text);
+        hud_.text(state, r.x + hud_.s(170), ty, hud_.smallPx(), info.exists && info.error == data::LoadError::None ? ui::col::textDim : ui::col::textWarn);
+        char id[32];
+        std::snprintf(id, sizeof id, "slot-save#%zu", i);
+        const f32 by = r.y + std::round((r.h - bh) * 0.5f);
+        if (hud_.button(id, "Speichern", {r.right() - 2 * bw - bgap, by, bw, bh}, kSaveSlots[i].writable)) requestSave(paths::save(kSaveSlots[i].file));
+        std::snprintf(id, sizeof id, "slot-load#%zu", i);
+        if (hud_.button(id, "Laden", {r.right() - bw, by, bw, bh}, info.exists && info.error == data::LoadError::None)) {
+            if (loadFrom(paths::save(kSaveSlots[i].file))) showSaves_ = false;
+        }
+    }
+    hud_.spacing(8);
+    r = hud_.row(28);
+    if (hud_.button("saves-close", "Schließen", {r.x + std::round((r.w - hud_.s(140)) * 0.5f), r.y, hud_.s(140), hud_.s(28)})) showSaves_ = false;
+    hud_.endOverlay();
+}
+
+// Nach einem Klick im Baumodus: neu eingereihte Commands gegen die Welt pruefen. Fehler -> Toast (einmal je Klick),
+// Erfolg -> Blitz auf den Footprint-Tiles. Die Sim prueft beim Anwenden ohnehin nochmal.
+void Game::buildFeedback(usize firstNewCommand) {
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    std::string error;
+    int okCount = 0;
+    auto flash = [&](IVec2 origin, IVec2 fp, bool ok) {
+        Effect e;
+        e.t0 = realTime_;
+        e.ok = ok;
+        for (i32 dy = 0; dy < fp.y; ++dy)
+            for (i32 dx = 0; dx < fp.x; ++dx) e.tiles.push_back({origin.x + dx, origin.y + dy});
+        effects_.push_back(std::move(e));
+        ++okCount;
+    };
+    for (usize i = firstNewCommand; i < commands_.size(); ++i) {
+        const sim::Command& c = commands_[i];
+        if (const auto* p = std::get_if<sim::PlaceBuilding>(&c)) {
+            const sim::PlaceError err = sim::canPlace(world_, bd, p->def, p->origin);
+            if (err == sim::PlaceError::None) flash(p->origin, p->def < bd.size() ? bd[p->def].footprint : IVec2{1, 1}, true);
+            else if (error.empty()) error = sim::placeErrorName(err);
+        } else if (const auto* d = std::get_if<sim::Demolish>(&c)) {
+            const sim::Building* b = world_.buildingAt(d->tile.x, d->tile.y);
+            if (!b) continue;
+            if (b->def < bd.size() && bd[b->def].indestructible) { if (error.empty()) error = "unzerstörbar"; }
+            else flash(b->origin, b->def < bd.size() ? bd[b->def].footprint : IVec2{1, 1}, false);
+        } else if (const auto* pf = std::get_if<sim::PlantForest>(&c)) {
+            const sim::PlaceError err = sim::canPlantForest(world_, bd, pf->tile);
+            if (err == sim::PlaceError::None) flash(pf->tile, {1, 1}, true);
+            else if (error.empty()) error = sim::placeErrorName(err);
+        } else if (const auto* fk = std::get_if<sim::FoundKontor>(&c)) {
+            const sim::PlaceError err = sim::canFoundKontor(world_, bd, defs_.shipDefs(), defs_.nav(), fk->ship, fk->origin);
+            const i32 kd = sim::kontorDefIndex(bd);
+            if (err == sim::PlaceError::None) flash(fk->origin, kd >= 0 ? bd[static_cast<usize>(kd)].footprint : IVec2{3, 3}, true);
+            else if (error.empty()) error = std::string("Kontor gründen: ") + sim::placeErrorName(err);
+        }
+    }
+    if (okCount == 0 && !error.empty()) toast(error, true);
+}
+
+void Game::hudHelp() {
+    static const ui::InfoLines lines = {
+        {"Tasten", ui::Tone::Title},
+        {"WASD / Pfeile (+Shift)  Kamera · Rand des Spielfelds scrollt", ui::Tone::Normal},
+        {"Mausrad / + −  Zoom · MMB/RMB ziehen  Kamera", ui::Tone::Normal},
+        {"1–9  Gebäude wählen · X  Abreißen · Esc  Abbrechen/Abwählen", ui::Tone::Normal},
+        {"LMB  bauen / Gebäude oder Schiff wählen", ui::Tone::Normal},
+        {"RMB  Baumodus abbrechen · Schiff: dorthin fahren (Kontor/Anleger = anlegen)", ui::Tone::Normal},
+        {"Tab  nächstes Schiff · N  nächste Insel", ui::Tone::Normal},
+        {"Space  Pause · ,  langsamer · .  schneller (1×/2×/4×)", ui::Tone::Normal},
+        {"F5 / F9  Quick-Save / Quick-Load · Speichern-/Laden-Buttons: Spielstände", ui::Tone::Normal},
+        {"H  diese Übersicht · F1  Debug-Panel · F2  Atlas-Dump", ui::Tone::Normal},
+        {"Minimap: Klick oder Ziehen springt zur Stelle", ui::Tone::Dim},
+    };
+    const ui::HudLayout& L = hud_.layout();
+    const f32 w = std::min(L.viewport.w - hud_.s(40), hud_.s(560)), pad = hud_.s(12);
+    const f32 h = hud_.s(22) * static_cast<f32>(lines.size()) + hud_.s(28 + 14) + pad * 2;
+    const Rect box{std::round(L.viewport.x + (L.viewport.w - w) * 0.5f), std::round(L.viewport.y + (L.viewport.h - h) * 0.5f), w, h};
+    hud_.beginOverlay();
+    hud_.panel(box);
+    hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
+    for (const ui::InfoLine& l : lines) {
+        if (l.tone == ui::Tone::Title) {
+            const Rect r = hud_.row(28);
+            hud_.text(l.text, r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+            continue;
+        }
+        const Rect r = hud_.row(22);
+        hud_.text(l.text, r.x, r.y + hud_.s(2), hud_.bodyPx(), l.tone == ui::Tone::Dim ? ui::col::textDim : ui::col::text);
+    }
+    hud_.spacing(4);
+    const Rect r = hud_.row(28);
+    if (hud_.button("help-close", "Schließen (H)", {r.x + std::round((r.w - hud_.s(160)) * 0.5f), r.y, hud_.s(160), hud_.s(28)})) showHelp_ = false;
+    // Klick auf den Rest des Panels schliesst nicht — der Viewport darunter reagiert nicht, solange die Hilfe offen ist
+    hud_.hotspot("help-bg", box);
+    hud_.endOverlay();
+}
+
+void Game::hudMinimap() {
+    const ui::HudLayout& L = hud_.layout();
+    if (L.minimap.h <= 0.f) return;
+    hud_.inset(L.minimap);
+    const Rect map = ui::minimapMapRect(L.minimap, hud_.s(4));
+    if (!minimap_.region().valid() || map.w <= 0.f) return;
+    hud_.image(minimap_.region(), map, gfx::kWhite, ui::Layer::Icon);
+    const IVec2 size = minimap_.size();
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    // Kontore (gold) und Schiffe (weiss) als kleine Quadrate
+    const f32 dot = std::max(2.f, hud_.s(3));
+    for (const sim::Island& isl : world_.islands)
+        if (const sim::Building* k = world_.building(isl.kontor)) {
+            const Vec2 p = ui::tileToMinimap(map, size, toVec2(k->origin) + Vec2{1.5f, 1.5f});
+            hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, ui::col::gold, ui::Layer::Text);
+        }
+    for (usize i = 0; i < world_.ships.size(); ++i) {
+        const sim::Ship& sh = world_.ships[i];
+        const Vec2 tp = ShipRenderer::position(sh, defs_.shipDefs(), tickAlpha_);
+        const Vec2 p = ui::tileToMinimap(map, size, tp);
+        hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, static_cast<u16>(i + 1) == selectedShip_ ? ui::col::textTitle : gfx::kWhite, ui::Layer::Text);
+        if (sh.route.active) { // Route als gepunktete Linie zwischen den Anlegern
+            const u16 pa = sim::islandPier(world_, bd, sh.route.stops[0].island), pb = sim::islandPier(world_, bd, sh.route.stops[1].island);
+            if (pa && pb)
+                hud_.dots(ui::tileToMinimap(map, size, toVec2(world_.buildings[pa].origin)), ui::tileToMinimap(map, size, toVec2(world_.buildings[pb].origin)),
+                          hud_.s(5), std::max(1.f, hud_.s(1.5f)), gfx::rgbaPremul(255, 235, 200, 170), ui::Layer::Text);
+        }
+    }
+    // Kamera-Rahmen: die vier Viewport-Ecken in Tile-Koordinaten (Raute im Top-Down-Bild), gepunktet
+    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+    const Rect v = L.viewport;
+    const Vec2 corners[4] = {{v.x, v.y}, {v.right(), v.y}, {v.right(), v.bottom()}, {v.x, v.bottom()}};
+    Vec2 mp[4];
+    for (int k = 0; k < 4; ++k) {
+        Vec2 t = gfx::worldToTile(cam_.screenToWorld(corners[k], org));
+        t.x = std::clamp(t.x, 0.f, static_cast<f32>(size.x));
+        t.y = std::clamp(t.y, 0.f, static_cast<f32>(size.y));
+        mp[k] = ui::tileToMinimap(map, size, t);
+    }
+    for (int k = 0; k < 4; ++k) hud_.dots(mp[k], mp[(k + 1) % 4], hud_.s(4), std::max(1.f, hud_.s(1.f)), gfx::rgbaPremul(255, 255, 255, 200), ui::Layer::Text);
+    // Klick / Ziehen: Kamera dorthin
+    bool hover = false, held = false;
+    const bool clicked = hud_.hotspot("minimap", map, &hover, &held);
+    if (clicked || held) {
+        const Vec2 t = ui::minimapToTile(map, size, hud_.mouse());
+        centerOn(gfx::tileToWorld(std::clamp(t.x, 0.f, static_cast<f32>(size.x)), std::clamp(t.y, 0.f, static_cast<f32>(size.y))));
+    }
+    if (hover) hud_.tooltip({{"Minimap: Klick springt zur Stelle", ui::Tone::Dim}});
 }
 
 void Game::hudTopBar() {
@@ -328,10 +505,13 @@ void Game::hudTopBar() {
         rx -= hud_.s(3);
         return icon != gfx::kInvalidSprite ? hud_.iconButton(id, icon, r, enabled, toggled) : hud_.button(id, label, r, enabled, toggled);
     };
-    if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, false)) quickLoad();
-    hud_.tooltip({{"Laden (F9)", ui::Tone::Normal}, {"Quick-Save aus " + quickSavePath(), ui::Tone::Dim}});
-    if (rightButton("tb-save", hudSprites_.iconSave, "S", true, false)) pendingSave_ = true;
-    hud_.tooltip({{"Speichern (F5)", ui::Tone::Normal}});
+    if (rightButton("tb-help", gfx::kInvalidSprite, "?", true, showHelp_)) showHelp_ = !showHelp_;
+    hud_.tooltip({{"Tastenübersicht (H)", ui::Tone::Normal}});
+    rx -= gap;
+    if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, showSaves_)) showSaves_ = !showSaves_;
+    hud_.tooltip({{"Spielstände laden", ui::Tone::Normal}, {"F9 = Quick-Load", ui::Tone::Dim}});
+    if (rightButton("tb-save", hudSprites_.iconSave, "S", true, showSaves_)) showSaves_ = !showSaves_;
+    hud_.tooltip({{"Spielstände speichern", ui::Tone::Normal}, {"F5 = Quick-Save", ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-x4", gfx::kInvalidSprite, "4×", true, ts == 4.f)) setTimeScale(4.f);
     if (rightButton("tb-x2", gfx::kInvalidSprite, "2×", true, ts == 2.f)) setTimeScale(2.f);
@@ -372,6 +552,7 @@ void Game::hudSidebar() {
     case Tab::Info: hudInfoTab(); break;
     }
     hud_.endScroll();
+    hudMinimap();
 }
 
 void Game::hudBuildTab() {
@@ -627,6 +808,118 @@ void Game::hudShipInfo() {
         }
     }
 
+    // Handelsroute (M9): Entwurf je Schiff, zwei Stops mit Laden/Entladen je Ware
+    if (d) {
+        if (routeDraftShip_ != selectedShip_) {
+            routeDraft_ = s.route;
+            routeDraftShip_ = selectedShip_;
+            if (routeDraft_.stops[0].island == 0) { // Vorbelegung: Heimat + naechste besiedelte Insel
+                for (const sim::Island& isl : world_.islands)
+                    if (isl.kontor && sim::islandPier(world_, bd, isl.id)) {
+                        if (routeDraft_.stops[0].island == 0) routeDraft_.stops[0].island = isl.id;
+                        else if (routeDraft_.stops[1].island == 0) routeDraft_.stops[1].island = isl.id;
+                    }
+            }
+        }
+        hud_.spacing(4);
+        hud_.header("Handelsroute");
+        int settled = 0;
+        for (const sim::Island& isl : world_.islands) settled += (isl.kontor && sim::islandPier(world_, bd, isl.id)) ? 1 : 0;
+        if (settled < 2) {
+            hud_.labelRow("Braucht zwei besiedelte Inseln mit Anleger", ui::col::textDim, hud_.smallPx());
+        } else {
+            const Rect content = hud_.content();
+            // Stops: Button rotiert durch die besiedelten Inseln (die andere Stop-Insel ausgenommen)
+            for (usize k = 0; k < sim::kRouteStops; ++k) {
+                const Rect r = hud_.row(hud_.metrics().rowH + 4);
+                const u8 cur = routeDraft_.stops[k].island;
+                const std::string name = cur >= 1 && cur <= world_.islands.size() ? world_.islands[cur - 1].name : std::string("–");
+                hud_.text(fmt("Stop %zu", k + 1), r.x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
+                char id[32];
+                std::snprintf(id, sizeof id, "rt-stop#%zu", k);
+                if (hud_.button(id, name, {r.x + hud_.s(60), r.y + hud_.s(1), content.w - hud_.s(60), r.h - hud_.s(2)})) {
+                    const u8 other = routeDraft_.stops[1 - k].island;
+                    const usize n = world_.islands.size();
+                    for (usize step = 1; step <= n; ++step) {
+                        const u8 id2 = static_cast<u8>((cur - 1 + step) % n + 1);
+                        const sim::Island& isl = world_.islands[id2 - 1];
+                        if (isl.kontor && id2 != other && sim::islandPier(world_, bd, id2)) { routeDraft_.stops[k].island = id2; break; }
+                    }
+                }
+            }
+            // Waren: Bestand an einem Stop, an Bord oder schon im Entwurf
+            auto entry = [&](usize k, i32 good) -> sim::GoodAmount* {
+                for (sim::GoodAmount& g : routeDraft_.stops[k].goods)
+                    if (g.first == good) return &g;
+                return nullptr;
+            };
+            const f32 gih = hud_.s(18), bw = hud_.s(58), aw = hud_.s(38), bgap = hud_.s(4);
+            for (usize g = 0; g < defs_.goods().size(); ++g) {
+                const i32 gi = static_cast<i32>(g);
+                bool relevant = sim::holdTotal(s, gi) > 0 || entry(0, gi) || entry(1, gi);
+                for (usize k = 0; k < sim::kRouteStops && !relevant; ++k) {
+                    const u8 isl = routeDraft_.stops[k].island;
+                    relevant = isl >= 1 && isl <= world_.islands.size() && world_.islands[isl - 1].stock[g] > 0;
+                }
+                if (!relevant) continue;
+                const Rect r = hud_.row(hud_.metrics().rowH + 4);
+                if (g < goodIcon_.size()) hud_.icon(goodIcon_[g], {r.x, r.y + std::round((r.h - gih) * 0.5f), gih, gih});
+                const f32 nameW = r.w - gih - hud_.s(6) - 2 * (bw + bgap) - aw;
+                hud_.text(font_.ellipsize(defs_.goods()[g].name, hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
+                          r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::text);
+                i32 magnitude = 25;
+                for (usize k = 0; k < sim::kRouteStops; ++k)
+                    if (const sim::GoodAmount* e = entry(k, gi)) magnitude = std::abs(e->second);
+                f32 x = r.right() - 2 * (bw + bgap) - aw;
+                for (usize k = 0; k < sim::kRouteStops; ++k) {
+                    const sim::GoodAmount* e = entry(k, gi);
+                    const char* label = !e ? "–" : (e->second > 0 ? "Laden" : "Entladen");
+                    char id[32];
+                    std::snprintf(id, sizeof id, "rt-g#%zu#%zu", k, g);
+                    if (hud_.button(id, label, {x, r.y + hud_.s(2), bw, r.h - hud_.s(4)}, true, e != nullptr)) { // – -> Laden -> Entladen -> –
+                        std::vector<sim::GoodAmount>& goods = routeDraft_.stops[k].goods;
+                        if (!e) goods.emplace_back(gi, magnitude);
+                        else if (e->second > 0) { for (sim::GoodAmount& ga : goods) if (ga.first == gi) ga.second = -magnitude; }
+                        else std::erase_if(goods, [gi](const sim::GoodAmount& ga) { return ga.first == gi; });
+                    }
+                    x += bw + bgap;
+                }
+                char id[32];
+                std::snprintf(id, sizeof id, "rt-amt#%zu", g);
+                if (hud_.button(id, fmt("%d", magnitude), {x, r.y + hud_.s(2), aw, r.h - hud_.s(4)})) { // 10 -> 25 -> 50 -> 10
+                    const i32 next = magnitude >= 50 ? 10 : (magnitude >= 25 ? 50 : 25);
+                    for (usize k = 0; k < sim::kRouteStops; ++k)
+                        for (sim::GoodAmount& ga : routeDraft_.stops[k].goods)
+                            if (ga.first == gi) ga.second = ga.second > 0 ? next : -next;
+                }
+                hud_.tooltip({{"Links: Stop 1, Mitte: Stop 2 — Klick wechselt – / Laden / Entladen", ui::Tone::Dim}, {"Rechts: Menge (bis dahin auffüllen bzw. entladen)", ui::Tone::Dim}});
+            }
+            hud_.spacing(4);
+            const char* why = nullptr;
+            sim::TradeRoute check = routeDraft_;
+            check.active = true;
+            const bool valid = sim::validateRoute(world_, defs_.simDefs(), selectedShip_, check, &why);
+            const Rect r = hud_.row(hud_.metrics().buttonH);
+            const f32 half = std::floor((content.w - hud_.s(4)) * 0.5f), bh = hud_.s(hud_.metrics().buttonH);
+            if (s.route.active) {
+                if (hud_.button("rt-stop", "Route stoppen", {r.x, r.y, half, bh}, true, true)) {
+                    sim::TradeRoute off = s.route;
+                    off.active = false;
+                    commands_.push_back(sim::SetRoute{selectedShip_, off});
+                }
+            } else if (hud_.button("rt-start", "Route starten", {r.x, r.y, half, bh}, valid)) {
+                commands_.push_back(sim::SetRoute{selectedShip_, check});
+            }
+            if (!valid && !s.route.active) hud_.tooltip({{why ? why : "ungültig", ui::Tone::Warn}});
+            if (hud_.button("rt-clear", "Löschen", {r.x + half + hud_.s(4), r.y, half, bh}, s.route.active || !routeDraft_.stops[0].goods.empty() || !routeDraft_.stops[1].goods.empty())) {
+                commands_.push_back(sim::ClearRoute{selectedShip_});
+                routeDraft_ = sim::TradeRoute{};
+                routeDraftShip_ = 0;
+            }
+            if (!valid && !s.route.active && why) hud_.labelRow(std::string("Route: ") + why, ui::col::textDim, hud_.smallPx());
+        }
+    }
+
     // Kontor gruenden
     const i32 kontorDef = sim::kontorDefIndex(bd);
     const IVec2 t = sim::posTile(s.pos);
@@ -652,11 +945,8 @@ void Game::hudShipInfo() {
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), third = std::floor((content.w - 2 * bgap) / 3.f);
     const Rect r = hud_.row(hud_.metrics().buttonH);
     if (hud_.button("s-stop", "Stopp", {r.x, r.y, third, bh})) orderShip(t);
-    if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) {
-        for (usize i = 1; i < world_.buildings.size(); ++i) { // Anleger der Heimatinsel (1)
-            const sim::Building& pb = world_.buildings[i];
-            if (pb.alive && pb.island == 1 && pb.def < bd.size() && bd[pb.def].pier) { orderShip(pb.origin); break; }
-        }
+    if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) { // Anleger der Heimatinsel (1)
+        if (const u16 pier = sim::islandPier(world_, bd, 1)) orderShip(world_.buildings[pier].origin);
     }
     if (hud_.button("s-close", "Schließen", {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
 }

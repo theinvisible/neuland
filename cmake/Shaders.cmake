@@ -65,6 +65,7 @@ endfunction()
 
 anno_add_shader(sprite.vert vs)
 anno_add_shader(sprite.frag ps)
+anno_add_shader(water.frag ps)
 
 if(ANNO_DXC)
     message(STATUS "dxc: ${ANNO_DXC} — shaders werden bei Aenderung neu kompiliert")

@@ -1,5 +1,7 @@
 #include "sim/scenario.h"
 
+#include "sim/route.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -130,10 +132,7 @@ namespace {
 IVec2 pierTarget(const World& w, BuildingDefs defs, u8 island) {
     if (island == 0 || island > w.islands.size()) return {-1, -1};
     if (const Building* k = w.building(w.islands[island - 1].kontor)) {
-        for (usize i = 1; i < w.buildings.size(); ++i) {
-            const Building& b = w.buildings[i];
-            if (b.alive && b.island == island && b.def < defs.size() && defs[b.def].pier) return b.origin;
-        }
+        if (const u16 pier = islandPier(w, defs, island)) return w.buildings[pier].origin;
         return k->origin;
     }
     IVec2 origin, pier;
@@ -171,6 +170,9 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
             out.insert(out.end(), cmds.begin(), cmds.end());
             break;
         }
+        case TimelineStep::Kind::Route:
+            out.push_back(SetRoute{ship, st.route});
+            break;
         }
     }
 }

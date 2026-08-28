@@ -17,7 +17,7 @@
 // erhalten, damit der Hash vor und nach dem Laden identisch ist. Tile::building wird aus den Footprints rekonstruiert.
 namespace anno::data {
 
-constexpr int kSaveVersion = 1;
+constexpr int kSaveVersion = 2; // 2: Handelsroute je Schiff (M9)
 constexpr const char* kSaveMagic = "anno-poc-save";
 
 // Nicht-Sim-Zustand des Spiels, der mitgespeichert wird.
@@ -51,5 +51,13 @@ std::vector<u8> encodeSave(const nlohmann::json& doc);
 LoadError decodeSave(const std::vector<u8>& bytes, nlohmann::json& out); // BadMagic / Version / Corrupt / Checksum / Parse
 bool saveGame(const std::string& path, const sim::World& w, const SaveDefs& defs, const SaveMeta& meta);
 LoadError loadGame(const std::string& path, const SaveDefs& defs, sim::World& w, SaveMeta& meta);
+
+// Kurzinfo eines Spielstands fuer die Slot-Liste (liest Header + Payload, aber baut keine World).
+struct SaveInfo {
+    bool exists = false;
+    LoadError error = LoadError::None; // FileNotFound, wenn !exists; sonst Container-/Versionsfehler oder None
+    u64 tick = 0;
+};
+SaveInfo saveInfo(const std::string& path);
 
 } // namespace anno::data

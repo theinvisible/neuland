@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">
+  <!-- Schaum an der -y-Kante (rechts-oben): Kante von (32,0) nach (64,16), Mitte (48,8) -->
+  <path d="M33 2 Q40 7 47 10 Q54 12 62 15" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+  <path d="M36 4 Q42 8 48 10 Q53 12 59 13" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+</svg>

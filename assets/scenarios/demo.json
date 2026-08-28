@@ -23,20 +23,8 @@
         { "id": "farm_tobacco", "count": 1 }, { "id": "field_tobacco", "count": 12 },
         { "id": "farm_sugar", "count": 1 }, { "id": "field_sugar", "count": 12 },
         { "id": "distillery", "count": 1 } ] } },
-    { "tick": 4500, "load":   { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 4510, "sail":   { "island": 1 } },
-    { "tick": 4900, "unload": { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 4910, "sail":   { "island": 2 } },
-    { "tick": 7500, "load":   { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 7510, "sail":   { "island": 1 } },
-    { "tick": 7900, "unload": { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 7910, "sail":   { "island": 2 } },
-    { "tick": 10500, "load":  { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 10510, "sail":  { "island": 1 } },
-    { "tick": 10900, "unload": { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 10910, "sail":  { "island": 2 } },
-    { "tick": 13500, "load":  { "tobacco": 50, "alcohol": 50 } },
-    { "tick": 13510, "sail":  { "island": 1 } },
-    { "tick": 13900, "unload": { "tobacco": 50, "alcohol": 50 } }
+    { "tick": 4500, "route":  { "stops": [
+        { "island": 2, "load": { "tobacco": 50, "alcohol": 50 } },
+        { "island": 1, "unload": { "tobacco": 50, "alcohol": 50 } } ] } }
   ]
 }

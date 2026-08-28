@@ -306,9 +306,29 @@ und 1920×1080 mit `--uiscale 2` geprüft.
   wird abgelehnt
 - **Abnahme:** komplette Bedienung ohne ImGui möglich; HUD skaliert korrekt auf 1080p und 4K.
 
-### ⬜ M9 — Polish & Balancing (15–25 h)
+### ✅ M9 — Polish & Balancing (fertig)
 
 **Sichtbar:** animiertes Wasser, Feedback, Warnungen, rundes Spielgefühl.
+
+**Ist-Stand (2026-08-28, Devlog 014):** **Wasser** über eine zweite Pipeline im `SpriteBatch` (`SpriteInstance::flags`,
+`kFlagWater`, `water.frag.hlsl` mit Fragment-UBO `origin/time/scale`, weltfeste Sinuswellen + Glanz, Wasser im eigenen
+Tiefenband `kWaterDepth` ⇒ ein Run; Fallback ohne Shader = statisch), **Küstenschaum** als vier Richtungs-Sprites
+(`tiles/foam_*`), Status-Icons 24 px schwebend. **Bau-/Abriss-Feedback**: Toast mit `placeErrorName` bei Fehlklick,
+Blitz auf dem Footprint bei Erfolg (`Game::buildFeedback`), Toast „Kein Seeweg". **Minimap** unten in der Seitenleiste
+(`game/minimap.*`: 1 px je Tile in eigenem `SpriteAtlas`, `SpriteAtlas::update`, alle 2 s neu; Kontore/Schiffe/Kamera-
+Raute/Route per Frame, Klick/Ziehen springt), **Edge-Scroll**, **Hotkey-Übersicht** (H / „?"), **Atlas-Prewarm**
+(`SpriteLibrary::prewarmStep`, ein Sprite je Frame für Zoom ±1). **Save-Slots**: `quick/slot1..3/autosave.sav`,
+Spielstand-Panel mit `data::saveInfo`, Autosave alle 5 Spielminuten. **Handelsroute** (`sim/route.*`, `Ship::route`,
+Commands `SetRoute/ClearRoute`, `updateRoutes` nach `updateShips`, `transferAtDock` gemeinsam mit `Transfer`,
+manueller `MoveShip` deaktiviert; Save-Version 2; Zeitleisten-Schritt `route`; Routen-Editor im Info-Tab; Linie in der
+Minimap). **Rechtsklick auf Kontor/Anleger** fährt zum Anleger (`islandPier`). **Umlaut-Pass** in JSON-Namen und
+Sim-Strings, Konsole UTF-8. **Balancing** (`sim_headless --report`, Szenarien `start.json`/`bis_buerger.json`, CSV mit
+`houses,working,idle`): Einwohner-Karren Kapazität 4/Vorrat 6, Karren-Kapazität 4, Fischer 240, Getreide 150, Schafe/Weber
+60, Tabak/Zucker 200 Ticks, Demo-Handel als Route statt vier Skript-Fahrten ⇒ 100 Bürger ab Minute 14 stabil versorgt,
++308 Gold/min; `bis_buerger.json` bleibt bei 60 Siedlern (Handelszwang bestätigt). **Stabilität**: MSVC-ASan-Preset
+(`windows-msvc-asan`) für `sim_tests`/`sim_headless` (60 min sauber), 20-min-Spielsession (siehe Devlog).
+**Abweichungen:** Handelsroute als Zusatzumfang (Rückfrage), Top-Down-Minimap statt Iso, Schaum als Sprite statt im Shader,
+Linux-ASan offen (keine Box), keine UV-Verschiebung im Wasser-Shader (Nähte). 72/72 Tests (6 neu).
 
 - `water.frag.hlsl` (UV-Scroll/Sinus), Küstenschaum-Overlay
 - Warn-Icons (Ware fehlt, kein Anschluss ans Kontor), Bau-/Abriss-Feedback
@@ -316,6 +336,7 @@ und 1920×1080 mit `--uiscale 2` geprüft.
 - `sim_headless`: Szenario-JSONs + CSV-Ausgabe (Tick, Geld, Einwohner, Lager) → defs tunen
 - Atlas-Prewarm der Nachbar-Zoomstufen im Hintergrund (falls Stufenwechsel ruckelt)
 - ASan-Lauf (Linux), 20-Minuten-Session ohne Crash/Leak
+- Zusatz (Rückfrage): Handelsroute, Save-Slots + Autosave, Rechtsklick auf Kontor/Anleger, Umlaut-Namen
 - **Abnahme:** POC komplett über HUD spielbar, stabil, fühlt sich nach Anno an.
 
 ---
@@ -333,19 +354,24 @@ und 1920×1080 mit `--uiscale 2` geprüft.
 
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
 - Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
-- Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben
-  (erledigt). Ziel auf Land wird zum *nächsten* Wasser-Tile — bei Klick ins Inselinnere ist das oft die eigene Küste;
-  die Zeitleiste (M7) nutzt deshalb symbolische Anleger-Ziele. Für den Spieler wäre „Rechtsklick auf ein Kontor/einen
-  Anleger = dorthin fahren" die nächste Verbesserung (M8/M9)
-- Seehandel ist rein manuell (Umladen per Buttons +10/+50/−10/alle); Handelsrouten bleiben bewusst außen vor. Der
-  Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung
+- Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.
+  Seit M9 fährt ein Rechtsklick auf ein Gebäude einer besiedelten Insel zu deren Anleger (`islandPier`); Klick ins
+  Inselinnere ohne Gebäude bleibt „nächstes Wasser-Tile"
+- Seehandel: manuell (Umladen +10/+50/−10/alle) **oder** per Handelsroute (M9, zwei Stops, Laden/Entladen je Ware bis
+  Zielmenge). Nicht gebaut: mehr als zwei Stops, Wartebedingungen („erst wenn 50 da sind"), mehrere Schiffe je Route.
+  Der Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung
 - Kontor B hat kein Startlager; Baumaterial muss per Schiff kommen. Ein Kontor je Insel (`Island::kontor`), Abriss des
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
-- Anzeigenamen in den JSON-Defs sind noch ASCII („Buerger", „Zuckerrohr" …); seit M8 dürfen sie Umlaute tragen — ein
-  Namens-Pass (Bäckerei, Mühle, Bürger) steht aus, das ImGui-Debug-Panel faltet per `asciiFold`
-- HUD-Feinheiten (M9): Slider nur per Maus (keine Tastatur), Scrollbereiche ohne ziehbaren Balken (Rad), Tooltips nur
-  im Bau-Grid/Top-Bar, kein Texteingabe-Widget (Spielstände heißen fest `quick.sav`); mehrere Save-Slots wären ein
-  kleiner Aufsatz auf `data/save` (Dateiname) + Liste im HUD
+- Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das
+  ImGui-Debug-Panel faltet per `asciiFold`, die Konsole steht auf UTF-8
+- HUD-Feinheiten: Slider nur per Maus (keine Tastatur), Scrollbereiche ohne ziehbaren Balken (Rad), kein
+  Texteingabe-Widget (Spielstände sind feste Slots quick/1–3/autosave, keine freien Namen), Routen-Editor mit festen
+  Mengenstufen 10/25/50
+- Balancing-Stand (M9, Demo): 100 Bürger ab Minute 14 stabil, +308 Gold/min — die Versorgung hängt an Karren-Kapazität
+  (4) und den Zykluszeiten der Rohstoffketten; mehr Häuser als vier brauchen mehr Betriebe (Spielerentscheidung), das
+  Szenario `start.json` zeigt den Pionier-Plateau ohne Stoff (32 Einwohner, +49/min)
+- Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `anno_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan mit dem
+  Spiel selbst bleibt offen (keine Linux-Box)
 - Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
   ein Migrationspfad (Version 2 mit Remapping) ist nicht gebaut — Spielstände sind an die Def-Version gebunden
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht

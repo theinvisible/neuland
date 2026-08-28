@@ -75,6 +75,10 @@ public:
     // --- Frame-Seite (Game::prepare) ---
     void beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale);
     void endFrame(); // Tooltip zeichnen, Flanken loeschen
+    // Overlay (schwebende Panels wie Hilfe/Spielstaende): hebt alle Baender um 10 an, damit Panel + Widgets ueber der
+    // Seitenleiste liegen; Tooltips liegen nochmal darueber (+20).
+    void beginOverlay() { layerBase_ = 10.f; }
+    void endOverlay() { layerBase_ = 0.f; }
     f32 s(f32 lp) const { return ui::lp(lp, lay_.uiScale); } // logische px -> Framebuffer-px
     u32 px(u32 lp) const { return static_cast<u32>(std::lround(static_cast<f32>(lp) * lay_.uiScale)); }
     const HudMetrics& metrics() const { return m_; }
@@ -85,6 +89,10 @@ public:
     void inset(Rect r, u32 tint = gfx::kWhite, Layer l = Layer::Frame);
     void fill(Rect r, u32 color, Layer l = Layer::Frame);
     void icon(gfx::SpriteId id, Rect dst, u32 tint = gfx::kWhite, Layer l = Layer::Icon); // eingepasst, zentriert
+    void image(const gfx::SpriteRegion& r, Rect dst, u32 tint = gfx::kWhite, Layer l = Layer::Icon); // gestreckt (Minimap)
+    void dots(Vec2 a, Vec2 b, f32 step, f32 size, u32 color, Layer l = Layer::Icon); // gepunktete Linie aus Fuellungen
+    // Klick-/Hover-Flaeche ohne eigene Grafik (Minimap). Rueckgabe = geklickt.
+    bool hotspot(const char* id, Rect r, bool* hover = nullptr, bool* held = nullptr);
     f32 text(std::string_view utf8, f32 x, f32 y, u32 fontPx, u32 color, Layer l = Layer::Text);
     void textRight(std::string_view utf8, Rect r, u32 fontPx, u32 color, Layer l = Layer::Text);
     void textCentered(std::string_view utf8, Rect r, u32 fontPx, u32 color, Layer l = Layer::Text);
@@ -126,6 +134,8 @@ public:
 private:
     using WidgetId = u32;
     WidgetId makeId(const char* id) const;
+    f32 depth(Layer l) const { return layerDepth(l) + layerBase_; }
+    f32 layerBase_ = 0.f;
     // IM-Kern: hover/held/click fuer ein Rechteck. Setzt lastHovered_/tooltipAnchor_.
     bool behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held);
     void nineSlice(gfx::SpriteId id, u32 borderLp, Rect dst, u32 tint, Layer l);

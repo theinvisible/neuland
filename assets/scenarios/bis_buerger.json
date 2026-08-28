@@ -1,0 +1,18 @@
+{
+  "_comment": "Wie demo.json, aber ohne Seehandel: zeigt, dass Siedler ohne Alkohol/Tabak von Insel B nicht zu Buergern aufsteigen (Design-Anker Handelszwang).",
+  "island": 1,
+  "roads": true,
+  "buildings": [
+    { "id": "fisher", "count": 5 },
+    { "id": "house", "count": 4 },
+    { "id": "woodcutter", "count": 1 },
+    { "id": "farm_grain", "count": 1 },
+    { "id": "field_grain", "count": 12 },
+    { "id": "mill", "count": 1 },
+    { "id": "bakery", "count": 1 },
+    { "id": "farm_sheep", "count": 1 },
+    { "id": "pasture", "count": 12 },
+    { "id": "weaver", "count": 1 },
+    { "id": "markthaus", "count": 1 }
+  ]
+}

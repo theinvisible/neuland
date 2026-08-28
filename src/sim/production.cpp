@@ -115,7 +115,7 @@ const char* workStatusName(WorkStatus s) {
     case WorkStatus::None: return "-";
     case WorkStatus::Working: return "Aktiv";
     case WorkStatus::NotConnected: return "Nicht verbunden";
-    case WorkStatus::NoRoad: return "Keine Strasse";
+    case WorkStatus::NoRoad: return "Keine Straße";
     case WorkStatus::NoResource: return "Kein Rohstoff";
     case WorkStatus::MissingInput: return "Rohstoff fehlt";
     case WorkStatus::StorageFull: return "Lager voll";

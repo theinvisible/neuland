@@ -110,6 +110,12 @@ bool SpriteAtlas::add(const Bitmap& bmp, SpriteRegion& out) {
     return false;
 }
 
+bool SpriteAtlas::update(const SpriteRegion& r, const Bitmap& bmp) {
+    if (!r.valid() || r.page >= pages_.size() || r.w != bmp.width || r.h != bmp.height) return false;
+    blit(pages_[r.page], bmp, r.x, r.y);
+    return true;
+}
+
 void SpriteAtlas::flush(SDL_GPUCommandBuffer* cmd) {
     bool any = false;
     for (const Page& p : pages_) any |= p.hasDirty;

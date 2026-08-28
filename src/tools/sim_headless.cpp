@@ -34,6 +34,7 @@ void usage() {
               "  --csv <file>  pro --every Ticks eine Zeile: tick,island,capacity,<waren...>\n"
               "  --every N     CSV-Intervall in Ticks (Default 100)\n"
               "  --list        alle Gebaeude (ohne Strassen) mit Handle, Ursprung, Status, Effizienz auflisten\n"
+              "  --report      je Spielminute eine Zeile: Gold, Bilanz, Einwohner je Stufe, Haeuser, Betriebe aktiv\n"
               "  --sail X,Y    Schiff bei Tick 1 nach X,Y schicken (Land -> naechstes Wasser)\n"
               "  --save <file> Spielstand am Ende schreiben (data/save.h, JSON)\n"
               "  --load <file> Spielstand statt Neuaufbau laden (Szenario-Zeitleiste laeuft weiter, --ticks 0 = nur pruefen)\n"
@@ -48,7 +49,7 @@ int main(int argc, char** argv) {
     std::string csvFile, saveFile, loadFile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
-    bool useScenario = true, quiet = false, list = false;
+    bool useScenario = true, quiet = false, list = false, report = false;
     IVec2 sail{-1, -1};
 
     for (int i = 1; i < argc; ++i) {
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--every") && i + 1 < argc) every = static_cast<u64>(std::max(1ll, std::atoll(argv[++i])));
         else if (!std::strcmp(a, "--quiet")) quiet = true;
         else if (!std::strcmp(a, "--list")) list = true;
+        else if (!std::strcmp(a, "--report")) report = true;
         else if (!std::strcmp(a, "--sail") && i + 1 < argc) { if (std::sscanf(argv[++i], "%d,%d", &sail.x, &sail.y) != 2) { usage(); return 2; } }
         else { usage(); return !std::strcmp(a, "--help") || !std::strcmp(a, "-h") ? 0 : 2; }
     }
@@ -123,7 +125,7 @@ int main(int argc, char** argv) {
             log::error("kann {} nicht schreiben", csvFile);
             return 1;
         }
-        csv << "tick,island,capacity,money,residents";
+        csv << "tick,island,capacity,money,residents,houses,working,idle";
         for (const data::GoodDef& g : defs.goods()) csv << ',' << g.id;
         csv << '\n';
     }
@@ -131,13 +133,44 @@ int main(int argc, char** argv) {
         if (!csv) return;
         for (const sim::Island& isl : world.islands) {
             i64 residents = 0;
-            for (usize i = 1; i < world.buildings.size(); ++i)
-                if (world.buildings[i].alive && world.buildings[i].island == isl.id) residents += world.buildings[i].residents;
-            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id) << ',' << world.money << ',' << residents;
+            int houses = 0, working = 0, idle = 0;
+            for (usize i = 1; i < world.buildings.size(); ++i) {
+                const sim::Building& b = world.buildings[i];
+                if (!b.alive || b.island != isl.id || b.def >= bd.size()) continue;
+                residents += b.residents;
+                if (bd[b.def].residence) ++houses;
+                if (bd[b.def].production.active()) (b.status == sim::WorkStatus::Working ? working : idle)++;
+            }
+            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id) << ',' << world.money << ',' << residents << ',' << houses << ','
+                << working << ',' << idle;
             for (usize g = 0; g < defs.goods().size(); ++g) csv << ',' << isl.stock[g];
             csv << '\n';
         }
     };
+    // --report: je Spielminute eine Zeile Geld / Einwohner je Stufe / Haeuser / Betriebe aktiv
+    auto reportRow = [&](bool header) {
+        if (!report) return;
+        if (header) {
+            std::printf("%6s %8s %8s", "Minute", "Gold", "+/-min");
+            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf(" %10s", defs.population().tiers[t].name.c_str());
+            std::printf(" %7s %7s\n", "Haeuser", "aktiv");
+            return;
+        }
+        std::array<sim::TierStats, sim::kMaxTiers> st;
+        sim::tierStats(world, sd, st);
+        int houses = 0, working = 0, total = 0;
+        for (usize i = 1; i < world.buildings.size(); ++i) {
+            const sim::Building& b = world.buildings[i];
+            if (!b.alive || b.def >= bd.size()) continue;
+            if (bd[b.def].residence) ++houses;
+            if (bd[b.def].production.active()) { ++total; working += b.status == sim::WorkStatus::Working; }
+        }
+        const f64 net = static_cast<f64>(sim::taxPerMinuteH(world, sd) - sim::upkeepPerMinuteH(world, bd)) / 100.0;
+        std::printf("%6llu %8lld %+8.1f", static_cast<unsigned long long>(world.tick / sim::kTicksPerMinute), static_cast<long long>(world.money), net);
+        for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf(" %10d", st[t].residents);
+        std::printf(" %7d %3d/%-3d\n", houses, working, total);
+    };
+    reportRow(true);
 
     // Nur die Tick-Schleife messen
     const auto t0 = std::chrono::steady_clock::now();
@@ -152,6 +185,7 @@ int main(int argc, char** argv) {
         sim::step(world, sd, cmds);
         checkCitizen();
         if (t % every == 0) writeCsv();
+        if (world.tick % sim::kTicksPerMinute == 0) reportRow(false);
     }
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
 

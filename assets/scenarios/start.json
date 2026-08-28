@@ -1,0 +1,10 @@
+{
+  "_comment": "Startlayout eines Spielers auf Nordland ohne Zeitleiste: Holz, Nahrung, vier Haeuser — Basis fuer Balancing-Kurven (sim_headless --scenario start.json --report).",
+  "island": 1,
+  "roads": true,
+  "buildings": [
+    { "id": "woodcutter", "count": 1 },
+    { "id": "fisher", "count": 2 },
+    { "id": "house", "count": 4 }
+  ]
+}

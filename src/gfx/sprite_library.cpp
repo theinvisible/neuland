@@ -128,6 +128,16 @@ void SpriteLibrary::flush(SDL_GPUCommandBuffer* cmd) {
     for (Level& l : levels_) l.atlas.flush(cmd);
 }
 
+bool SpriteLibrary::prewarmStep(f32 scale) {
+    const Level& l = level(scale);
+    for (SpriteId id = 0; id < names_.size(); ++id) {
+        if (l.regions[id].valid()) continue;
+        get(id, scale); // rastert (oder laedt aus dem Cache) genau diesen Sprite
+        return true;
+    }
+    return false;
+}
+
 u32 SpriteLibrary::pageCount(f32 scale) { return level(scale).atlas.pageCount(); }
 
 bool SpriteLibrary::dumpAtlas(f32 scale, u32 page, const std::string& pngPath) {

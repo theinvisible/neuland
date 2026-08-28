@@ -233,7 +233,7 @@ const char* cartStateName(CartState s) {
     switch (s) {
     case CartState::Idle: return "frei";
     case CartState::ToSource: return "unterwegs";
-    case CartState::ToHome: return "auf dem Rueckweg";
+    case CartState::ToHome: return "auf dem Rückweg";
     }
     return "?";
 }

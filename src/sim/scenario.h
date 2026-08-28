@@ -20,7 +20,7 @@ struct ScenarioItem {
 // (--demo, sim_headless, Abnahmetest). Ziele sind symbolisch (Insel) und werden erst beim Ausfuehren aus der Welt
 // aufgeloest (kontorSpot / Anleger), damit das Szenario nicht an Koordinaten haengt.
 struct TimelineStep {
-    enum class Kind : u8 { Sail, Found, Load, Unload, Build };
+    enum class Kind : u8 { Sail, Found, Load, Unload, Build, Route };
     Kind kind = Kind::Sail;
     u64 tick = 0;                    // World::tick, bei dem die Commands angewendet werden
     u8 island = 0;                   // Sail: Anleger der Insel (unbesiedelt: prospektiver) · Found/Build: Insel
@@ -28,6 +28,7 @@ struct TimelineStep {
     std::vector<GoodAmount> goods;   // Load/Unload (Transfer +/-)
     std::vector<ScenarioItem> items; // Build: Siedlung um das Kontor der Insel (buildSettlement)
     bool roads = true;               // Build
+    TradeRoute route;                // Route (M9): Handelsroute setzen (SetRoute, active) — Stops mit load/unload
 };
 
 struct Scenario {

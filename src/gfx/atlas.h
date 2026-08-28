@@ -54,6 +54,8 @@ public:
     void shutdown();
 
     bool add(const Bitmap& bmp, SpriteRegion& out);
+    // Pixel einer vorhandenen Region ersetzen (gleiche Groesse); wird beim naechsten flush hochgeladen (Minimap, M9).
+    bool update(const SpriteRegion& r, const Bitmap& bmp);
 
     // Laedt geaenderte Bereiche hoch. Ausserhalb eines Render-Pass aufrufen.
     void flush(SDL_GPUCommandBuffer* cmd);

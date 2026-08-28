@@ -400,8 +400,22 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
             st.island = static_cast<u8>(b.value("island", out.island));
             st.roads = b.value("roads", true);
             parseItems(b.value("buildings", json::array()), st.items);
+        } else if (s.contains("route")) {
+            // "route": { "stops": [ { "island": 2, "load": {"tobacco": 50}, "unload": {"wood": 20} }, { "island": 1, ... } ] }
+            st.kind = K::Route;
+            st.route.active = true;
+            const json& stops = s["route"].value("stops", json::array());
+            for (usize k = 0; k < stops.size() && k < sim::kRouteStops; ++k) {
+                sim::RouteStop& stop = st.route.stops[k];
+                stop.island = static_cast<u8>(stops[k].value("island", 0));
+                std::vector<sim::GoodAmount> load, unload;
+                if (stops[k].contains("load")) parseGoodAmounts(stops[k]["load"], *this, "load", "route", load);
+                if (stops[k].contains("unload")) parseGoodAmounts(stops[k]["unload"], *this, "unload", "route", unload);
+                for (const sim::GoodAmount& g : load) stop.goods.emplace_back(g.first, g.second);
+                for (const sim::GoodAmount& g : unload) stop.goods.emplace_back(g.first, -g.second);
+            }
         } else {
-            log::warn("scenario: Zeitleisten-Schritt bei Tick {} ohne sail/found/load/unload/build", st.tick);
+            log::warn("scenario: Zeitleisten-Schritt bei Tick {} ohne sail/found/load/unload/build/route", st.tick);
             continue;
         }
         out.timeline.push_back(std::move(st));

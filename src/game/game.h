@@ -3,6 +3,7 @@
 #include "data/defs.h"
 #include "game/build_mode.h"
 #include "game/carts.h"
+#include "game/minimap.h"
 #include "game/ships.h"
 #include "gfx/font.h"
 #include "gfx/iso.h"
@@ -67,11 +68,22 @@ private:
     Vec2 viewCenterPx() const;    // Mitte des freien Viewports in Framebuffer-px
     void setTimeScale(f32 s);
     void toast(std::string text, bool warn = false);
-    // Save/Load (data/save.h): Quick-Save laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Quick-Load sofort.
-    void quickSave();
-    void quickLoad();
+    // Save/Load (data/save.h): Speichern laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Laden sofort.
+    // Slots: quick.sav (F5/F9), slot1..3.sav (Spielstand-Panel), autosave.sav (alle 5 Spielminuten).
+    void requestSave(const std::string& path) { pendingSavePath_ = path; }
+    void quickSave() { requestSave(quickSavePath()); }
+    void quickLoad() { loadFrom(quickSavePath()); }
+    bool saveTo(const std::string& path);
     bool loadFrom(const std::string& path);
     std::string quickSavePath() const;
+    void hudSavePanel(); // Spielstand-Panel unter der Top-Bar
+    struct SaveSlot {
+        const char* label;
+        const char* file;
+        bool writable;
+    };
+    static constexpr SaveSlot kSaveSlots[5] = {{"Quick (F5/F9)", "quick.sav", true}, {"Slot 1", "slot1.sav", true}, {"Slot 2", "slot2.sav", true},
+                                              {"Slot 3", "slot3.sav", true}, {"Autosave (alle 5 min)", "autosave.sav", false}};
 
     // HUD (game_hud.cpp): einmal pro Frame in prepare(), Aktionen wirken direkt (Commands, BuildMode, Auswahl).
     void buildHud(const gfx::Frame& f);
@@ -84,6 +96,9 @@ private:
     void hudBuildingInfo(const sim::Building& b, u16 handle);
     void hudShipInfo();
     void hudIslandInfo();
+    void hudMinimap();   // unten in der Seitenleiste: Basisbild + Kontore/Schiffe/Kamera-Rahmen/Route, Klick = hinspringen
+    void hudHelp();      // Hotkey-Uebersicht (H)
+    void buildFeedback(usize firstNewCommand); // nach BuildMode::leftUp: Toast bei Fehler, Blitz bei Erfolg
     f32 uiScale() const;
 
     GameOptions opts_;
@@ -110,6 +125,7 @@ private:
     gfx::SpriteId cursorSprite_ = gfx::kInvalidSprite;
     std::vector<gfx::SpriteId> buildingSprite_; // Index = Def-Index
     gfx::SpriteId roadArm_[4]{};                // +x, -x, +y, -y
+    gfx::SpriteId foamSprite_[4]{};             // tiles/foam_{px,nx,py,ny}: Kuestenschaum an der Kante zum Land-Nachbarn (M9)
     gfx::SpriteId iconWarn_ = gfx::kInvalidSprite;  // ui/status_warn (Rohstoff fehlt, Lager voll)
     gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)
     gfx::SpriteId cartSprite_ = gfx::kInvalidSprite;
@@ -129,6 +145,17 @@ private:
     bool toastWarn_ = false;
     f64 toastUntil_ = 0.0;     // Spielzeit-unabhaengig: Sekunden Echtzeit (frame dt akkumuliert)
     f64 realTime_ = 0.0;
+    bool showHelp_ = false;    // Hotkey-Uebersicht (H)
+    bool noPathToasted_ = false;
+    Minimap minimap_;
+    f64 minimapNext_ = 0.0;    // naechster Neuaufbau des Basisbilds (Echtzeit)
+    // Bau-/Abriss-Feedback (M9): kurzer Blitz auf den Footprint-Tiles
+    struct Effect {
+        std::vector<IVec2> tiles;
+        f64 t0 = 0.0;
+        bool ok = true;
+    };
+    std::vector<Effect> effects_;
 
     std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), pro Frame neu
     sim::RoadScratch roads_;  // Strassen-Erreichbarkeit / aktive Hubs fuer das Overlay (pro Frame neu)
@@ -138,7 +165,13 @@ private:
     f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus App::frame), fuer die Karren-Interpolation
 
     bool showDebug_ = false;   // F1
-    bool pendingSave_ = false; // F5 gedrueckt: speichern im naechsten frame() (nach den Ticks, Commands leer)
+    std::string pendingSavePath_; // nicht leer: speichern im naechsten frame() (nach den Ticks, Commands leer)
+    bool showSaves_ = false;      // Spielstand-Panel offen
+    data::SaveInfo slotInfo_[5];
+    f64 slotInfoNext_ = 0.0;      // Slot-Infos hoechstens 1x je Sekunde lesen, solange das Panel offen ist
+    // Routen-Editor (Info-Tab, Schiff): Entwurf je ausgewaehltem Schiff
+    sim::TradeRoute routeDraft_;
+    u16 routeDraftShip_ = 0;
     bool dragging_ = false;
     Vec2 rmbDownPx_;
     Vec2 mousePx_;

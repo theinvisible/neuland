@@ -14,6 +14,7 @@
 #include "sim/scenario.h"
 #include "sim/ship.h"
 #include "sim/pathfind.h"
+#include "sim/route.h"
 #include "sim/world.h"
 #include "core/rng.h"
 #include "core/utf8.h"
@@ -333,9 +334,14 @@ TEST_CASE("defs: buildings laden") {
     CHECK((house & sim::terrainBit(sim::Terrain::Grass)) != 0);
     CHECK((house & sim::terrainBit(sim::Terrain::Beach)) != 0);
     CHECK((house & sim::terrainBit(sim::Terrain::Forest)) == 0);
-    // Anzeigenamen sind ASCII (ImGui-Default-Font)
-    for (const sim::BuildingDef& d : b)
-        for (const char c : d.name) CHECK(static_cast<unsigned char>(c) < 128);
+    // Anzeigenamen sind gueltiges UTF-8 (seit M8/M9 mit Umlauten; das HUD-Font rendert sie, ImGui faltet per asciiFold)
+    for (const sim::BuildingDef& d : b) {
+        usize i = 0;
+        while (i < d.name.size()) CHECK(utf8Next(d.name, i) != kReplacementChar);
+        CHECK_FALSE(d.name.empty());
+    }
+    CHECK(b[static_cast<usize>(road)].name == "Straße");
+    CHECK(asciiFold(b[static_cast<usize>(road)].name) == "Strasse");
 }
 
 TEST_CASE("buildings: canPlace prueft Terrain, Belegung, Inseln, Fruchtbarkeit, Kueste") {
@@ -612,7 +618,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("woodcutter").carts == 0);
     CHECK(def("house").carts == 1); // Wohnhaus: der Einwohner
     CHECK(def("woodcutter").cartSpeed == 20); // 2 Tiles/s = 20 Hundertstel pro Tick
-    CHECK(def("woodcutter").cartCapacity == 2);
+    CHECK(def("woodcutter").cartCapacity == 4); // M9-Tuning: Karren-Kapazitaet 4
     CHECK(def("woodcutter").buffer == 4);
     CHECK(def("mill").inputBuffer == 4);
     CHECK(def("mill").fetchRadius == 10);
@@ -624,7 +630,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("mill").production.inputs[0].second == 1);
     CHECK(def("mill").production.cycleTicks == 150);
     CHECK(def("bakery").production.cycleTicks == 100);
-    CHECK(def("farm_grain").production.cycleTicks == 300);
+    CHECK(def("farm_grain").production.cycleTicks == 150); // M9-Tuning: Getreidekette war der Nahrungs-Flaschenhals
     // Felder/Weiden: flache 1x1-Defs, an ihren Hof gebunden, zaehlen fuer dessen Effizienz
     CHECK(def("field_grain").field);
     CHECK(def("field_grain").footprint == IVec2{1, 1});
@@ -1132,7 +1138,7 @@ TEST_CASE("buildings: bauradius von kontor und markthaus, erweiterung nur per ma
     CHECK(sim::canPlace(w, defs, kMarkthaus, {2, 2}) == sim::PlaceError::OutOfReach);
     CHECK(sim::canPlace(w, defs, kKontor, {1, 1}, true) == sim::PlaceError::None);
     CHECK(sim::canPlace(w, defs, kPier, {1, 0}, true) == sim::PlaceError::None);
-    CHECK(std::string(sim::placeErrorName(sim::PlaceError::OutOfReach)) == "ausserhalb des Bauradius");
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::OutOfReach)) == "außerhalb des Bauradius");
 
     // reachRect: Chebyshev-Rechteck um den Footprint
     const IRect rr = sim::reachRect({1, 1}, {3, 3}, 12);
@@ -1524,7 +1530,7 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     const sim::PopulationDef& p = defs.population();
     REQUIRE(p.tiers.size() == 3);
     CHECK(p.startMoney == 5000);
-    CHECK(p.houseBuffer == 4);
+    CHECK(p.houseBuffer == 6);
     CHECK(p.tiers[0].id == "pioneer");
     CHECK(p.tiers[0].maxResidents == 8);
     CHECK(p.tiers[0].taxH == 200);
@@ -1540,7 +1546,7 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(house.residence);
     CHECK(house.carts == 1);
     CHECK(house.cartSpeed == 10); // walkerSpeed 1 Tile/s
-    CHECK(house.cartCapacity == 2);
+    CHECK(house.cartCapacity == 4);
     CHECK(house.upkeepH == 0);
     CHECK(defs.buildings()[static_cast<usize>(defs.buildingIndex("mill"))].upkeepH == 800);
     CHECK(defs.buildings()[static_cast<usize>(defs.buildingIndex("woodcutter"))].upkeepH == 500);
@@ -2241,7 +2247,7 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     REQUIRE(b[static_cast<usize>(tf)].resource.buildingDefs.size() == 1);
     CHECK(b[static_cast<usize>(tf)].resource.buildingDefs[0] == static_cast<u16>(tfield));
     CHECK(b[static_cast<usize>(tf)].production.outputGood == defs.goodIndex("tobacco"));
-    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 300);
+    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 200); // M9-Tuning
     REQUIRE(b[static_cast<usize>(di)].production.inputs.size() == 1);
     CHECK(b[static_cast<usize>(di)].production.inputs[0].first == defs.goodIndex("sugar"));
     CHECK(b[static_cast<usize>(di)].production.outputGood == defs.goodIndex("alcohol"));
@@ -2547,7 +2553,7 @@ TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deter
     CHECK(first1 > 0);
     CHECK(first1 <= 25 * sim::kTicksPerMinute);
     CHECK(a.money > 0);
-    CHECK(a.ships[0].state != sim::ShipState::Moving); // Zeitleiste endet mit Entladen an A
+    CHECK(a.ships[0].route.active); // Zeitleiste endet mit einer Handelsroute (M9): das Schiff pendelt weiter
     CHECK(sim::worldHash(a) == sim::worldHash(b));
     CHECK(first1 == first2);
     CHECK(sec < 5.0);
@@ -2837,7 +2843,19 @@ TEST_CASE("hud: layout fuer 720p@1 und 4k@2, ganzzahlig bei 1.25/1.5") {
     CHECK(a.viewport.h == 684.f);
     CHECK(a.content.x == 988.f);
     CHECK(a.content.w == 284.f);
-    CHECK(a.content.bottom() == 712.f);
+    CHECK(a.minimap.w == 284.f);
+    CHECK(a.minimap.h == 180.f);
+    CHECK(a.minimap.bottom() == 712.f);
+    CHECK(a.content.bottom() == a.minimap.y - 8.f);
+    const Rect mm = ui::minimapMapRect(a.minimap, 4.f);
+    CHECK(mm.w == 172.f);
+    CHECK(mm.h == 172.f);
+    CHECK(mm.x == a.minimap.x + 56.f);
+    const Vec2 mid = ui::tileToMinimap(mm, {160, 160}, {80.f, 80.f});
+    CHECK(mid.x == doctest::Approx(mm.x + 86.f));
+    const Vec2 back = ui::minimapToTile(mm, {160, 160}, mid);
+    CHECK(back.x == doctest::Approx(80.f));
+    CHECK(back.y == doctest::Approx(80.f));
     CHECK(a.tabBar.bottom() <= a.content.y);
     CHECK(a.topBar.right() <= a.sidebar.x); // keine Ueberlappung
     const ui::HudLayout b = ui::computeLayout(3840, 2160, 2.f, m);
@@ -3003,4 +3021,225 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     CHECK(ui::unsettledIslandNear(w, kb->origin, 3) == 0);
     const IRect& bb = w.islands[1].bbox;
     CHECK(ui::unsettledIslandNear(w, {bb.x + bb.w / 2, bb.y + bb.h / 2}, 1) == 2);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M9: Handelsroute, islandPier
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+// Zwei besiedelte Inseln mit Anleger, Startschiff an A (gedockt), A hat Holz, B Tabak.
+struct RouteWorld {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeTwoIslands();
+    RouteWorld() {
+        REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1));
+        REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 2));
+        REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+        w.islands[0].stock[gWood] = 100;
+        w.islands[1].stock[gTobacco] = 60;
+    }
+    sim::TradeRoute route(bool active = true) const {
+        sim::TradeRoute r;
+        r.active = active;
+        r.stops[0] = {1, {{gWood, 50}, {gTobacco, -50}}};
+        r.stops[1] = {2, {{gWood, -50}, {gTobacco, 50}}};
+        return r;
+    }
+    // laeuft, bis das Schiff an `island` gedockt liegt (oder maxTicks), liefert die Tickzahl
+    int runUntilDocked(u8 island, int maxTicks = 800) {
+        for (int t = 0; t < maxTicks; ++t) {
+            if (sim::dockedIsland(w, bdefs, w.ships[0]) == island && w.ships[0].state == sim::ShipState::Docked) return t;
+            sim::step(w, sd, {});
+        }
+        return -1;
+    }
+};
+} // namespace
+
+TEST_CASE("route: islandPier findet den anleger, sonst 0") {
+    RouteWorld rw;
+    const u16 pA = sim::islandPier(rw.w, rw.bdefs, 1), pB = sim::islandPier(rw.w, rw.bdefs, 2);
+    REQUIRE(pA != 0);
+    REQUIRE(pB != 0);
+    CHECK(rw.bdefs[rw.w.buildings[pA].def].pier);
+    CHECK(rw.w.buildings[pA].island == 1);
+    CHECK(rw.w.buildings[pB].island == 2);
+    CHECK(sim::islandPier(rw.w, rw.bdefs, 0) == 0);
+    CHECK(sim::islandPier(rw.w, rw.bdefs, 3) == 0);
+    CHECK(rw.w.ships[0].dockedAt == pA);
+}
+
+TEST_CASE("route: holz A->B, tabak B->A ueber zwei umlaeufe, deterministisch") {
+    RouteWorld rw;
+    sim::World& w = rw.w;
+    sim::World w2 = w;
+    const sim::Ship& s = w.ships[0];
+    std::vector<sim::Command> cmds{sim::SetRoute{1, rw.route()}};
+    sim::step(w, rw.sd, cmds);
+    sim::step(w2, rw.sd, cmds);
+    // Schiff lag schon an Stop 1 -> Umschlag im selben Tick: 50 Holz an Bord, Liegezeit laeuft
+    CHECK(s.route.active);
+    CHECK(sim::holdTotal(s, gWood) == 50);
+    CHECK(w.islands[0].stock[gWood] == 50);
+    CHECK(s.route.next == 1);
+    CHECK(s.route.timer == sim::kRouteDwellTicks);
+    // Liegezeit: Schiff bleibt gedockt, dann Abfahrt
+    run(w, rw.sd, sim::kRouteDwellTicks);
+    CHECK(s.state == sim::ShipState::Docked);
+    sim::step(w, rw.sd, {});
+    CHECK(s.state == sim::ShipState::Moving);
+    CHECK(s.target == w.buildings[sim::islandPier(w, rw.bdefs, 2)].origin);
+    // Ankunft an B: Holz entladen, Tabak geladen
+    REQUIRE(rw.runUntilDocked(2) >= 0);
+    sim::step(w, rw.sd, {}); // Umschlag-Tick
+    CHECK(w.islands[1].stock[gWood] == 50);
+    CHECK(sim::holdTotal(s, gWood) == 0);
+    CHECK(sim::holdTotal(s, gTobacco) == 50);
+    CHECK(w.islands[1].stock[gTobacco] == 10);
+    CHECK(s.route.next == 0);
+    // Zurueck nach A: Tabak entladen, Holz nachgeladen (nur noch 50 im Lager)
+    run(w, rw.sd, sim::kRouteDwellTicks + 1);
+    REQUIRE(rw.runUntilDocked(1) >= 0);
+    sim::step(w, rw.sd, {});
+    CHECK(w.islands[0].stock[gTobacco] == 50);
+    CHECK(sim::holdTotal(s, gTobacco) == 0);
+    CHECK(sim::holdTotal(s, gWood) == 50);
+    CHECK(w.islands[0].stock[gWood] == 0);
+    // Zweiter Umlauf: B bekommt weitere 50 Holz, Tabak reicht nur noch fuer 10
+    run(w, rw.sd, sim::kRouteDwellTicks + 1);
+    REQUIRE(rw.runUntilDocked(2) >= 0);
+    sim::step(w, rw.sd, {});
+    CHECK(w.islands[1].stock[gWood] == 100);
+    CHECK(sim::holdTotal(s, gTobacco) == 10);
+    CHECK(w.islands[1].stock[gTobacco] == 0);
+    // Determinismus: zweite Welt identisch fahren
+    while (w2.tick < w.tick) sim::step(w2, rw.sd, {});
+    CHECK(sim::worldHash(w) == sim::worldHash(w2));
+}
+
+TEST_CASE("route: manueller fahrbefehl stoppt die route, konfiguration bleibt") {
+    RouteWorld rw;
+    sim::World& w = rw.w;
+    std::vector<sim::Command> cmds{sim::SetRoute{1, rw.route()}};
+    sim::step(w, rw.sd, cmds);
+    run(w, rw.sd, sim::kRouteDwellTicks + 5);
+    REQUIRE(w.ships[0].state == sim::ShipState::Moving);
+    cmds = {sim::MoveShip{1, {20, 2}}};
+    sim::step(w, rw.sd, cmds);
+    CHECK_FALSE(w.ships[0].route.active);
+    CHECK(w.ships[0].route.stops[1].island == 2); // Konfiguration erhalten
+    const i32 woodA = w.islands[0].stock[gWood], woodB = w.islands[1].stock[gWood];
+    run(w, rw.sd, 300);
+    CHECK(w.ships[0].state == sim::ShipState::Idle);
+    CHECK(w.islands[0].stock[gWood] == woodA);
+    CHECK(w.islands[1].stock[gWood] == woodB);
+    // Wieder starten: faehrt den naechsten Stop an
+    cmds = {sim::SetRoute{1, w.ships[0].route}};
+    std::get<sim::SetRoute>(cmds[0]).route.active = true;
+    sim::step(w, rw.sd, cmds);
+    CHECK(w.ships[0].route.active);
+    CHECK(w.ships[0].state == sim::ShipState::Moving);
+    // ClearRoute loescht alles
+    cmds = {sim::ClearRoute{1}};
+    sim::step(w, rw.sd, cmds);
+    CHECK_FALSE(w.ships[0].route.active);
+    CHECK(w.ships[0].route.stops[0].island == 0);
+    CHECK(w.ships[0].route.stops[1].goods.empty());
+}
+
+TEST_CASE("route: save/load mitten auf der fahrt") {
+    RouteWorld rw;
+    sim::World& w = rw.w;
+    const data::SaveDefs saveDefs = makeTestSaveDefs(rw.bdefs, rw.sdefs, nullptr);
+    std::vector<sim::Command> cmds{sim::SetRoute{1, rw.route()}};
+    sim::step(w, rw.sd, cmds);
+    run(w, rw.sd, sim::kRouteDwellTicks + 8);
+    REQUIRE(w.ships[0].state == sim::ShipState::Moving);
+    REQUIRE(w.ships[0].route.active);
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, {});
+    CHECK(doc["version"] == 2);
+    CHECK(doc["world"]["ships"][0]["route"]["active"] == true);
+    CHECK(doc["world"]["ships"][0]["route"]["next"] == 1);
+    CHECK(doc["world"]["ships"][0]["route"]["stops"][1]["island"] == 2);
+    CHECK(doc["world"]["ships"][0]["route"]["stops"][1]["goods"][1]["good"] == "tobacco");
+    CHECK(doc["world"]["ships"][0]["route"]["stops"][1]["goods"][1]["amount"] == 50);
+    sim::World r;
+    data::SaveMeta meta;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(r.ships[0].route.stops[0].goods == w.ships[0].route.stops[0].goods);
+    run(w, rw.sd, 400);
+    run(r, rw.sd, 400);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(r.islands[1].stock[gWood] == w.islands[1].stock[gWood]);
+    CHECK(r.islands[1].stock[gWood] >= 50); // mindestens eine Lieferung in 400 Ticks (tatsaechlich zwei)
+    // Version 1 wird abgelehnt
+    nlohmann::json old = doc;
+    old["version"] = 1;
+    CHECK(data::worldFromJson(old, saveDefs, r, meta) == data::LoadError::Version);
+}
+
+TEST_CASE("route: validierung lehnt ungueltige routen ab") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    sim::World w = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1));
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    sim::TradeRoute r;
+    r.active = true;
+    r.stops[0] = {1, {{gWood, 50}}};
+    r.stops[1] = {2, {{gWood, -50}}};
+    const char* why = nullptr;
+    CHECK_FALSE(sim::validateRoute(w, sd, 1, r, &why)); // B unbesiedelt
+    CHECK(std::string(why) == "Insel ohne Kontor");
+    sim::World ref = w;
+    std::vector<sim::Command> cmds{sim::SetRoute{1, r}};
+    sim::step(w, sd, cmds);
+    sim::step(ref, sd, {});
+    CHECK_FALSE(w.ships[0].route.active);
+    CHECK(sim::worldHash(w) == sim::worldHash(ref)); // ignoriert, Welt unveraendert
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 2));
+    CHECK(sim::validateRoute(w, sd, 1, r, &why));
+    sim::TradeRoute bad = r;
+    bad.stops[1].island = 1;
+    CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
+    CHECK(std::string(why) == "beide Stops auf derselben Insel");
+    bad = r; bad.stops[0].goods = {{-1, 10}};
+    CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
+    bad = r; bad.stops[0].goods = {{gWood, 0}};
+    CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
+    bad = r; bad.stops[0].goods = {{gWood, 500}};
+    CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
+    bad = r; bad.stops[0].goods = {{gWood, 10}, {gWood, 20}};
+    CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
+    CHECK_FALSE(sim::validateRoute(w, sd, 9, r, &why));
+    CHECK_FALSE(sim::validateRoute(w, sd, 0, r, &why));
+}
+
+TEST_CASE("route: kein weg -> retry, laeuft weiter, sobald der kanal frei ist") {
+    RouteWorld rw;
+    sim::World& w = rw.w;
+    // Kanal zwischen den Inseln komplett sperren (Landstreifen ueber die ganze Hoehe)
+    landBlock(w, {19, 0, 2, 20}, 1);
+    std::vector<sim::Command> cmds{sim::SetRoute{1, rw.route()}};
+    sim::step(w, rw.sd, cmds);
+    run(w, rw.sd, sim::kRouteDwellTicks + 1);
+    CHECK(w.ships[0].state == sim::ShipState::Docked); // kein Weg: bleibt liegen
+    CHECK(w.ships[0].noPath);
+    CHECK(w.ships[0].route.active);
+    CHECK(w.ships[0].route.timer == sim::kRouteRetryTicks);
+    run(w, rw.sd, sim::kRouteRetryTicks);
+    CHECK(w.ships[0].route.timer == 0);
+    // Kanal oeffnen
+    for (i32 y = 0; y < 20; ++y)
+        for (i32 x = 19; x < 21; ++x) { w.at(x, y).terrain = sim::Terrain::Water; w.at(x, y).island = 0; }
+    run(w, rw.sd, 2);
+    CHECK(w.ships[0].state == sim::ShipState::Moving);
+    REQUIRE(rw.runUntilDocked(2) >= 0);
+    sim::step(w, rw.sd, {});
+    CHECK(w.islands[1].stock[gWood] == 50);
 }

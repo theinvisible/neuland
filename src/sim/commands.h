@@ -54,13 +54,24 @@ struct FoundKontor {
     IVec2 origin{};
 };
 
-using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax, MoveShip, Transfer, FoundKontor>;
+// Handelsroute setzen (sim/route.h): route.active startet/stoppt, die Konfiguration bleibt beim Stoppen erhalten.
+// Ungueltig (validateRoute) -> ignoriert. Ein manueller MoveShip/FoundKontor deaktiviert die Route.
+struct SetRoute {
+    u16 ship = 0;
+    TradeRoute route;
+};
+// Route komplett loeschen (TradeRoute{}).
+struct ClearRoute {
+    u16 ship = 0;
+};
+
+using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax, MoveShip, Transfer, FoundKontor, SetRoute, ClearRoute>;
 
 // Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log). PlaceBuilding bezahlt (payCost).
 void applyCommands(World& w, const SimDefs& defs, std::span<const Command> cmds);
 void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds);
 
-// Ein Simulationsschritt: Commands -> Produktion -> Karren -> Bevoelkerung -> Wirtschaft -> Schiffe -> tick++.
+// Ein Simulationsschritt: Commands -> Produktion -> Karren -> Bevoelkerung -> Wirtschaft -> Schiffe -> Routen -> tick++.
 void step(World& w, const SimDefs& defs, std::span<const Command> cmds);
 // Ohne Bevoelkerungs-Defs (Haeuser inert, kein Geldfluss ausser Baukosten) — fuer Tests der Produktion/Logistik.
 void step(World& w, BuildingDefs defs, std::span<const Command> cmds);
