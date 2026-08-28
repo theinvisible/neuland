@@ -85,8 +85,12 @@ constexpr IRect reachRect(IVec2 origin, IVec2 fp, i32 radius) {
     return {origin.x - radius, origin.y - radius, fp.x + 2 * radius, fp.y + 2 * radius};
 }
 
-// Liegt der Footprint im Radius eines lebenden Hubs der Insel? (Bauradius = Anbindungsradius, BuildingDef::radius)
+// Liegt der Footprint im Radius eines *aktiven* Hubs der Insel? (Bauradius = Anbindungsradius, BuildingDef::radius.)
+// Aktiv = Kontor, oder Markthaus mit Strassenverbindung zum Kontor (sim/roads.h: roadReach -> hubActive).
+// Die Variante ohne `hubActive` berechnet die Strassen-Erreichbarkeit selbst (Ghost, canPlace, Tests);
+// produce()/Game reichen ihr pro Tick/Frame berechnetes `hubActive` durch.
 bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp);
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp, std::span<const u8> hubActive);
 
 // Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum.
 u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island);

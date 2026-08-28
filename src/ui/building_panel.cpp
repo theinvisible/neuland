@@ -23,7 +23,13 @@ void drawBuildingInfo(const data::Defs& defs, const sim::World& world, sim::Buil
             if (!o.alive || i == handle || o.island != b.island || o.def >= bd.size() || bd[o.def].road) continue;
             if (sim::footprintDistance(b.origin, d.footprint, o.origin, bd[o.def].footprint) <= d.radius) ++inReach;
         }
-        ImGui::Text("Bauradius %d  (Gebaeude im Radius: %d)", d.radius, inReach);
+        if (b.status == sim::WorkStatus::NoRoad) {
+            ImGui::Text("Strasse zum Kontor: nein  -> inaktiv (kein Bauradius, keine Anbindung, kein Lager)");
+            ImGui::TextDisabled("Bauradius %d  (Gebaeude im Radius: %d)", d.radius, inReach);
+        } else {
+            if (!d.kontor) ImGui::Text("Strasse zum Kontor: ja");
+            ImGui::Text("Bauradius %d  (Gebaeude im Radius: %d)", d.radius, inReach);
+        }
         ImGui::Text("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(world, bd, b.island));
     }
     if (d.production.active()) {

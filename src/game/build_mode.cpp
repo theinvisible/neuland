@@ -150,7 +150,8 @@ void BuildMode::drawMenu(const data::Defs& defs) {
                         ImGui::Text("Produktion: %s -> %d %s / %.1f s", in.empty() ? "-" : in.c_str(), d.production.outputAmount,
                                     defs.goodName(d.production.outputGood), static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds);
                     }
-                    if (d.hub) ImGui::TextDisabled("Hub: Bauradius/Reichweite %d, Lager +%d", d.radius, d.storage);
+                    if (d.hub) ImGui::TextDisabled("Hub: Bauradius/Reichweite %d, Lager +%d%s", d.radius, d.storage,
+                                                   d.kontor ? "" : " - braucht Strasse zum Kontor");
                     if (d.resource.active())
                         ImGui::TextDisabled("Effizienz: %d passende Tiles im Radius %d = 100 %%", d.resource.tiles, d.resource.radius);
                     if (d.coast) ImGui::TextDisabled("braucht Kueste");

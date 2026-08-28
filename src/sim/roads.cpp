@@ -48,11 +48,12 @@ void forEachAdjacent(const World& w, IVec2 origin, IVec2 fp, F&& f) {
 
 void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
     s.reach.assign(w.tiles.size(), 0);
+    s.hubActive.assign(w.buildings.size(), 0);
     s.queue.clear();
-    // Quellen: Strassen neben Hubs
-    for (usize i = 1; i < w.buildings.size(); ++i) {
-        const Building& b = w.buildings[i];
-        if (!b.alive || b.def >= defs.size() || !defs[b.def].hub) continue;
+    // Hub aktivieren: seine Nachbarstrassen werden Quellen
+    auto activate = [&](u16 h) {
+        const Building& b = w.buildings[h];
+        s.hubActive[h] = 1;
         forEachAdjacent(w, b.origin, defs[b.def].footprint, [&](IVec2 p) {
             if (!w.inBounds(p.x, p.y)) return;
             const u32 idx = tileIndex(w, p);
@@ -60,6 +61,11 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
             s.reach[idx] = b.island;
             s.queue.push_back(idx);
         });
+    };
+    // Quellen: Kontore (immer aktiv)
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (b.alive && b.def < defs.size() && defs[b.def].hub && defs[b.def].kontor) activate(static_cast<u16>(i));
     }
     for (usize head = 0; head < s.queue.size(); ++head) {
         const u32 idx = s.queue[head];
@@ -69,9 +75,16 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
-            if (s.reach[qi] != 0 || !isRoadTile(w, defs, w.tiles[qi])) continue;
-            s.reach[qi] = island;
-            s.queue.push_back(qi);
+            const Tile& t = w.tiles[qi];
+            if (isRoadTile(w, defs, t)) {
+                if (s.reach[qi] != 0) continue;
+                s.reach[qi] = island;
+                s.queue.push_back(qi);
+            } else if (t.building != 0 && t.building < w.buildings.size() && !s.hubActive[t.building]) {
+                // Strasse grenzt an ein noch inaktives Markthaus derselben Insel -> aktivieren, Kette fortsetzen
+                const Building& hb = w.buildings[t.building];
+                if (hb.alive && hb.island == island && hb.def < defs.size() && defs[hb.def].hub) activate(t.building);
+            }
         }
     }
 }

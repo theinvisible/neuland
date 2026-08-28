@@ -26,15 +26,16 @@
 // Same-Tick-Sichtbarkeit: ein Gebaeude mit hoeherem Handle sieht den Output eines niedrigeren aus demselben
 // Tick (Handles werden replay-stabil vergeben, also deterministisch).
 //
-// Anbindung = Hub derselben Insel im Chebyshev-Radius UND Strassenzugang (sim/roads.h). Beides wird pro Tick
-// aus World + Defs berechnet, nichts davon ist Zustand.
+// Anbindung = *aktiver* Hub derselben Insel im Chebyshev-Radius UND Strassenzugang (sim/roads.h). Ein Markthaus
+// ist nur aktiv, wenn es ueber Strassen mit dem Kontor verbunden ist; inaktive Markthaeuser bekommen Status
+// NoRoad. Alles wird pro Tick aus World + Defs berechnet, nichts davon ist Zustand.
 namespace anno::sim {
 
-// Lagerkapazitaet pro Ware einer Insel = Summe `storage` aller lebenden Hubs dort.
+// Lagerkapazitaet pro Ware einer Insel = Summe `storage` aller lebenden *aktiven* Hubs dort (roads.h).
 i32 islandCapacity(const World& w, BuildingDefs defs, u8 island);
 
-// Liegt ein Hub der Insel in Reichweite (buildings.h: inHubReach)? Hubs selbst gelten als verbunden.
-// (Ohne Strassen-Pruefung.)
+// Liegt ein aktiver Hub der Insel in Reichweite (buildings.h: inHubReach)? Fuer Hubs selbst: ist der Hub aktiv
+// (Kontor immer, Markthaus nur mit Strasse zum Kontor)? Ohne Strassen-Pruefung des Gebaeudes selbst.
 bool isConnected(const World& w, BuildingDefs defs, const Building& b);
 
 // Wiederverwendbarer Arbeitsspeicher fuer produce() (keine Allokation im Tick).

@@ -9,6 +9,7 @@
 #include "gfx/svg_raster.h"
 #include "platform/app.h"
 #include "sim/commands.h"
+#include "sim/roads.h"
 #include "sim/world.h"
 
 #include <memory>
@@ -70,6 +71,7 @@ private:
     gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
 
     std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), pro Frame neu
+    sim::RoadScratch roads_;  // Strassen-Erreichbarkeit / aktive Hubs fuer das Overlay (pro Frame neu)
     u16 selected_ = 0;        // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
 

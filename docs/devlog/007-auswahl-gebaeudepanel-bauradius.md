@@ -71,6 +71,31 @@ die neue Regel ändert dort nichts. 98 k Ticks/s (Debug).
 Nahrung 100 (voll — die Bäckerei liefert 2 / 6 s, der Fischer ist jetzt Nebenquelle), Mehl 42, Stoff 59;
 `worldHash 8d85e568a9b2a2a3` bei zwei Läufen. Die Screenshots oben zeigen noch „Radius 6".
 
+### Nachtrag: Markthaus braucht Straße zum Kontor
+
+Ein Markthaus zählt nur noch als Hub, wenn es über das Straßennetz mit dem Kontor verbunden ist. Umsetzung
+in der bestehenden Straßen-BFS (`roadReach`): Quellen sind jetzt nur die Straßen neben **Kontoren**; trifft
+die Suche eine Straße neben einem noch inaktiven Markthaus derselben Insel, wird es aktiviert
+(`RoadScratch::hubActive[handle]`) und seine Nachbarstraßen werden weitere Quellen — so entsteht die Kette
+Kontor → Markthaus → Markthaus in einem Durchlauf. Konsequenzen:
+
+- `produce()` nimmt nur aktive Hubs in die Reichweiten-/Kapazitätsliste; ein inaktives Markthaus bekommt
+  Status `NoRoad` (rotes Icon, Panel „Strasse zum Kontor: nein -> inaktiv").
+- `inHubReach` (Bauradius) und `isConnected`/`islandCapacity` filtern auf aktive Hubs; die Varianten ohne
+  übergebenes `hubActive` berechnen die BFS selbst in einem `thread_local`-Scratch (Ghost pro Frame,
+  Szenario-Routing, Tests) — reine Arbeitsdaten, kein Zustand, daher determinismus-neutral.
+- Das Overlay zeigt den Bauradius nur für aktive Hubs; Karten-Pfad (`roadPathToHub`) unverändert, denn ein
+  Hub neben einer erreichbaren Straße ist per Definition aktiv.
+- Ein „Straßennetz ohne Kontor" (Markthaus + Betriebe untereinander verbunden) ist komplett tot: Betriebe
+  „Nicht verbunden", Markthaus „Keine Strasse", Bauen dort „ausserhalb des Bauradius". Wird die Lücke zum
+  Kontor geschlossen, springt alles im nächsten Tick an; wird sie aufgerissen, fällt alles dahinter ab —
+  Gebäude bleiben stehen.
+
+Tests: neu `roads: markthaus zaehlt nur mit strassenverbindung zum kontor, kette ueber markthaeuser`
+(inaktiv → verbinden → Kette über zweites Markthaus → Netz trennen); die Tests „nicht verbunden →
+Markthaus" und „Bauradius" bekamen eine Straße Kontor → Markthaus. 27/27 grün, Demo-Hash unverändert
+(`8d85e568a9b2a2a3` — das Demo-Markthaus hängt per BFS-Straße am Netz).
+
 ## Tests (26 Fälle)
 
 Neu `buildings: bauradius von kontor und markthaus, erweiterung nur per markthaus`: ohne Hub `OutOfReach`

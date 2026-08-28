@@ -13,13 +13,17 @@ namespace anno::sim {
 struct RoadScratch {
     std::vector<u32> queue;
     std::vector<i32> parent;
-    std::vector<u8> reach; // Index = Tile, Wert = Island::id des Hubs, von dem die Strasse erreichbar ist (0 = nein)
+    std::vector<u8> reach;     // Index = Tile, Wert = Island::id, von deren Kontor die Strasse erreichbar ist (0 = nein)
+    std::vector<u8> hubActive; // Index = Building-Handle, 1 = Hub zaehlt (Kontor immer; Markthaus nur mit Strasse zum Kontor)
 };
 
-// Multi-Source-BFS von allen Strassen-Tiles, die an einen lebenden Hub-Footprint angrenzen. Fuellt s.reach.
+// BFS ueber Strassen-Tiles ab den Kontoren: Strassen neben einem Kontor sind erreichbar; trifft die Suche eine
+// Strasse neben einem Markthaus derselben Insel, wird das Markthaus *aktiv* und seine Nachbarstrassen werden
+// weitere Quellen (Kette Kontor -> Markthaus -> Markthaus). Ein Markthaus ohne Strassenverbindung zum Kontor
+// ist inaktiv: kein Bauradius, keine Anbindung, keine Lagerkapazitaet. Fuellt s.reach und s.hubActive.
 void roadReach(const World& w, BuildingDefs defs, RoadScratch& s);
 
-// Hat der Footprint einen 4er-Nachbarn, der eine von einem Hub derselben Insel erreichbare Strasse ist?
+// Hat der Footprint einen 4er-Nachbarn, der eine vom Kontor derselben Insel erreichbare Strasse ist?
 bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, IVec2 origin, IVec2 fp);
 
 // Kuerzester Strassenweg (BFS) von einer Strasse neben dem Footprint zu einer Strasse neben einem Hub der

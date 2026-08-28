@@ -196,15 +196,17 @@ void Game::buildOverlayMask() {
         });
     };
 
+    sim::roadReach(world_, bd, roads_); // nur aktive Hubs (Markthaus mit Strasse zum Kontor) haben einen Bauradius
     if (const sim::Building* b = selectedBuilding(); b && b->def < bd.size()) {
         const sim::BuildingDef& d = bd[b->def];
-        if (d.hub) markReach(b->origin, d.footprint, d.radius, b->island);
+        if (d.hub && roads_.hubActive[selected_]) markReach(b->origin, d.footprint, d.radius, b->island);
         if (d.resource.active()) markResource(b->origin, d.footprint, d.resource);
     }
     if (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() < bd.size()) {
         for (usize i = 1; i < world_.buildings.size(); ++i) {
             const sim::Building& h = world_.buildings[i];
-            if (h.alive && h.def < bd.size() && bd[h.def].hub) markReach(h.origin, bd[h.def].footprint, bd[h.def].radius, h.island);
+            if (h.alive && h.def < bd.size() && bd[h.def].hub && roads_.hubActive[i])
+                markReach(h.origin, bd[h.def].footprint, bd[h.def].radius, h.island);
         }
         const IVec2 hv = ImGui::GetIO().WantCaptureMouse ? IVec2{-1, -1} : hoveredTile();
         if (hv.x >= 0) {

@@ -114,6 +114,9 @@ Abreißen. Kontor + Schiffsanleger stehen beim Start auf Nordland.
   lebenden Hub derselben Insel, in dessen `radius` der Footprint liegt (`PlaceError::OutOfReach`,
   `sim::inHubReach`, ein Radius für Bauen **und** Anbindung). Markthäuser müssen selbst im Radius stehen
   und erweitern ihn — der Bauradius wächst nur kettenweise. Kontor/Anleger (`buildable: false`) exempt.
+  Ein Markthaus zählt nur **mit Straßenverbindung zum Kontor** (`roadReach` aktiviert Hubs entlang der
+  BFS, `RoadScratch::hubActive`; Kette Kontor → Markthaus → Markthaus); inaktiv ⇒ kein Bauradius, keine
+  Anbindung, kein Lager, Status `NoRoad`.
 - **Auswahl + Gebäude-Panel** (Nachschliff): Linksklick ohne Baumodus → `Game::selected_` (Handle +
   Ursprung gegen Slot-Reuse), Fenster „Gebaeude" (`ui/building_panel`, auch vom Debug-Insel-Panel
   genutzt) mit Abreissen/Schliessen. **Radius-Overlay**: Tile-Maske pro Frame, flache Raute

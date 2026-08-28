@@ -1,6 +1,7 @@
 #include "sim/buildings.h"
 
 #include "core/log.h"
+#include "sim/roads.h"
 
 #include <algorithm>
 
@@ -94,9 +95,16 @@ i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
 }
 
 bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp) {
+    static thread_local RoadScratch rs; // nur Arbeitsspeicher, wird pro Aufruf komplett neu gefuellt
+    roadReach(w, defs, rs);
+    return inHubReach(w, defs, island, origin, fp, rs.hubActive);
+}
+
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp, std::span<const u8> hubActive) {
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& h = w.buildings[i];
         if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
+        if (i >= hubActive.size() || !hubActive[i]) continue;
         if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) <= defs[h.def].radius) return true;
     }
     return false;

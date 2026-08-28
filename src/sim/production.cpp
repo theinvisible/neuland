@@ -4,11 +4,22 @@
 
 namespace anno::sim {
 
+namespace {
+
+RoadScratch& localRoads(const World& w, BuildingDefs defs) {
+    static thread_local RoadScratch rs; // Arbeitsspeicher fuer die Einzelabfragen, pro Aufruf neu gefuellt
+    roadReach(w, defs, rs);
+    return rs;
+}
+
+} // namespace
+
 i32 islandCapacity(const World& w, BuildingDefs defs, u8 island) {
+    const RoadScratch& rs = localRoads(w, defs);
     i32 cap = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.island != island || b.def >= defs.size()) continue;
+        if (!b.alive || b.island != island || b.def >= defs.size() || !rs.hubActive[i]) continue;
         if (defs[b.def].hub) cap += defs[b.def].storage;
     }
     return cap;
@@ -17,7 +28,12 @@ i32 islandCapacity(const World& w, BuildingDefs defs, u8 island) {
 bool isConnected(const World& w, BuildingDefs defs, const Building& b) {
     if (b.def >= defs.size()) return false;
     const BuildingDef& d = defs[b.def];
-    return d.hub || inHubReach(w, defs, b.island, b.origin, d.footprint);
+    const RoadScratch& rs = localRoads(w, defs);
+    if (d.hub) {
+        const usize h = static_cast<usize>(&b - w.buildings.data()); // Handle aus der Adresse (b liegt in w.buildings)
+        return h < rs.hubActive.size() && rs.hubActive[h] != 0;
+    }
+    return inHubReach(w, defs, b.island, b.origin, d.footprint, rs.hubActive);
 }
 
 namespace {
@@ -31,24 +47,25 @@ bool connectedTo(const ProduceScratch& s, const Building& b, IVec2 fp) {
 } // namespace
 
 void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
-    // Hubs + Kapazitaeten + Strassen-Erreichbarkeit einmal pro Tick
+    // Strassen-Erreichbarkeit (aktiviert Markthaeuser), dann aktive Hubs + Kapazitaeten — einmal pro Tick
+    roadReach(w, defs, s.roads);
     s.hubs.clear();
     s.capacity.assign(w.islands.size() + 1, 0);
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.def >= defs.size() || !defs[b.def].hub) continue;
+        if (!b.alive || b.def >= defs.size() || !defs[b.def].hub || !s.roads.hubActive[i]) continue;
         const BuildingDef& d = defs[b.def];
         s.hubs.push_back({b.island, b.origin, d.footprint, d.radius});
         if (b.island < s.capacity.size()) s.capacity[b.island] += d.storage;
     }
-    roadReach(w, defs, s.roads);
 
     for (usize i = 1; i < w.buildings.size(); ++i) {
         Building& b = w.buildings[i];
         if (!b.alive || b.def >= defs.size()) continue;
         const BuildingDef& d = defs[b.def];
         if (!d.production.active() || b.island == 0 || b.island > w.islands.size()) {
-            b.status = WorkStatus::None;
+            // Inaktives Markthaus (keine Strasse zum Kontor) meldet NoRoad -> rotes Icon, Panel-Text
+            b.status = d.hub && !s.roads.hubActive[i] ? WorkStatus::NoRoad : WorkStatus::None;
             continue;
         }
         if (!d.hub && !connectedTo(s, b, d.footprint)) {

@@ -97,8 +97,12 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 | `cost { money, <ware>: n }` | Baukosten (ab M5 aktiv) |
 | `kontor`, `indestructible`, `buildable`, `road` | Flags |
 
-Bauregel: jede baubare Def braucht einen lebenden Hub derselben Insel, in dessen `radius` der Footprint liegt
-(`PlaceError::OutOfReach`, „ausserhalb des Bauradius"); Kontor und Anleger (`buildable: false`) sind ausgenommen.
+Bauregel: jede baubare Def braucht einen lebenden **aktiven** Hub derselben Insel, in dessen `radius` der Footprint
+liegt (`PlaceError::OutOfReach`, „ausserhalb des Bauradius"); Kontor und Anleger (`buildable: false`) sind
+ausgenommen. Aktiv ist das Kontor immer; ein **Markthaus nur, wenn eine Straße es mit dem Kontor verbindet**
+(auch über andere angebundene Markthäuser, `sim/roads.h: roadReach -> hubActive`). Ein Markthaus ohne
+Straßenanschluss ist inaktiv: kein Bauradius, keine Anbindung, keine Lagerkapazität, Status „Keine Strasse"
+(rotes Icon, Panel-Zeile „Strasse zum Kontor: nein").
 Ein Produktionsgebäude liefert nur, wenn ein Hub im Radius liegt **und** eine Straße (4er-Nachbar des
 Footprints) über das Straßennetz zu einem Hub der Insel führt — sonst Status „Keine Strasse". Die
 Effizienz skaliert den Fortschritt pro Tick (`progress += efficiency`, Zyklus fertig bei

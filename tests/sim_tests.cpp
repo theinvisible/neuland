@@ -635,6 +635,9 @@ TEST_CASE("production: nicht verbunden produziert nichts, markthaus bindet an") 
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
     const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {17, 4}, 1); // Abstand 14 > 12
     placeRoad(w, defs, {17, 6}); placeRoad(w, defs, {16, 6}); placeRoad(w, defs, {16, 7}); // Strasse zum spaeteren Markthaus
+    // ... und weiter zum Kontor: ein Markthaus zaehlt nur mit Strassenverbindung zum Kontor
+    for (i32 y = 3; y <= 6; ++y) placeRoad(w, defs, {4, y});
+    for (i32 x = 5; x <= 15; ++x) placeRoad(w, defs, {x, 6});
     CHECK(sim::footprintDistance({1, 1}, {3, 3}, {17, 4}, {2, 2}) == 14);
     CHECK_FALSE(sim::isConnected(w, defs, w.buildings[wc]));
     run(w, defs, 120);
@@ -918,7 +921,9 @@ TEST_CASE("buildings: bauradius von kontor und markthaus, erweiterung nur per ma
     CHECK(sim::canPlace(w, defs, kRoad, {16, 2}) == sim::PlaceError::OutOfReach);
     CHECK(sim::canPlace(w, defs, kHouse, {32, 2}) == sim::PlaceError::OutOfReach); // Insel B ohne Hub
 
-    // Markthaus muss selbst im Radius stehen, dann erweitert es den Bauradius
+    // Markthaus muss selbst im Radius stehen und per Strasse am Kontor haengen, dann erweitert es den Bauradius
+    for (i32 x = 4; x <= 14; ++x) placeRoad(w, defs, {x, 2}); // (4,2) neben dem Kontor ... (14,5) neben dem Markthaus
+    for (i32 y = 3; y <= 5; ++y) placeRoad(w, defs, {14, y});
     CHECK(sim::canPlace(w, defs, kMarkthaus, {16, 5}) == sim::PlaceError::OutOfReach);
     CHECK(sim::canPlace(w, defs, kMarkthaus, {15, 5}) == sim::PlaceError::None);
     const u16 mh = sim::placeBuilding(w, defs, kMarkthaus, {15, 5}, 1); // Footprint x 15..16, y 5..6
@@ -946,4 +951,68 @@ TEST_CASE("buildings: bauradius von kontor und markthaus, erweiterung nur per ma
     CHECK(w.buildingAt(16, 2) != nullptr);
     CHECK_FALSE(sim::isConnected(w, defs, *w.buildingAt(16, 2)));
     CHECK_FALSE(sim::inHubReach(w, defs, 1, {16, 2}, {2, 2}));
+}
+
+TEST_CASE("roads: markthaus zaehlt nur mit strassenverbindung zum kontor, kette ueber markthaeuser") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(60, 12); // Insel A: x 0..29
+    w.at(20, 10).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    const u16 mh1 = sim::placeBuilding(w, defs, kMarkthaus, {12, 5}, 1); // im Kontor-Radius (Abstand 9), ohne Strasse
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {20, 7}, 1);  // nur im Markthaus-Radius (7), Kontor 17
+    // Strassennetz Markthaus <-> Holzfaeller, aber ohne Kontor-Anschluss
+    placeRoad(w, defs, {14, 5}); placeRoad(w, defs, {14, 6});
+    for (i32 x = 15; x <= 19; ++x) placeRoad(w, defs, {x, 6});
+    placeRoad(w, defs, {19, 7});
+    const usize road156 = static_cast<usize>(6) * w.size.x + 15;
+
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.hubActive[1] == 1);
+    CHECK(rs.hubActive[mh1] == 0);
+    CHECK(rs.reach[road156] == 0); // Netz ohne Kontor ist nicht erreichbar
+    CHECK_FALSE(sim::isConnected(w, defs, w.buildings[mh1]));
+    CHECK_FALSE(sim::isConnected(w, defs, w.buildings[wc]));
+    CHECK(sim::canPlace(w, defs, kHouse, {23, 5}) == sim::PlaceError::OutOfReach); // nur im Radius des inaktiven Markthauses
+    run(w, defs, 120);
+    CHECK(w.buildings[mh1].status == sim::WorkStatus::NoRoad);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NotConnected);
+    CHECK(w.islands[0].stock[gWood] == 0);
+
+    // Strasse Kontor -> Markthaus: (4,3) neben dem Kontor, (11,5) neben dem Markthaus
+    placeRoad(w, defs, {4, 3}); placeRoad(w, defs, {4, 4}); placeRoad(w, defs, {4, 5});
+    for (i32 x = 5; x <= 11; ++x) placeRoad(w, defs, {x, 5});
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.hubActive[mh1] == 1);
+    CHECK(rs.reach[road156] == 1); // ueber das Markthaus erreichbar
+    CHECK(sim::isConnected(w, defs, w.buildings[mh1]));
+    CHECK(sim::isConnected(w, defs, w.buildings[wc]));
+    CHECK(sim::canPlace(w, defs, kHouse, {23, 5}) == sim::PlaceError::None);
+    run(w, defs, 60);
+    CHECK(w.buildings[mh1].status == sim::WorkStatus::None);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    CHECK(w.islands[0].stock[gWood] == 1);
+
+    // Kette: zweites Markthaus haengt nur ueber das erste am Netz
+    CHECK(sim::canPlace(w, defs, kHouse, {28, 7}) == sim::PlaceError::OutOfReach);
+    const u16 mh2 = sim::placeBuilding(w, defs, kMarkthaus, {23, 7}, 1); // Abstand 10 zu mh1
+    for (i32 x = 20; x <= 22; ++x) placeRoad(w, defs, {x, 6});             // am Holzfaeller vorbei ...
+    placeRoad(w, defs, {22, 7});                                            // ... neben mh2 (23,7)
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.hubActive[mh2] == 1);
+    CHECK(sim::canPlace(w, defs, kHouse, {28, 7}) == sim::PlaceError::None);
+
+    // Netz unterbrechen: alles hinter der Luecke faellt ab, Gebaeude bleiben stehen
+    REQUIRE(sim::demolish(w, defs, w.at(4, 4).building));
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.hubActive[mh1] == 0);
+    CHECK(rs.hubActive[mh2] == 0);
+    CHECK(sim::canPlace(w, defs, kHouse, {28, 7}) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canPlace(w, defs, kHouse, {23, 5}) == sim::PlaceError::OutOfReach);
+    run(w, defs, 1);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NotConnected);
+    CHECK(w.buildings[mh1].status == sim::WorkStatus::NoRoad);
+    CHECK(w.buildings[mh2].status == sim::WorkStatus::NoRoad);
+    CHECK(w.building(wc) != nullptr);
+    CHECK(w.islands[0].stock[gWood] == 1);
 }
