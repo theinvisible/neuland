@@ -3,7 +3,6 @@
 #include "data/defs.h"
 #include "gfx/footprint_draw.h"
 
-#include <imgui.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -174,88 +173,6 @@ std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {
         for (usize i = 0; i < b.size(); ++i)
             if (b[i].buildable && b[i].category == c) order.push_back(static_cast<u16>(i));
     return order;
-}
-
-void BuildMode::drawMenu(const data::Defs& defs) {
-    const ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 10.f, 10.f), ImGuiCond_FirstUseEver, ImVec2(1.f, 0.f));
-    ImGui::SetNextWindowBgAlpha(0.85f);
-    if (ImGui::Begin("Bauen", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        const auto& b = defs.buildings();
-        int hotkey = 1;
-        for (usize c = 0; c < defs.categories().size(); ++c) {
-            bool any = false;
-            for (const sim::BuildingDef& d : b) any = any || (d.buildable && d.category == c);
-            if (!any) continue;
-            ImGui::SeparatorText(defs.categories()[c].c_str());
-            for (usize i = 0; i < b.size(); ++i) {
-                const sim::BuildingDef& d = b[i];
-                if (!d.buildable || d.category != c) continue;
-                const bool selected = mode_ == Mode::Place && def_ == i;
-                char label[96];
-                if (hotkey <= 9) std::snprintf(label, sizeof label, "%d  %s", hotkey, d.name.c_str());
-                else std::snprintf(label, sizeof label, "   %s", d.name.c_str());
-                ++hotkey;
-                if (ImGui::Selectable(label, selected)) select(static_cast<u16>(i));
-                if (ImGui::IsItemHovered()) {
-                    ImGui::BeginTooltip();
-                    ImGui::Text("%dx%d Tiles", d.footprint.x, d.footprint.y);
-                    ImGui::Text("Kosten: %d Gold", d.cost.money);
-                    for (const sim::GoodAmount& m : d.cost.materials) ImGui::Text("  %d %s", m.second, defs.goodName(m.first));
-                    if (d.upkeepH > 0) ImGui::Text("Unterhalt: %.1f Gold / min", static_cast<f64>(d.upkeepH) / 100.0);
-                    if (d.residence && !defs.population().tiers.empty())
-                        ImGui::TextDisabled("Wohnhaus: %s, bis %d Einwohner; Einwohner holen beim Kontor/Markthaus ab",
-                                            defs.population().tiers[0].name.c_str(), defs.population().tiers[0].maxResidents);
-                    if (d.production.active()) {
-                        std::string in;
-                        for (const sim::GoodAmount& g : d.production.inputs) {
-                            if (!in.empty()) in += " + ";
-                            in += std::to_string(g.second) + " " + defs.goodName(g.first);
-                        }
-                        ImGui::Text("Produktion: %s -> %d %s / %.1f s", in.empty() ? "-" : in.c_str(), d.production.outputAmount,
-                                    defs.goodName(d.production.outputGood), static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds);
-                    }
-                    if (d.hub) ImGui::TextDisabled("Hub: Bauradius/Reichweite %d, Lager +%d%s", d.radius, d.storage,
-                                                   d.kontor ? "" : " - braucht Strasse zum Kontor");
-                    if (d.production.active()) ImGui::TextDisabled("Puffer: %d, wird von Karren abgeholt", d.buffer);
-                    if (d.carts > 0) ImGui::TextDisabled("Karren: %d (Kapazitaet %d)%s", d.carts, d.cartCapacity,
-                                                         d.production.processor() ? " - holt Inputs beim Produzenten" : "");
-                    if (d.resource.active()) {
-                        std::string what;
-                        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = "Wald-Tiles";
-                        else if (d.resource.terrainMask) what = "Wasser-Tiles";
-                        for (const u16 fd : d.resource.buildingDefs) {
-                            if (!what.empty()) what += "/";
-                            what += b[fd].name;
-                        }
-                        ImGui::TextDisabled("Effizienz: %d %s im Radius %d = 100 %%", d.resource.tiles, what.c_str(), d.resource.radius);
-                    }
-                    if (d.field && d.fieldFor >= 0)
-                        ImGui::TextDisabled("nur im Radius: %s (Ziehen = mehrere Tiles)", b[static_cast<usize>(d.fieldFor)].name.c_str());
-                    if (d.coast) ImGui::TextDisabled("braucht Kueste");
-                    if (d.fertilityGood >= 0) ImGui::TextDisabled("braucht Fruchtbarkeit: %s", defs.goods()[static_cast<usize>(d.fertilityGood)].name.c_str());
-                    if (d.production.active() && !d.hub) ImGui::TextDisabled("braucht Strasse zu Kontor/Markthaus");
-                    ImGui::EndTooltip();
-                }
-            }
-        }
-        ImGui::SeparatorText("Aktion");
-        if (ImGui::Selectable("   Wald pflanzen", mode_ == Mode::Plant)) plantMode();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gras -> Wald im Radius eines Holzfaellers (Ziehen = mehrere Tiles)");
-        if (ImGui::Selectable("X  Abreissen", mode_ == Mode::Demolish)) demolishMode();
-        if (ImGui::Selectable("Esc  Abbrechen", mode_ == Mode::None)) cancel();
-        ImGui::Separator();
-        switch (mode_) {
-        case Mode::None: ImGui::TextDisabled("Modus: -"); break;
-        case Mode::Place: ImGui::Text("Modus: %s setzen", def_ < b.size() ? b[def_].name.c_str() : "?"); break;
-        case Mode::Demolish: ImGui::Text("Modus: Abreissen"); break;
-        case Mode::Plant: ImGui::Text("Modus: Wald pflanzen"); break;
-        case Mode::Found: ImGui::Text("Modus: Kontor gruenden (Schiff %u)", ship_); break;
-        }
-        ImGui::TextDisabled("LMB: setzen  Ziehen: Strasse/Felder/Wald  RMB/Esc: abbrechen");
-        ImGui::TextDisabled("Bauen nur im Bauradius von Kontor/Markthaus");
-    }
-    ImGui::End();
 }
 
 } // namespace anno

@@ -3,6 +3,7 @@
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
 #include "sim/population.h"
+#include "data/save.h"
 #include "sim/scenario.h"
 #include "sim/ship.h"
 
@@ -11,6 +12,10 @@
 #include <vector>
 
 namespace anno::data {
+
+// Terrain <-> Name ("deep_water", "water", "beach", "grass", "forest", "mountain"), -1 bei unbekanntem Namen.
+const char* terrainName(sim::Terrain t);
+int terrainByName(std::string_view name);
 
 struct GoodDef {
     std::string id;    // stabiler Bezeichner, z.B. "grain"
@@ -49,6 +54,9 @@ public:
 
     // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
     bool loadScenario(const std::string& file, sim::Scenario& out) const;
+
+    // ID-Aufloesung fuer Savegames (data/save.h).
+    SaveDefs saveDefs() const;
 
     // "Getreide, Wolle" aus einer Fruchtbarkeits-Maske
     std::string fertilityNames(u32 mask) const;

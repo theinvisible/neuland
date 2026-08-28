@@ -1,0 +1,65 @@
+#include "ui/debug_panel.h"
+
+#include "core/utf8.h"
+#include "platform/app.h"
+#include "sim/world.h"
+
+#include <imgui.h>
+
+#include <array>
+
+namespace anno::ui {
+
+void drawDebugPanel(const DebugInfo& info) {
+    static std::array<float, 120> history{};
+    static int head = 0;
+    const App::Stats& s = info.app->stats();
+    history[static_cast<size_t>(head)] = static_cast<float>(s.frameMs);
+    head = (head + 1) % static_cast<int>(history.size());
+
+    ImGui::SetNextWindowPos(ImVec2(10, 50), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowBgAlpha(0.8f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoNavInputs;
+    if (ImGui::Begin("Debug (F1)", nullptr, flags)) {
+        ImGui::Text("%.0f fps  %.2f ms   Frames %llu", s.fps, s.frameMs, static_cast<unsigned long long>(s.frames));
+        ImGui::PlotLines("##ft", history.data(), static_cast<int>(history.size()), head, nullptr, 0.f, 33.3f, ImVec2(240, 40));
+        ImGui::Text("GPU %s  |  %u x %u px  DPI %.2f  Density %.2f  UI %.2f", info.app->gpu().driver(), s.pixelWidth, s.pixelHeight, s.displayScale,
+                    s.pixelDensity, info.uiScale);
+        ImGui::Separator();
+        ImGui::Text("Sim-Tick %llu (%.1f s)  Tempo x%.0f%s", static_cast<unsigned long long>(info.tick), static_cast<double>(info.tick) * sim::kTickSeconds,
+                    info.timeScale, info.timeScale == 0.f ? " (Pause)" : "");
+        ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Kamera %.0f / %.0f", info.zoomLevel, info.zoomLevels - 1, info.zoom, info.scale, info.camCenter.x,
+                    info.camCenter.y);
+        ImGui::Text("Sichtbar: %u Tiles, %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleBuildings, info.carts, info.ships);
+        ImGui::Text("Batch: %u Sprites, %u Draw-Calls, %u dropped  |  HUD-Widgets %u  |  Prepare %.2f ms", info.batchSprites, info.drawCalls, info.dropped,
+                    info.hudWidgets, info.prepareMs);
+        ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits, %u Atlas-Seiten  |  Font: %u Glyphen, %u Seiten", info.libSprites,
+                    info.libLevels, info.libRasterized, info.libCacheHits, info.atlasPages, info.fontGlyphs, info.fontPages);
+        ImGui::Separator();
+        if (info.hoverTile.x >= 0) {
+            ImGui::Text("Maus: Tile %d/%d", info.hoverTile.x, info.hoverTile.y);
+            for (const InfoLine& l : info.hoverLines) {
+                const std::string t = asciiFold(l.text);
+                switch (l.tone) {
+                case Tone::Title: ImGui::SeparatorText(t.c_str()); break;
+                case Tone::Dim: ImGui::TextDisabled("%s", t.c_str()); break;
+                case Tone::Ok: ImGui::TextColored(ImVec4(0.7f, 1.f, 0.7f, 1.f), "%s", t.c_str()); break;
+                case Tone::Warn: ImGui::TextColored(ImVec4(1.f, 0.6f, 0.5f, 1.f), "%s", t.c_str()); break;
+                default: ImGui::TextUnformatted(t.c_str()); break;
+                }
+                if (l.progress >= 0.f) ImGui::ProgressBar(l.progress, ImVec2(200.f, 0.f));
+            }
+        } else {
+            ImGui::TextDisabled("Maus ausserhalb der Karte");
+        }
+        if (!info.modeText.empty()) ImGui::Text("Modus: %s", asciiFold(info.modeText).c_str());
+        if (!info.placeText.empty()) ImGui::Text("%s", asciiFold(info.placeText).c_str());
+        ImGui::Separator();
+        ImGui::TextDisabled("WASD/Pfeile Pan  Rad/+/- Zoom  MMB/RMB Drag  Space Pause  , . Tempo  F5/F9 Save/Load  F2 Atlas-Dump");
+        ImGui::TextDisabled("LMB bauen/waehlen  1-9 Gebaeude  X Abriss  Esc abbrechen  Tab Schiff  N Insel");
+    }
+    ImGui::End();
+}
+
+} // namespace anno::ui

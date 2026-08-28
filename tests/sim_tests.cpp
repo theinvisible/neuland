@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include "data/defs.h"
+#include "data/save.h"
 #include "gfx/iso.h"
 #include "sim/buildings.h"
 #include "sim/commands.h"
@@ -15,8 +16,15 @@
 #include "sim/pathfind.h"
 #include "sim/world.h"
 #include "core/rng.h"
+#include "core/utf8.h"
+#include "ui/info_model.h"
+#include "ui/ui_layout.h"
 
 #include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <nlohmann/json.hpp>
 #include <cmath>
 #include <vector>
 
@@ -2543,4 +2551,456 @@ TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deter
     CHECK(sim::worldHash(a) == sim::worldHash(b));
     CHECK(first1 == first2);
     CHECK(sec < 5.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M8: Save/Load (data/save.h)
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+// SaveDefs fuer die synthetischen Test-Defs: Waren-IDs wie goods.json (Index = Good)
+data::SaveDefs makeTestSaveDefs(const std::vector<sim::BuildingDef>& bdefs, const std::vector<sim::ShipDef>& sdefs, const sim::PopulationDef* pop) {
+    data::SaveDefs sd;
+    sd.buildings = bdefs;
+    sd.ships = sdefs;
+    sd.population = pop;
+    sd.goodIds = {"wood", "tools", "bricks", "food", "grain", "flour", "wool", "cloth", "tobacco", "sugar", "alcohol"};
+    return sd;
+}
+
+// Tile::building beider Welten vergleichen (nicht gehasht, aber spielrelevant)
+bool sameTileBuildings(const sim::World& a, const sim::World& b) {
+    if (a.tiles.size() != b.tiles.size()) return false;
+    for (usize i = 0; i < a.tiles.size(); ++i)
+        if (a.tiles[i].building != b.tiles[i].building) return false;
+    return true;
+}
+} // namespace
+
+TEST_CASE("save: round-trip auf der echten karte (demo, abriss, karren, schiff unterwegs)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const sim::SimDefs sd = defs.simDefs();
+    const data::SaveDefs saveDefs = defs.saveDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1));
+    REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1) == 1);
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
+    auto stepTimeline = [&](sim::World& world, std::vector<sim::Command>& c) {
+        sim::timelineCommands(world, sd, sc, world.tick, 1, c);
+        sim::step(world, sd, c);
+        c.clear();
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    stepTimeline(w, cmds);
+    // Bis kurz nach der Abfahrt nach Suedgold (Zeitleiste: laden 1500, sail 1600): Schiff unterwegs, Karren fahren
+    while (w.tick < 1700) stepTimeline(w, cmds);
+    REQUIRE(w.ships[0].state == sim::ShipState::Moving);
+    // Einen Betrieb abreissen -> Free-List nicht leer, tote Slots im Vektor
+    u16 victim = 0;
+    for (usize h = 1; h < w.buildings.size() && !victim; ++h)
+        if (w.buildings[h].alive && bd[w.buildings[h].def].production.active() && !bd[w.buildings[h].def].indestructible) victim = static_cast<u16>(h);
+    REQUIRE(victim != 0);
+    cmds.push_back(sim::Demolish{w.buildings[victim].origin});
+    stepTimeline(w, cmds);
+    REQUIRE(w.freeHead == victim);
+    bool cartsMoving = false;
+    for (const sim::Cart& c : w.carts) cartsMoving |= c.state != sim::CartState::Idle;
+    CHECK(cartsMoving);
+
+    const u64 h0 = sim::worldHash(w);
+    const data::SaveMeta metaIn{true, 2, 123.5f, -40.f, 3, 2.f};
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, metaIn);
+    CHECK(doc["magic"] == data::kSaveMagic);
+    CHECK(doc["version"] == data::kSaveVersion);
+    CHECK(doc["world"]["buildings"].size() == w.buildings.size());
+    CHECK(doc["world"]["buildings"][victim].contains("next")); // toter Slot bleibt Platzhalter
+    CHECK_FALSE(doc["world"]["buildings"][victim].contains("def"));
+    CHECK(doc["world"]["buildings"][w.islands[0].kontor]["def"] == "kontor");
+
+    sim::World r;
+    data::SaveMeta metaOut;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, metaOut) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == h0);
+    CHECK(r.freeHead == w.freeHead);
+    CHECK(r.buildings.size() == w.buildings.size());
+    CHECK(r.carts.size() == w.carts.size());
+    CHECK(sameTileBuildings(w, r));
+    CHECK(r.islands[0].name == w.islands[0].name);
+    CHECK(r.islands[1].fertilityMask == w.islands[1].fertilityMask);
+    CHECK(r.islands[1].bbox.x == w.islands[1].bbox.x);
+    CHECK(r.islands[0].landTiles == w.islands[0].landTiles);
+    CHECK(metaOut.demoActive == true);
+    CHECK(metaOut.stockIsland == 2);
+    CHECK(metaOut.camX == doctest::Approx(123.5f));
+    CHECK(metaOut.camY == doctest::Approx(-40.f));
+    CHECK(metaOut.zoomLevel == 3);
+    CHECK(metaOut.timeScale == doctest::Approx(2.f));
+
+    // Beide Welten 600 Ticks weiter (mit Zeitleiste: Kontor B wird gegruendet) -> Hash bleibt gleich,
+    // ein neues Gebaeude bekommt in beiden denselben (recycelten) Handle
+    std::vector<sim::Command> c2;
+    for (int i = 0; i < 600; ++i) { stepTimeline(w, cmds); stepTimeline(r, c2); }
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(w.islands[1].kontor != 0);
+    CHECK(r.islands[1].kontor == w.islands[1].kontor);
+    CHECK(sameTileBuildings(w, r));
+    // Binaer-Container: encode/decode liefert dasselbe Dokument, Manipulation faellt auf
+    const std::vector<u8> bytes = data::encodeSave(doc);
+    CHECK(bytes.size() > 28);
+    CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "ANNOSAVE");
+    nlohmann::json back;
+    REQUIRE(data::decodeSave(bytes, back) == data::LoadError::None);
+    CHECK(back == doc);
+    std::vector<u8> tampered = bytes;
+    tampered[tampered.size() / 2] ^= 0x55;
+    CHECK(data::decodeSave(tampered, back) == data::LoadError::Checksum);
+    std::vector<u8> badMagic = bytes;
+    badMagic[0] = 'X';
+    CHECK(data::decodeSave(badMagic, back) == data::LoadError::BadMagic);
+    std::vector<u8> badVersion = bytes;
+    badVersion[8] = static_cast<u8>(data::kSaveVersion + 1);
+    CHECK(data::decodeSave(badVersion, back) == data::LoadError::Version);
+    const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(sec < 3.0);
+}
+
+TEST_CASE("save: schiff auf halbem pfad, geladene welt faehrt identisch weiter") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::SimDefs sd{bdefs, nullptr, sdefs, &kTestNav};
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
+    sim::World w = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1));
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    w.islands[0].stock[gWood] = 30;
+    std::vector<sim::Command> cmds{sim::Transfer{1, gWood, 25}, sim::MoveShip{1, {34, 10}}};
+    sim::step(w, sd, cmds);
+    run(w, sd, 15);
+    const sim::Ship& s = w.ships[0];
+    REQUIRE(s.state == sim::ShipState::Moving);
+    REQUIRE(s.path.size() >= 2);
+    CHECK(s.pos != sim::tileCenterQ(sim::posTile(s.pos))); // zwischen zwei Tile-Mitten
+    CHECK(s.hold[0].amount == 25);
+
+    const u64 h0 = sim::worldHash(w);
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, {});
+    CHECK(doc["world"]["ships"][0]["def"] == sdefs[0].id);
+    CHECK(doc["world"]["ships"][0]["hold"][0]["good"] == "wood");
+    CHECK(doc["world"]["ships"][0]["hold"][1].is_null());
+    sim::World r;
+    data::SaveMeta meta;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == h0);
+    CHECK(r.ships[0].pathIdx == s.pathIdx);
+    CHECK(r.ships[0].path == s.path);
+    run(w, sd, 200);
+    run(r, sd, 200);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(w.ships[0].state == sim::ShipState::Idle);
+    CHECK(r.ships[0].state == w.ships[0].state);
+    CHECK(r.ships[0].pos == w.ships[0].pos);
+    CHECK(r.ships[0].heading == w.ships[0].heading);
+}
+
+TEST_CASE("save: version, magic, unbekannte ids und manipulation werden abgelehnt") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const sim::SimDefs sd{bdefs, &pop, sdefs, &kTestNav};
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, &pop);
+    sim::World w = makeFlatWorld(20, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(sim::placeBuilding(w, bdefs, kKontor, {2, 2}, 1) != 0);
+    REQUIRE(sim::placeBuilding(w, bdefs, kHouse, {6, 2}, 1) != 0);
+    w.taxRate[0] = 130;
+    w.money = -250;
+    run(w, sd, 50);
+    const u64 h0 = sim::worldHash(w);
+    const nlohmann::json good = data::worldToJson(w, saveDefs, {});
+
+    sim::World target = makeFlatWorld(4, 4); // darf bei Fehlern unveraendert bleiben
+    const u64 ht = sim::worldHash(target);
+    data::SaveMeta meta;
+    auto expectError = [&](nlohmann::json j, data::LoadError e) {
+        CHECK(data::worldFromJson(j, saveDefs, target, meta) == e);
+        CHECK(sim::worldHash(target) == ht);
+    };
+    nlohmann::json j = good; j["version"] = data::kSaveVersion + 1; expectError(j, data::LoadError::Version);
+    j = good; j["magic"] = "other-game"; expectError(j, data::LoadError::BadMagic);
+    j = good; j.erase("magic"); expectError(j, data::LoadError::BadMagic);
+    expectError(nlohmann::json::array(), data::LoadError::Parse);
+    j = good; j["world"]["buildings"][1]["def"] = "burgtor"; expectError(j, data::LoadError::UnknownId);
+    j = good; j["world"]["islands"][0]["stock"]["gold"] = 5; expectError(j, data::LoadError::UnknownId);
+    j = good; j["world"]["buildings"][2]["tier"] = "adel"; expectError(j, data::LoadError::UnknownId);
+    j = good; j["world"]["money"] = 999999; expectError(j, data::LoadError::HashMismatch);   // Wert manipuliert
+    j = good; j["world"]["taxRate"][0] = 100; expectError(j, data::LoadError::HashMismatch);
+    j = good; j["world"]["buildings"][2]["residents"] = 99; expectError(j, data::LoadError::HashMismatch);
+    j = good; j["world"]["tiles"] = nlohmann::json::array({"grass", 1, 5}); expectError(j, data::LoadError::Corrupt); // Karte unvollstaendig
+    j = good; j["world"]["freeHead"] = 4000; expectError(j, data::LoadError::Corrupt);
+    j = good; j["world"].erase("carts"); expectError(j, data::LoadError::Corrupt);
+    j = good; j["world"]["buildings"][1]["origin"] = nlohmann::json::array({19, 11}); expectError(j, data::LoadError::Corrupt); // Footprint ausserhalb
+    j = good; j["worldHash"] = "0000000000000000"; expectError(j, data::LoadError::HashMismatch);
+
+    // Das unveraenderte Dokument laedt: Steuer, negatives Geld, Stufen-ID, Bewohner kommen zurueck
+    REQUIRE(data::worldFromJson(good, saveDefs, target, meta) == data::LoadError::None);
+    CHECK(sim::worldHash(target) == h0);
+    CHECK(target.taxRate[0] == 130);
+    CHECK(target.money == w.money);
+    CHECK(good["world"]["buildings"][2]["tier"] == "pioneer");
+    CHECK(target.buildings[2].residents == w.buildings[2].residents);
+    CHECK(target.carts.size() == w.carts.size());
+    run(w, sd, 300);
+    run(target, sd, 300);
+    CHECK(sim::worldHash(target) == sim::worldHash(w));
+}
+
+TEST_CASE("save: datei schreiben und lesen (binaer, kein klartext)") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
+    sim::World w = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1));
+    REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
+    w.islands[0].stock[gWood] = 77;
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_quick.sav";
+    data::SaveMeta metaIn;
+    metaIn.stockIsland = 1;
+    metaIn.zoomLevel = 5;
+    REQUIRE(data::saveGame(path, w, saveDefs, metaIn));
+    {
+        std::ifstream f(path, std::ios::binary);
+        REQUIRE(f.good());
+        const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        CHECK(bytes.substr(0, 8) == "ANNOSAVE");
+        CHECK(bytes.find("\"stock\"") == std::string::npos); // kein JSON-Klartext in der Datei
+        CHECK(bytes.find("worldHash\":") == std::string::npos);
+    }
+    sim::World r;
+    data::SaveMeta metaOut;
+    REQUIRE(data::loadGame(path, saveDefs, r, metaOut) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(r.islands[0].stock[gWood] == 77);
+    CHECK(metaOut.zoomLevel == 5);
+    CHECK(data::loadGame(path + ".gibtsnicht", saveDefs, r, metaOut) == data::LoadError::FileNotFound);
+    std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M8: HUD-Helfer (SDL-frei): UTF-8, Layout-Mathe, Textmodell
+// ---------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("utf8: dekoder und ascii-faltung") {
+    usize i = 0;
+    const std::string_view s = "aä€\xF0\x9F\x98\x80";
+    CHECK(utf8Next(s, i) == 'a');
+    CHECK(utf8Next(s, i) == 0xE4);
+    CHECK(utf8Next(s, i) == 0x20AC);
+    CHECK(utf8Next(s, i) == 0x1F600);
+    CHECK(i == s.size());
+    CHECK(utf8Next(s, i) == 0); // Ende
+    // abgeschnittene und ungueltige Folgen -> U+FFFD, kommt trotzdem voran
+    i = 0;
+    CHECK(utf8Next("\xC3", i) == kReplacementChar);
+    CHECK(i == 1);
+    i = 0;
+    CHECK(utf8Next("\x80x", i) == kReplacementChar);
+    CHECK(i == 1);
+    i = 0;
+    CHECK(utf8Next("\xE2\x28\xA1", i) == kReplacementChar); // falsches Fortsetzungsbyte
+    CHECK(i == 1);
+    i = 0;
+    CHECK(utf8Next("\xC0\x80", i) == kReplacementChar); // overlong
+    CHECK(i == 2);
+    CHECK(asciiFold("Bäckerei Mühle Bürger Straße Ärger Öl Über") == "Baeckerei Muehle Buerger Strasse Aerger Oel Ueber");
+    CHECK(asciiFold("2×2 – Holz → Werkzeug") == "2x2 - Holz -> Werkzeug");
+    CHECK(asciiFold("plain ascii 123") == "plain ascii 123");
+    CHECK(asciiFold("\xF0\x9F\x98\x80") == "?");
+}
+
+TEST_CASE("hud: layout fuer 720p@1 und 4k@2, ganzzahlig bei 1.25/1.5") {
+    const ui::HudMetrics m;
+    const ui::HudLayout a = ui::computeLayout(1280, 720, 1.f, m);
+    CHECK(a.sidebar.w == 300.f);
+    CHECK(a.sidebar.x == 980.f);
+    CHECK(a.sidebar.h == 720.f);
+    CHECK(a.topBar.w == 980.f);
+    CHECK(a.topBar.h == 36.f);
+    CHECK(a.viewport.x == 0.f);
+    CHECK(a.viewport.y == 36.f);
+    CHECK(a.viewport.w == 980.f);
+    CHECK(a.viewport.h == 684.f);
+    CHECK(a.content.x == 988.f);
+    CHECK(a.content.w == 284.f);
+    CHECK(a.content.bottom() == 712.f);
+    CHECK(a.tabBar.bottom() <= a.content.y);
+    CHECK(a.topBar.right() <= a.sidebar.x); // keine Ueberlappung
+    const ui::HudLayout b = ui::computeLayout(3840, 2160, 2.f, m);
+    CHECK(b.sidebar.w == 600.f);
+    CHECK(b.topBar.h == 72.f);
+    CHECK(b.viewport.w == 3240.f);
+    CHECK(b.viewport.h == 2088.f);
+    CHECK(b.sidebar.w / a.sidebar.w == doctest::Approx(2.f));
+    for (const f32 sc : {1.25f, 1.5f, 1.75f}) {
+        const ui::HudLayout c = ui::computeLayout(1920, 1080, sc, m);
+        for (const f32 v : {c.sidebar.x, c.sidebar.w, c.topBar.h, c.tabBar.x, c.tabBar.y, c.tabBar.h, c.content.x, c.content.y, c.content.w})
+            CHECK(v == std::floor(v));
+    }
+    // schmales Fenster: Sidebar nicht breiter als das Fenster
+    const ui::HudLayout d = ui::computeLayout(200, 200, 1.f, m);
+    CHECK(d.sidebar.w == 200.f);
+    CHECK(d.topBar.w == 0.f);
+    CHECK(d.content.h >= 0.f);
+}
+
+TEST_CASE("hud: 9-slice, raster, slider, clamp") {
+    const ui::NineSlice n = ui::nineSliceRects({10.f, 20.f, 100.f, 50.f}, 48, 48, 12);
+    // Teile decken das Ziel exakt, Ecken sind 12x12, Quellen decken den Sprite
+    f32 area = 0;
+    for (const Rect& r : n.dst) area += r.w * r.h;
+    CHECK(area == doctest::Approx(100.f * 50.f));
+    CHECK(n.dst[0].w == 12.f);
+    CHECK(n.dst[0].h == 12.f);
+    CHECK(n.dst[4].w == 76.f);
+    CHECK(n.dst[4].h == 26.f);
+    CHECK(n.dst[8].right() == 110.f);
+    CHECK(n.dst[8].bottom() == 70.f);
+    CHECK(n.src[0].w == 12);
+    CHECK(n.src[4].w == 24);
+    CHECK(n.src[8].right() == 48);
+    CHECK(n.src[8].bottom() == 48);
+    // degeneriertes Ziel: Border auf die Haelfte geklemmt, Mitte 0 breit
+    const ui::NineSlice tiny = ui::nineSliceRects({0.f, 0.f, 10.f, 10.f}, 48, 48, 12);
+    CHECK(tiny.dst[0].w == 5.f);
+    CHECK(tiny.dst[4].w == 0.f);
+    CHECK(tiny.dst[8].right() == 10.f);
+    // Raster
+    const Rect cell5 = ui::gridCellRect({100.f, 200.f, 300.f, 0.f}, 5, 4, 64.f, 64.f, 4.f);
+    CHECK(cell5.x == 168.f);
+    CHECK(cell5.y == 268.f);
+    CHECK(ui::gridRows(17, 4) == 5);
+    CHECK(ui::gridRows(0, 4) == 0);
+    // Slider: Schritt 10, Round-Trip
+    const Rect track{100.f, 0.f, 200.f, 10.f};
+    CHECK(ui::sliderValue(100.f, track, 0, 200, 10) == 0);
+    CHECK(ui::sliderValue(300.f, track, 0, 200, 10) == 200);
+    CHECK(ui::sliderValue(50.f, track, 0, 200, 10) == 0);
+    CHECK(ui::sliderValue(500.f, track, 0, 200, 10) == 200);
+    CHECK(ui::sliderValue(133.f, track, 0, 200, 10) == 30); // 16,5 % -> 33 -> 30
+    for (int v = 0; v <= 200; v += 10) CHECK(ui::sliderValue(ui::sliderKnobX(v, track, 0, 200), track, 0, 200, 10) == v);
+    CHECK(ui::sliderKnobX(100, track, 0, 200) == 200.f);
+    // Tooltip-Clamp
+    const Rect c = ui::clampToScreen({1200.f, 700.f, 200.f, 100.f}, 1280.f, 720.f);
+    CHECK(c.x == 1080.f);
+    CHECK(c.y == 620.f);
+    CHECK(ui::clampToScreen({-5.f, -5.f, 10.f, 10.f}, 100.f, 100.f).x == 0.f);
+    CHECK(ui::clockText(0) == "00:00");
+    CHECK(ui::clockText(5845) == "09:44");
+    CHECK(ui::clockText(36000) == "60:00");
+}
+
+TEST_CASE("hud: textmodell aus den echten defs") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1));
+    REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1) == 1);
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
+    sim::step(w, defs.simDefs(), cmds);
+    run(w, defs.simDefs(), 400);
+
+    // Datenblatt: jede baubare Def hat Titel = Name und eine Kostenzeile; Reihenfolge wie menuOrder-Kategorien
+    for (usize i = 0; i < defs.buildings().size(); ++i) {
+        const ui::InfoLines l = ui::buildingDatasheetLines(defs, static_cast<u16>(i));
+        REQUIRE(l.size() >= 3);
+        CHECK(l[0].tone == ui::Tone::Title);
+        CHECK(l[0].text == defs.buildings()[i].name);
+        CHECK(l[2].text.rfind("Kosten:", 0) == 0);
+    }
+    CHECK(ui::buildingDatasheetLines(defs, 999).empty());
+
+    // Kontor: Hub-Zeilen, Lager
+    const u16 kontor = w.islands[0].kontor;
+    const ui::InfoLines k = ui::buildingInfoLines(defs, w, *w.building(kontor), kontor);
+    REQUIRE(k.size() >= 4);
+    CHECK(k[0].text == "Kontor");
+    bool hasReach = false, hasStorage = false;
+    for (const ui::InfoLine& l : k) { hasReach |= l.text.find("Bauradius") != std::string::npos; hasStorage |= l.text.find("Lager +") != std::string::npos; }
+    CHECK(hasReach);
+    CHECK(hasStorage);
+    // Ein Betrieb: Fortschrittsbalken vorhanden (0..1), Status-Zeile
+    bool sawProducer = false;
+    for (usize h = 1; h < w.buildings.size() && !sawProducer; ++h) {
+        const sim::Building& b = w.buildings[h];
+        if (!b.alive || !bd[b.def].production.active()) continue;
+        const ui::InfoLines l = ui::buildingInfoLines(defs, w, b, static_cast<u16>(h));
+        bool bar = false, status = false;
+        for (const ui::InfoLine& x : l) { if (x.progress >= 0.f) { bar = true; CHECK(x.progress <= 1.f); } status |= x.text.rfind("Status:", 0) == 0; }
+        CHECK(bar);
+        CHECK(status);
+        sawProducer = true;
+    }
+    CHECK(sawProducer);
+    // Haus: Stufe + Beduerfnisse + Aufstiegsbalken
+    bool sawHouse = false;
+    for (usize h = 1; h < w.buildings.size() && !sawHouse; ++h) {
+        const sim::Building& b = w.buildings[h];
+        if (!b.alive || !bd[b.def].residence) continue;
+        const ui::InfoLines l = ui::buildingInfoLines(defs, w, b, static_cast<u16>(h));
+        bool tier = false, advance = false;
+        for (const ui::InfoLine& x : l) { tier |= x.text.rfind("Stufe:", 0) == 0; advance |= x.text.rfind("Aufstieg zu", 0) == 0 && x.progress >= 0.f; }
+        CHECK(tier);
+        CHECK(advance);
+        sawHouse = true;
+    }
+    CHECK(sawHouse);
+
+    // Schiff, Insel, Meer
+    const ui::InfoLines s = ui::shipInfoLines(defs, w, 1);
+    REQUIRE(s.size() >= 3);
+    CHECK(s[0].text.find("Schiff 1") != std::string::npos);
+    CHECK(s[1].text.find(sim::shipStateName(w.ships[0].state)) != std::string::npos);
+    CHECK(ui::shipInfoLines(defs, w, 0).empty());
+    const sim::Building* kb = w.building(kontor);
+    const ui::InfoLines isl = ui::islandInfoLines(defs, w, kb->origin);
+    REQUIRE(isl.size() >= 4);
+    CHECK(isl[0].text == w.islands[0].name);
+    bool settled = false;
+    for (const ui::InfoLine& l : isl) settled |= l.text.rfind("besiedelt", 0) == 0 && l.tone == ui::Tone::Ok;
+    CHECK(settled);
+    const ui::InfoLines sea = ui::islandInfoLines(defs, w, {0, 0});
+    REQUIRE(sea.size() == 2);
+    CHECK(sea[0].text == "Offenes Meer");
+    CHECK(ui::islandInfoLines(defs, w, {-1, -1}).empty());
+
+    // Platzierung: auf dem Kontor belegt (Warn), auf Wasser Tabakfarm -> Warn, Wald pflanzen im Meer -> Warn
+    const u16 fisher = static_cast<u16>(defs.buildingIndex("fisher"));
+    CHECK(ui::placeLine(defs, w, fisher, kb->origin).tone == ui::Tone::Warn);
+    CHECK(ui::placeLine(defs, w, fisher, {-1, -1}).tone == ui::Tone::Dim);
+    CHECK(ui::plantLine(defs, w, {0, 0}).tone == ui::Tone::Warn);
+    CHECK(ui::foundLine(defs, w, 1, kb->origin).tone == ui::Tone::Warn);
+    CHECK(ui::foundLine(defs, w, 1, kb->origin).text.rfind("Kontor gründen: ", 0) == 0); // Kontor-Tile: "belegt" (canPlace vor IslandSettled)
+
+    // Lager-Zusammenfassung und Inselwahl
+    const ui::StockSummary st = ui::stockSummary(defs, w, 1);
+    CHECK(st.capacity == sim::islandCapacity(w, bd, 1));
+    CHECK(st.working + st.idle > 0);
+    CHECK(st.relevant[static_cast<usize>(defs.goodIndex("wood"))]);
+    CHECK_FALSE(ui::stockSummary(defs, w, 0).relevant[0]);
+    CHECK(ui::settledIslandOr(w, 1) == 1);
+    CHECK(ui::settledIslandOr(w, 2) == 1); // Suedgold unbesiedelt -> Nordland
+    CHECK(ui::settledIslandOr(w, 0) == 1);
+    CHECK(ui::unsettledIslandNear(w, kb->origin, 3) == 0);
+    const IRect& bb = w.islands[1].bbox;
+    CHECK(ui::unsettledIslandNear(w, {bb.x + bb.w / 2, bb.y + bb.h / 2}, 1) == 2);
 }

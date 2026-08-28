@@ -48,3 +48,14 @@ std::string cache(std::string_view rel) {
 }
 
 } // namespace anno::paths
+
+namespace anno::paths {
+
+std::string save(std::string_view rel) {
+    const fs::path p = fs::path(g_cache) / "saves" / fs::path(rel);
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    return p.generic_string();
+}
+
+} // namespace anno::paths

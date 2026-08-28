@@ -4,6 +4,7 @@
 #include "game/build_mode.h"
 #include "game/carts.h"
 #include "game/ships.h"
+#include "gfx/font.h"
 #include "gfx/iso.h"
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
@@ -13,8 +14,10 @@
 #include "sim/roads.h"
 #include "sim/scenario.h"
 #include "sim/world.h"
+#include "ui/hud.h"
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace anno {
@@ -24,6 +27,9 @@ struct GameOptions {
     bool overview = false; // Kamera auf Kartenmitte statt erster Insel
     bool demo = false;     // Demo-Siedlung per Commands um das Kontor setzen (Sichtpruefung)
     int skipTicks = 0;     // so viele Sim-Ticks beim Start vorspulen (Sichtpruefung spaeter Zustaende, z.B. --demo --skip 2000)
+    std::string loadFile;  // Spielstand beim Start laden (data/save.h)
+    f32 uiScale = 0.f;     // HUD-Skalierung erzwingen (0 = displayScale des Fensters), z.B. 2 fuer 4K-Sichtpruefung
+    f32 speed = 1.f;       // Start-Tempo (0 = Pause)
 };
 
 class Game final : public IGame {
@@ -40,19 +46,45 @@ public:
     void event(const SDL_Event& e) override;
 
 private:
+    // Seitenleisten-Tabs (ui::Hud). Info zeigt Auswahl (Gebaeude/Schiff) oder die Insel unter der Maus.
+    enum class Tab : int { Build = 0, Stock = 1, City = 2, Info = 3 };
+
     Vec2 mouseToPixels(f32 x, f32 y) const;
     IVec2 hoveredTile() const; // (-1,-1) wenn ausserhalb der Karte
-    void drawRenderPanel();
-    void drawIslandPanel();
+    bool mouseOnUi() const;    // Maus ueber HUD (oder Debug-Panel): Welt-Hover/-Klicks aus
     void prepareBuildings(const gfx::Frame& f, Vec2 org);
     void queueDemoSettlement();
     // Auswahl: lebendes Gebaeude zu selected_ (Handle-Reuse nach Abriss wird ueber origin erkannt), sonst nullptr + reset.
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
-    void buildOverlayMask(); // overlay_ pro Frame aus Auswahl + Baumodus
+    void clearSelection();
+    void showInfoTab();           // Auswahl -> Info-Tab (merkt sich den vorigen Tab)
+    void buildOverlayMask();      // overlay_ pro Frame aus Auswahl + Baumodus
     void orderShip(IVec2 target); // MoveShip fuer das ausgewaehlte Schiff einreihen
     void selectNextShip();        // Tab: naechstes Schiff waehlen + Kamera zentrieren
     void focusNextIsland();       // N: Kamera auf das Kontor der naechsten besiedelten Insel
+    void centerOn(Vec2 world);    // Kamera: Weltpunkt in die Mitte des freien Viewports (ohne HUD)
+    Vec2 viewCenterPx() const;    // Mitte des freien Viewports in Framebuffer-px
+    void setTimeScale(f32 s);
+    void toast(std::string text, bool warn = false);
+    // Save/Load (data/save.h): Quick-Save laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Quick-Load sofort.
+    void quickSave();
+    void quickLoad();
+    bool loadFrom(const std::string& path);
+    std::string quickSavePath() const;
+
+    // HUD (game_hud.cpp): einmal pro Frame in prepare(), Aktionen wirken direkt (Commands, BuildMode, Auswahl).
+    void buildHud(const gfx::Frame& f);
+    void hudTopBar();
+    void hudSidebar();
+    void hudBuildTab();
+    void hudStockTab();
+    void hudCityTab();
+    void hudInfoTab();
+    void hudBuildingInfo(const sim::Building& b, u16 handle);
+    void hudShipInfo();
+    void hudIslandInfo();
+    f32 uiScale() const;
 
     GameOptions opts_;
     App* app_ = nullptr;
@@ -62,7 +94,7 @@ private:
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     sim::Scenario demo_;                 // --demo: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     bool demoActive_ = false;
-    u8 stockIsland_ = 1;                 // im Lager-Panel gezeigte Insel (folgt der Auswahl)
+    u8 stockIsland_ = 1;                 // im Lager-Tab gezeigte Insel (folgt der Auswahl)
     BuildMode buildMode_;
     CartRenderer carts_;
     ShipRenderer ships_;
@@ -72,6 +104,7 @@ private:
     std::unique_ptr<gfx::ISvgRasterizer> raster_;
     gfx::SpriteLibrary sprites_;
     gfx::SpriteBatch batch_;
+    gfx::Font font_;
     gfx::Camera cam_;
     gfx::SpriteId tileSprite_[6]{}; // Index = sim::Terrain
     gfx::SpriteId cursorSprite_ = gfx::kInvalidSprite;
@@ -83,6 +116,19 @@ private:
     gfx::SpriteId walkerSprite_ = gfx::kInvalidSprite;  // units/walker (Einwohner)
     std::vector<gfx::SpriteId> tierSprite_;            // Index = Bevoelkerungsstufe (Wohnhaus-Sprite je Stufe)
     gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
+    std::vector<gfx::SpriteId> goodIcon_;              // Index = Ware (assets/svg/goods/<id>.svg), kInvalidSprite = Text
+
+    // HUD
+    ui::Hud hud_;
+    ui::HudSprites hudSprites_;
+    Tab tab_ = Tab::Build;
+    Tab tabBeforeInfo_ = Tab::Build;
+    u8 stickyIsland_ = 0;      // zuletzt gehoverte Insel (Info-Tab flackert nicht beim Wechsel auf die Leiste)
+    IVec2 stickyTile_{-1, -1};
+    std::string toast_;
+    bool toastWarn_ = false;
+    f64 toastUntil_ = 0.0;     // Spielzeit-unabhaengig: Sekunden Echtzeit (frame dt akkumuliert)
+    f64 realTime_ = 0.0;
 
     std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), pro Frame neu
     sim::RoadScratch roads_;  // Strassen-Erreichbarkeit / aktive Hubs fuer das Overlay (pro Frame neu)
@@ -91,7 +137,8 @@ private:
 
     f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus App::frame), fuer die Karren-Interpolation
 
-    bool showDebug_ = true;
+    bool showDebug_ = false;   // F1
+    bool pendingSave_ = false; // F5 gedrueckt: speichern im naechsten frame() (nach den Ticks, Commands leer)
     bool dragging_ = false;
     Vec2 rmbDownPx_;
     Vec2 mousePx_;

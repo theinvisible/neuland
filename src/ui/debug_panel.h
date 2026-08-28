@@ -1,0 +1,36 @@
+#pragma once
+#include "core/math.h"
+#include "core/types.h"
+#include "ui/info_model.h"
+
+#include <string>
+
+// Das eine ImGui-Debug-Fenster hinter F1 (M8): Frametime, Render-/Atlas-Statistik, Sim-Tick/Tempo, Kamera,
+// Zusammenfassung von Tile/Insel/Gebaeude unter der Maus, Platzierungstext. ASCII-only (ImGui-Default-Font) —
+// Zeilen aus dem Textmodell laufen durch asciiFold.
+namespace anno {
+class App;
+
+namespace ui {
+
+struct DebugInfo {
+    const App* app = nullptr;
+    u64 tick = 0;
+    f32 timeScale = 1.f;
+    int zoomLevel = 0, zoomLevels = 1;
+    f32 zoom = 1.f, scale = 1.f, uiScale = 1.f;
+    Vec2 camCenter;
+    u32 visibleTiles = 0, visibleBuildings = 0, carts = 0, ships = 0;
+    u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
+    f64 prepareMs = 0;
+    u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
+    IVec2 hoverTile{-1, -1};
+    InfoLines hoverLines;    // Insel + Gebaeude unter der Maus
+    std::string placeText;   // Platzierungs-Feedback im Baumodus (leer = keins)
+    std::string modeText;    // aktueller Baumodus
+};
+
+void drawDebugPanel(const DebugInfo& info);
+
+} // namespace ui
+} // namespace anno

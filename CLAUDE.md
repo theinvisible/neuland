@@ -19,7 +19,9 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 3. **Lager pro Insel**, nie global.
 4. Balancing-Werte gehören in `assets/defs/*.json`, nicht in C++.
 5. Zoomstufen (gfx/iso.h) müssen Vielfache von 0,25 sein (DPI-Ganzzahligkeit, Test vorhanden).
-6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font), bis das eigene HUD-Font (M8) da ist.
+6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,
+   Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
+   JSON-Defs ebenfalls.
 7. Commits nur, wenn der User es sagt.
 
 ## Build & Test (Windows)

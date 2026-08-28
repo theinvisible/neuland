@@ -22,17 +22,20 @@ constexpr u32 rgbaPremul(u8 r, u8 g, u8 b, u8 a) {
 constexpr u32 kGhostOk = rgbaPremul(90, 230, 90, 170);
 constexpr u32 kGhostBad = rgbaPremul(240, 70, 70, 170);
 
-// Instanz-Layout, muss zu sprite.vert.hlsl passen (48 Bytes).
+// Instanz-Layout, muss zu sprite.vert.hlsl passen: die ersten 36 Bytes (rect, uv, color) liest der Shader,
+// der Rest (depth, texture, clip) dient nur Sortierung und Run-Bildung. Pitch = sizeof.
 struct SpriteInstance {
     f32 x, y, w, h;
     f32 u0, v0, u1, v1;
     u32 color;
-    f32 depth;              // nur fuer die Sortierung
+    f32 depth;               // nur fuer die Sortierung
     SDL_GPUTexture* texture; // nur fuer die Sortierung / Run-Bildung (8 Bytes)
+    u32 clip;                // Index in die Clip-Liste des Frames, 0 = kein Clip (Scissor, HUD-Scrollbereiche)
+    u32 pad_;
 };
-static_assert(sizeof(SpriteInstance) == 48);
+static_assert(sizeof(SpriteInstance) == 56);
 
-// Sammelt Sprites pro Frame, sortiert nach Tiefe, ein Draw-Call pro Textur-Run.
+// Sammelt Sprites pro Frame, sortiert nach Tiefe, ein Draw-Call pro (Textur, Clip)-Run.
 class SpriteBatch {
 public:
     bool init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capacity = 65536);
@@ -42,6 +45,12 @@ public:
     // Pixel-Position wird gerundet, Groesse = Region-Groesse.
     void draw(const SpriteRegion& r, f32 x, f32 y, u32 color = kWhite, f32 depth = 0.f);
     void drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color = kWhite, f32 depth = 0.f);
+
+    // Clip-Stack (Scissor in Framebuffer-px): alle folgenden Sprites werden auf das Rechteck beschnitten
+    // (Schnitt mit dem aktuellen Clip); komplett ausserhalb liegende Sprites werden verworfen. Weltcode nutzt
+    // keinen Clip (Draw-Calls unveraendert), das HUD fuer Scrollbereiche.
+    void pushClip(IRect r);
+    void popClip();
 
     // Sortiert + laedt in den Vertex-Buffer. Ausserhalb eines Render-Pass aufrufen.
     void upload(SDL_GPUCommandBuffer* cmd);
@@ -55,8 +64,11 @@ public:
 private:
     struct Run {
         SDL_GPUTexture* texture;
+        u32 clip;
         u32 first, count;
     };
+    std::vector<IRect> clips_;    // Index 0 = kein Clip
+    std::vector<u32> clipStack_;  // aktueller Clip = back()
 
     SDL_GPUDevice* dev_ = nullptr;
     SDL_GPUGraphicsPipeline* pipeline_ = nullptr;

@@ -2,6 +2,7 @@
 // Kein SDL: nutzt nur anno_core. Pfade relativ zu ANNO_SOURCE_DIR, ueberschreibbar per --defs/--scenario.
 #include "core/log.h"
 #include "data/defs.h"
+#include "data/save.h"
 #include "sim/buildings.h"
 #include "sim/commands.h"
 #include "sim/economy.h"
@@ -34,6 +35,8 @@ void usage() {
               "  --every N     CSV-Intervall in Ticks (Default 100)\n"
               "  --list        alle Gebaeude (ohne Strassen) mit Handle, Ursprung, Status, Effizienz auflisten\n"
               "  --sail X,Y    Schiff bei Tick 1 nach X,Y schicken (Land -> naechstes Wasser)\n"
+              "  --save <file> Spielstand am Ende schreiben (data/save.h, JSON)\n"
+              "  --load <file> Spielstand statt Neuaufbau laden (Szenario-Zeitleiste laeuft weiter, --ticks 0 = nur pruefen)\n"
               "  --quiet       nur Endtabelle ausgeben");
 }
 
@@ -42,7 +45,7 @@ void usage() {
 int main(int argc, char** argv) {
     std::string defsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
     std::string scenarioFile = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
-    std::string csvFile;
+    std::string csvFile, saveFile, loadFile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
     bool useScenario = true, quiet = false, list = false;
@@ -55,6 +58,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--scenario")) next(scenarioFile);
         else if (!std::strcmp(a, "--no-scenario")) useScenario = false;
         else if (!std::strcmp(a, "--csv")) next(csvFile);
+        else if (!std::strcmp(a, "--save")) next(saveFile);
+        else if (!std::strcmp(a, "--load")) next(loadFile);
         else if (!std::strcmp(a, "--minutes") && i + 1 < argc) ticks = static_cast<u64>(std::atoll(argv[++i])) * sim::kTicksPerMinute;
         else if (!std::strcmp(a, "--ticks") && i + 1 < argc) ticks = static_cast<u64>(std::atoll(argv[++i]));
         else if (!std::strcmp(a, "--every") && i + 1 < argc) every = static_cast<u64>(std::max(1ll, std::atoll(argv[++i])));
@@ -71,22 +76,36 @@ int main(int argc, char** argv) {
     const sim::SimDefs sd = defs.simDefs();
 
     sim::World world;
-    sim::generateWorld(world, defs.mapgen());
-    sim::initEconomy(world, defs.population());
-    const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
-    if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1)) {
-        log::error("kein Startkontor");
-        return 1;
+    data::SaveMeta meta;
+    const bool loaded = !loadFile.empty();
+    u16 ship = 0;
+    if (loaded) {
+        const data::LoadError e = data::loadGame(loadFile, defs.saveDefs(), world, meta);
+        if (e != data::LoadError::None) {
+            log::error("laden fehlgeschlagen: {} ({})", loadFile, data::loadErrorName(e));
+            return 1;
+        }
+        ship = world.ships.empty() ? u16{0} : u16{1};
+        std::printf("geladen: %s — Tick %llu, worldHash %016llx\n", loadFile.c_str(), static_cast<unsigned long long>(world.tick),
+                    static_cast<unsigned long long>(sim::worldHash(world)));
+    } else {
+        sim::generateWorld(world, defs.mapgen());
+        sim::initEconomy(world, defs.population());
+        const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
+        if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1)) {
+            log::error("kein Startkontor");
+            return 1;
+        }
+        const int shipDef = defs.ships().empty() ? -1 : 0;
+        ship = shipDef < 0 ? u16{0} : sim::placeStartShip(world, bd, defs.shipDefs(), static_cast<u16>(shipDef), 1);
+        if (!ship) log::warn("kein Startschiff");
     }
-    const int shipDef = defs.ships().empty() ? -1 : 0;
-    const u16 ship = shipDef < 0 ? 0 : sim::placeStartShip(world, bd, defs.shipDefs(), static_cast<u16>(shipDef), 1);
-    if (!ship) log::warn("kein Startschiff");
 
     std::vector<sim::Command> cmds;
     sim::Scenario sc; // inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     if (useScenario) {
         if (!defs.loadScenario(scenarioFile, sc)) return 1;
-        cmds = sim::buildSettlement(world, bd, sc);
+        if (!loaded) cmds = sim::buildSettlement(world, bd, sc); // geladener Stand hat die Siedlung schon
         log::info("szenario: {} Commands, {} Zeitleisten-Schritte", cmds.size(), sc.timeline.size());
     }
     if (sail.x >= 0 && ship) cmds.push_back(sim::MoveShip{ship, sail});
@@ -122,9 +141,11 @@ int main(int argc, char** argv) {
 
     // Nur die Tick-Schleife messen
     const auto t0 = std::chrono::steady_clock::now();
-    if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
-    sim::step(world, sd, cmds); // Tick 1 traegt die Szenario-Commands
-    writeCsv();
+    if (ticks > 0) {
+        if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
+        sim::step(world, sd, cmds); // Tick 1 traegt die Szenario-Commands
+        writeCsv();
+    }
     for (u64 t = 1; t < ticks; ++t) {
         cmds.clear();
         if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
@@ -206,5 +227,10 @@ int main(int argc, char** argv) {
     std::printf("\n%llu Ticks (%.1f Spielminuten) in %.3f s = %.0f Ticks/s\nworldHash %016llx\n",
                 static_cast<unsigned long long>(world.tick), static_cast<f64>(world.tick) / sim::kTicksPerMinute, sec,
                 sec > 0 ? static_cast<f64>(world.tick) / sec : 0.0, static_cast<unsigned long long>(sim::worldHash(world)));
+    if (!saveFile.empty()) {
+        meta.demoActive = useScenario && !sc.timeline.empty();
+        if (!data::saveGame(saveFile, world, defs.saveDefs(), meta)) return 1;
+        std::printf("gespeichert: %s\n", saveFile.c_str());
+    }
     return 0;
 }

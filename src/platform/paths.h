@@ -11,5 +11,6 @@ std::string assetRoot();
 std::string asset(std::string_view rel);   // assets/<rel>
 std::string shader(std::string_view rel);  // shaders/compiled/<rel>
 std::string cache(std::string_view rel);   // <pref-path>/<rel>, Verzeichnisse werden angelegt
+std::string save(std::string_view rel);    // <pref-path>/saves/<rel>, Verzeichnisse werden angelegt (Savegames)
 
 } // namespace anno::paths

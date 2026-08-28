@@ -10,6 +10,7 @@
 #include <imgui_impl_sdlgpu3.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace anno {
 
@@ -48,7 +49,8 @@ bool App::initImGui() {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // Kein NavEnableKeyboard: es setzte WantCaptureKeyboard, sobald ein Fenster Nav-Fokus hatte, und schluckte die
+    // Spiel-Hotkeys (Devlog 007/012). Das Debug-Panel (F1) braucht keine Tastatur-Navigation.
     io.IniFilename = nullptr; // keine imgui.ini neben der Exe
 
     // Fonts fuer HiDPI: Skalierung der Style-Werte, Font wird vom Backend hochskaliert.
@@ -131,11 +133,16 @@ int App::run(IGame& game) {
         pollEvents(game);
         if (!running_) break;
 
-        accumulator += dt;
+        accumulator += dt * static_cast<f64>(stats_.timeScale); // 0 = Pause
+        int ticksThisFrame = 0;
         while (accumulator >= sim::kTickSeconds) {
             game.tick(sim::kTickSeconds);
             accumulator -= sim::kTickSeconds;
             ++stats_.ticks;
+            if (++ticksThisFrame >= 8) { // Nachhol-Spirale vermeiden (4x bei 10 Hz = 4 Ticks je 100 ms)
+                accumulator = std::fmod(accumulator, sim::kTickSeconds);
+                break;
+            }
         }
         const f32 alpha = static_cast<f32>(accumulator / sim::kTickSeconds);
         game.frame(dt, alpha);

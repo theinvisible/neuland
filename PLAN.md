@@ -35,14 +35,14 @@ Diplomatie, Fog-of-War, stufenloser Zoom, KI-Gegner, Multiplayer, Audio-Inhalte,
 src/core      Typen, Math (Vec2/IVec2/Rect), Log, Hash (FNV-1a), RNG        — keine Abhängigkeiten
 src/sim       World, Tile, Island, MapGen, ab M3: Buildings, Production,
               Population, Economy, Ship, Pathfind, Commands, Tick           — nur core
-src/data      JSON-Defs → Structs (goods, islands, ab M3: buildings, ...)   — core + nlohmann
+src/data      JSON-Defs → Structs (goods, islands, buildings, ...), Save/Load — core + nlohmann
 src/platform  App-Loop (10-Hz-Accumulator + freies Rendering), Fenster,
               Input, Pfade, ImGui-Integration                               — SDL
 src/gfx       GpuDevice, Shader-Loader, SvgRasterizer (Interface+plutosvg),
               Atlas (Shelf-Packer), SpriteLibrary, SpriteBatch, Iso/Camera  — SDL_GPU
-src/game      Game (IGame-Impl), ab M3: BuildMode, Picking, ShipControl,
-              Save/Load                                                     — alles darüber
-src/ui        Debug-Panels (ImGui), ab M8: eigenes Sprite-HUD
+src/game      Game (IGame-Impl), BuildMode, Picking, Karren-/Schiff-Renderer,
+              HUD-Aufbau (game_hud.cpp), Quick-Save/-Load                  — alles darüber
+src/ui        Sprite-HUD (hud, ui_layout, info_model), ein ImGui-Debug-Panel (F1)
 ```
 
 Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · `sim_headless` (Balancing-CLI, ab M4).
@@ -273,9 +273,28 @@ Anleger-Marker (Ghost zeigt das Kontor, Anleger automatisch), Kontor-Kosten in `
   Szenario "bis erster Bürger" headless ≤ 25 Spielminuten
 - **Abnahme:** Von Spielstart bis Bürger ohne Cheats in ≤ 25 Spielminuten spielbar.
 
-### ⬜ M8 — Eigenes HUD & Save/Load (25–35 h)
+### ✅ M8 — Eigenes HUD & Save/Load (fertig)
 
 **Sichtbar:** Spiel sieht aus wie ein Spiel; ImGui nur noch hinter F1.
+
+**Ist-Stand (2026-08-28, Devlog 013):** **Save/Load** in `data/save.*` (anno_core, headless testbar): Dokument-Ebene
+`worldToJson/worldFromJson` (Def-Verweise als String-IDs, Terrain RLE, Gebäude-Handles inkl. toter Slots/Free-List,
+Karren/Schiffe 1:1, Insel-Metadaten mitgespeichert — kein Mapgen nötig), Datei-Ebene binär (`ANNOSAVE` + Version +
+Größe + FNV-1a-Prüfsumme + CBOR, Rückfrage: keine editierbaren Klartext-Werte), Selbstprüfung `worldHash` beim Laden
+(`HashMismatch`), `LoadError` mit Version/Magic/UnknownId/Corrupt/Checksum; `paths::save()`, `Game` F5/F9 + HUD-Buttons
++ `--load`, `sim_headless --save/--load`. **HUD** als Immediate-Mode-UI auf dem SpriteBatch (`ui/hud.*`: 9-Slice-Panel,
+Button, Tab-Leiste, Label/Umbruch, Fortschritt, Slider, Raster-Zelle, Tooltip, Scrollbereich über neuen Clip-Stack
+`SpriteBatch::pushClip` + `SDL_SetGPUScissor`), Text per `gfx::Font` (stb_truetype, Inter Regular, eigener 1024²-
+Glyph-Atlas, premultiplied Weiß + Tint), SDL-freie Helfer `ui/ui_layout.h` (Layout, 9-Slice, Slider, Raster) und
+`ui/info_model.*` (Textzeilen für Gebäude/Datenblatt/Schiff/Insel/Platzierung, Lager-Zusammenfassung) — beide in
+`sim_tests`. Layout: obere Leiste (Gold ±/min, Einwohner je Stufe, Uhr, Pause/1×/2×/4×, Speichern/Laden, Toast) +
+rechte Seitenleiste mit Tabs Bauen/Lager/Stadt/Info; `App::setTimeScale` (Space, `,`/`.`), `Game::centerOn` auf den
+freien Viewport, `--uiscale`/`--speed`/`--pause`. Alte ImGui-Panels gelöscht, ein Debug-Panel (`ui/debug_panel.*`)
+hinter F1 (Default aus), `NavEnableKeyboard` entfernt. 15 UI-SVGs + 11 Waren-Icons. **Abweichungen:** Immediate-Mode
+statt Retained; `data/save` statt `game/save`; binär (CBOR) statt JSON-Datei; Waren-/Stufen-Icons per Namenskonvention
+(`goods/<id>`, Haus-Sprite der Stufe) statt JSON-Feld; Tempo-Tasten `,`/`.` (Zoom bleibt +/−). 66/66 Tests (8 neu),
+Headless-Round-Trip 10 min speichern + 15 min weiter = Hash des 25-min-Laufs (`10b8b456b5fcc68c`); HUD bei 1280×720@1,25
+und 1920×1080 mit `--uiscale 2` geprüft.
 
 - `ui/hud`: kleines Retained-UI auf dem SpriteBatch (Panel, Button, Icon, Label, Slider),
   9-Slice aus SVG, Hit-Test vor Welt-Picking; Panels: Geld/Einwohner-Leiste, Uhr/Pause/Speed, das
@@ -322,11 +341,13 @@ Anleger-Marker (Ghost zeigt das Kontor, Anleger automatisch), Kontor-Kosten in `
   Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung
 - Kontor B hat kein Startlager; Baumaterial muss per Schiff kommen. Ein Kontor je Insel (`Island::kontor`), Abriss des
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
-- Anzeigenamen in `buildings.json`/`goods.json` müssen ASCII bleiben, bis das HUD-Font (M8) da ist
-- ImGui `NavEnableKeyboard` (app.cpp) setzt `WantCaptureKeyboard`, solange ein Fenster Nav-Fokus hat — nach
-  dem Start **und nach jedem neu erscheinenden Panel** (Gebaeude/Schiff nach einer Auswahl bekommt den Fokus)
-  schlucken die Panels Hotkeys 1–9/X/Tab/N bis zum nächsten Klick ins Spielfeld (Devlog 007, 012). Flag
-  entfernen oder `ImGuiWindowFlags_NoFocusOnAppearing`/`NoNavInputs` für die Spiel-Panels; spätestens mit dem HUD (M8) klären
+- Anzeigenamen in den JSON-Defs sind noch ASCII („Buerger", „Zuckerrohr" …); seit M8 dürfen sie Umlaute tragen — ein
+  Namens-Pass (Bäckerei, Mühle, Bürger) steht aus, das ImGui-Debug-Panel faltet per `asciiFold`
+- HUD-Feinheiten (M9): Slider nur per Maus (keine Tastatur), Scrollbereiche ohne ziehbaren Balken (Rad), Tooltips nur
+  im Bau-Grid/Top-Bar, kein Texteingabe-Widget (Spielstände heißen fest `quick.sav`); mehrere Save-Slots wären ein
+  kleiner Aufsatz auf `data/save` (Dateiname) + Liste im HUD
+- Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
+  ein Migrationspfad (Version 2 mit Remapping) ist nicht gebaut — Spielstände sind an die Def-Version gebunden
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: seit Effizienz pro Tick, Feldern und Hub-BFS ~33 k Ticks/s (Debug) statt ~100 k — immer noch
@@ -335,5 +356,6 @@ Anleger-Marker (Ghost zeigt das Kontor, Anleger automatisch), Kontor-Kosten in `
   Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
 - Logistik: Überschuss beim Abladen verfällt (Karren, deren Ware während der Fahrt keinen Platz mehr fand);
   Pufferinhalt geht beim Abriss verloren. Alles bewusst einfach — bei Bedarf in M9 verfeinern
-- Schrift im HUD (M8): Font-Wahl (Liberation Sans? Inter?) und Lizenz
+- Schrift im HUD: Inter Regular (SIL OFL, `assets/fonts/OFL-Inter.txt`), ungehintet bei 12–14 px — falls zu weich,
+  `stbtt_MakeCodepointBitmapSubpixel` mit 2× x-Oversampling (API bleibt); SemiBold liegt bei, wird noch nicht genutzt
 - Sound bleibt außen vor (nur Hooks), Assets-Stil-Pass nach dem POC

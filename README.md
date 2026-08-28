@@ -46,9 +46,10 @@ je Minute und die Bevölkerung je Stufe.
 | `src/sim` | Simulation — headless, kein SDL, deterministisch |
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop, Fenster, Input, ImGui-Integration |
-| `src/gfx` | SDL_GPU-Device, Sprite-Batcher, Atlas, SVG-Rasterizer |
-| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, ab M8 Save) |
-| `src/ui` | Debug-Panels, Stadt-/Lager-/Gebäude-/Schiff-Panel (ImGui), später HUD |
+| `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer, TTF-Font (stb_truetype) |
+| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load) |
+| `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
+| `src/data` | JSON-Defs → Structs, `save.*` Spielstand (binärer Container + CBOR) |
 | `src/tools` | `sim_headless` (Balancing-CLI) |
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | Sprites (SVG) |
@@ -86,13 +87,23 @@ Gebäude mit w×h-Footprint (`assets/svg/buildings/`): `viewBox="0 0 (w+h)*32 H"
 Sprite in (w+h) Streifen à 32 Welt-Pixel mit eigener Tiefe (`gfx/iso.h: footprintStripDepth`), damit hohe
 Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme `road_px/nx/py/ny`
 (Nachbarschaft zur Render-Zeit). Gebäude-Definitionen liegen in `assets/defs/buildings.json`
-(`sprite` = Sprite-Name; Anzeigenamen ASCII wegen ImGui-Default-Font).
+(`sprite` = Sprite-Name; Anzeigenamen dürfen seit M8 Umlaute enthalten — das HUD rendert Inter, das ImGui-Debug-Panel
+faltet sie per `asciiFold`).
+
+### HUD-Grafik & Font
+
+`assets/svg/ui/`: 9-Slice-Rahmen `panel` (48×48, Rand 12), `panel_inset` (24×24, Rand 6), `button` (32×32, Rand 8),
+`pixel` (4×4 weiß, Füllungen per Tint), `slider_knob`, Icons 24×24 (`icon_coin`, `icon_people`, `icon_clock`,
+`icon_pause`, `icon_play`, `icon_save`, `icon_load`, `icon_close`, `icon_tab_*`). `assets/svg/goods/<id>.svg` (32×32)
+ist das Waren-Icon (fehlt es, steht nur der Name). UI-SVGs sind in logischen Pixeln gezeichnet und werden mit der
+HUD-Skalierung gerastert. Schrift: `assets/fonts/Inter-Regular.ttf` (SIL Open Font License, `OFL-Inter.txt`), per
+stb_truetype in einen eigenen 1024²-Glyph-Atlas gerastert (12/14/18 logische px × Skalierung).
 
 ### Gebäude-Definitionen (`assets/defs/buildings.json`)
 
 | Feld | Bedeutung |
 |---|---|
-| `footprint [w,h]`, `sprite`, `category`, `name` | Grundfläche, Sprite-Name, Baumenü-Kategorie, ASCII-Anzeigename |
+| `footprint [w,h]`, `sprite`, `category`, `name` | Grundfläche, Sprite-Name, Baumenü-Kategorie, Anzeigename |
 | `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`) · `coast: true` = braucht Wasser-Nachbar |
 | `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
@@ -184,34 +195,47 @@ Siedlungen für `--demo` und `sim_headless`.
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
-| Baumenü (Fenster „Bauen") / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Aktion „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers) |
-| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Schiff (Panel „Schiff") oder Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
+| Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Abreißen", „Abbrechen" |
+| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
-| Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben |
+| Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel |
+| `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
+| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\iteas\anno-poc\saves\quick.sav`, auch als Buttons oben rechts) |
 | `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
-| `F1` | Debug-Overlay an/aus |
-| `F2` | Atlas-Seite 0 als PNG in den Cache-Ordner dumpen |
+| `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
+| `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --novsync` — `--demo` setzt per Commands die
-Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste (Schiff, Kontor B, Handel) ab;
-`--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B im Aufbau).
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --novsync` —
+`--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
+(Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
+im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
+einem 1080p-Monitor), sonst gilt die Display-Skalierung des Fensters.
 
-Panels: „Stadt" (links oben: Gold, ±Gold/min, Einwohner je Stufe, Steuer-Slider je Stufe 0–200 %),
-„Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
-Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Bauradius/Lager bei Hubs, bei Häusern
-Stufe/Einwohner/Bedürfnisse mit Vorrat und Aufstiegsbalken,
-Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Puffer „3/4 Holz", Eingang „2/4 Getreide", Karren mit
-Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen; Holzfäller: „Wald pflanzen",
-Höfe: „Getreidefeld anlegen"/„Weide anlegen" — die Auswahl bleibt, das Overlay zeigt den erlaubten Radius), „Schiff"
-(links unten statt „Gebaeude", wenn ein Schiff gewählt ist: Zustand, Position/Heading, Ziel und offene Wegpunkte,
-Tempo, Laderaum-Slots; am Kontor-Anleger Tabelle „Umladen" mit Buttons +10/+50 (Lager → Schiff) und −10/alle
-(Schiff → Lager); vor einer unbesiedelten Insel Abschnitt „Kontor gruenden" mit Materialliste und Button → Ghost an
-der Küste setzen; Buttons Stopp / Zum Anleger / Schliessen; unterwegs liegt ein Zielmarker auf dem Ziel-Tile). „Lager"
-bekommt eine Insel-Combo, sobald zwei Inseln besiedelt sind, und folgt der Auswahl (Gebäude-Insel, gedocktes Schiff). Hinter `F1`
-Debug/Render/Insel (Insel-Panel zeigt dieselben Infos für das Gebäude unter der Maus). Über Gebäuden mit
-Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt /
-Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
+**HUD** (M8, eigenes Sprite-UI, kein ImGui): oben eine Leiste mit Gold (±Gold/min), Einwohnern gesamt und je Stufe,
+Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
+Tabs: **Bauen** (Raster je Kategorie mit Hotkey-Badges 1–9, Tooltip-Datenblatt, Aktionen, Modus-Zeile und
+Platzierungs-Feedback zum Tile unter der Maus), **Lager** (Inselwahl sobald zwei Inseln besiedelt sind, Kapazität,
+Betriebe aktiv/wartend, je Ware Icon/Bestand/Füllbalken), **Stadt** (Gold, Steuern/Unterhalt, Einwohner, je Stufe
+Häuser/versorgt/Einwohner und Steuer-Slider 0–200 % in Zehnerschritten — wirkt beim Loslassen), **Info** (Auswahl:
+Gebäude mit Footprint, Bauradius/Lager bei Hubs, Produktion, Status, Effizienz, Fortschrittsbalken, Puffer, Eingänge,
+bei Häusern Stufe/Bedürfnisse/Aufstiegsbalken, Karren-Liste und Buttons „Wald pflanzen"/„<Feld> anlegen"/„Abreißen"/
+„Schließen"; Schiff mit Zustand, Laderaum-Slots, Tabelle „Umladen" am Kontor-Anleger mit +10/+50 (Lager → Schiff) und
+−10/alle (Schiff → Lager), Block „Unbesiedelte Insel" mit Materialliste und „Kontor gründen" → Ghost an der Küste,
+Buttons Stopp / Zum Anleger / Schließen; ohne Auswahl die Insel unter der Maus). Eine Auswahl wechselt auf „Info",
+Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der Inhalt jedes Tabs scrollt per Mausrad. Die Kamera zentriert
+(Tab/N/Start) auf die Mitte des freien Viewports links neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel
+(FPS/Frametime, Render-/Atlas-/Font-Statistik, Tick/Tempo, Kamera, Tile/Insel/Gebäude unter der Maus,
+Platzierungstext). Über Gebäuden mit Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff,
+gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
+
+**Spielstand** (`data/save.*`): Datei = Header `ANNOSAVE` + Version + Größe + FNV-1a-Prüfsumme, dahinter der komplette
+`sim::World`-Zustand als CBOR (kein Klartext). Def-Verweise als String-IDs (Gebäude/Waren/Schiffe/Stufen), Terrain als
+RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf dem Pfad) 1:1. Beim Laden wird der
+`worldHash` gegen den gespeicherten geprüft — jede Änderung an der Datei fällt als „Prüfsumme"/„Zustands-Hash passt
+nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
+Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
+`sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`).
 
 Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
 Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser/Felder/Weiden) grün getönt. Im Baumodus wird der Bauradius aller
@@ -222,7 +246,7 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
-M8 HUD+Save · M9 Polish.
+M8 HUD+Save ✅ · M9 Polish.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

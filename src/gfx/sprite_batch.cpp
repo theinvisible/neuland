@@ -115,6 +115,24 @@ void SpriteBatch::begin() {
     sprites_.clear();
     runs_.clear();
     dropped_ = 0;
+    clips_.assign(1, IRect{});
+    clipStack_.assign(1, 0u);
+}
+
+void SpriteBatch::pushClip(IRect r) {
+    const u32 cur = clipStack_.back();
+    if (cur != 0) { // Schnitt mit dem aktuellen Clip
+        const IRect& c = clips_[cur];
+        const i32 x0 = std::max(r.x, c.x), y0 = std::max(r.y, c.y);
+        const i32 x1 = std::min(r.right(), c.right()), y1 = std::min(r.bottom(), c.bottom());
+        r = {x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
+    }
+    clips_.push_back(r);
+    clipStack_.push_back(static_cast<u32>(clips_.size() - 1));
+}
+
+void SpriteBatch::popClip() {
+    if (clipStack_.size() > 1) clipStack_.pop_back();
 }
 
 void SpriteBatch::draw(const SpriteRegion& r, f32 x, f32 y, u32 color, f32 depth) {
@@ -123,6 +141,13 @@ void SpriteBatch::draw(const SpriteRegion& r, f32 x, f32 y, u32 color, f32 depth
 
 void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color, f32 depth) {
     if (!r.valid()) return;
+    const u32 clip = clipStack_.back();
+    if (clip != 0) { // komplett ausserhalb des Clips -> weg
+        const IRect& c = clips_[clip];
+        if (c.w <= 0 || c.h <= 0 || x >= static_cast<f32>(c.right()) || y >= static_cast<f32>(c.bottom()) || x + w <= static_cast<f32>(c.x) ||
+            y + h <= static_cast<f32>(c.y))
+            return;
+    }
     if (sprites_.size() >= capacity_) {
         ++dropped_;
         return;
@@ -139,6 +164,8 @@ void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u3
     s.color = color;
     s.depth = depth;
     s.texture = r.texture;
+    s.clip = clip;
+    s.pad_ = 0;
     sprites_.push_back(s);
 }
 
@@ -150,8 +177,8 @@ void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
         return a.depth < b.depth;
     });
     for (u32 i = 0; i < sprites_.size(); ++i) {
-        if (runs_.empty() || runs_.back().texture != sprites_[i].texture)
-            runs_.push_back({sprites_[i].texture, i, 1});
+        if (runs_.empty() || runs_.back().texture != sprites_[i].texture || runs_.back().clip != sprites_[i].clip)
+            runs_.push_back({sprites_[i].texture, sprites_[i].clip, i, 1});
         else
             ++runs_.back().count;
     }
@@ -175,11 +202,30 @@ void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     const Uniforms u{{static_cast<f32>(viewportW), static_cast<f32>(viewportH)}, {0, 0}};
     SDL_PushGPUVertexUniformData(cmd, 0, &u, sizeof u);
+    const SDL_Rect full{0, 0, static_cast<int>(viewportW), static_cast<int>(viewportH)};
+    u32 curClip = 0;
+    bool anyClip = false;
     for (const Run& run : runs_) {
+        if (run.clip != curClip) {
+            curClip = run.clip;
+            anyClip = true;
+            if (curClip == 0) {
+                SDL_SetGPUScissor(pass, &full);
+            } else {
+                const IRect& c = clips_[curClip];
+                // in den Viewport klemmen (Scissor ausserhalb ist ungueltig)
+                const int x0 = std::clamp(c.x, 0, full.w), y0 = std::clamp(c.y, 0, full.h);
+                const int x1 = std::clamp(c.right(), 0, full.w), y1 = std::clamp(c.bottom(), 0, full.h);
+                const SDL_Rect sc{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
+                if (sc.w == 0 || sc.h == 0) continue; // nichts sichtbar
+                SDL_SetGPUScissor(pass, &sc);
+            }
+        }
         SDL_GPUTextureSamplerBinding tsb{run.texture, sampler_};
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_DrawGPUPrimitives(pass, 6, run.count, 0, run.first);
     }
+    if (anyClip) SDL_SetGPUScissor(pass, &full); // ImGui zeichnet danach im selben Pass
 }
 
 } // namespace anno::gfx

@@ -1,0 +1,269 @@
+#include "ui/info_model.h"
+
+#include "data/defs.h"
+#include "sim/logistics.h"
+#include "sim/population.h"
+#include "sim/production.h"
+#include "sim/ship.h"
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+
+namespace anno::ui {
+
+namespace {
+
+std::string fmt(const char* f, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, f);
+    std::vsnprintf(buf, sizeof buf, f, ap);
+    va_end(ap);
+    return buf;
+}
+
+void add(InfoLines& out, Tone tone, std::string text, f32 progress = -1.f) { out.push_back({std::move(text), tone, progress}); }
+
+std::string inputsText(const data::Defs& defs, const sim::BuildingDef& d) {
+    std::string in;
+    for (const sim::GoodAmount& g : d.production.inputs) {
+        if (!in.empty()) in += " + ";
+        in += std::to_string(g.second) + " " + defs.goodName(g.first);
+    }
+    return in.empty() ? "-" : in;
+}
+
+std::string productionText(const data::Defs& defs, const sim::BuildingDef& d) {
+    return fmt("Produktion: %s → %d %s / %.1f s", inputsText(defs, d).c_str(), d.production.outputAmount, defs.goodName(d.production.outputGood),
+               static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds);
+}
+
+const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg"};
+
+} // namespace
+
+InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, const sim::Building& b, u16 handle) {
+    InfoLines out;
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    if (b.def >= bd.size()) return out;
+    const sim::BuildingDef& d = bd[b.def];
+    add(out, Tone::Title, d.name);
+    add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", d.footprint.x, d.footprint.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
+    if (d.hub) {
+        int inReach = 0;
+        for (usize i = 1; i < world.buildings.size(); ++i) {
+            const sim::Building& o = world.buildings[i];
+            if (!o.alive || i == handle || o.island != b.island || o.def >= bd.size() || bd[o.def].road) continue;
+            if (sim::footprintDistance(b.origin, d.footprint, o.origin, bd[o.def].footprint) <= d.radius) ++inReach;
+        }
+        if (b.status == sim::WorkStatus::NoRoad) {
+            add(out, Tone::Warn, "Straße zum Kontor: nein → inaktiv");
+            add(out, Tone::Dim, "(kein Bauradius, keine Anbindung, kein Lager)");
+            add(out, Tone::Dim, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
+        } else {
+            if (!d.kontor) add(out, Tone::Ok, "Straße zum Kontor: ja");
+            add(out, Tone::Normal, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
+        }
+        add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(world, bd, b.island)));
+    }
+    if (d.production.active()) {
+        add(out, Tone::Normal, productionText(defs, d));
+        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
+        if (d.resource.active())
+            add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn,
+                fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, sim::countResourceTiles(world, bd, b.origin, d.footprint, d.resource),
+                    d.resource.tiles, d.resource.radius));
+        const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
+        add(out, Tone::Normal, "Fortschritt", goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
+        add(out, Tone::Normal, fmt("Puffer: %d/%d %s%s", b.outStock, d.buffer, defs.goodName(d.production.outputGood), b.outReserved > 0 ? "  (Karren unterwegs)" : ""));
+        for (usize k = 0; k < d.production.inputs.size() && k < sim::kMaxInputs; ++k)
+            add(out, b.inStock[k] > 0 ? Tone::Normal : Tone::Warn, fmt("Eingang: %d/%d %s", b.inStock[k], d.inputBuffer, defs.goodName(d.production.inputs[k].first)));
+        if (!d.hub) add(out, Tone::Dim, "braucht Straße zu Kontor/Markthaus");
+    }
+    const sim::PopulationDef& pop = defs.population();
+    if (d.residence && pop.active() && b.tier < pop.tiers.size()) {
+        const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
+        add(out, Tone::Normal, fmt("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, world.taxRate[b.tier]));
+        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
+        for (usize k = 0; k < t.needs.size() && k < sim::kMaxInputs; ++k) {
+            std::string names;
+            for (const i32 g : t.needs[k].goods) {
+                if (!names.empty()) names += "/";
+                names += defs.goodName(g);
+            }
+            const bool met = sim::needMet(b, k);
+            add(out, met ? Tone::Ok : Tone::Warn, fmt("%s %s: Vorrat %d/%d%s", met ? "✓" : "!", names.c_str(), b.inStock[k], pop.houseBuffer, t.needs[k].forAdvance ? "  (für Aufstieg)" : ""));
+        }
+        if (b.tier + 1u < pop.tiers.size())
+            add(out, Tone::Normal, fmt("Aufstieg zu %s", pop.tiers[b.tier + 1].name.c_str()),
+                std::clamp(static_cast<f32>(b.advance) / static_cast<f32>(std::max(1, pop.advanceTicks)), 0.f, 1.f));
+        if (b.unmet > 0) add(out, Tone::Warn, fmt("Grundbedarf fehlt seit %u Ticks (Abstieg bei %d)", b.unmet, pop.declineTicks));
+        add(out, Tone::Dim, "Einwohner holen beim Kontor/Markthaus im Radius ab");
+    }
+    const char* who = d.residence ? "Einwohner" : "Karren";
+    int total = 0, busy = 0;
+    for (const sim::Cart& c : world.carts)
+        if (c.home == handle) { ++total; if (c.state != sim::CartState::Idle) ++busy; }
+    if (total > 0) {
+        add(out, Tone::Normal, fmt("%s: %d (%d unterwegs)", who, total, busy));
+        int shown = 0;
+        for (const sim::Cart& c : world.carts) {
+            if (c.home != handle) continue;
+            if (++shown > 6) { add(out, Tone::Dim, "  …"); break; }
+            const sim::Building* src = world.building(c.source);
+            const char* srcName = src && src->def < bd.size() ? bd[src->def].name.c_str() : "?";
+            switch (c.state) {
+            case sim::CartState::Idle: add(out, Tone::Dim, "  frei"); break;
+            case sim::CartState::ToSource: add(out, Tone::Dim, fmt("  unterwegs zu %s (holt %s)", srcName, c.good >= 0 ? defs.goodName(c.good) : "?")); break;
+            case sim::CartState::ToHome:
+                add(out, Tone::Dim, c.amount > 0 ? fmt("  bringt %d %s", c.amount, defs.goodName(c.good)) : std::string("  kehrt leer zurück"));
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
+    InfoLines out;
+    const auto& b = defs.buildings();
+    if (def >= b.size()) return out;
+    const sim::BuildingDef& d = b[def];
+    add(out, Tone::Title, d.name);
+    add(out, Tone::Dim, fmt("%d×%d Tiles", d.footprint.x, d.footprint.y));
+    std::string cost = fmt("Kosten: %d Gold", d.cost.money);
+    for (const sim::GoodAmount& m : d.cost.materials) cost += fmt(", %d %s", m.second, defs.goodName(m.first));
+    add(out, Tone::Normal, cost);
+    if (d.upkeepH > 0) add(out, Tone::Normal, fmt("Unterhalt: %.1f Gold / min", static_cast<f64>(d.upkeepH) / 100.0));
+    if (d.residence && !defs.population().tiers.empty())
+        add(out, Tone::Dim, fmt("Wohnhaus: %s, bis %d Einwohner", defs.population().tiers[0].name.c_str(), defs.population().tiers[0].maxResidents));
+    if (d.production.active()) add(out, Tone::Normal, productionText(defs, d));
+    if (d.hub) add(out, Tone::Dim, fmt("Hub: Bauradius %d, Lager +%d%s", d.radius, d.storage, d.kontor ? "" : " – braucht Straße zum Kontor"));
+    if (d.production.active()) add(out, Tone::Dim, fmt("Puffer %d, wird von Karren abgeholt", d.buffer));
+    if (d.carts > 0) add(out, Tone::Dim, fmt("Karren: %d (Kapazität %d)%s", d.carts, d.cartCapacity, d.production.processor() ? " – holt Inputs beim Produzenten" : ""));
+    if (d.resource.active()) {
+        std::string what;
+        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = "Wald-Tiles";
+        else if (d.resource.terrainMask) what = "Wasser-Tiles";
+        for (const u16 fd : d.resource.buildingDefs) {
+            if (!what.empty()) what += "/";
+            if (fd < b.size()) what += b[fd].name;
+        }
+        add(out, Tone::Dim, fmt("Effizienz: %d %s im Radius %d = 100 %%", d.resource.tiles, what.c_str(), d.resource.radius));
+    }
+    if (d.field && d.fieldFor >= 0 && static_cast<usize>(d.fieldFor) < b.size())
+        add(out, Tone::Dim, fmt("nur im Radius: %s (Ziehen = mehrere Tiles)", b[static_cast<usize>(d.fieldFor)].name.c_str()));
+    if (d.road) add(out, Tone::Dim, "Ziehen = L-Linie");
+    if (d.coast) add(out, Tone::Dim, "braucht Küste");
+    if (d.fertilityGood >= 0) add(out, Tone::Dim, fmt("braucht Fruchtbarkeit: %s", defs.goodName(d.fertilityGood)));
+    if (d.production.active() && !d.hub) add(out, Tone::Dim, "braucht Straße zu Kontor/Markthaus");
+    return out;
+}
+
+InfoLines shipInfoLines(const data::Defs& defs, const sim::World& world, u16 ship) {
+    InfoLines out;
+    if (ship == 0 || ship > world.ships.size()) return out;
+    const sim::Ship& s = world.ships[ship - 1];
+    const sim::ShipDef* d = s.def < defs.ships().size() ? &defs.ships()[s.def] : nullptr;
+    add(out, Tone::Title, fmt("%s (Schiff %u)", d ? d->name.c_str() : "?", ship));
+    const IVec2 t = sim::posTile(s.pos);
+    add(out, Tone::Normal, fmt("Zustand: %s", sim::shipStateName(s.state)));
+    add(out, Tone::Dim, fmt("Position %d/%d, Heading %u", t.x, t.y, s.heading));
+    if (s.state == sim::ShipState::Moving) add(out, Tone::Normal, fmt("Ziel %d/%d  (%zu Wegpunkte offen)", s.target.x, s.target.y, s.path.size() - s.pathIdx));
+    else if (s.noPath) add(out, Tone::Warn, "Kein Weg zum letzten Ziel");
+    if (d) add(out, Tone::Dim, fmt("Tempo %.1f Tiles/s", static_cast<f64>(d->speedQ) / sim::kPosScale / sim::kTickSeconds));
+    add(out, Tone::Dim, "Rechtsklick auf Wasser: fahren");
+    return out;
+}
+
+InfoLines islandInfoLines(const data::Defs& defs, const sim::World& world, IVec2 tile) {
+    InfoLines out;
+    if (!world.inBounds(tile.x, tile.y)) return out;
+    const sim::Tile& t = world.at(tile.x, tile.y);
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    if (const sim::Island* isl = world.islandAt(tile.x, tile.y)) {
+        add(out, Tone::Title, isl->name);
+        add(out, Tone::Dim, fmt("Tile %d/%d: %s · Insel %u", tile.x, tile.y, kTerrainDisplay[static_cast<usize>(t.terrain)], isl->id));
+        add(out, Tone::Normal, fmt("Land: %u Tiles", isl->landTiles));
+        add(out, Tone::Normal, fmt("Fruchtbarkeit: %s", defs.fertilityNames(isl->fertilityMask).c_str()));
+        const i32 cap = sim::islandCapacity(world, bd, isl->id);
+        if (isl->kontor) add(out, Tone::Ok, fmt("besiedelt · Kapazität %d je Ware", cap));
+        else add(out, Tone::Warn, "unbesiedelt – Kontor per Schiff gründen");
+        std::string stock;
+        for (usize g = 0; g < defs.goods().size(); ++g)
+            if (isl->stock[g] != 0) stock += fmt("%s%s %d", stock.empty() ? "" : ", ", defs.goods()[g].name.c_str(), isl->stock[g]);
+        if (!stock.empty()) add(out, Tone::Dim, "Lager: " + stock);
+    } else {
+        add(out, Tone::Title, "Offenes Meer");
+        add(out, Tone::Dim, fmt("Tile %d/%d: %s", tile.x, tile.y, kTerrainDisplay[static_cast<usize>(t.terrain)]));
+    }
+    return out;
+}
+
+InfoLine placeLine(const data::Defs& defs, const sim::World& world, u16 def, IVec2 tile) {
+    if (def >= defs.buildings().size()) return {"", Tone::Dim};
+    if (!world.inBounds(tile.x, tile.y)) return {"Bauplatz: ausserhalb", Tone::Dim};
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const sim::PlaceError err = sim::canPlace(world, bd, def, tile);
+    const sim::BuildingDef& d = defs.buildings()[def];
+    if (err != sim::PlaceError::None) return {fmt("Bauplatz: %s", sim::placeErrorName(err)), Tone::Warn};
+    if (d.resource.active()) return {fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(world, bd, d, tile)), Tone::Ok};
+    return {"Bauplatz frei", Tone::Ok};
+}
+
+InfoLine plantLine(const data::Defs& defs, const sim::World& world, IVec2 tile) {
+    if (!world.inBounds(tile.x, tile.y)) return {"Wald pflanzen: ausserhalb", Tone::Dim};
+    const sim::PlaceError err = sim::canPlantForest(world, defs.buildingDefs(), tile);
+    return err == sim::PlaceError::None ? InfoLine{"Wald pflanzen: möglich", Tone::Ok} : InfoLine{fmt("Wald pflanzen: %s", sim::placeErrorName(err)), Tone::Warn};
+}
+
+InfoLine foundLine(const data::Defs& defs, const sim::World& world, u16 ship, IVec2 tile) {
+    if (!world.inBounds(tile.x, tile.y)) return {"Kontor gründen: ausserhalb", Tone::Dim};
+    const sim::PlaceError err = sim::canFoundKontor(world, defs.buildingDefs(), defs.shipDefs(), defs.nav(), ship, tile);
+    return err == sim::PlaceError::None ? InfoLine{"Kontor gründen: möglich", Tone::Ok} : InfoLine{fmt("Kontor gründen: %s", sim::placeErrorName(err)), Tone::Warn};
+}
+
+u8 unsettledIslandNear(const sim::World& world, IVec2 tile, i32 radius) {
+    for (i32 dy = -radius; dy <= radius; ++dy)
+        for (i32 dx = -radius; dx <= radius; ++dx) {
+            const sim::Island* isl = world.islandAt(tile.x + dx, tile.y + dy);
+            if (isl && isl->kontor == 0) return isl->id;
+        }
+    return 0;
+}
+
+StockSummary stockSummary(const data::Defs& defs, const sim::World& world, u8 island) {
+    StockSummary s;
+    if (island == 0 || island > world.islands.size()) return s;
+    const sim::Island& isl = world.islands[island - 1];
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    s.capacity = sim::islandCapacity(world, bd, island);
+    for (usize g = 0; g < sim::kMaxGoods; ++g) s.relevant[g] = isl.stock[g] != 0;
+    for (usize i = 1; i < world.buildings.size(); ++i) {
+        const sim::Building& b = world.buildings[i];
+        if (!b.alive || b.island != island || b.def >= bd.size()) continue;
+        const sim::BuildingDef::Production& p = bd[b.def].production;
+        if (!p.active()) continue;
+        if (p.outputGood >= 0 && static_cast<usize>(p.outputGood) < sim::kMaxGoods) s.relevant[static_cast<usize>(p.outputGood)] = true;
+        for (const sim::GoodAmount& in : p.inputs)
+            if (in.first >= 0 && static_cast<usize>(in.first) < sim::kMaxGoods) s.relevant[static_cast<usize>(in.first)] = true;
+        if (b.status == sim::WorkStatus::Working) ++s.working;
+        else ++s.idle;
+    }
+    return s;
+}
+
+u8 settledIslandOr(const sim::World& world, u8 island) {
+    if (island != 0 && island <= world.islands.size() && world.islands[island - 1].kontor) return island;
+    for (const sim::Island& i : world.islands)
+        if (i.kontor) return i.id;
+    return 0;
+}
+
+std::string clockText(u64 tick) {
+    const u64 seconds = tick / 10;
+    return fmt("%02llu:%02llu", static_cast<unsigned long long>(seconds / 60), static_cast<unsigned long long>(seconds % 60));
+}
+
+} // namespace anno::ui

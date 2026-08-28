@@ -45,8 +45,6 @@ public:
     void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::World& w,
                    const sim::SimDefs& sd, const Sprites& sprites) const;
 
-    // ImGui-Fenster "Bauen" (immer sichtbar).
-    void drawMenu(const data::Defs& defs);
 
     // Reihenfolge der baubaren Defs im Menue (Kategorie, dann Def-Index) — fuer Hotkeys 1..9.
     static std::vector<u16> menuOrder(const data::Defs& defs);

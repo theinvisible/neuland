@@ -1,0 +1,692 @@
+// Game: HUD (Top-Bar + Seitenleiste auf dem SpriteBatch), Eingabe-Verteilung Welt/HUD, Debug-Panel (F1).
+#include "game/game.h"
+
+#include "core/log.h"
+#include "core/utf8.h"
+#include "platform/paths.h"
+#include "sim/economy.h"
+#include "sim/population.h"
+#include "sim/production.h"
+#include "sim/ship.h"
+#include "ui/debug_panel.h"
+#include "ui/info_model.h"
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdarg>
+#include <cstdio>
+
+namespace anno {
+
+namespace {
+std::string fmt(const char* f, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, f);
+    std::vsnprintf(buf, sizeof buf, f, ap);
+    va_end(ap);
+    return buf;
+}
+constexpr f32 kToastSeconds = 3.0f;
+} // namespace
+
+// --- Hilfen -----------------------------------------------------------------------------------------------------
+
+f32 Game::uiScale() const { return opts_.uiScale > 0.f ? opts_.uiScale : app_->stats().displayScale; }
+
+bool Game::mouseOnUi() const { return hud_.wantsMouse() || (showDebug_ && ImGui::GetIO().WantCaptureMouse); }
+
+Vec2 Game::viewCenterPx() const {
+    const Rect& v = hud_.layout().viewport;
+    return {v.x + v.w * 0.5f, v.y + v.h * 0.5f};
+}
+
+// Camera::origin legt `center` in die Framebuffer-Mitte; wir verschieben so, dass `world` in der Viewport-Mitte liegt.
+void Game::centerOn(Vec2 world) {
+    const Vec2 fbMid{static_cast<f32>(app_->stats().pixelWidth) * 0.5f, static_cast<f32>(app_->stats().pixelHeight) * 0.5f};
+    cam_.center = world + (fbMid - viewCenterPx()) / cam_.scale();
+}
+
+void Game::setTimeScale(f32 s) { app_->setTimeScale(s); }
+
+void Game::toast(std::string text, bool warn) {
+    if (warn) log::warn("{}", text);
+    else log::info("{}", text);
+    toast_ = std::move(text);
+    toastWarn_ = warn;
+    toastUntil_ = realTime_ + kToastSeconds;
+}
+
+void Game::clearSelection() {
+    selected_ = 0;
+    selectedShip_ = 0;
+    if (tab_ == Tab::Info) tab_ = tabBeforeInfo_;
+}
+
+void Game::showInfoTab() {
+    if (tab_ != Tab::Info) tabBeforeInfo_ = tab_;
+    tab_ = Tab::Info;
+}
+
+void Game::focusNextIsland() {
+    // naechste besiedelte Insel nach stockIsland_ (zyklisch), Kamera auf ihr Kontor
+    const usize n = world_.islands.size();
+    for (usize k = 1; k <= n; ++k) {
+        const u8 id = static_cast<u8>((stockIsland_ - 1 + k) % n + 1);
+        const sim::Building* kontor = world_.building(world_.islands[id - 1].kontor);
+        if (!kontor) continue;
+        stockIsland_ = id;
+        const IVec2 fp = kontor->def < defs_.buildings().size() ? defs_.buildings()[kontor->def].footprint : IVec2{3, 3};
+        centerOn(gfx::tileToWorld(static_cast<f32>(kontor->origin.x) + fp.x * 0.5f, static_cast<f32>(kontor->origin.y) + fp.y * 0.5f));
+        return;
+    }
+}
+
+void Game::selectNextShip() {
+    if (world_.ships.empty()) return;
+    selectedShip_ = static_cast<u16>(selectedShip_ % world_.ships.size() + 1);
+    selected_ = 0;
+    showInfoTab();
+    const Vec2 p = ShipRenderer::position(world_.ships[selectedShip_ - 1], defs_.shipDefs(), tickAlpha_);
+    centerOn(gfx::tileToWorld(p.x, p.y));
+}
+
+// --- Events -----------------------------------------------------------------------------------------------------
+
+void Game::event(const SDL_Event& e) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool debugMouse = showDebug_ && io.WantCaptureMouse;
+    switch (e.type) {
+    case SDL_EVENT_KEY_DOWN: {
+        if (e.key.repeat) break;
+        if (e.key.key == SDLK_F1) { showDebug_ = !showDebug_; break; }
+        if (showDebug_ && io.WantCaptureKeyboard) break; // Debug-Panel hat ein Textfeld o.ae. im Fokus
+        const std::vector<u16> order = BuildMode::menuOrder(defs_);
+        const f32 ts = app_->stats().timeScale;
+        switch (e.key.key) {
+        case SDLK_F5: pendingSave_ = true; break;
+        case SDLK_F9: quickLoad(); break;
+        case SDLK_F2: {
+            const std::string p = paths::cache("atlas_dump.png");
+            log::info("atlas dump -> {} ({})", p, sprites_.dumpAtlas(cam_.scale(), 0, p) ? "ok" : "fehlgeschlagen");
+            const std::string q = paths::cache("font_dump.png");
+            log::info("font dump -> {} ({})", q, font_.dumpPage(0, q) ? "ok" : "fehlgeschlagen");
+            break;
+        }
+        case SDLK_ESCAPE:
+            if (buildMode_.active()) buildMode_.cancel();
+            else if (selected_ != 0 || selectedShip_ != 0) clearSelection();
+            else app_->requestQuit();
+            break;
+        case SDLK_TAB: selectNextShip(); break;
+        case SDLK_N: focusNextIsland(); break;
+        case SDLK_X: buildMode_.demolishMode(); tab_ = Tab::Build; break;
+        case SDLK_SPACE: setTimeScale(ts == 0.f ? 1.f : 0.f); break;
+        case SDLK_PERIOD: setTimeScale(ts <= 0.f ? 1.f : (ts < 2.f ? 2.f : 4.f)); break;
+        case SDLK_COMMA: setTimeScale(ts > 2.f ? 2.f : (ts > 1.f ? 1.f : ts)); break;
+        case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5:
+        case SDLK_6: case SDLK_7: case SDLK_8: case SDLK_9: {
+            const usize idx = static_cast<usize>(e.key.key - SDLK_1);
+            if (idx < order.size()) { buildMode_.select(order[idx]); tab_ = Tab::Build; }
+            break;
+        }
+        case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS:
+            cam_.zoomAt(cam_.zoomLevel + 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
+            break;
+        case SDLK_MINUS: case SDLK_KP_MINUS:
+            cam_.zoomAt(cam_.zoomLevel - 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
+            break;
+        default: break;
+        }
+        break;
+    }
+    case SDL_EVENT_MOUSE_MOTION:
+        mousePx_ = mouseToPixels(e.motion.x, e.motion.y);
+        hud_.onMotion(mousePx_);
+        if (dragging_) {
+            const Vec2 d = mouseToPixels(e.motion.xrel, e.motion.yrel);
+            cam_.center -= d / cam_.scale();
+        }
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        const int btn = e.button.button == SDL_BUTTON_LEFT ? 0 : (e.button.button == SDL_BUTTON_MIDDLE ? 1 : 2);
+        if (hud_.onMouseDown(btn, mousePx_)) break; // HUD hat die Taste (bis zum Loslassen)
+        if (debugMouse) break;
+        if (e.button.button == SDL_BUTTON_LEFT) buildMode_.leftDown(hoveredTile(), defs_.buildingDefs());
+        if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
+            dragging_ = true;
+            rmbDownPx_ = mousePx_;
+        }
+        break;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        const int btn = e.button.button == SDL_BUTTON_LEFT ? 0 : (e.button.button == SDL_BUTTON_MIDDLE ? 1 : 2);
+        if (hud_.onMouseUp(btn, mousePx_)) break; // Druck lag auf dem HUD
+        const bool onUi = hud_.contains(mousePx_) || debugMouse;
+        if (e.button.button == SDL_BUTTON_LEFT) {
+            const IVec2 t = onUi ? IVec2{-1, -1} : hoveredTile(); // Bau-Drag, der ueber dem HUD endet, setzt nichts
+            if (buildMode_.active()) buildMode_.leftUp(t, world_, defs_.buildingDefs(), commands_);
+            else if (!onUi) {
+                // Klick auf ein Schiff waehlt es aus (vor Gebaeuden), sonst Gebaeude; Strasse/frei hebt auf
+                const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+                const u16 ship = ships_.hit(sprites_, shipSprites_, cam_, org, world_, defs_.shipDefs(), tickAlpha_, mousePx_);
+                if (ship) {
+                    selectedShip_ = ship;
+                    selected_ = 0;
+                    showInfoTab();
+                } else if (t.x >= 0) {
+                    selectedShip_ = 0;
+                    selectTile(t);
+                    if (selected_) showInfoTab();
+                    else clearSelection();
+                }
+            }
+        }
+        if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
+            dragging_ = false;
+            // Rechtsklick ohne Bewegung (Drag bleibt Kamera-Pan): Baumodus abbrechen; sonst ausgewaehltes Schiff zum
+            // Tile schicken (Land -> naechstes Wasser, eigenes Tile = Stopp); sonst Auswahl aufheben
+            if (e.button.button == SDL_BUTTON_RIGHT && !onUi && length(mousePx_ - rmbDownPx_) < 4.f * app_->stats().pixelDensity) {
+                const IVec2 t = hoveredTile();
+                if (buildMode_.active()) buildMode_.cancel();
+                else if (selectedShip_ != 0 && t.x >= 0) orderShip(t);
+                else clearSelection();
+            }
+        }
+        break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL: {
+        if (hud_.onWheel(e.wheel.y, mousePx_)) break;
+        if (debugMouse) break;
+        const int dir = e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
+        if (dir != 0) cam_.zoomAt(cam_.zoomLevel + dir, mousePx_, app_->stats().pixelWidth, app_->stats().pixelHeight);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// --- Debug-Panel (ImGui, F1) --------------------------------------------------------------------------------------
+
+void Game::gui() {
+    if (!showDebug_) return;
+    ui::DebugInfo d;
+    d.app = app_;
+    d.tick = world_.tick;
+    d.timeScale = app_->stats().timeScale;
+    d.zoomLevel = cam_.zoomLevel;
+    d.zoomLevels = gfx::kZoomLevels;
+    d.zoom = cam_.zoom();
+    d.scale = cam_.scale();
+    d.uiScale = uiScale();
+    d.camCenter = cam_.center;
+    d.visibleTiles = visibleTiles_;
+    d.visibleBuildings = visibleBuildings_;
+    d.carts = static_cast<u32>(world_.carts.size());
+    d.ships = static_cast<u32>(world_.ships.size());
+    d.batchSprites = batch_.count();
+    d.drawCalls = batch_.drawCalls();
+    d.dropped = batch_.dropped();
+    d.hudWidgets = hud_.widgets();
+    d.prepareMs = prepareMs_;
+    const auto& st = sprites_.stats();
+    d.libSprites = st.sprites;
+    d.libLevels = st.levels;
+    d.libRasterized = st.rasterized;
+    d.libCacheHits = st.cacheHits;
+    d.atlasPages = sprites_.pageCount(cam_.scale());
+    d.fontGlyphs = font_.glyphCount();
+    d.fontPages = font_.pageCount();
+    d.hoverTile = mouseOnUi() ? IVec2{-1, -1} : hoveredTile();
+    if (d.hoverTile.x >= 0) {
+        d.hoverLines = ui::islandInfoLines(defs_, world_, d.hoverTile);
+        if (const sim::Building* b = world_.buildingAt(d.hoverTile.x, d.hoverTile.y)) {
+            const ui::InfoLines bl = ui::buildingInfoLines(defs_, world_, *b, world_.at(d.hoverTile.x, d.hoverTile.y).building);
+            d.hoverLines.insert(d.hoverLines.end(), bl.begin(), bl.end());
+        }
+        switch (buildMode_.mode()) {
+        case BuildMode::Mode::Place: d.placeText = ui::placeLine(defs_, world_, buildMode_.selectedDef(), d.hoverTile).text; break;
+        case BuildMode::Mode::Plant: d.placeText = ui::plantLine(defs_, world_, d.hoverTile).text; break;
+        case BuildMode::Mode::Found: d.placeText = ui::foundLine(defs_, world_, buildMode_.foundShip(), d.hoverTile).text; break;
+        default: break;
+        }
+    }
+    switch (buildMode_.mode()) {
+    case BuildMode::Mode::Place:
+        d.modeText = buildMode_.selectedDef() < defs_.buildings().size() ? defs_.buildings()[buildMode_.selectedDef()].name + " setzen" : "?";
+        break;
+    case BuildMode::Mode::Demolish: d.modeText = "Abreissen"; break;
+    case BuildMode::Mode::Plant: d.modeText = "Wald pflanzen"; break;
+    case BuildMode::Mode::Found: d.modeText = fmt("Kontor gruenden (Schiff %u)", buildMode_.foundShip()); break;
+    default: break;
+    }
+    ui::drawDebugPanel(d);
+}
+
+// --- HUD --------------------------------------------------------------------------------------------------------
+
+void Game::buildHud(const gfx::Frame& f) {
+    hud_.beginFrame(f.width, f.height, uiScale(), uiScale());
+    hudTopBar();
+    hudSidebar();
+    hud_.endFrame();
+}
+
+void Game::hudTopBar() {
+    const Rect bar = hud_.layout().topBar;
+    if (bar.w <= 0.f) return;
+    hud_.panel(bar);
+    const f32 pad = hud_.s(8), ih = hud_.s(22), gap = hud_.s(6);
+    const f32 iy = bar.y + std::round((bar.h - ih) * 0.5f);
+    const u32 body = hud_.bodyPx(), small = hud_.smallPx();
+    const f32 ty = bar.y + std::round((bar.h - hud_.lineHeight(body)) * 0.5f);
+    const f32 tySmall = bar.y + std::round((bar.h - hud_.lineHeight(small)) * 0.5f);
+    f32 x = bar.x + pad;
+
+    // Gold + Bilanz
+    const sim::SimDefs sd = defs_.simDefs();
+    const i64 taxH = sim::taxPerMinuteH(world_, sd), upkeepH = sim::upkeepPerMinuteH(world_, sd.buildings);
+    const f64 net = static_cast<f64>(taxH - upkeepH) / 100.0;
+    hud_.icon(hudSprites_.iconCoin, {x, iy, ih, ih});
+    x += ih + hud_.s(4);
+    x = hud_.text(fmt("%lld", static_cast<long long>(world_.money)), x, ty, body, world_.money < 0 ? ui::col::textWarn : ui::col::gold) + hud_.s(4);
+    x = hud_.text(fmt("%+.1f/min", net), x, tySmall, small, net >= 0 ? ui::col::textOk : ui::col::textWarn) + gap * 2;
+
+    // Einwohner gesamt + je Stufe (Haus-Sprite der Stufe als Icon)
+    std::array<sim::TierStats, sim::kMaxTiers> stats;
+    sim::tierStats(world_, sd, stats);
+    i32 total = 0;
+    for (const sim::TierStats& t : stats) total += t.residents;
+    hud_.icon(hudSprites_.iconPeople, {x, iy, ih, ih});
+    x += ih + hud_.s(4);
+    x = hud_.text(fmt("%d", total), x, ty, body, ui::col::text) + gap;
+    for (usize t = 0; t < defs_.population().tiers.size() && t < sim::kMaxTiers; ++t) {
+        if (stats[t].residents == 0 && stats[t].houses == 0) continue;
+        if (t < tierSprite_.size()) hud_.icon(tierSprite_[t], {x, iy, ih, ih});
+        x += ih + hud_.s(2);
+        x = hud_.text(fmt("%d", stats[t].residents), x, tySmall, small, ui::col::textDim) + gap;
+    }
+    x += gap;
+
+    // Uhr + Pause-Hinweis
+    const f32 ts = app_->stats().timeScale;
+    hud_.icon(hudSprites_.iconClock, {x, iy, ih, ih});
+    x += ih + hud_.s(4);
+    x = hud_.text(ui::clockText(world_.tick), x, ty, body, ui::col::text) + gap;
+    if (ts == 0.f) x = hud_.text("Pause", x, ty, body, ui::col::textWarn) + gap;
+
+    // Rechts: Laden/Speichern, Tempo, Pause/Play
+    const f32 bw = hud_.s(30), bh = bar.h - hud_.s(8), by = bar.y + hud_.s(4);
+    f32 rx = bar.right() - pad;
+    auto rightButton = [&](const char* id, gfx::SpriteId icon, std::string_view label, bool enabled, bool toggled) {
+        rx -= bw;
+        const Rect r{rx, by, bw, bh};
+        rx -= hud_.s(3);
+        return icon != gfx::kInvalidSprite ? hud_.iconButton(id, icon, r, enabled, toggled) : hud_.button(id, label, r, enabled, toggled);
+    };
+    if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, false)) quickLoad();
+    hud_.tooltip({{"Laden (F9)", ui::Tone::Normal}, {"Quick-Save aus " + quickSavePath(), ui::Tone::Dim}});
+    if (rightButton("tb-save", hudSprites_.iconSave, "S", true, false)) pendingSave_ = true;
+    hud_.tooltip({{"Speichern (F5)", ui::Tone::Normal}});
+    rx -= gap;
+    if (rightButton("tb-x4", gfx::kInvalidSprite, "4×", true, ts == 4.f)) setTimeScale(4.f);
+    if (rightButton("tb-x2", gfx::kInvalidSprite, "2×", true, ts == 2.f)) setTimeScale(2.f);
+    if (rightButton("tb-x1", gfx::kInvalidSprite, "1×", true, ts == 1.f)) setTimeScale(1.f);
+    if (rightButton("tb-pause", ts == 0.f ? hudSprites_.iconPlay : hudSprites_.iconPause, ts == 0.f ? ">" : "||", true, ts == 0.f))
+        setTimeScale(ts == 0.f ? 1.f : 0.f);
+    hud_.tooltip({{ts == 0.f ? "Weiter (Space)" : "Pause (Space)", ui::Tone::Normal}, {"Tempo: , langsamer  . schneller", ui::Tone::Dim}});
+
+    // Toast in der Mitte
+    if (realTime_ < toastUntil_ && !toast_.empty()) {
+        const f32 tw = hud_.textWidth(toast_, body);
+        const f32 avail = rx - x - gap * 2;
+        if (avail > hud_.s(60)) {
+            const std::string shown = tw > avail - hud_.s(12) ? toast_.substr(0, 60) + "…" : toast_;
+            const f32 w = std::min(avail, hud_.textWidth(shown, body) + hud_.s(12));
+            const Rect tr{x + gap, by, w, bh};
+            hud_.fill(tr, ui::col::toast, ui::Layer::Frame);
+            hud_.textCentered(shown, tr, body, toastWarn_ ? ui::col::textWarn : ui::col::textTitle);
+        }
+    }
+}
+
+void Game::hudSidebar() {
+    const ui::HudLayout& L = hud_.layout();
+    hud_.panel(L.sidebar);
+    static const char* const names[4] = {"Bauen", "Lager", "Stadt", "Info"};
+    const int before = static_cast<int>(tab_);
+    const int after = hud_.tabBar(L.tabBar, names, hudSprites_.tabIcon, before);
+    if (after != before) {
+        tab_ = static_cast<Tab>(after);
+        if (tab_ != Tab::Info) tabBeforeInfo_ = tab_;
+    }
+    hud_.beginScroll("sidebar", L.content);
+    switch (tab_) {
+    case Tab::Build: hudBuildTab(); break;
+    case Tab::Stock: hudStockTab(); break;
+    case Tab::City: hudCityTab(); break;
+    case Tab::Info: hudInfoTab(); break;
+    }
+    hud_.endScroll();
+}
+
+void Game::hudBuildTab() {
+    const std::vector<u16> order = BuildMode::menuOrder(defs_);
+    const auto& b = defs_.buildings();
+    const Rect content = hud_.content();
+    const f32 cell = hud_.s(hud_.metrics().gridCell), gap = hud_.s(hud_.metrics().gridGap);
+    const int cols = std::max(1, static_cast<int>(std::floor((content.w + gap) / (cell + gap))));
+    int hotkey = 1, cat = -1, cellIdx = 0;
+    Rect gridArea{};
+    auto finishGrid = [&]() {
+        if (cellIdx > 0) hud_.setCursorY(gridArea.y + static_cast<f32>(ui::gridRows(cellIdx, cols)) * (cell + gap));
+        cellIdx = 0;
+    };
+    for (const u16 def : order) {
+        if (b[def].category != cat) {
+            finishGrid();
+            cat = b[def].category;
+            std::string title = cat < static_cast<int>(defs_.categories().size()) ? defs_.categories()[static_cast<usize>(cat)] : "?";
+            if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A'); // Kategorie-IDs sind klein
+            hud_.header(title);
+            hud_.spacing(2);
+            gridArea = {content.x, hud_.cursorY(), content.w, 0.f};
+        }
+        const Rect r = ui::gridCellRect(gridArea, cellIdx, cols, cell, cell, gap);
+        const bool selected = buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == def;
+        char id[32];
+        std::snprintf(id, sizeof id, "build#%u", def);
+        if (hud_.gridCell(id, r, buildingSprite_[def], hotkey <= 9 ? hotkey : 0, selected, true)) buildMode_.select(def);
+        hud_.tooltip(ui::buildingDatasheetLines(defs_, def));
+        ++hotkey;
+        ++cellIdx;
+    }
+    finishGrid();
+    hud_.spacing(8);
+    // Aktionen
+    const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4);
+    const f32 half = std::floor((content.w - bgap) * 0.5f);
+    Rect r = hud_.row(hud_.metrics().buttonH);
+    if (hud_.button("act-plant", "Wald pflanzen", {r.x, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Plant)) buildMode_.plantMode();
+    hud_.tooltip({{"Gras → Wald im Radius eines Holzfällers (Ziehen = mehrere Tiles)", ui::Tone::Dim}});
+    if (hud_.button("act-demolish", "Abreißen (X)", {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
+        buildMode_.demolishMode();
+    hud_.spacing(4);
+    r = hud_.row(hud_.metrics().buttonH);
+    if (hud_.button("act-cancel", "Abbrechen (Esc)", {r.x, r.y, content.w, bh}, buildMode_.active(), false)) buildMode_.cancel();
+    hud_.spacing(6);
+    switch (buildMode_.mode()) {
+    case BuildMode::Mode::None: hud_.labelRow("Modus: –", ui::col::textDim); break;
+    case BuildMode::Mode::Place: hud_.labelRow("Modus: " + (buildMode_.selectedDef() < b.size() ? b[buildMode_.selectedDef()].name : std::string("?")) + " setzen"); break;
+    case BuildMode::Mode::Demolish: hud_.labelRow("Modus: Abreißen"); break;
+    case BuildMode::Mode::Plant: hud_.labelRow("Modus: Wald pflanzen"); break;
+    case BuildMode::Mode::Found: hud_.labelRow(fmt("Modus: Kontor gründen (Schiff %u)", buildMode_.foundShip())); break;
+    }
+    if (buildMode_.active() && stickyTile_.x >= 0 && !mouseOnUi()) {
+        const IVec2 h = hoveredTile();
+        ui::InfoLine l;
+        switch (buildMode_.mode()) {
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, world_, buildMode_.selectedDef(), h); break;
+        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, world_, h); break;
+        case BuildMode::Mode::Found: l = ui::foundLine(defs_, world_, buildMode_.foundShip(), h); break;
+        default: break;
+        }
+        if (!l.text.empty()) hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
+    }
+    hud_.labelRow("LMB setzen · Ziehen: Straße, Felder, Wald", ui::col::textDim, hud_.smallPx());
+    hud_.labelRow("RMB/Esc abbrechen · Bauen nur im Bauradius", ui::col::textDim, hud_.smallPx());
+}
+
+void Game::hudStockTab() {
+    stockIsland_ = ui::settledIslandOr(world_, stockIsland_);
+    if (stockIsland_ == 0) {
+        hud_.header("Lager");
+        hud_.labelRow("Keine Insel besiedelt", ui::col::textDim);
+        return;
+    }
+    const sim::Island& isl = world_.islands[stockIsland_ - 1];
+    int settled = 0;
+    for (const sim::Island& i : world_.islands) settled += i.kontor ? 1 : 0;
+    hud_.header("Lager " + isl.name);
+    if (settled > 1) {
+        for (const sim::Island& i : world_.islands) {
+            if (!i.kontor) continue;
+            char id[32];
+            std::snprintf(id, sizeof id, "isl#%u", i.id);
+            if (hud_.selectableRow(id, hud_.row(hud_.metrics().rowH), i.name, i.id == stockIsland_)) stockIsland_ = i.id;
+        }
+        hud_.spacing(4);
+    }
+    const ui::StockSummary st = ui::stockSummary(defs_, world_, stockIsland_);
+    hud_.labelRow(fmt("Kapazität %d je Ware", st.capacity), ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(fmt("Betriebe: %d aktiv, %d warten", st.working, st.idle), st.idle > 0 ? ui::col::textWarn : ui::col::textDim, hud_.smallPx());
+    hud_.spacing(4);
+    const f32 ih = hud_.s(20), nameW = hud_.s(96), numW = hud_.s(40);
+    for (usize g = 0; g < defs_.goods().size() && g < sim::kMaxGoods; ++g) {
+        if (!st.relevant[g]) continue;
+        const Rect r = hud_.row(hud_.metrics().rowH + 2);
+        const f32 cy = r.y + std::round((r.h - ih) * 0.5f);
+        f32 x = r.x;
+        if (g < goodIcon_.size() && goodIcon_[g] != gfx::kInvalidSprite) hud_.icon(goodIcon_[g], {x, cy, ih, ih});
+        x += ih + hud_.s(6);
+        hud_.text(defs_.goods()[g].name, x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
+        x += nameW;
+        hud_.textRight(fmt("%d", isl.stock[g]), {x, r.y, numW, r.h}, hud_.bodyPx(), isl.stock[g] >= st.capacity && st.capacity > 0 ? ui::col::textWarn : ui::col::text);
+        x += numW + hud_.s(8);
+        const f32 frac = st.capacity > 0 ? static_cast<f32>(isl.stock[g]) / static_cast<f32>(st.capacity) : 0.f;
+        hud_.progress({x, r.y + hud_.s(6), std::max(0.f, r.right() - x), r.h - hud_.s(12)}, frac, frac >= 1.f ? ui::col::barFillWarn : ui::col::barFill);
+    }
+}
+
+void Game::hudCityTab() {
+    const sim::SimDefs sd = defs_.simDefs();
+    const sim::PopulationDef& pop = defs_.population();
+    hud_.header("Stadt");
+    const i64 taxH = sim::taxPerMinuteH(world_, sd), upkeepH = sim::upkeepPerMinuteH(world_, sd.buildings);
+    hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
+    hud_.labelRow(fmt("Steuern +%.1f  Unterhalt −%.1f  je Minute", static_cast<f64>(taxH) / 100.0, static_cast<f64>(upkeepH) / 100.0), ui::col::textDim, hud_.smallPx());
+    std::array<sim::TierStats, sim::kMaxTiers> stats;
+    sim::tierStats(world_, sd, stats);
+    i32 total = 0;
+    for (const sim::TierStats& t : stats) total += t.residents;
+    hud_.labelRow(fmt("Einwohner: %d", total));
+    hud_.spacing(4);
+    static int taxUi[sim::kMaxTiers] = {100, 100, 100, 100};
+    static int taxWorld[sim::kMaxTiers] = {-1, -1, -1, -1};
+    const f32 ih = hud_.s(20);
+    for (usize t = 0; t < pop.tiers.size() && t < sim::kMaxTiers; ++t) {
+        if (taxWorld[t] != world_.taxRate[t]) { // Welt hat sich geaendert (SetTax angewendet / geladen) -> Regler folgt
+            taxWorld[t] = world_.taxRate[t];
+            taxUi[t] = world_.taxRate[t];
+        }
+        hud_.separator();
+        Rect r = hud_.row(hud_.metrics().rowH + 2);
+        const f32 cy = r.y + std::round((r.h - ih) * 0.5f);
+        if (t < tierSprite_.size()) hud_.icon(tierSprite_[t], {r.x, cy, ih, ih});
+        hud_.text(pop.tiers[t].name, r.x + ih + hud_.s(6), r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::textTitle);
+        hud_.textRight(fmt("%d Häuser (%d ok) · %d Einw.", stats[t].houses, stats[t].satisfied, stats[t].residents), r, hud_.smallPx(), ui::col::textDim);
+        r = hud_.row(hud_.metrics().rowH + 2);
+        const f32 valW = hud_.s(52);
+        char id[32];
+        std::snprintf(id, sizeof id, "tax#%zu", t);
+        if (hud_.sliderInt(id, {r.x, r.y, r.w - valW - hud_.s(6), r.h}, taxUi[t], 0, 200, 10))
+            commands_.push_back(sim::SetTax{static_cast<u8>(t), static_cast<u8>(std::clamp(taxUi[t], 0, 200))});
+        const u32 col = taxUi[t] > pop.stayMaxTax ? ui::col::textWarn : (taxUi[t] > pop.growthMaxTax ? ui::col::barFillWarn : ui::col::text);
+        hud_.textRight(fmt("%d %%", taxUi[t]), {r.right() - valW, r.y, valW, r.h}, hud_.bodyPx(), col);
+    }
+    hud_.spacing(6);
+    hud_.labelRow(fmt("Zuzug bis %d %% Steuer, Abwanderung ab %d %%", pop.growthMaxTax, pop.stayMaxTax + 1), ui::col::textDim, hud_.smallPx());
+}
+
+void Game::hudInfoTab() {
+    if (const sim::Building* b = selectedBuilding()) hudBuildingInfo(*b, selected_);
+    else if (selectedShip_ != 0 && selectedShip_ <= world_.ships.size()) hudShipInfo();
+    else hudIslandInfo();
+}
+
+void Game::hudBuildingInfo(const sim::Building& b, u16 handle) {
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    if (b.def >= bd.size()) return;
+    const sim::BuildingDef& d = bd[b.def];
+    hud_.infoLines(ui::buildingInfoLines(defs_, world_, b, handle));
+    hud_.spacing(8);
+    const Rect content = hud_.content();
+    const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), half = std::floor((content.w - bgap) * 0.5f);
+    // Rohstoff-Aktionen: Holzfaeller pflanzt Wald, Hoefe legen Felder/Weiden an (Bau nur in ihrem Radius)
+    std::vector<std::pair<std::string, int>> actions; // Label, Def (-1 = Wald pflanzen)
+    if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) actions.emplace_back("Wald pflanzen", -1);
+    for (usize i = 0; i < bd.size(); ++i)
+        if (bd[i].field && bd[i].fieldFor == static_cast<i32>(b.def)) actions.emplace_back(bd[i].name + " anlegen", static_cast<int>(i));
+    for (usize k = 0; k < actions.size(); k += 2) {
+        const Rect r = hud_.row(hud_.metrics().buttonH);
+        for (usize j = k; j < std::min(actions.size(), k + 2); ++j) {
+            char id[32];
+            std::snprintf(id, sizeof id, "bact#%zu", j);
+            const bool toggled = actions[j].second < 0 ? buildMode_.mode() == BuildMode::Mode::Plant
+                                                       : (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == actions[j].second);
+            if (hud_.button(id, actions[j].first, {r.x + static_cast<f32>(j - k) * (half + bgap), r.y, half, bh}, true, toggled)) {
+                if (actions[j].second < 0) buildMode_.plantMode();
+                else buildMode_.select(static_cast<u16>(actions[j].second));
+            }
+        }
+        hud_.spacing(4);
+    }
+    const Rect r = hud_.row(hud_.metrics().buttonH);
+    if (hud_.button("b-demolish", "Abreißen", {r.x, r.y, half, bh}, !d.indestructible)) {
+        commands_.push_back(sim::Demolish{b.origin});
+        clearSelection();
+        return;
+    }
+    if (d.indestructible) hud_.tooltip({{"Kontor und Anleger sind unzerstörbar", ui::Tone::Dim}});
+    if (hud_.button("b-close", "Schließen", {r.x + half + bgap, r.y, half, bh}, true, false, hudSprites_.iconClose)) clearSelection();
+}
+
+void Game::hudShipInfo() {
+    const sim::Ship& s = world_.ships[selectedShip_ - 1];
+    const sim::ShipDef* d = s.def < defs_.ships().size() ? &defs_.ships()[s.def] : nullptr;
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    hud_.infoLines(ui::shipInfoLines(defs_, world_, selectedShip_));
+    hud_.spacing(4);
+
+    // Laderaum
+    hud_.header("Laderaum");
+    const i32 slots = d ? sim::holdSlotsUsable(*d) : 0;
+    const f32 ih = hud_.s(20);
+    for (i32 k = 0; k < slots; ++k) {
+        const sim::HoldSlot& h = s.hold[static_cast<usize>(k)];
+        const Rect r = hud_.row(hud_.metrics().rowH);
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
+        if (h.good >= 0 && h.amount > 0) {
+            if (static_cast<usize>(h.good) < goodIcon_.size()) hud_.icon(goodIcon_[static_cast<usize>(h.good)], {r.x, r.y + std::round((r.h - ih) * 0.5f), ih, ih});
+            hud_.text(fmt("%s", defs_.goodName(h.good)), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
+            hud_.textRight(fmt("%d / %d", h.amount, d->slotCapacity), r, hud_.bodyPx(), ui::col::text);
+        } else {
+            hud_.text(fmt("Slot %d: leer", k + 1), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::textDim);
+        }
+    }
+
+    // Umladen am Kontor-Anleger
+    const u8 island = sim::dockedIsland(world_, bd, s);
+    if (island != 0 && d) {
+        const sim::Island& isl = world_.islands[island - 1];
+        const i32 cap = sim::islandCapacity(world_, bd, island);
+        hud_.spacing(4);
+        hud_.header("Umladen – " + isl.name);
+        hud_.labelRow(fmt("Kapazität %d je Ware · + Lager → Schiff · − Schiff → Lager", cap), ui::col::textDim, hud_.smallPx());
+        const f32 bw = hud_.s(44), bgap = hud_.s(4), bh = hud_.s(22);
+        for (usize g = 0; g < defs_.goods().size(); ++g) {
+            const i32 gi = static_cast<i32>(g);
+            const i32 onShip = sim::holdTotal(s, gi);
+            if (isl.stock[g] <= 0 && onShip <= 0) continue;
+            Rect r = hud_.row(hud_.metrics().rowH);
+            const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
+            if (g < goodIcon_.size()) hud_.icon(goodIcon_[g], {r.x, r.y + std::round((r.h - ih) * 0.5f), ih, ih});
+            hud_.text(defs_.goods()[g].name, r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
+            hud_.textRight(fmt("Lager %d · Schiff %d", isl.stock[g], onShip), r, hud_.smallPx(), ui::col::textDim);
+            r = hud_.row(24);
+            const bool canLoad = isl.stock[g] > 0 && sim::holdFree(s, *d, gi) > 0;
+            const bool canUnload = onShip > 0 && isl.stock[g] < cap;
+            char id[32];
+            f32 x = r.x + ih + hud_.s(6);
+            std::snprintf(id, sizeof id, "ld10#%zu", g);
+            if (hud_.button(id, "+10", {x, r.y, bw, bh}, canLoad)) commands_.push_back(sim::Transfer{selectedShip_, gi, 10});
+            x += bw + bgap;
+            std::snprintf(id, sizeof id, "ld50#%zu", g);
+            if (hud_.button(id, "+50", {x, r.y, bw, bh}, canLoad)) commands_.push_back(sim::Transfer{selectedShip_, gi, 50});
+            x += bw + bgap * 3;
+            std::snprintf(id, sizeof id, "ul10#%zu", g);
+            if (hud_.button(id, "−10", {x, r.y, bw, bh}, canUnload)) commands_.push_back(sim::Transfer{selectedShip_, gi, -10});
+            x += bw + bgap;
+            std::snprintf(id, sizeof id, "ulall#%zu", g);
+            if (hud_.button(id, "alle", {x, r.y, bw, bh}, canUnload)) commands_.push_back(sim::Transfer{selectedShip_, gi, -onShip});
+            hud_.spacing(2);
+        }
+    }
+
+    // Kontor gruenden
+    const i32 kontorDef = sim::kontorDefIndex(bd);
+    const IVec2 t = sim::posTile(s.pos);
+    if (s.state != sim::ShipState::Moving && kontorDef >= 0) {
+        if (const u8 near = ui::unsettledIslandNear(world_, t, defs_.nav().foundRadius); near != 0) {
+            const sim::BuildingDef& kd = bd[static_cast<usize>(kontorDef)];
+            hud_.spacing(4);
+            hud_.header("Unbesiedelte Insel: " + world_.islands[near - 1].name);
+            const bool has = sim::holdHas(s, kd.cost.materials);
+            std::string mats;
+            for (const sim::GoodAmount& m : kd.cost.materials) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, defs_.goodName(m.first));
+            hud_.labelRow("Kontor braucht an Bord: " + mats, has ? ui::col::textOk : ui::col::textWarn, hud_.smallPx());
+            if (kd.cost.money > 0) hud_.labelRow(fmt("und %d Gold", kd.cost.money), ui::col::textDim, hud_.smallPx());
+            const Rect r = hud_.row(hud_.metrics().buttonH);
+            if (hud_.button("s-found", "Kontor gründen", {r.x, r.y, r.w, hud_.s(hud_.metrics().buttonH)}, true, buildMode_.mode() == BuildMode::Mode::Found))
+                buildMode_.foundMode(static_cast<u16>(kontorDef), selectedShip_);
+            hud_.tooltip({{fmt("Ghost an der Küste im Umkreis von %d Tiles um das Schiff setzen", defs_.nav().foundRadius), ui::Tone::Dim}});
+        }
+    }
+
+    hud_.spacing(8);
+    const Rect content = hud_.content();
+    const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), third = std::floor((content.w - 2 * bgap) / 3.f);
+    const Rect r = hud_.row(hud_.metrics().buttonH);
+    if (hud_.button("s-stop", "Stopp", {r.x, r.y, third, bh})) orderShip(t);
+    if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) {
+        for (usize i = 1; i < world_.buildings.size(); ++i) { // Anleger der Heimatinsel (1)
+            const sim::Building& pb = world_.buildings[i];
+            if (pb.alive && pb.island == 1 && pb.def < bd.size() && bd[pb.def].pier) { orderShip(pb.origin); break; }
+        }
+    }
+    if (hud_.button("s-close", "Schließen", {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
+}
+
+void Game::hudIslandInfo() {
+    if (stickyTile_.x < 0) {
+        hud_.header("Info");
+        hud_.labelRow("Maus über die Karte bewegen: Insel", ui::col::textDim);
+        hud_.labelRow("Klick auf Gebäude oder Schiff: Details", ui::col::textDim);
+        return;
+    }
+    hud_.infoLines(ui::islandInfoLines(defs_, world_, stickyTile_));
+    if (const sim::Building* b = world_.buildingAt(stickyTile_.x, stickyTile_.y); b && !mouseOnUi()) {
+        hud_.spacing(4);
+        hud_.infoLines(ui::buildingInfoLines(defs_, world_, *b, world_.at(stickyTile_.x, stickyTile_.y).building));
+    }
+    if (buildMode_.active() && !mouseOnUi()) {
+        const IVec2 h = hoveredTile();
+        ui::InfoLine l;
+        switch (buildMode_.mode()) {
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, world_, buildMode_.selectedDef(), h); break;
+        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, world_, h); break;
+        case BuildMode::Mode::Found: l = ui::foundLine(defs_, world_, buildMode_.foundShip(), h); break;
+        default: break;
+        }
+        if (!l.text.empty()) {
+            hud_.spacing(4);
+            hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
+        }
+    }
+}
+
+} // namespace anno

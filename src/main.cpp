@@ -10,7 +10,8 @@ int main(int argc, char** argv) {
     cfg.title = "anno-poc";
     anno::GameOptions opts;
 
-    // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --novsync
+    // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
+    // --speed X  --pause  --novsync
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -27,6 +28,14 @@ int main(int argc, char** argv) {
             opts.demo = true;
         } else if (std::strcmp(a, "--skip") == 0 && i + 1 < argc) {
             opts.skipTicks = std::atoi(argv[++i]); // Sim beim Start vorspulen (Sichtpruefung spaeter Zustaende)
+        } else if (std::strcmp(a, "--load") == 0 && i + 1 < argc) {
+            opts.loadFile = argv[++i]; // Spielstand beim Start laden
+        } else if (std::strcmp(a, "--uiscale") == 0 && i + 1 < argc) {
+            opts.uiScale = static_cast<float>(std::atof(argv[++i])); // HUD-Skalierung erzwingen (4K-Sichtpruefung ohne 4K-Monitor)
+        } else if (std::strcmp(a, "--speed") == 0 && i + 1 < argc) {
+            opts.speed = static_cast<float>(std::atof(argv[++i])); // Start-Tempo (0 = Pause)
+        } else if (std::strcmp(a, "--pause") == 0) {
+            opts.speed = 0.f;
         } else if (std::strcmp(a, "--novsync") == 0) {
             cfg.vsync = false;
         } else {

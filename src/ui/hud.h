@@ -1,0 +1,168 @@
+#pragma once
+#include "core/math.h"
+#include "core/types.h"
+#include "gfx/font.h"
+#include "gfx/sprite_batch.h"
+#include "gfx/sprite_library.h"
+#include "ui/info_model.h"
+#include "ui/ui_layout.h"
+
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+// Sprite-HUD (M8): kleines Immediate-Mode-UI auf dem SpriteBatch — Panels (9-Slice), Buttons, Tabs, Labels
+// (gfx::Font), Fortschrittsbalken, Slider, Raster-Zellen, Tooltip, Scrollbereiche (Clip-Stack des Batch).
+// Zustand zwischen Frames: hot/active-Widget, Scroll-Offsets, Maus-Flanken. Game::buildHud() zeichnet damit jeden
+// Frame Top-Bar und Seitenleiste und wertet die Rueckgaben (Klicks) direkt aus — wie bisher die ImGui-Panels.
+// Zeichnet in Tiefenbaendern >= kHudDepth (ueber der Welt, unter ImGui).
+namespace anno::ui {
+
+constexpr f32 kHudDepth = 2e6f;
+enum class Layer : u32 { PanelBg = 0, Frame = 1, Icon = 2, Text = 3, TooltipBg = 10, TooltipIcon = 11, TooltipText = 12 };
+constexpr f32 layerDepth(Layer l) { return kHudDepth + static_cast<f32>(l); }
+
+// Farben (premultiplied, wo Alpha < 255)
+namespace col {
+constexpr u32 text = gfx::rgba(238, 228, 205);
+constexpr u32 textDim = gfx::rgba(170, 158, 135);
+constexpr u32 textOk = gfx::rgba(150, 225, 140);
+constexpr u32 textWarn = gfx::rgba(255, 130, 105);
+constexpr u32 textTitle = gfx::rgba(255, 236, 190);
+constexpr u32 gold = gfx::rgba(255, 210, 90);
+constexpr u32 barBg = gfx::rgbaPremul(0, 0, 0, 110);
+constexpr u32 barFill = gfx::rgba(120, 190, 90);
+constexpr u32 barFillWarn = gfx::rgba(230, 150, 70);
+constexpr u32 separator = gfx::rgbaPremul(255, 235, 200, 60);
+constexpr u32 hover = gfx::rgbaPremul(255, 255, 255, 40);
+constexpr u32 pressed = gfx::rgbaPremul(0, 0, 0, 70);
+constexpr u32 selected = gfx::rgbaPremul(255, 200, 80, 90);
+constexpr u32 disabled = gfx::rgbaPremul(0, 0, 0, 120);
+constexpr u32 badge = gfx::rgbaPremul(40, 30, 20, 220);
+constexpr u32 scrollBar = gfx::rgbaPremul(255, 235, 200, 120);
+constexpr u32 toast = gfx::rgbaPremul(30, 24, 18, 220);
+} // namespace col
+
+// Sprite-Ids der UI-Grafik (assets/svg/ui/*.svg), von Game::init aufgeloest. Fehlende Ids = kInvalidSprite -> Fallback.
+struct HudSprites {
+    gfx::SpriteId panel = gfx::kInvalidSprite;      // 48x48, Rand 12
+    gfx::SpriteId panelInset = gfx::kInvalidSprite; // 24x24, Rand 6
+    gfx::SpriteId button = gfx::kInvalidSprite;     // 32x32, Rand 8
+    gfx::SpriteId pixel = gfx::kInvalidSprite;      // 4x4 weiss (Fuellungen)
+    gfx::SpriteId sliderKnob = gfx::kInvalidSprite; // 12x20
+    gfx::SpriteId iconCoin = gfx::kInvalidSprite, iconPeople = gfx::kInvalidSprite, iconClock = gfx::kInvalidSprite;
+    gfx::SpriteId iconPause = gfx::kInvalidSprite, iconPlay = gfx::kInvalidSprite;
+    gfx::SpriteId iconSave = gfx::kInvalidSprite, iconLoad = gfx::kInvalidSprite, iconClose = gfx::kInvalidSprite;
+    gfx::SpriteId tabIcon[4] = {gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite};
+};
+
+class Hud {
+public:
+    void init(gfx::SpriteBatch* batch, gfx::SpriteLibrary* lib, gfx::Font* font, const HudSprites& sprites, const HudMetrics& metrics = {});
+
+    // --- Event-Seite (Game::event). Rueckgabe true = vom HUD verbraucht. ---
+    void setViewport(u32 fbW, u32 fbH, f32 uiScale); // Layout fuer contains() aktuell halten
+    void onMotion(Vec2 px);
+    bool onMouseDown(int btn, Vec2 px); // btn 0 = links, 1 = Mitte, 2 = rechts
+    bool onMouseUp(int btn, Vec2 px);
+    bool onWheel(f32 dy, Vec2 px);
+    bool contains(Vec2 px) const;              // Top-Bar oder Seitenleiste
+    bool wantsMouse() const;                   // Ersatz fuer ImGui WantCaptureMouse (Maus ueber HUD oder Widget aktiv)
+    const HudLayout& layout() const { return lay_; }
+
+    // --- Frame-Seite (Game::prepare) ---
+    void beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale);
+    void endFrame(); // Tooltip zeichnen, Flanken loeschen
+    f32 s(f32 lp) const { return ui::lp(lp, lay_.uiScale); } // logische px -> Framebuffer-px
+    u32 px(u32 lp) const { return static_cast<u32>(std::lround(static_cast<f32>(lp) * lay_.uiScale)); }
+    const HudMetrics& metrics() const { return m_; }
+    Vec2 mouse() const { return in_.pos; }
+
+    // --- Primitive (Masse in Framebuffer-px) ---
+    void panel(Rect r, u32 tint = gfx::kWhite, Layer l = Layer::PanelBg);
+    void inset(Rect r, u32 tint = gfx::kWhite, Layer l = Layer::Frame);
+    void fill(Rect r, u32 color, Layer l = Layer::Frame);
+    void icon(gfx::SpriteId id, Rect dst, u32 tint = gfx::kWhite, Layer l = Layer::Icon); // eingepasst, zentriert
+    f32 text(std::string_view utf8, f32 x, f32 y, u32 fontPx, u32 color, Layer l = Layer::Text);
+    void textRight(std::string_view utf8, Rect r, u32 fontPx, u32 color, Layer l = Layer::Text);
+    void textCentered(std::string_view utf8, Rect r, u32 fontPx, u32 color, Layer l = Layer::Text);
+    f32 textWidth(std::string_view utf8, u32 fontPx);
+    f32 lineHeight(u32 fontPx);
+    u32 bodyPx() const { return px(m_.fontBody); }
+    u32 smallPx() const { return px(m_.fontSmall); }
+    u32 titlePx() const { return px(m_.fontTitle); }
+
+    // --- Cursor-Layout (vertikal, innerhalb eines Content-Rects) ---
+    void beginContent(Rect r);
+    Rect row(f32 hLp);          // reserviert eine Zeile ueber die Content-Breite, rueckt den Cursor vor
+    void spacing(f32 lp = 4.f);
+    f32 cursorY() const { return cursor_.y; }
+    void setCursorY(f32 y) { cursor_.y = y; }
+    Rect content() const { return content_; }
+
+    // --- Widgets ---
+    void labelRow(std::string_view utf8, u32 color = col::text, u32 fontPx = 0); // eine Zeile, ellipsiert
+    void header(std::string_view utf8);                                          // Titel + Trennlinie
+    void separator();
+    void infoLines(const InfoLines& lines);                                      // Zeilen mit Ton, Umbruch, Balken
+    bool button(const char* id, std::string_view label, Rect r, bool enabled = true, bool toggled = false, gfx::SpriteId icon = gfx::kInvalidSprite);
+    bool iconButton(const char* id, gfx::SpriteId icon, Rect r, bool enabled = true, bool toggled = false);
+    int tabBar(Rect r, std::span<const char* const> names, std::span<const gfx::SpriteId> icons, int active);
+    void progress(Rect r, f32 frac, u32 fillColor = col::barFill, std::string_view overlay = {});
+    bool sliderInt(const char* id, Rect r, int& value, int min, int max, int step); // true beim Loslassen mit Aenderung
+    bool gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, bool selected, bool enabled);
+    bool selectableRow(const char* id, Rect r, std::string_view label, bool selected);
+    void tooltip(const InfoLines& lines); // fuer das zuletzt behandelte Widget (nur wenn es gehovert ist)
+    bool lastHovered() const { return lastHovered_; }
+
+    // Scrollbereich: Clip + Rad-Offset; Inhaltshoehe stammt aus dem vorigen Frame (Cursor-Ende).
+    void beginScroll(const char* id, Rect r);
+    void endScroll();
+
+    u32 widgets() const { return widgets_; }
+
+private:
+    using WidgetId = u32;
+    WidgetId makeId(const char* id) const;
+    // IM-Kern: hover/held/click fuer ein Rechteck. Setzt lastHovered_/tooltipAnchor_.
+    bool behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held);
+    void nineSlice(gfx::SpriteId id, u32 borderLp, Rect dst, u32 tint, Layer l);
+    void buttonFrame(Rect r, bool enabled, bool hover, bool held, bool toggled);
+    std::vector<std::string> wrap(std::string_view utf8, u32 fontPx, f32 maxW);
+    bool mouseInClip(Vec2 p) const;
+
+    gfx::SpriteBatch* batch_ = nullptr;
+    gfx::SpriteLibrary* lib_ = nullptr;
+    gfx::Font* font_ = nullptr;
+    HudSprites sp_;
+    HudMetrics m_;
+    HudLayout lay_;
+    f32 spriteScale_ = 1.f;
+
+    struct Mouse {
+        Vec2 pos;
+        bool down[3]{}, pressed[3]{}, released[3]{};
+        f32 wheel = 0.f;
+    } in_, pending_;
+    bool capture_[3]{};
+    WidgetId active_ = 0, hot_ = 0;
+    bool lastHovered_ = false;
+    Rect lastRect_{};
+    u32 widgets_ = 0;
+
+    Rect content_{};
+    Vec2 cursor_{};
+    std::unordered_map<WidgetId, f32> scroll_;        // Offset je Scrollbereich
+    std::unordered_map<WidgetId, f32> scrollContent_; // Inhaltshoehe des vorigen Frames
+    struct ScrollState { WidgetId id; Rect rect; f32 startY; } scrollCur_{};
+    bool inScroll_ = false;
+    Rect clip_{};
+
+    InfoLines tooltip_;
+    bool tooltipSet_ = false;
+    Rect tooltipAnchor_{};
+};
+
+} // namespace anno::ui

@@ -26,21 +26,20 @@ bool parseFile(const std::string& file, json& out) {
     return true;
 }
 
-// Terrain-Namen in buildings.json -> sim::Terrain
-const struct {
-    const char* name;
-    sim::Terrain terrain;
-} kTerrainNames[] = {
-    {"deep_water", sim::Terrain::DeepWater}, {"water", sim::Terrain::Water},   {"beach", sim::Terrain::Beach},
-    {"grass", sim::Terrain::Grass},          {"forest", sim::Terrain::Forest}, {"mountain", sim::Terrain::Mountain},
-};
+// Terrain-Namen (buildings.json, Savegames) <-> sim::Terrain
+const char* const kTerrainNames[sim::kTerrainCount] = {"deep_water", "water", "beach", "grass", "forest", "mountain"};
+} // namespace
 
-int terrainByName(const std::string& name) {
-    for (const auto& e : kTerrainNames)
-        if (name == e.name) return static_cast<int>(e.terrain);
+const char* terrainName(sim::Terrain t) {
+    const int i = static_cast<int>(t);
+    return i >= 0 && i < sim::kTerrainCount ? kTerrainNames[i] : "?";
+}
+
+int terrainByName(std::string_view name) {
+    for (int i = 0; i < sim::kTerrainCount; ++i)
+        if (name == kTerrainNames[i]) return i;
     return -1;
 }
-} // namespace
 
 bool Defs::load(const std::string& defsDir) {
     return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
@@ -481,6 +480,19 @@ bool Defs::loadShips(const std::string& file) {
     }
     log::info("defs: {} Schiffstypen, Kuesten-Penalty {}", ships_.size(), nav_.coastPenalty);
     return true;
+}
+
+} // namespace anno::data
+
+namespace anno::data {
+
+SaveDefs Defs::saveDefs() const {
+    SaveDefs sd;
+    sd.buildings = buildings_;
+    sd.ships = ships_;
+    sd.population = &population_;
+    for (const GoodDef& g : goods_) sd.goodIds.push_back(g.id);
+    return sd;
 }
 
 } // namespace anno::data

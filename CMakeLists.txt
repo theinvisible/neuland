@@ -44,6 +44,7 @@ add_library(anno_core STATIC
     src/sim/ship.cpp
     src/sim/scenario.cpp
     src/data/defs.cpp
+    src/data/save.cpp
 )
 target_include_directories(anno_core PUBLIC src)
 target_link_libraries(anno_core PUBLIC nlohmann_json::nlohmann_json)
@@ -66,15 +67,15 @@ add_executable(anno
     src/gfx/sprite_library.cpp
     src/gfx/sprite_batch.cpp
     src/gfx/stb_impl.cpp
+    src/gfx/font.cpp
     src/game/game.cpp
     src/game/build_mode.cpp
     src/game/carts.cpp
     src/game/ships.cpp
-    src/ui/debug_panels.cpp
-    src/ui/stock_panel.cpp
-    src/ui/building_panel.cpp
-    src/ui/city_panel.cpp
-    src/ui/ship_panel.cpp
+    src/game/game_hud.cpp
+    src/ui/debug_panel.cpp
+    src/ui/hud.cpp
+    src/ui/info_model.cpp
 )
 target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb)
 set_target_properties(anno PROPERTIES
@@ -100,7 +101,7 @@ endif()
 # ---------------------------------------------------------------------------
 if(ANNO_BUILD_TESTS)
     enable_testing()
-    add_executable(sim_tests tests/sim_tests.cpp)
+    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest)
     anno_set_warnings(sim_tests)
     add_test(NAME sim_tests COMMAND sim_tests)

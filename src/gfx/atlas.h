@@ -31,6 +31,22 @@ inline SpriteRegion sliceX(const SpriteRegion& r, u32 px0, u32 px1) {
     return s;
 }
 
+// Teilausschnitt [px0, px1) x [py0, py1) einer Region in Region-Pixeln (9-Slice fuer HUD-Rahmen).
+inline SpriteRegion sliceRect(const SpriteRegion& r, u32 px0, u32 py0, u32 px1, u32 py1) {
+    SpriteRegion s = r;
+    if (r.w == 0 || r.h == 0) return s;
+    const f32 du = (r.u1 - r.u0) / static_cast<f32>(r.w), dv = (r.v1 - r.v0) / static_cast<f32>(r.h);
+    s.x = r.x + px0;
+    s.y = r.y + py0;
+    s.w = px1 - px0;
+    s.h = py1 - py0;
+    s.u0 = r.u0 + du * static_cast<f32>(px0);
+    s.u1 = r.u0 + du * static_cast<f32>(px1);
+    s.v0 = r.v0 + dv * static_cast<f32>(py0);
+    s.v1 = r.v0 + dv * static_cast<f32>(py1);
+    return s;
+}
+
 // Mehrseitiger Textur-Atlas mit Shelf-Packer. CPU-Kopie der Pixel bleibt erhalten (Debug-Dump, Re-Upload).
 class SpriteAtlas {
 public:

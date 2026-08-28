@@ -4,6 +4,8 @@
 
 #include <SDL3/SDL_events.h>
 
+#include <algorithm>
+
 struct SDL_Window;
 
 namespace anno {
@@ -42,6 +44,7 @@ public:
         f32 pixelDensity = 1.f;     // Pixel pro Fenster-Koordinate (Wayland/macOS)
         u32 pixelWidth = 0;
         u32 pixelHeight = 0;
+        f32 timeScale = 1.f;        // Spieltempo: 0 = Pause, 1/2/4 (M8 HUD)
     };
 
     bool init(const AppConfig& cfg);
@@ -49,6 +52,8 @@ public:
     void shutdown();
 
     void requestQuit() { running_ = false; }
+    // Sim-Tempo: der Akkumulator zaehlt dt * timeScale; 0 haelt die Sim an, Rendering/Kamera laufen weiter.
+    void setTimeScale(f32 s) { stats_.timeScale = std::max(0.f, s); }
 
     gfx::GpuDevice& gpu() { return gpu_; }
     const gfx::GpuDevice& gpu() const { return gpu_; }
