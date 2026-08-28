@@ -1,0 +1,39 @@
+#pragma once
+#include "core/types.h"
+#include "sim/mapgen.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace anno::data {
+
+struct GoodDef {
+    std::string id;    // stabiler Bezeichner, z.B. "grain"
+    std::string name;  // Anzeigename, z.B. "Getreide"
+    bool fertility = false; // kann eine Insel-Fruchtbarkeit sein
+};
+
+// Laedt alle JSON-Definitionen aus assets/defs. Kein SDL — auch headless nutzbar.
+class Defs {
+public:
+    bool load(const std::string& defsDir);
+
+    const std::vector<GoodDef>& goods() const { return goods_; }
+    int goodIndex(std::string_view id) const;
+    const GoodDef* good(std::string_view id) const;
+
+    const sim::MapGenConfig& mapgen() const { return mapgen_; }
+
+    // "Getreide, Wolle" aus einer Fruchtbarkeits-Maske
+    std::string fertilityNames(u32 mask) const;
+
+private:
+    bool loadGoods(const std::string& file);
+    bool loadIslands(const std::string& file);
+
+    std::vector<GoodDef> goods_;
+    sim::MapGenConfig mapgen_;
+};
+
+} // namespace anno::data

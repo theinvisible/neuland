@@ -1,0 +1,37 @@
+# anno-poc — Hinweise für Claude
+
+Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + Linux.
+
+## Pflichtlektüre vor Änderungen
+
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M9 mit Status (✅/⬜), Architektur-Grundsätze,
+  Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und Ist-Stand eintragen.
+- **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
+  abgeschlossenen Meilenstein einen neuen Eintrag anlegen: was entstand, Messwerte, Stolpersteine.
+- [README.md](README.md) — Build-Anleitung, Tasten, Asset-/Shader-Konventionen.
+
+## Eiserne Regeln
+
+1. `src/sim`, `src/data`, `src/core` (= `anno_core`) includen **kein SDL** und nichts aus
+   `gfx/platform/ui` — die Sim läuft headless in `sim_tests`.
+2. Sim ist **deterministisch**: eigener RNG (`core/rng.h`), fixed 10-Hz-Tick, Spieler-Input nur
+   über Commands. Determinismus-Tests (`terrainHash`/World-Hash) dürfen nie wackeln.
+3. **Lager pro Insel**, nie global.
+4. Balancing-Werte gehören in `assets/defs/*.json`, nicht in C++.
+5. Zoomstufen (gfx/iso.h) müssen Vielfache von 0,25 sein (DPI-Ganzzahligkeit, Test vorhanden).
+6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font), bis das eigene HUD-Font (M8) da ist.
+7. Commits nur, wenn der User es sagt.
+
+## Build & Test (Windows)
+
+```
+tools\build-win.cmd [debug|release]   # configure + build + ctest (vcvars + CLion-CMake/Ninja)
+build\windows-msvc-debug\bin\anno.exe [--zoom 0..7] [--overview] [--size WxH] [--novsync]
+```
+
+Shader neu kompilieren: macht CMake automatisch, wenn dxc gefunden wird — **nicht** den
+Windows-SDK-dxc (kein SPIR-V), sondern den GitHub-Release (liegt in `H:\DEV\tools\dxc`).
+
+Aus Git-Bash heraus `cmd.exe` nur mit `MSYS_NO_PATHCONV=1` und absoluten Windows-Pfaden aufrufen.
+
+Screenshots vom laufenden Spiel: nur das Spielfenster capturen (Client-Rect), nie den Desktop.

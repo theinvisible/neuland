@@ -1,0 +1,15 @@
+{
+  "goods": [
+    { "id": "wood",    "name": "Holz" },
+    { "id": "tools",   "name": "Werkzeug" },
+    { "id": "bricks",  "name": "Ziegel" },
+    { "id": "food",    "name": "Nahrung" },
+    { "id": "grain",   "name": "Getreide",  "fertility": true },
+    { "id": "flour",   "name": "Mehl" },
+    { "id": "wool",    "name": "Wolle",     "fertility": true },
+    { "id": "cloth",   "name": "Stoff" },
+    { "id": "tobacco", "name": "Tabak",     "fertility": true },
+    { "id": "sugar",   "name": "Zuckerrohr","fertility": true },
+    { "id": "alcohol", "name": "Alkohol" }
+  ]
+}

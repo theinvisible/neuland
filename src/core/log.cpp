@@ -29,7 +29,7 @@ void write(Level level, std::string_view msg) {
     std::fprintf(level >= Level::Warn ? stderr : stdout, "[%8lld.%03lld] %s %.*s\n",
                  static_cast<long long>(ms / 1000), static_cast<long long>(ms % 1000), tag(level),
                  static_cast<int>(msg.size()), msg.data());
-    if (level >= Level::Warn) std::fflush(stderr);
+    std::fflush(level >= Level::Warn ? stderr : stdout); // auch bei Redirect sofort sichtbar
 }
 
 } // namespace anno::log

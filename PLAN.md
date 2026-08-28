@@ -1,0 +1,218 @@
+# anno-poc — Entwicklungsplan
+
+Anno-1602-artiger Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12),
+alle Sprites als SVG (Laufzeit-Rasterisierung), Windows + Linux, Single Binary.
+
+Ziel-Spielschleife des POC: Insel besiedeln → Produktionsketten → Bevölkerungsaufstieg →
+**zweite Insel mit Handelszwang** → manueller Seehandel per Schiff → Kontor auf Insel B gründen.
+
+**Bewusst nicht im POC:** automatische Handelsrouten, fremde Händler/Piraten, Kampf, Feuer/Seuche,
+Diplomatie, Fog-of-War, stufenloser Zoom, KI-Gegner, Multiplayer, Audio-Inhalte, Packaging.
+
+---
+
+## Architektur-Grundsätze
+
+1. **Sim ist headless.** `src/sim` + `src/data` + `src/core` (= Target `anno_core`) includen kein SDL
+   und nichts aus `gfx/platform/ui`. Alles darin läuft in Tests und im CLI-Tool `sim_headless`.
+2. **Sim ist deterministisch.** Fixed Tick 10 Hz, eigener RNG (`core/rng.h`, SplitMix64),
+   kein `Date.now()`-Äquivalent, keine Float-Reihenfolge-Abhängigkeit über Plattformen.
+   Determinismus wird per `terrainHash`/World-Hash getestet.
+3. **Spieler-Input nur über Commands.** Alle Aktionen (`PlaceBuilding`, `Demolish`, `SetTax`,
+   `MoveShip`, `Transfer`, `FoundKontor`) sind Structs in einer Queue, angewendet am Tick-Anfang
+   → Replay-fähig, testbar, später netzwerkfähig.
+4. **Lager ist pro Insel** — von Anfang an. Jedes Gebäude kennt seine Insel, Produktion/Verbrauch
+   laufen gegen `Island`-Stock. (Der teuerste nachträgliche Refactor, deshalb Tag-1-Regel.)
+5. **Alles Balancing ist Daten.** Gebäude, Waren, Bevölkerungsstufen, Bedürfnisse, Inseln liegen in
+   `assets/defs/*.json` — Ändern ohne Rebuild.
+6. **SVG-Assets, Atlas zur Laufzeit.** Sprites werden pro (Zoomstufe × DPI) exakt pixelgenau
+   gerastert (plutosvg) und in 4096²-Atlanten gepackt, mit Disk-Cache. Zoomstufen sind Vielfache
+   von 0,25, damit Tile-Geometrie bei DPI 1.0/1.25/1.5/1.75/2.0 ganzzahlig bleibt (keine Nähte).
+
+## Modul-Layout
+
+```
+src/core      Typen, Math (Vec2/IVec2/Rect), Log, Hash (FNV-1a), RNG        — keine Abhängigkeiten
+src/sim       World, Tile, Island, MapGen, ab M3: Buildings, Production,
+              Population, Economy, Ship, Pathfind, Commands, Tick           — nur core
+src/data      JSON-Defs → Structs (goods, islands, ab M3: buildings, ...)   — core + nlohmann
+src/platform  App-Loop (10-Hz-Accumulator + freies Rendering), Fenster,
+              Input, Pfade, ImGui-Integration                               — SDL
+src/gfx       GpuDevice, Shader-Loader, SvgRasterizer (Interface+plutosvg),
+              Atlas (Shelf-Packer), SpriteLibrary, SpriteBatch, Iso/Camera  — SDL_GPU
+src/game      Game (IGame-Impl), ab M3: BuildMode, Picking, ShipControl,
+              Save/Load                                                     — alles darüber
+src/ui        Debug-Panels (ImGui), ab M8: eigenes Sprite-HUD
+```
+
+Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · ab M4 `sim_headless` (Balancing-CLI).
+
+## Werkzeuge / Build
+
+- CMake ≥ 3.24 + Ninja, Presets: `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}`, `linux-clang-asan`
+- Alle Deps per FetchContent, statisch: SDL3 3.4.14, Dear ImGui 1.92.9, plutosvg 0.0.8/plutovg 1.3.3, nlohmann/json 3.12, doctest 2.5.3, stb
+- Windows-Build ohne CLion: `tools\build-win.cmd [debug|release]`
+- Shader: HLSL → dxc → SPIR-V + DXIL, Blobs eingecheckt in `shaders/compiled/`.
+  **Windows-SDK-dxc kann kein SPIR-V** → GitHub-Release des DirectXShaderCompiler verwenden
+  (liegt unter `H:\DEV\tools\dxc`, Suchpfade siehe `cmake/Shaders.cmake`).
+
+---
+
+## Meilensteine
+
+### ✅ M0 — Gerüst & Fenster (fertig)
+
+Fenster + SDL_GPU-Device (D3D12/Vulkan), Main-Loop mit fixem 10-Hz-Sim-Tick (Accumulator) und
+freiem Rendering, ImGui (SDL3+SDLGPU3-Backend), Debug-Overlay (FPS, Frametime-Graph, Backend,
+DPI), Log/Math/Typen, leere Sim, doctest-Gerüst, CMake-Presets, `build-win.cmd`.
+
+### ✅ M1 — SVG → Atlas → Sprite-Batcher, Iso-Kamera (fertig)
+
+- `sprite.vert/frag.hlsl`: instanced Quads aus `SV_VertexID`, premultiplied-Alpha-Blend
+- `gfx/SvgRasterizer` (Interface + plutosvg), `gfx/Atlas` (Shelf-Packer, Dirty-Rect-Upload),
+  `gfx/SpriteLibrary` (Name→SVG, ein Atlas pro Scale, Disk-Cache: FNV(SVG)+Scale),
+  `gfx/SpriteBatch` (Sortierung nach Tiefe, Runs pro Textur, Pixel-Snapping)
+- `gfx/iso.h`: Tile↔Welt↔Screen, Kamera mit 8 Zoomstufen (0,5–3,0) × DPI, `zoomAt(Cursor)`
+- Platzhalter-Tiles (Gras, Wasser, Tiefwasser, Strand, Wald, Berg, Cursor)
+- Tests: Iso-Roundtrip, Ganzzahligkeit für alle Zoom×DPI, zoomAt-Invariante
+- Gemessen: ~10k sichtbare Tiles, 1 Draw-Call, < 2 ms Prepare, 240 fps
+
+### ✅ M2 — Karte mit zwei Inseln, Picking (fertig)
+
+- `sim/world.h`: Tile {terrain, island, building}, Island {name, bbox, fertilityMask, kontor}
+- `sim/mapgen`: Value-Noise (fBm) + Radial-Falloff, deterministisch (terrainHash-Test),
+  Berge im Kern, Waldcluster, Beach-Ring, Flachwasser-Saum (3 Tiles, Multi-Source-BFS)
+- `assets/defs/goods.json` (11 Waren, Fruchtbarkeits-Flag) + `islands.json`
+  (Seed, 160×160, Nordland: Getreide+Wolle · Suedgold: Tabak+Zuckerrohr), `data/Defs`-Loader
+- Picking Screen→Tile, Insel-Panel (Name, Terrain, Fruchtbarkeit, Status), `--overview`
+- Tests: Defs-Parsing, Mapgen-Determinismus, Land↔Insel-Konsistenz, kein Insel-Randkontakt
+
+### ⬜ M3 — Bauen (18–25 h)
+
+**Sichtbar:** Baumenü (ImGui), Gebäude mit Ghost-Vorschau (grün/rot) setzen, Straßen ziehen,
+Abreißen. Kontor + Schiffsanleger stehen beim Start auf Nordland.
+
+- `assets/defs/buildings.json`: id, name, footprint (w×h), sprite, kategorie, kosten
+  (Geld/Holz/Werkzeug/Ziegel — aktiv ab M5), radius (Einzugsbereich), produktion (genutzt ab M4)
+- `data/DefRegistry`: buildings.json laden, Waren-IDs → Indizes auflösen, Sprite-Namen validieren
+- `sim/buildings`: Building {def, island, origin, rot}; World bekommt `std::vector<Building>`
+  (Slot 0 reserviert, Free-List); `Tile::building` = Handle
+- `sim/commands`: Command-Queue (std::variant), `applyCommands()` am Tick-Anfang;
+  `PlaceBuilding` (Validierung: Footprint frei + Land + gleiche Insel + Fruchtbarkeit),
+  `Demolish`, `PlaceRoad` (Straße als 1×1-Gebäudetyp mit Auto-Varianten-Sprite)
+- `game/BuildMode`: Auswahl aus Baumenü, Ghost folgt Maus (grün/rot nach Validierung),
+  Drag für Straßenzüge, Abriss-Modus
+- Startzustand: Kontor an der Küste von Nordland (Platzsuche: Beach-Tile mit Wasser-Nachbar)
+- SVGs: kontor (3×3), markthaus (2×2), house (2×2), woodcutter (2×2), fisher (2×2, Küste),
+  farm_grain/farm_sheep (2×2 + Feld-Optik), mill (2×2), bakery (2×2), weaver (2×2),
+  road (4 Richtungs-Varianten), Ghost-Tint über Batch-Farbe
+- Iso-Tiefe für Mehr-Tile-Gebäude: depth = (origin.x + footprint.w - 1) + (origin.y + footprint.h - 1)
+- Tests: PlaceBuilding-Validierung (Wasser, Überlappung, falsche Insel), Demolish gibt Tiles frei,
+  Command-Replay deterministisch
+- **Abnahme:** 2×2/3×3-Gebäude sortieren korrekt vor/hinter Terrain und einander; Abriss sauber.
+
+### ⬜ M4 — Sim-Core: Produktion & Insellager (20–28 h)
+
+**Sichtbar:** Lagerbestand pro Insel steigt live (Debug-Panel), Gebäude zeigen Aktiv/Idle,
+Marktkarren fährt kosmetisch Gebäude→Kontor.
+
+- `sim/tick`-Reihenfolge: Commands → Produktion → (M5: Verbrauch → Bevölkerung) → (M6: Schiffe)
+- `Island::stock` (array<i32, GOOD_COUNT>); Produktion: progress += rate, Input aus Stock,
+  Output in Stock — nur wenn `connected` (Radius um Kontor/Markthaus, vorberechnet bei Bau/Abriss)
+- Rohstoffbindung: Holzfäller braucht Wald im Radius (verbraucht ihn nicht im POC), Fischer
+  Küsten-Tile, Farmen Insel-Fruchtbarkeit
+- Ketten: Holzfäller→Holz · Fischer→Nahrung · Getreidefarm→Getreide→Mühle→Mehl→Bäckerei→Nahrung ·
+  Schaffarm→Wolle→Weberei→Stoff
+- `sim_headless`-Target: Szenario laden, N Ticks, Lagertabelle/CSV — Balancing-Werkzeug
+- Karren: rein visuelle Interpolation Gebäude↔Kontor in gfx (kein Sim-Zustand)
+- Tests: Kettenausstoß nach N Ticks exakt, nicht verbundene Gebäude produzieren nichts,
+  10 Spielminuten headless < 1 s
+- **Abnahme:** Ketten laufen sichtbar an, Zahlen im Panel plausibel und deterministisch.
+
+### ⬜ M5 — Bevölkerung, Bedürfnisse, Geld, Aufstieg (20–28 h)
+
+**Sichtbar:** Einwohner ziehen ein, Geld läuft, Steuerregler, Häuser steigen zu Siedlern auf
+(Sprite-Wechsel), Zufriedenheits-Icon.
+
+- `assets/defs/population.json`: Stufen Pioniere/Siedler/Bürger — Einwohner/Haus, Bedürfnisse
+  (Ware, Menge/Einwohner/Tick), Steuern/Einwohner, Aufstiegsbedingungen (Bedürfnisse erfüllt für
+  N Ticks, ggf. Gebäude in Reichweite), Baumaterial-Reife
+- `sim/population`: Verbrauch aus Insel-Stock, Zufriedenheit (Bedürfnis-Erfüllung + Steuerdruck),
+  Zuzug/Abwanderung, Aufstieg/Abstieg pro Haus
+- `sim/economy`: Steuereinnahmen, Betriebskosten pro Gebäude, Baukosten aktivieren (Geld + Material
+  aus Insel-Stock), Verschuldung nur als Anzeige
+- Bürger brauchen Alkohol **oder** Tabak → gibt es nur via Insel B → Handelszwang (Design-Anker!)
+- Tests: Standard-Layout erreicht Siedler ≤ X Ticks, ohne Stoff kein Aufstieg, Geldbilanz
+  30 Spielminuten positiv (headless)
+- **Abnahme:** Aufstiegs-Loop Pioniere→Siedler spielbar, Balancing über JSON iterierbar.
+
+### ⬜ M6 — Schiff: Bewegung & Steuerung (18–28 h)
+
+**Sichtbar:** Schiff liegt am Kontor, Klick wählt aus, Rechtsklick auf Wasser → fährt hin,
+umfährt Inseln, 8-Richtungs-Sprite.
+
+- `sim/ship`: kontinuierliche Position (Tile-Koordinaten als f32), Geschwindigkeit,
+  Heading-Interpolation, Zustände Idle/Moving/Docked
+- `sim/pathfind`: A* auf 2× gröberem Wasser-Grid (Wasser+Tiefwasser passierbar), String-Pulling-
+  Glättung, Neuplanung bei neuem Ziel; Render-Interpolation über Tick-Alpha
+- `game/ShipControl`: Auswahl (Klick auf Sprite-Bounds), `MoveShip`-Command, Zielmarker
+- Sprite-Batch: Sub-Tile-Tiefe für bewegte Entities (depth aus kontinuierlicher Position)
+- SVGs: ship_0..7, move_marker
+- Tests: Pfad existiert um beide Inseln, Schiff strandet nie (Property-Test mit zufälligen Zielen,
+  fester Seed), Ankunft ohne Oszillieren
+- **Abnahme:** Schiff fährt flüssig (Interpolation), reagiert sofort, bleibt nie hängen.
+
+### ⬜ M7 — Seehandel & zweite Insel besiedeln (25–35 h)
+
+**Sichtbar:** Der komplette Anno-Loop bis zum ersten Bürger.
+
+- Docking: Schiff adjazent zu Kontor-Küste → `Docked`; Laderaum 4 Slots × 50 t
+- `Transfer`-Command (Kontor↔Schiff, Ware, Menge) + Transfer-UI (ImGui: Slots + Insellager)
+- `FoundKontor`-Command: Schiff an unbesiedelter Küste + Holz/Werkzeug an Bord → Kontor B,
+  Insel gehört Spieler, eigener Stock
+- Insel B: Tabakfarm→Tabak, Zuckerrohrfarm→Brennerei→Alkohol (Fruchtbarkeits-Validierung beim Bau)
+- SVGs: farm_tobacco, farm_sugar, distillery, Anleger-Marker
+- Tests: Transfer erhält Warenmenge (Round-Trip), FoundKontor ohne Material schlägt fehl,
+  Szenario "bis erster Bürger" headless ≤ 25 Spielminuten
+- **Abnahme:** Von Spielstart bis Bürger ohne Cheats in ≤ 25 Spielminuten spielbar.
+
+### ⬜ M8 — Eigenes HUD & Save/Load (25–35 h)
+
+**Sichtbar:** Spiel sieht aus wie ein Spiel; ImGui nur noch hinter F1.
+
+- `ui/hud`: kleines Retained-UI auf dem SpriteBatch (Panel, Button, Icon, Label, Slider),
+  9-Slice aus SVG, Hit-Test vor Welt-Picking; Panels: Geld/Einwohner-Leiste, Uhr/Pause/Speed
+  (1×/2×/4×), Baumenü mit Kategorien, Insel-Lager, Gebäude-Info, Schiffs-Laderaum
+- Text: TTF via stb_truetype in den Atlas (pro DPI-Scale), kein SDF nötig
+- `game/save`: kompletter World-State als JSON (Version im Header), Quick-Save/-Load F5/F9
+- Tests: Save→Load→World-Hash identisch (inkl. Schiff auf halbem Pfad), Version-Mismatch
+  wird abgelehnt
+- **Abnahme:** komplette Bedienung ohne ImGui möglich; HUD skaliert korrekt auf 1080p und 4K.
+
+### ⬜ M9 — Polish & Balancing (15–25 h)
+
+**Sichtbar:** animiertes Wasser, Feedback, Warnungen, rundes Spielgefühl.
+
+- `water.frag.hlsl` (UV-Scroll/Sinus), Küstenschaum-Overlay
+- Warn-Icons (Ware fehlt, kein Anschluss ans Kontor), Bau-/Abriss-Feedback
+- Minimap (Insel-Umrisse + Schiffe), Kamera-Edge-Scroll, Hotkey-Übersicht
+- `sim_headless`: Szenario-JSONs + CSV-Ausgabe (Tick, Geld, Einwohner, Lager) → defs tunen
+- Atlas-Prewarm der Nachbar-Zoomstufen im Hintergrund (falls Stufenwechsel ruckelt)
+- ASan-Lauf (Linux), 20-Minuten-Session ohne Crash/Leak
+- **Abnahme:** POC komplett über HUD spielbar, stabil, fühlt sich nach Anno an.
+
+---
+
+## Verifikation (jeder Meilenstein)
+
+1. `tools\build-win.cmd debug` → Build + `ctest` grün (Windows); Linux-Preset baut auf der Linux-Box
+2. Neue Sim-Features bekommen doctest-Fälle (headless, ohne GPU)
+3. Determinismus: gleicher Seed + gleiche Command-Liste ⇒ identischer World-Hash (ab M3 Pflicht)
+4. Sichtprüfung über Fenster-Screenshots (Zoomstufen, DPI 100/125/150/200 %)
+5. Ab M4: `sim_headless --minutes 30 --csv` für Balancing-Regression
+
+## Offene Punkte
+
+- Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
+- Schrift im HUD (M8): Font-Wahl (Liberation Sans? Inter?) und Lizenz
+- Sound bleibt außen vor (nur Hooks), Assets-Stil-Pass nach dem POC

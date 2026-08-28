@@ -1,6 +1,7 @@
 #include "platform/app.h"
 
 #include "core/log.h"
+#include "platform/paths.h"
 #include "sim/world.h"
 
 #include <SDL3/SDL.h>
@@ -18,6 +19,7 @@ bool App::init(const AppConfig& cfg) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
     }
+    paths::init();
 
     const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     window_ = SDL_CreateWindow(cfg.title, cfg.width, cfg.height, flags);
@@ -159,6 +161,7 @@ int App::run(IGame& game) {
             SDL_Delay(10); // minimiert
             continue;
         }
+        game.prepare(f);
         ImGui_ImplSDLGPU3_PrepareDrawData(drawData, f.cmd);
         gpu_.beginMainPass(f, SDL_FColor{0.09f, 0.22f, 0.36f, 1.f});
         game.render(f);

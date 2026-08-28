@@ -1,0 +1,60 @@
+#pragma once
+#include "core/math.h"
+#include "core/types.h"
+#include "gfx/svg_raster.h"
+
+#include <SDL3/SDL_gpu.h>
+
+#include <string>
+#include <vector>
+
+namespace anno::gfx {
+
+// Ein Ausschnitt in einer Atlas-Seite. texture-Pointer bleibt fuer die Lebensdauer des Atlas gueltig.
+struct SpriteRegion {
+    SDL_GPUTexture* texture = nullptr;
+    u32 page = 0;
+    u32 x = 0, y = 0, w = 0, h = 0; // Pixel
+    f32 u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+    bool valid() const { return texture != nullptr; }
+};
+
+// Mehrseitiger Textur-Atlas mit Shelf-Packer. CPU-Kopie der Pixel bleibt erhalten (Debug-Dump, Re-Upload).
+class SpriteAtlas {
+public:
+    bool init(SDL_GPUDevice* dev, u32 pageSize = 4096, u32 padding = 2);
+    void shutdown();
+
+    bool add(const Bitmap& bmp, SpriteRegion& out);
+
+    // Laedt geaenderte Bereiche hoch. Ausserhalb eines Render-Pass aufrufen.
+    void flush(SDL_GPUCommandBuffer* cmd);
+
+    u32 pageCount() const { return static_cast<u32>(pages_.size()); }
+    u32 pageSize() const { return pageSize_; }
+    bool dumpPage(u32 page, const std::string& pngPath) const;
+
+private:
+    struct Shelf {
+        u32 y, h, x; // x = naechste freie Spalte
+    };
+    struct Page {
+        SDL_GPUTexture* tex = nullptr;
+        std::vector<u8> pixels;
+        std::vector<Shelf> shelves;
+        u32 nextShelfY = 0;
+        IRect dirty{};
+        bool hasDirty = false;
+    };
+
+    bool newPage();
+    bool packInto(Page& page, u32 w, u32 h, u32& outX, u32& outY);
+    void blit(Page& page, const Bitmap& bmp, u32 x, u32 y);
+
+    SDL_GPUDevice* dev_ = nullptr;
+    u32 pageSize_ = 4096;
+    u32 padding_ = 2;
+    std::vector<Page> pages_;
+};
+
+} // namespace anno::gfx

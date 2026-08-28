@@ -1,0 +1,29 @@
+#pragma once
+#include "core/math.h"
+#include "core/types.h"
+#include "sim/world.h"
+
+#include <string>
+#include <vector>
+
+namespace anno::sim {
+
+// Plain-Data-Konfiguration; wird von data/Defs aus assets/defs/islands.json befuellt.
+struct IslandGenDef {
+    std::string name;
+    Vec2 center;            // relativ zur Karte, 0..1
+    f32 radius = 20.f;      // in Tiles
+    u32 fertilityMask = 0;
+};
+
+struct MapGenConfig {
+    u64 seed = 1;
+    IVec2 size{160, 160};
+    std::vector<IslandGenDef> islands;
+    f32 forestThreshold = 0.58f;   // hoeher = weniger Wald
+    f32 mountainThreshold = 0.60f; // hoeher = weniger Berge
+};
+
+void generateWorld(World& w, const MapGenConfig& cfg);
+
+} // namespace anno::sim

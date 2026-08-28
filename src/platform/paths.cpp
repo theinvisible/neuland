@@ -1,0 +1,50 @@
+#include "platform/paths.h"
+
+#include "core/log.h"
+
+#include <SDL3/SDL.h>
+
+#include <filesystem>
+
+namespace fs = std::filesystem;
+
+namespace anno::paths {
+
+namespace {
+std::string g_root;   // enthaelt assets/ und shaders/
+std::string g_cache;  // Schreibbarer Cache-Ordner
+
+std::string join(std::string_view a, std::string_view b) {
+    return (fs::path(a) / fs::path(b)).generic_string();
+}
+} // namespace
+
+void init() {
+    // 1. neben der Exe, 2. Source-Tree (Dev)
+    if (const char* base = SDL_GetBasePath(); base && fs::exists(fs::path(base) / "assets")) {
+        g_root = base;
+    } else {
+        g_root = ANNO_SOURCE_DIR;
+    }
+
+    if (char* pref = SDL_GetPrefPath("iteas", "anno-poc")) {
+        g_cache = pref;
+        SDL_free(pref);
+    } else {
+        g_cache = join(g_root, ".cache");
+    }
+    log::info("paths: root={} cache={}", g_root, g_cache);
+}
+
+std::string assetRoot() { return join(g_root, "assets"); }
+std::string asset(std::string_view rel) { return join(assetRoot(), rel); }
+std::string shader(std::string_view rel) { return join(join(g_root, "shaders/compiled"), rel); }
+
+std::string cache(std::string_view rel) {
+    const fs::path p = fs::path(g_cache) / fs::path(rel);
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    return p.generic_string();
+}
+
+} // namespace anno::paths

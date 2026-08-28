@@ -1,0 +1,10 @@
+{
+  "seed": 20260827,
+  "map": { "width": 160, "height": 160 },
+  "forestThreshold": 0.54,
+  "mountainThreshold": 0.62,
+  "islands": [
+    { "name": "Nordland", "center": [0.32, 0.30], "radius": 27, "fertility": ["grain", "wool"] },
+    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 21, "fertility": ["tobacco", "sugar"] }
+  ]
+}

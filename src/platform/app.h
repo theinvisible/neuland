@@ -25,6 +25,7 @@ public:
     virtual void shutdown() = 0;
     virtual void tick(f64 dt) = 0;                  // fixed 10 Hz Sim-Tick
     virtual void frame(f64 dt, f32 alpha) = 0;      // einmal pro Render-Frame, vor dem Zeichnen
+    virtual void prepare(gfx::Frame& f) { (void)f; } // Command-Buffer da, noch kein Render-Pass: Uploads/Copy-Passes
     virtual void render(gfx::Frame& f) = 0;         // innerhalb des Haupt-Render-Pass
     virtual void gui() = 0;                         // ImGui-Aufbau
     virtual void event(const SDL_Event& e) { (void)e; }
@@ -50,6 +51,7 @@ public:
     void requestQuit() { running_ = false; }
 
     gfx::GpuDevice& gpu() { return gpu_; }
+    const gfx::GpuDevice& gpu() const { return gpu_; }
     SDL_Window* window() const { return window_; }
     const Stats& stats() const { return stats_; }
 

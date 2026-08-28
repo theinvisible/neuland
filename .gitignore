@@ -4,3 +4,5 @@ out/
 .idea/
 .cache/
 *.user
+*.log
+tools/dxc/

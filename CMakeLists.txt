@@ -11,11 +11,18 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 option(ANNO_BUILD_TESTS "Build headless sim tests" ON)
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /Zc:__cplusplus /utf-8 /MP)
+    add_compile_options(/utf-8 /MP)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
-else()
-    add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wno-missing-field-initializers)
 endif()
+
+# Strenge Warnungen nur fuer unsere eigenen Targets, nicht fuer die Dependencies.
+function(anno_set_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wno-missing-field-initializers)
+    endif()
+endfunction()
 
 include(cmake/Deps.cmake)
 
@@ -25,24 +32,40 @@ include(cmake/Deps.cmake)
 add_library(anno_core STATIC
     src/core/log.cpp
     src/sim/world.cpp
+    src/sim/mapgen.cpp
+    src/data/defs.cpp
 )
 target_include_directories(anno_core PUBLIC src)
 target_link_libraries(anno_core PUBLIC nlohmann_json::nlohmann_json)
 target_compile_definitions(anno_core PUBLIC ANNO_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+anno_set_warnings(anno_core)
 
 # ---------------------------------------------------------------------------
 # anno: das Spiel
 # ---------------------------------------------------------------------------
+include(cmake/Shaders.cmake)
+
 add_executable(anno
     src/main.cpp
     src/platform/app.cpp
+    src/platform/paths.cpp
     src/gfx/gpu_device.cpp
+    src/gfx/shader.cpp
+    src/gfx/svg_raster.cpp
+    src/gfx/atlas.cpp
+    src/gfx/sprite_library.cpp
+    src/gfx/sprite_batch.cpp
+    src/gfx/stb_impl.cpp
     src/game/game.cpp
     src/ui/debug_panels.cpp
 )
 target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb)
 set_target_properties(anno PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+anno_set_warnings(anno)
+if(TARGET shaders)
+    add_dependencies(anno shaders)
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -51,5 +74,6 @@ if(ANNO_BUILD_TESTS)
     enable_testing()
     add_executable(sim_tests tests/sim_tests.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest)
+    anno_set_warnings(sim_tests)
     add_test(NAME sim_tests COMMAND sim_tests)
 endif()
