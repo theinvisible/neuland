@@ -2,6 +2,7 @@
 #include "core/math.h"
 #include "data/defs.h"
 #include "game/build_mode.h"
+#include "game/carts.h"
 #include "gfx/iso.h"
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
@@ -41,6 +42,10 @@ private:
     void drawIslandPanel();
     void prepareBuildings(const gfx::Frame& f, Vec2 org);
     void queueDemoSettlement();
+    // Auswahl: lebendes Gebaeude zu selected_ (Handle-Reuse nach Abriss wird ueber origin erkannt), sonst nullptr + reset.
+    const sim::Building* selectedBuilding();
+    void selectTile(IVec2 t);
+    void buildOverlayMask(); // overlay_ pro Frame aus Auswahl + Baumodus
 
     GameOptions opts_;
     App* app_ = nullptr;
@@ -49,6 +54,7 @@ private:
     sim::World world_;
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     BuildMode buildMode_;
+    CartSystem carts_;
 
     std::unique_ptr<gfx::ISvgRasterizer> raster_;
     gfx::SpriteLibrary sprites_;
@@ -58,6 +64,14 @@ private:
     gfx::SpriteId cursorSprite_ = gfx::kInvalidSprite;
     std::vector<gfx::SpriteId> buildingSprite_; // Index = Def-Index
     gfx::SpriteId roadArm_[4]{};                // +x, -x, +y, -y
+    gfx::SpriteId iconWarn_ = gfx::kInvalidSprite;  // ui/status_warn (Rohstoff fehlt, Lager voll)
+    gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)
+    gfx::SpriteId cartSprite_ = gfx::kInvalidSprite;
+    gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
+
+    std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), pro Frame neu
+    u16 selected_ = 0;        // ausgewaehltes Gebaeude (Handle), 0 = nichts
+    IVec2 selectedOrigin_{};
 
     bool showDebug_ = true;
     bool dragging_ = false;

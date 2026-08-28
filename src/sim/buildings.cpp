@@ -2,6 +2,8 @@
 
 #include "core/log.h"
 
+#include <algorithm>
+
 namespace anno::sim {
 
 namespace {
@@ -24,7 +26,7 @@ u8 adjacentLandIsland(const World& w, IVec2 p) {
     return 0;
 }
 
-PlaceError canPlaceDef(const World& w, const BuildingDef& d, IVec2 origin, u8* islandOut) {
+PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8* islandOut) {
     u8 island = 0;
     bool coastOk = !d.coast;
     for (i32 dy = 0; dy < d.footprint.y; ++dy) {
@@ -53,6 +55,8 @@ PlaceError canPlaceDef(const World& w, const BuildingDef& d, IVec2 origin, u8* i
         if (!(w.islands[island - 1].fertilityMask & bit)) return PlaceError::NoFertility;
     }
     if (!coastOk) return PlaceError::NoCoast;
+    // Bauradius zuletzt: nur baubare Defs (Kontor/Anleger sind exempt), siehe buildings.h
+    if (d.buildable && !inHubReach(w, defs, island, origin, d.footprint)) return PlaceError::OutOfReach;
     if (islandOut) *islandOut = island;
     return PlaceError::None;
 }
@@ -71,6 +75,7 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::NoIsland: return "kein Land angrenzend";
     case PlaceError::NoFertility: return "Fruchtbarkeit fehlt";
     case PlaceError::NoCoast: return "braucht Kueste";
+    case PlaceError::OutOfReach: return "ausserhalb des Bauradius";
     }
     return "?";
 }
@@ -79,7 +84,22 @@ PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, bo
     if (def >= defs.size()) return PlaceError::BadDef;
     const BuildingDef& d = defs[def];
     if (!allowUnbuildable && !d.buildable) return PlaceError::NotBuildable;
-    return canPlaceDef(w, d, origin, islandOut);
+    return canPlaceDef(w, defs, d, origin, islandOut);
+}
+
+i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
+    const i32 gapX = std::max({0, bOrigin.x - (aOrigin.x + aSize.x - 1), aOrigin.x - (bOrigin.x + bSize.x - 1)});
+    const i32 gapY = std::max({0, bOrigin.y - (aOrigin.y + aSize.y - 1), aOrigin.y - (bOrigin.y + bSize.y - 1)});
+    return std::max(gapX, gapY);
+}
+
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp) {
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& h = w.buildings[i];
+        if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
+        if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) <= defs[h.def].radius) return true;
+    }
+    return false;
 }
 
 u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island) {
@@ -103,6 +123,7 @@ u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island)
     b.alive = true;
 
     const BuildingDef& d = defs[def];
+    b.efficiency = resourceEfficiency(w, d, origin);
     for (i32 dy = 0; dy < d.footprint.y; ++dy)
         for (i32 dx = 0; dx < d.footprint.x; ++dx) w.at(origin.x + dx, origin.y + dy).building = h;
     if (d.kontor && island != 0) w.islands[island - 1].kontor = h;
@@ -146,7 +167,7 @@ bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u
             for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
                 if (w.at(x, y).island != island) continue;
                 u8 found = 0;
-                if (canPlaceDef(w, d, {x, y}, &found) != PlaceError::None || found != island) continue;
+                if (canPlaceDef(w, defs, d, {x, y}, &found) != PlaceError::None || found != island) continue;
                 const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
                 const i64 dist = cx * cx + cy * cy;
                 if (dist < bestDist) {
@@ -179,6 +200,27 @@ bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u
         if (!placed) log::warn("startkontor: kein Platz fuer den Anleger auf '{}'", isl.name);
     }
     return true;
+}
+
+i32 countTerrainInRadius(const World& w, IVec2 origin, IVec2 footprint, i32 radius, u32 terrainMask) {
+    const IRect r = reachRect(origin, footprint, radius);
+    const i32 x0 = std::max(0, r.x), x1 = std::min(w.size.x - 1, r.right() - 1);
+    const i32 y0 = std::max(0, r.y), y1 = std::min(w.size.y - 1, r.bottom() - 1);
+    i32 count = 0;
+    for (i32 y = y0; y <= y1; ++y)
+        for (i32 x = x0; x <= x1; ++x) {
+            if (x >= origin.x && x < origin.x + footprint.x && y >= origin.y && y < origin.y + footprint.y) continue;
+            if (terrainMask & terrainBit(w.at(x, y).terrain)) ++count;
+        }
+    return count;
+}
+
+u8 resourceEfficiency(const World& w, const BuildingDef& d, IVec2 origin) {
+    if (!d.resource.active()) return 100;
+    const i32 count = countTerrainInRadius(w, origin, d.footprint, d.resource.radius, d.resource.terrainMask);
+    if (count <= 0) return 0;
+    const i32 pct = count * 100 / std::max(1, d.resource.tiles);
+    return static_cast<u8>(std::clamp(pct, 1, 100));
 }
 
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y) {

@@ -4,6 +4,7 @@
 #include "sim/world.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace anno::sim {
@@ -14,6 +15,7 @@ struct IslandGenDef {
     Vec2 center;            // relativ zur Karte, 0..1
     f32 radius = 20.f;      // in Tiles
     u32 fertilityMask = 0;
+    std::vector<std::pair<i32, i32>> startStock; // (Good-Index, Menge) — Startlager, nur sinnvoll mit Kontor
 };
 
 struct MapGenConfig {

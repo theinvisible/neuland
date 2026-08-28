@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include <cstdio>
+#include <string>
 
 namespace anno {
 
@@ -139,12 +140,22 @@ void BuildMode::drawMenu(const data::Defs& defs) {
                     ImGui::BeginTooltip();
                     ImGui::Text("%dx%d Tiles", d.footprint.x, d.footprint.y);
                     ImGui::Text("Kosten: %d Gold", d.cost.money);
-                    if (d.cost.wood) ImGui::Text("  %d Holz", d.cost.wood);
-                    if (d.cost.tools) ImGui::Text("  %d Werkzeug", d.cost.tools);
-                    if (d.cost.bricks) ImGui::Text("  %d Ziegel", d.cost.bricks);
+                    for (const sim::GoodAmount& m : d.cost.materials) ImGui::Text("  %d %s", m.second, defs.goodName(m.first));
+                    if (d.production.active()) {
+                        std::string in;
+                        for (const sim::GoodAmount& g : d.production.inputs) {
+                            if (!in.empty()) in += " + ";
+                            in += std::to_string(g.second) + " " + defs.goodName(g.first);
+                        }
+                        ImGui::Text("Produktion: %s -> %d %s / %.1f s", in.empty() ? "-" : in.c_str(), d.production.outputAmount,
+                                    defs.goodName(d.production.outputGood), static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds);
+                    }
+                    if (d.hub) ImGui::TextDisabled("Hub: Bauradius/Reichweite %d, Lager +%d", d.radius, d.storage);
+                    if (d.resource.active())
+                        ImGui::TextDisabled("Effizienz: %d passende Tiles im Radius %d = 100 %%", d.resource.tiles, d.resource.radius);
                     if (d.coast) ImGui::TextDisabled("braucht Kueste");
                     if (d.fertilityGood >= 0) ImGui::TextDisabled("braucht Fruchtbarkeit: %s", defs.goods()[static_cast<usize>(d.fertilityGood)].name.c_str());
-                    if (d.radius) ImGui::TextDisabled("Radius %d", d.radius);
+                    if (d.production.active() && !d.hub) ImGui::TextDisabled("braucht Strasse zu Kontor/Markthaus");
                     ImGui::EndTooltip();
                 }
             }
@@ -159,6 +170,7 @@ void BuildMode::drawMenu(const data::Defs& defs) {
         case Mode::Demolish: ImGui::Text("Modus: Abreissen"); break;
         }
         ImGui::TextDisabled("LMB: setzen  Ziehen: Strasse  RMB/Esc: abbrechen");
+        ImGui::TextDisabled("Bauen nur im Bauradius von Kontor/Markthaus");
     }
     ImGui::End();
 }

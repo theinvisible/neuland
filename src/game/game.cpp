@@ -5,7 +5,11 @@
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
+#include "sim/production.h"
+#include "sim/scenario.h"
+#include "ui/building_panel.h"
 #include "ui/debug_panels.h"
+#include "ui/stock_panel.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -15,6 +19,18 @@
 #include <cmath>
 
 namespace anno {
+
+namespace {
+
+// Overlay-Bits pro Tile (Game::overlay_)
+constexpr u8 kOvReach = 1; // Bauradius eines Hubs (blau)
+constexpr u8 kOvArea = 2;  // Rohstoff-Radius eines Betriebs (gelb)
+constexpr u8 kOvHit = 4;   // gezaehltes Rohstoff-Tile -> Terrain-Sprite gruen getoent
+constexpr u32 kReachColor = gfx::rgbaPremul(70, 150, 255, 100);
+constexpr u32 kAreaColor = gfx::rgbaPremul(255, 210, 80, 80);
+constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
+
+} // namespace
 
 bool Game::init(App& app) {
     app_ = &app;
@@ -56,6 +72,13 @@ bool Game::init(App& app) {
             return false;
         }
     }
+    iconWarn_ = sprites_.find("ui/status_warn");
+    iconError_ = sprites_.find("ui/status_error");
+    cartSprite_ = sprites_.find("units/cart");
+    if (iconWarn_ == gfx::kInvalidSprite || iconError_ == gfx::kInvalidSprite || cartSprite_ == gfx::kInvalidSprite)
+        log::warn("sprites ui/status_warn, ui/status_error oder units/cart fehlen — Status-Icons/Karren aus");
+    overlaySprite_ = sprites_.find("ui/tile_overlay");
+    if (overlaySprite_ == gfx::kInvalidSprite) log::warn("sprite ui/tile_overlay fehlt — Radius-Anzeige aus");
 
     // Startzustand: Kontor + Anleger an der Kueste der ersten Insel
     const int kontorDef = defs_.buildingIndex("kontor");
@@ -80,47 +103,11 @@ bool Game::init(App& app) {
     return true;
 }
 
-// --demo: eine kleine Siedlung um das Kontor, ausschliesslich ueber Commands (laeuft im ersten Tick).
+// --demo: Szenario aus assets/scenarios/demo.json als Commands einreihen (laeuft im ersten Tick).
 void Game::queueDemoSettlement() {
-    const sim::Building* k = world_.building(world_.islands.empty() ? 0 : world_.islands[0].kontor);
-    if (!k) return;
-    const sim::BuildingDefs bd = defs_.buildingDefs();
-    sim::World scratch = world_; // zum Vorab-Pruefen, damit die Demo-Gebaeude sich nicht ueberlappen
-    const IVec2 c = k->origin;
-
-    auto place = [&](const char* id, int count) {
-        const int def = defs_.buildingIndex(id);
-        if (def < 0) return;
-        // Spiralig um das Kontor: Zeilen von c.y-8 .. c.y+10, Spalten c.x-10 .. c.x+10
-        for (i32 y = c.y - 8; y <= c.y + 10 && count > 0; ++y)
-            for (i32 x = c.x - 10; x <= c.x + 10 && count > 0; ++x) {
-                u8 isl = 0;
-                if (sim::canPlace(scratch, bd, static_cast<u16>(def), {x, y}, false, &isl) != sim::PlaceError::None) continue;
-                // Eine Tile Abstand, damit Strassen dazwischen passen
-                bool spaced = true;
-                const IVec2 fp = bd[static_cast<usize>(def)].footprint;
-                for (i32 dy = -1; dy <= fp.y && spaced; ++dy)
-                    for (i32 dx = -1; dx <= fp.x && spaced; ++dx)
-                        if (scratch.buildingAt(x + dx, y + dy)) spaced = false;
-                if (!spaced) continue;
-                sim::placeBuilding(scratch, bd, static_cast<u16>(def), {x, y}, isl);
-                commands_.push_back(sim::PlaceBuilding{static_cast<u16>(def), {x, y}});
-                --count;
-            }
-    };
-    place("fisher", 1);
-    place("house", 4);
-    place("woodcutter", 1);
-    place("farm_grain", 1);
-    place("mill", 1);
-    place("bakery", 1);
-    place("markthaus", 1);
-    // Strassen: eine Zeile und eine Spalte am Kontor entlang (ungueltige Tiles fallen einzeln aus)
-    const int road = defs_.buildingIndex("road");
-    if (road >= 0) {
-        for (i32 x = c.x - 10; x <= c.x + 10; ++x) commands_.push_back(sim::PlaceBuilding{static_cast<u16>(road), {x, c.y + 3}});
-        for (i32 y = c.y - 8; y <= c.y + 10; ++y) commands_.push_back(sim::PlaceBuilding{static_cast<u16>(road), {c.x + 3, y}});
-    }
+    sim::Scenario sc;
+    if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), sc)) return;
+    commands_ = sim::buildSettlement(world_, defs_.buildingDefs(), sc);
     log::info("demo: {} Commands eingereiht", commands_.size());
 }
 
@@ -133,6 +120,7 @@ void Game::shutdown() {
 void Game::tick(f64 /*dt*/) {
     sim::step(world_, defs_.buildingDefs(), commands_);
     commands_.clear();
+    carts_.onTick(world_, defs_.buildingDefs());
 }
 
 Vec2 Game::mouseToPixels(f32 x, f32 y) const {
@@ -150,6 +138,7 @@ IVec2 Game::hoveredTile() const {
 void Game::frame(f64 dt, f32 /*alpha*/) {
     cam_.dpiScale = app_->stats().displayScale;
     buildMode_.hover(ImGui::GetIO().WantCaptureMouse ? IVec2{-1, -1} : hoveredTile());
+    carts_.update(static_cast<f32>(dt));
 
     if (!ImGui::GetIO().WantCaptureKeyboard) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -165,9 +154,72 @@ void Game::frame(f64 dt, f32 /*alpha*/) {
     }
 }
 
+const sim::Building* Game::selectedBuilding() {
+    const sim::Building* b = world_.building(selected_);
+    if (b && b->origin == selectedOrigin_) return b;
+    selected_ = 0;
+    return nullptr;
+}
+
+void Game::selectTile(IVec2 t) {
+    selected_ = 0;
+    if (!world_.inBounds(t.x, t.y)) return;
+    const u16 h = world_.at(t.x, t.y).building;
+    const sim::Building* b = world_.building(h);
+    if (!b || b->def >= defs_.buildings().size() || defs_.buildings()[b->def].road) return; // Strassen nicht waehlbar
+    selected_ = h;
+    selectedOrigin_ = b->origin;
+}
+
+// Radius-Flaechen: Auswahl (Hub -> Bauradius, Betrieb -> Rohstoff-Radius + gezaehlte Tiles) und im Baumodus der
+// Bauradius aller Hubs plus der Radius des Ghosts. Nur Anzeige, wird jeden Frame neu berechnet.
+void Game::buildOverlayMask() {
+    overlay_.assign(world_.tiles.size(), 0);
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    auto forRect = [&](IRect r, auto&& fn) {
+        const i32 x0 = std::max(0, r.x), x1 = std::min(world_.size.x, r.right());
+        const i32 y0 = std::max(0, r.y), y1 = std::min(world_.size.y, r.bottom());
+        for (i32 y = y0; y < y1; ++y)
+            for (i32 x = x0; x < x1; ++x) fn(x, y, overlay_[static_cast<usize>(y) * world_.size.x + x]);
+    };
+    auto markReach = [&](IVec2 origin, IVec2 fp, i32 radius, u8 island) {
+        if (island == 0) return;
+        forRect(sim::reachRect(origin, fp, radius), [&](i32 x, i32 y, u8& o) {
+            if (world_.at(x, y).island == island) o |= kOvReach;
+        });
+    };
+    auto markResource = [&](IVec2 origin, IVec2 fp, const sim::BuildingDef::Resource& res) {
+        forRect(sim::reachRect(origin, fp, res.radius), [&](i32 x, i32 y, u8& o) {
+            if (x >= origin.x && x < origin.x + fp.x && y >= origin.y && y < origin.y + fp.y) return;
+            o |= kOvArea;
+            if (res.terrainMask & sim::terrainBit(world_.at(x, y).terrain)) o |= kOvHit;
+        });
+    };
+
+    if (const sim::Building* b = selectedBuilding(); b && b->def < bd.size()) {
+        const sim::BuildingDef& d = bd[b->def];
+        if (d.hub) markReach(b->origin, d.footprint, d.radius, b->island);
+        if (d.resource.active()) markResource(b->origin, d.footprint, d.resource);
+    }
+    if (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() < bd.size()) {
+        for (usize i = 1; i < world_.buildings.size(); ++i) {
+            const sim::Building& h = world_.buildings[i];
+            if (h.alive && h.def < bd.size() && bd[h.def].hub) markReach(h.origin, bd[h.def].footprint, bd[h.def].radius, h.island);
+        }
+        const IVec2 hv = ImGui::GetIO().WantCaptureMouse ? IVec2{-1, -1} : hoveredTile();
+        if (hv.x >= 0) {
+            const sim::BuildingDef& d = bd[buildMode_.selectedDef()];
+            if (d.hub) markReach(hv, d.footprint, d.radius, world_.at(hv.x, hv.y).island);
+            if (d.resource.active()) markResource(hv, d.footprint, d.resource);
+        }
+    }
+}
+
 void Game::prepare(gfx::Frame& f) {
     const auto t0 = std::chrono::steady_clock::now();
     batch_.begin();
+    buildOverlayMask();
+    const bool overlayOn = overlaySprite_ != gfx::kInvalidSprite;
 
     const f32 s = cam_.scale();
     const Vec2 org = cam_.origin(f.width, f.height);
@@ -196,12 +248,32 @@ void Game::prepare(gfx::Frame& f) {
             const f32 x = top.x - halfW;
             const f32 y = top.y + tileH - static_cast<f32>(r.h); // Anker: Rauten-Unterkante
             if (x + static_cast<f32>(r.w) < 0 || x > vw || y + static_cast<f32>(r.h) < 0 || y > vh) continue;
-            batch_.draw(r, x, y, gfx::kWhite, static_cast<f32>(tx + ty));
+            // Flache Kacheln (64x32) in den Boden-Layer, nur hohe (Wald/Berg) nehmen am Tiefensort teil
+            const f32 depth = static_cast<f32>(r.h) == tileH ? gfx::kGroundDepth : static_cast<f32>(tx + ty);
+            const u8 ov = overlay_[static_cast<usize>(ty) * world_.size.x + tx];
+            batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth);
             ++visibleTiles_;
+            if (overlayOn && (ov & (kOvReach | kOvArea))) {
+                const gfx::SpriteRegion& o = sprites_.get(overlaySprite_, s);
+                const f32 oy = top.y + tileH - static_cast<f32>(o.h);
+                const f32 od = gfx::overlayDepth({tx, ty});
+                if (ov & kOvReach) batch_.draw(o, x, oy, kReachColor, od);
+                if (ov & kOvArea) batch_.draw(o, x, oy, kAreaColor, od);
+            }
         }
     }
 
     prepareBuildings(f, org);
+    carts_.draw(batch_, sprites_, cartSprite_, cam_, org);
+
+    // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
+    if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
+        const gfx::SpriteRegion& r = sprites_.get(cursorSprite_, s);
+        const IVec2 fp = defs_.buildings()[sel->def].footprint;
+        for (i32 dy = 0; dy < fp.y; ++dy)
+            for (i32 dx = 0; dx < fp.x; ++dx)
+                gfx::drawTileSprite(batch_, r, cam_, org, sel->origin + IVec2{dx, dy}, gfx::kWhite, gfx::kGhostDepth - 1.f);
+    }
 
     if (!ImGui::GetIO().WantCaptureMouse) {
         BuildMode::Sprites bs;
@@ -239,7 +311,7 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         ++visibleBuildings_;
 
         if (d.road) {
-            const f32 depth = gfx::tileDepth(b.origin) + 0.5f;
+            const f32 depth = gfx::kRoadDepth; // Strassen liegen flach im Boden-Layer
             gfx::drawTileSprite(batch_, r, cam_, org, b.origin, gfx::kWhite, depth);
             const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             for (int k = 0; k < 4; ++k)
@@ -248,6 +320,19 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
             continue;
         }
         gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint);
+
+        // Status-Icon ueber der Gebaeudemitte
+        gfx::SpriteId icon = gfx::kInvalidSprite;
+        switch (b.status) {
+        case sim::WorkStatus::NotConnected: case sim::WorkStatus::NoRoad: case sim::WorkStatus::NoResource: icon = iconError_; break;
+        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: icon = iconWarn_; break;
+        default: break;
+        }
+        if (icon != gfx::kInvalidSprite) {
+            const gfx::SpriteRegion& ir = sprites_.get(icon, s);
+            batch_.draw(ir, rc.x + rc.w * 0.5f - static_cast<f32>(ir.w) * 0.5f, rc.y - static_cast<f32>(ir.h) * 0.75f,
+                        gfx::kWhite, gfx::kGhostDepth - 1.f);
+        }
     }
 }
 
@@ -263,8 +348,8 @@ void Game::drawRenderPanel() {
         ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Tile %.0fx%.0f px", cam_.zoomLevel, gfx::kZoomLevels - 1,
                     cam_.zoom(), cam_.scale(), gfx::kTileW * cam_.scale(), gfx::kTileH * cam_.scale());
         ImGui::Text("Kamera %.0f / %.0f", cam_.center.x, cam_.center.y);
-        ImGui::Text("Tiles sichtbar: %u  Gebaeude: %u  Sprites: %u  Draws: %u  Dropped: %u", visibleTiles_,
-                    visibleBuildings_, batch_.count(), batch_.drawCalls(), batch_.dropped());
+        ImGui::Text("Tiles sichtbar: %u  Gebaeude: %u  Karren: %u  Sprites: %u  Draws: %u  Dropped: %u", visibleTiles_,
+                    visibleBuildings_, static_cast<u32>(carts_.count()), batch_.count(), batch_.drawCalls(), batch_.dropped());
         ImGui::Text("Prepare: %.2f ms", prepareMs_);
         ImGui::Separator();
         ImGui::Text("Sprites: %u  Scale-Stufen: %u  Atlas-Seiten: %u", st.sprites, st.levels,
@@ -292,21 +377,31 @@ void Game::drawIslandPanel() {
             ImGui::Text("%s (Insel %u)", isl->name.c_str(), isl->id);
             ImGui::Text("Land: %u Tiles  BBox %dx%d", isl->landTiles, isl->bbox.w, isl->bbox.h);
             ImGui::Text("Fruchtbarkeit: %s", defs_.fertilityNames(isl->fertilityMask).c_str());
-            ImGui::Text("Status: %s", isl->kontor ? "besiedelt" : "unbesiedelt");
+            const i32 cap = sim::islandCapacity(world_, defs_.buildingDefs(), isl->id);
+            ImGui::Text("Status: %s  (Kapazitaet %d je Ware)", isl->kontor ? "besiedelt" : "unbesiedelt", cap);
+            bool any = false;
+            for (usize g = 0; g < defs_.goods().size(); ++g) {
+                if (isl->stock[g] == 0) continue;
+                if (!any) ImGui::Text("Lager:");
+                any = true;
+                ImGui::SameLine();
+                ImGui::Text("%s %d", defs_.goods()[g].name.c_str(), isl->stock[g]);
+            }
         } else {
             ImGui::TextDisabled("offenes Meer");
         }
         if (const sim::Building* b = world_.buildingAt(h.x, h.y)) {
-            const sim::BuildingDef& d = defs_.buildings()[b->def];
-            ImGui::Separator();
-            ImGui::Text("Gebaeude: %s (Handle %u, %dx%d, Insel %u)", d.name.c_str(), tile.building, d.footprint.x,
-                        d.footprint.y, b->island);
-            ImGui::Text("Ursprung %d/%d%s", b->origin.x, b->origin.y, d.indestructible ? "  [unzerstoerbar]" : "");
+            ImGui::Text("Ursprung %d/%d", b->origin.x, b->origin.y);
+            ui::drawBuildingInfo(defs_, world_, defs_.buildingDefs(), *b, tile.building);
         }
         if (buildMode_.mode() == BuildMode::Mode::Place) {
             const sim::PlaceError err = sim::canPlace(world_, defs_.buildingDefs(), buildMode_.selectedDef(), h);
             ImGui::Separator();
-            ImGui::Text("Bauplatz: %s", sim::placeErrorName(err));
+            const sim::BuildingDef& sel = defs_.buildings()[buildMode_.selectedDef()];
+            if (sel.resource.active())
+                ImGui::Text("Bauplatz: %s  Effizienz %u %%", sim::placeErrorName(err), sim::resourceEfficiency(world_, sel, h));
+            else
+                ImGui::Text("Bauplatz: %s", sim::placeErrorName(err));
         }
     }
     ImGui::End();
@@ -314,6 +409,12 @@ void Game::drawIslandPanel() {
 
 void Game::gui() {
     buildMode_.drawMenu(defs_);
+    ui::drawStockPanel(defs_, world_, defs_.buildingDefs(), 1);
+    if (const sim::Building* b = selectedBuilding()) {
+        const ui::BuildingPanelAction a = ui::drawBuildingPanel(defs_, world_, defs_.buildingDefs(), selected_);
+        if (a.demolish) commands_.push_back(sim::Demolish{b->origin});
+        if (a.demolish || a.close) selected_ = 0;
+    }
     if (!showDebug_) return;
     ui::drawDebugOverlay(*app_, world_);
     drawRenderPanel();
@@ -334,6 +435,7 @@ void Game::event(const SDL_Event& e) {
         }
         case SDLK_ESCAPE:
             if (buildMode_.active()) buildMode_.cancel();
+            else if (selected_ != 0) selected_ = 0;
             else app_->requestQuit();
             break;
         case SDLK_X:
@@ -377,13 +479,16 @@ void Game::event(const SDL_Event& e) {
         // Up bewusst nicht ueber ImGui gaten, sonst bleibt ein Drag haengen
         if (e.button.button == SDL_BUTTON_LEFT) {
             const IVec2 t = io.WantCaptureMouse ? IVec2{-1, -1} : hoveredTile();
-            buildMode_.leftUp(t, world_, defs_.buildingDefs(), commands_);
+            if (buildMode_.active()) buildMode_.leftUp(t, world_, defs_.buildingDefs(), commands_);
+            else if (t.x >= 0) selectTile(t); // Klick auf Gebaeude waehlt aus, auf Strasse/frei hebt auf
         }
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
             dragging_ = false;
-            // Rechtsklick ohne Bewegung = Baumodus abbrechen (Drag bleibt Kamera-Pan)
-            if (e.button.button == SDL_BUTTON_RIGHT && length(mousePx_ - rmbDownPx_) < 4.f * app_->stats().pixelDensity)
+            // Rechtsklick ohne Bewegung = Baumodus abbrechen + Auswahl aufheben (Drag bleibt Kamera-Pan)
+            if (e.button.button == SDL_BUTTON_RIGHT && length(mousePx_ - rmbDownPx_) < 4.f * app_->stats().pixelDensity) {
                 buildMode_.cancel();
+                selected_ = 0;
+            }
         }
         break;
     case SDL_EVENT_MOUSE_WHEEL: {

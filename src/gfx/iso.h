@@ -64,8 +64,27 @@ constexpr f32 footprintStripDepth(IVec2 origin, IVec2 fp, int k) {
     return static_cast<f32>(best) + 0.5f;
 }
 
-// Sortiertiefe eines 1x1-Tiles (Terrain: ohne Offset; Gebaeude/Strasse darauf: +0.5).
+// Sortiertiefe eines 1x1-Tiles (hohes Terrain wie Wald/Berg: ohne Offset; Gebaeude darauf: +0.5).
 constexpr f32 tileDepth(IVec2 t) { return static_cast<f32>(t.x + t.y); }
+
+// Boden-Layer: flache Sprites (64x32 Terrain, Strassen) verdecken nie etwas und liegen vor allem anderen
+// im Sort — so kann kein Karren/Schiff hinter einer flachen Kachel "klippen".
+constexpr f32 kGroundDepth = -1e5f;
+constexpr f32 kRoadDepth = kGroundDepth + 0.5f;
+
+// Flaechen-Overlay (Radius-Anzeige) auf Tile t: nach Boden und Strassen, vor dem hohen Terrain-Tile gleicher
+// Summe (tx+ty) und vor allen Gebaeude-Streifen (>= Summe + 0.5). Die flache Raute des vorderen Nachbarn
+// ueberlappt Baum/Gebaeude am Bildschirm nicht — das Overlay liegt damit "auf dem Boden" unter allem.
+constexpr f32 overlayDepth(IVec2 t) { return tileDepth(t) - 0.25f; }
+
+// Tiefe einer bewegten Einheit an kontinuierlicher Tile-Position (Fuss = tileToWorld(pos)):
+// tileDepth(floor) + 0.25 + 0.25*(fx+fy) in [s+0.25, s+0.75] — hinter Gebaeude-Streifen mit Summe s+1 (>= s+1.5),
+// vor Streifen mit Summe s-1 (<= s-0.5); seitliche Streifen (s+0.5) genau dann davor, wenn die Einheit in der
+// vorderen Tile-Haelfte steht.
+inline f32 entityDepth(Vec2 pos) {
+    const f32 fx = pos.x - std::floor(pos.x), fy = pos.y - std::floor(pos.y);
+    return std::floor(pos.x) + std::floor(pos.y) + 0.25f + 0.25f * (fx + fy);
+}
 
 struct Camera {
     Vec2 center;        // Welt-Pixel, auf den die Bildschirmmitte zeigt

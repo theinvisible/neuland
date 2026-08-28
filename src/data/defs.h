@@ -2,6 +2,7 @@
 #include "core/types.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
+#include "sim/scenario.h"
 
 #include <string>
 #include <string_view>
@@ -23,6 +24,8 @@ public:
     const std::vector<GoodDef>& goods() const { return goods_; }
     int goodIndex(std::string_view id) const;
     const GoodDef* good(std::string_view id) const;
+    // Anzeigename einer Ware per Index ("?" wenn ungueltig)
+    const char* goodName(i32 index) const;
 
     const sim::MapGenConfig& mapgen() const { return mapgen_; }
 
@@ -31,6 +34,9 @@ public:
     sim::BuildingDefs buildingDefs() const { return buildings_; }
     int buildingIndex(std::string_view id) const;
     const std::vector<std::string>& categories() const { return categories_; }
+
+    // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
+    bool loadScenario(const std::string& file, sim::Scenario& out) const;
 
     // "Getreide, Wolle" aus einer Fruchtbarkeits-Maske
     std::string fertilityNames(u32 mask) const;

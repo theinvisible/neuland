@@ -45,7 +45,7 @@ src/game      Game (IGame-Impl), ab M3: BuildMode, Picking, ShipControl,
 src/ui        Debug-Panels (ImGui), ab M8: eigenes Sprite-HUD
 ```
 
-Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · ab M4 `sim_headless` (Balancing-CLI).
+Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · `sim_headless` (Balancing-CLI, ab M4).
 
 ## Werkzeuge / Build
 
@@ -89,7 +89,7 @@ DPI), Log/Math/Typen, leere Sim, doctest-Gerüst, CMake-Presets, `build-win.cmd`
 - Picking Screen→Tile, Insel-Panel (Name, Terrain, Fruchtbarkeit, Status), `--overview`
 - Tests: Defs-Parsing, Mapgen-Determinismus, Land↔Insel-Konsistenz, kein Insel-Randkontakt
 
-### ✅ M3 — Bauen (fertig, Sichtprüfung offen — s. Ist-Stand)
+### ✅ M3 — Bauen (fertig)
 
 **Sichtbar:** Baumenü (ImGui), Gebäude mit Ghost-Vorschau (grün/rot) setzen, Straßen ziehen,
 Abreißen. Kontor + Schiffsanleger stehen beim Start auf Nordland.
@@ -110,6 +110,15 @@ Abreißen. Kontor + Schiffsanleger stehen beim Start auf Nordland.
   Straße ist 1×1-Gebäudetyp, BuildMode emittiert pro Drag-Tile ein `PlaceBuilding`.
 - `game/BuildMode`: Auswahl (Menü/Hotkeys 1–9), Ghost (premultiplied Tint `kGhostOk/kGhostBad`),
   Straßen-Drag als Manhattan-L, Abriss-Modus (X), Abbruch per Rechtsklick ohne Bewegung / Esc
+- **Bauradius** (Nachschliff 2026-08-28, Devlog 007): `canPlace` verlangt für jede *baubare* Def einen
+  lebenden Hub derselben Insel, in dessen `radius` der Footprint liegt (`PlaceError::OutOfReach`,
+  `sim::inHubReach`, ein Radius für Bauen **und** Anbindung). Markthäuser müssen selbst im Radius stehen
+  und erweitern ihn — der Bauradius wächst nur kettenweise. Kontor/Anleger (`buildable: false`) exempt.
+- **Auswahl + Gebäude-Panel** (Nachschliff): Linksklick ohne Baumodus → `Game::selected_` (Handle +
+  Ursprung gegen Slot-Reuse), Fenster „Gebaeude" (`ui/building_panel`, auch vom Debug-Insel-Panel
+  genutzt) mit Abreissen/Schliessen. **Radius-Overlay**: Tile-Maske pro Frame, flache Raute
+  `ui/tile_overlay` bei `gfx::overlayDepth` (= Boden, unter Gebäuden/Bäumen), Hub blau, Rohstoff-Radius
+  gelb, gezählte Rohstoff-Tiles per Terrain-Tint grün; im Baumodus Bauradius aller Hubs + Ghost-Radius
 - Startzustand: Kontor bei Nordland 68/33 + Anleger; Kamera startet auf dem Kontor; `--demo` reiht eine
   Demo-Siedlung als Commands ein
 - SVGs (`assets/svg/buildings/`): kontor 3×3 (192×160), 9× 2×2 (128×112), road_base + Halbarme
@@ -123,27 +132,41 @@ Abreißen. Kontor + Schiffsanleger stehen beim Start auf Nordland.
   Teil-Straße), Footprint-Anker/Streifen-Tiefen
 - **Abnahme:** 2×2/3×3-Gebäude sortieren korrekt vor/hinter Terrain und einander; Abriss sauber.
 
-**Ist-Stand (2026-08-28):** Code komplett, Build (MSVC /W4) warnungsfrei, ctest 13/13 grün.
-**Windows Smart App Control** blockiert frisch gelinkte EXEs für einige Minuten — Sichtprüfung
-(Screenshots Zoom 0/2/5, Abnahme-Sortierung im Bild) siehe Devlog 004.
+**Ist-Stand (2026-08-28):** Code komplett, Build (MSVC /W4) warnungsfrei, ctest grün. Sichtprüfung
+(Sortierung 2×2/3×3 gegen Wald und untereinander, Straßen-Kompositing) mit den M4-Screenshots in
+Devlog 005 bestätigt. **Windows Smart App Control** blockiert frisch gelinkte EXEs für einige Minuten.
 
-### ⬜ M4 — Sim-Core: Produktion & Insellager (20–28 h)
+### ✅ M4 — Sim-Core: Produktion & Insellager (fertig)
 
-**Sichtbar:** Lagerbestand pro Insel steigt live (Debug-Panel), Gebäude zeigen Aktiv/Idle,
-Marktkarren fährt kosmetisch Gebäude→Kontor.
+**Sichtbar:** Lagerbestand pro Insel steigt live (Lager-Panel), Gebäude zeigen Aktiv/Idle mit Grund
+(Icon + Insel-Panel), Marktkarren fährt kosmetisch Gebäude→Kontor.
 
-- `sim/tick`-Reihenfolge: Commands → Produktion → (M5: Verbrauch → Bevölkerung) → (M6: Schiffe)
-- `Island::stock` (array<i32, GOOD_COUNT>); Produktion: progress += rate, Input aus Stock,
-  Output in Stock — nur wenn `connected` (Radius um Kontor/Markthaus, vorberechnet bei Bau/Abriss)
-- Rohstoffbindung: Holzfäller braucht Wald im Radius (verbraucht ihn nicht im POC), Fischer
-  Küsten-Tile, Farmen Insel-Fruchtbarkeit
+- Tick-Reihenfolge in `sim::step`: Commands → Produktion → (M5: Verbrauch → Bevölkerung) → (M6: Schiffe) → tick++
+- `Island::stock` (`array<i32, kMaxGoods=32>`), Kapazität = Summe `storage` der Hubs (`islandCapacity`);
+  `startStock` aus `islands.json`
+- Produktion (`sim/production.h`): Zyklus mit `cycleTicks`, Inputs am Zyklusstart, Output am Ende wenn
+  Kapazität reicht; Status `Working/NotConnected/NoResource/MissingInput/StorageFull` pro Gebäude
+- Anbindung: Hub (`hub: true`, `radius`) derselben Insel im Rechteck-Chebyshev-Abstand **und**
+  Straßenzugang (`sim/roads.h`: BFS über Straßen-Tiles von Hub-Nachbarn, Status `NoRoad`) —
+  beides **on-the-fly pro Tick** (kein Zustand, robust für M7 `FoundKontor`)
+- Rohstoffbindung mit **Effizienz**: `resource { terrain[], radius, tiles }` → `Building::efficiency`
+  (%, beim Setzen aus der Tile-Zahl im Radius; Holzfäller Wald 20 Tiles / r3, Fischer Wasser 12 / r3);
+  `progress` zählt in Hundertsteln (`kProgressScale`), `+= efficiency` pro Tick. Farmen 100 %.
 - Ketten: Holzfäller→Holz · Fischer→Nahrung · Getreidefarm→Getreide→Mühle→Mehl→Bäckerei→Nahrung ·
-  Schaffarm→Wolle→Weberei→Stoff
-- `sim_headless`-Target: Szenario laden, N Ticks, Lagertabelle/CSV — Balancing-Werkzeug
-- Karren: rein visuelle Interpolation Gebäude↔Kontor in gfx (kein Sim-Zustand)
-- Tests: Kettenausstoß nach N Ticks exakt, nicht verbundene Gebäude produzieren nichts,
-  10 Spielminuten headless < 1 s
+  Schaffarm→Wolle→Weberei→Stoff (Werte in `buildings.json`)
+- `sim_headless` (`src/tools/`): Szenario (`assets/scenarios/*.json` → `Defs::loadScenario` →
+  `sim::buildSettlement`), N Ticks, Lagertabelle, Status-Histogramm, CSV, `worldHash`
+- Karren: `game/carts.*` (Game-Schicht, nicht gfx) — fährt den Straßenpfad (`sim::roadPathToHub`) zum
+  nächsten Hub und zurück, ausgelöst durch `progress`-Wrap, kein Sim-Zustand. Tiefe `gfx::entityDepth`
+  (kontinuierlich) + **Boden-Layer** für flache Kacheln/Straßen (`kGroundDepth`) — Vorlage für M6-Schiffe
+- Tests: Kettenausstoß exakt (vorgerechnete Ticks), nicht verbunden → Markthaus → Abriss, Lager voll,
+  Szenario, Determinismus auf echter Karte, 6000 Ticks < 1 s (gemessen ~10 ms)
 - **Abnahme:** Ketten laufen sichtbar an, Zahlen im Panel plausibel und deterministisch.
+
+**Ist-Stand (2026-08-28):** 20/20 Tests grün; `sim_headless --minutes 10`: Holz/Nahrung voll (100),
+Mehl 54, Stoff 59, Hash bei zwei Läufen identisch, ~570 k Ticks/s (Debug). Abweichungen zum Plan:
+`cycleTicks` statt `progress += rate`, Anbindung on-the-fly, Kapazität über `storage`/`hub`-Flag,
+`startStock`, Karren in `game/`, `step(World&)` entfernt. Details Devlog 005.
 
 ### ⬜ M5 — Bevölkerung, Bedürfnisse, Geld, Aufstieg (20–28 h)
 
@@ -172,7 +195,8 @@ umfährt Inseln, 8-Richtungs-Sprite.
 - `sim/pathfind`: A* auf 2× gröberem Wasser-Grid (Wasser+Tiefwasser passierbar), String-Pulling-
   Glättung, Neuplanung bei neuem Ziel; Render-Interpolation über Tick-Alpha
 - `game/ShipControl`: Auswahl (Klick auf Sprite-Bounds), `MoveShip`-Command, Zielmarker
-- Sprite-Batch: Sub-Tile-Tiefe für bewegte Entities (depth aus kontinuierlicher Position)
+- Sprite-Batch: Sub-Tile-Tiefe für bewegte Entities — vorhanden seit M4-Nachschliff: `gfx::entityDepth`
+  + Boden-Layer (Wasser liegt auf `kGroundDepth`, das Schiff sortiert nur gegen hohe Dinge)
 - SVGs: ship_0..7, move_marker
 - Tests: Pfad existiert um beide Inseln, Schiff strandet nie (Property-Test mit zufälligen Zielen,
   fester Seed), Ankunft ohne Oszillieren
@@ -197,7 +221,8 @@ umfährt Inseln, 8-Richtungs-Sprite.
 **Sichtbar:** Spiel sieht aus wie ein Spiel; ImGui nur noch hinter F1.
 
 - `ui/hud`: kleines Retained-UI auf dem SpriteBatch (Panel, Button, Icon, Label, Slider),
-  9-Slice aus SVG, Hit-Test vor Welt-Picking; Panels: Geld/Einwohner-Leiste, Uhr/Pause/Speed
+  9-Slice aus SVG, Hit-Test vor Welt-Picking; Panels: Geld/Einwohner-Leiste, Uhr/Pause/Speed, das
+  ImGui-„Gebaeude"-Panel (Auswahl, Radius-Overlay) aus dem M3/M4-Nachschliff wandert ins HUD
   (1×/2×/4×), Baumenü mit Kategorien, Insel-Lager, Gebäude-Info, Schiffs-Laderaum
 - Text: TTF via stb_truetype in den Atlas (pro DPI-Scale), kein SDF nötig
 - `game/save`: kompletter World-State als JSON (Version im Header), Quick-Save/-Load F5/F9
@@ -225,7 +250,8 @@ umfährt Inseln, 8-Richtungs-Sprite.
 2. Neue Sim-Features bekommen doctest-Fälle (headless, ohne GPU)
 3. Determinismus: gleicher Seed + gleiche Command-Liste ⇒ identischer World-Hash (ab M3 Pflicht)
 4. Sichtprüfung über Fenster-Screenshots (Zoomstufen, DPI 100/125/150/200 %)
-5. Ab M4: `sim_headless --minutes 30 --csv` für Balancing-Regression
+5. Ab M4: `sim_headless --minutes 30 --csv out.csv` für Balancing-Regression; zwei Läufe müssen denselben
+   `worldHash` liefern
 
 ## Offene Punkte
 
@@ -234,6 +260,12 @@ umfährt Inseln, 8-Richtungs-Sprite.
 - Rechtsklick-ohne-Bewegung bricht den Baumodus ab — kollidiert mit M6 „Rechtsklick auf Wasser = Schiff
   fahren"; dort Prioritäten festlegen (Baumodus aktiv → abbrechen, sonst Schiff)
 - Anzeigenamen in `buildings.json`/`goods.json` müssen ASCII bleiben, bis das HUD-Font (M8) da ist
-- Wald ist nicht bebaubar (Ressource für M4) — falls Inseln zu voll: Holzfäller rodet ab M4?
+- ImGui `NavEnableKeyboard` (app.cpp) setzt `WantCaptureKeyboard`, solange ein Fenster Nav-Fokus hat — nach
+  dem Start schlucken die Panels Hotkeys 1–9/X bis zum ersten Klick ins Spielfeld (Devlog 007). Flag
+  entfernen oder Fokus nach dem Start löschen; spätestens mit dem HUD (M8) klären
+- Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius) — Rodung
+  wäre eine spätere Design-Entscheidung
+- Ohne Verbraucher ist das Lager (100/Ware) nach ~10 Minuten voll — M5 (Bevölkerung, Baukosten) ist die
+  Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
 - Schrift im HUD (M8): Font-Wahl (Liberation Sans? Inter?) und Lizenz
 - Sound bleibt außen vor (nur Hooks), Assets-Stil-Pass nach dem POC

@@ -35,6 +35,9 @@ add_library(anno_core STATIC
     src/sim/mapgen.cpp
     src/sim/buildings.cpp
     src/sim/commands.cpp
+    src/sim/production.cpp
+    src/sim/roads.cpp
+    src/sim/scenario.cpp
     src/data/defs.cpp
 )
 target_include_directories(anno_core PUBLIC src)
@@ -60,7 +63,10 @@ add_executable(anno
     src/gfx/stb_impl.cpp
     src/game/game.cpp
     src/game/build_mode.cpp
+    src/game/carts.cpp
     src/ui/debug_panels.cpp
+    src/ui/stock_panel.cpp
+    src/ui/building_panel.cpp
 )
 target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb)
 set_target_properties(anno PROPERTIES
@@ -68,6 +74,17 @@ set_target_properties(anno PROPERTIES
 anno_set_warnings(anno)
 if(TARGET shaders)
     add_dependencies(anno shaders)
+endif()
+
+# ---------------------------------------------------------------------------
+# sim_headless: Balancing-CLI ohne SDL (Szenario laden, N Ticks, Lagertabelle / CSV)
+# ---------------------------------------------------------------------------
+option(ANNO_BUILD_TOOLS "Build headless tools (sim_headless)" ON)
+if(ANNO_BUILD_TOOLS)
+    add_executable(sim_headless src/tools/sim_headless.cpp)
+    target_link_libraries(sim_headless PRIVATE anno_core)
+    set_target_properties(sim_headless PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    anno_set_warnings(sim_headless)
 endif()
 
 # ---------------------------------------------------------------------------

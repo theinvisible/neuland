@@ -1,0 +1,125 @@
+#include "sim/roads.h"
+
+#include <algorithm>
+
+namespace anno::sim {
+
+namespace {
+
+constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+inline bool isRoadTile(const World& w, BuildingDefs defs, const Tile& t) {
+    if (t.building == 0 || t.building >= w.buildings.size()) return false;
+    const Building& b = w.buildings[t.building];
+    return b.alive && b.def < defs.size() && defs[b.def].road;
+}
+
+inline u32 tileIndex(const World& w, IVec2 p) { return static_cast<u32>(p.y) * static_cast<u32>(w.size.x) + static_cast<u32>(p.x); }
+inline IVec2 tileAt(const World& w, u32 idx) { return {static_cast<i32>(idx % static_cast<u32>(w.size.x)), static_cast<i32>(idx / static_cast<u32>(w.size.x))}; }
+
+// Handle eines lebenden Hubs derselben Insel, der 4-adjazent zu Tile p liegt (0 = keiner).
+u16 adjacentHub(const World& w, BuildingDefs defs, IVec2 p, u8 island) {
+    for (const IVec2 n : kN4) {
+        const IVec2 q = p + n;
+        if (!w.inBounds(q.x, q.y)) continue;
+        const u16 h = w.at(q.x, q.y).building;
+        if (h == 0 || h >= w.buildings.size()) continue;
+        const Building& b = w.buildings[h];
+        if (b.alive && b.island == island && b.def < defs.size() && defs[b.def].hub) return h;
+    }
+    return 0;
+}
+
+// Alle Tiles, die 4-adjazent zum Footprint liegen (ohne Ecken), an f uebergeben.
+template <class F>
+void forEachAdjacent(const World& w, IVec2 origin, IVec2 fp, F&& f) {
+    for (i32 dx = 0; dx < fp.x; ++dx) {
+        f(IVec2{origin.x + dx, origin.y - 1});
+        f(IVec2{origin.x + dx, origin.y + fp.y});
+    }
+    for (i32 dy = 0; dy < fp.y; ++dy) {
+        f(IVec2{origin.x - 1, origin.y + dy});
+        f(IVec2{origin.x + fp.x, origin.y + dy});
+    }
+    (void)w;
+}
+
+} // namespace
+
+void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
+    s.reach.assign(w.tiles.size(), 0);
+    s.queue.clear();
+    // Quellen: Strassen neben Hubs
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.def >= defs.size() || !defs[b.def].hub) continue;
+        forEachAdjacent(w, b.origin, defs[b.def].footprint, [&](IVec2 p) {
+            if (!w.inBounds(p.x, p.y)) return;
+            const u32 idx = tileIndex(w, p);
+            if (s.reach[idx] != 0 || !isRoadTile(w, defs, w.tiles[idx])) return;
+            s.reach[idx] = b.island;
+            s.queue.push_back(idx);
+        });
+    }
+    for (usize head = 0; head < s.queue.size(); ++head) {
+        const u32 idx = s.queue[head];
+        const IVec2 p = tileAt(w, idx);
+        const u8 island = s.reach[idx];
+        for (const IVec2 n : kN4) {
+            const IVec2 q = p + n;
+            if (!w.inBounds(q.x, q.y)) continue;
+            const u32 qi = tileIndex(w, q);
+            if (s.reach[qi] != 0 || !isRoadTile(w, defs, w.tiles[qi])) continue;
+            s.reach[qi] = island;
+            s.queue.push_back(qi);
+        }
+    }
+}
+
+bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, IVec2 origin, IVec2 fp) {
+    if (reach.size() != w.tiles.size()) return false;
+    bool ok = false;
+    forEachAdjacent(w, origin, fp, [&](IVec2 p) {
+        if (!ok && w.inBounds(p.x, p.y) && reach[tileIndex(w, p)] == island) ok = true;
+    });
+    return ok;
+}
+
+bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, RoadScratch& s,
+                   std::vector<IVec2>& path, u16* hubOut) {
+    path.clear();
+    s.parent.assign(w.tiles.size(), -1);
+    s.queue.clear();
+    forEachAdjacent(w, origin, fp, [&](IVec2 p) {
+        if (!w.inBounds(p.x, p.y)) return;
+        const u32 idx = tileIndex(w, p);
+        if (s.parent[idx] != -1 || !isRoadTile(w, defs, w.tiles[idx])) return;
+        s.parent[idx] = static_cast<i32>(idx); // Wurzel zeigt auf sich selbst
+        s.queue.push_back(idx);
+    });
+    for (usize head = 0; head < s.queue.size(); ++head) {
+        const u32 idx = s.queue[head];
+        const IVec2 p = tileAt(w, idx);
+        if (const u16 hub = adjacentHub(w, defs, p, island)) {
+            // Pfad rueckwaerts einsammeln
+            for (u32 cur = idx;; cur = static_cast<u32>(s.parent[cur])) {
+                path.push_back(tileAt(w, cur));
+                if (static_cast<u32>(s.parent[cur]) == cur) break;
+            }
+            std::reverse(path.begin(), path.end());
+            if (hubOut) *hubOut = hub;
+            return true;
+        }
+        for (const IVec2 n : kN4) {
+            const IVec2 q = p + n;
+            if (!w.inBounds(q.x, q.y)) continue;
+            const u32 qi = tileIndex(w, q);
+            if (s.parent[qi] != -1 || !isRoadTile(w, defs, w.tiles[qi])) continue;
+            s.parent[qi] = static_cast<i32>(idx);
+            s.queue.push_back(qi);
+        }
+    }
+    return false;
+}
+
+} // namespace anno::sim

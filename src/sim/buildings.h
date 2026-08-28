@@ -5,11 +5,14 @@
 
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Gebaeude-Regeln der Sim. Plain-Data wie IslandGenDef: data/Defs befuellt BuildingDef aus
 // assets/defs/buildings.json, die Sim bekommt die Liste explizit als Span (World bleibt reiner Zustand).
 namespace anno::sim {
+
+using GoodAmount = std::pair<i32, i32>; // (Good-Index, Menge)
 
 struct BuildingDef {
     std::string id;     // stabiler Bezeichner, z.B. "fisher"
@@ -21,18 +24,29 @@ struct BuildingDef {
     bool coast = false;         // mind. ein Footprint-Tile braucht einen Wasser-4-Nachbarn
     bool road = false;          // Strasse: 1x1, Auto-Varianten-Sprite
     bool kontor = false;        // setzt Island::kontor
+    bool hub = false;           // Kontor/Markthaus: bindet Gebaeude in `radius` an, `storage` = Lagerkapazitaet
     bool indestructible = false;
     bool buildable = true;      // im Baumenue / per Command setzbar
     i32 fertilityGood = -1;     // Index in goods, -1 = keine Fruchtbarkeit noetig
-    i32 radius = 0;             // Einzugsbereich (ab M4)
+    i32 radius = 0;             // Hub: Reichweite der Anbindung (Chebyshev, Footprint zu Footprint)
+    struct Resource {
+        u32 terrainMask = 0;    // Terrain-Bits, die im Radius gezaehlt werden (Holzfaeller: Wald, Fischer: Wasser)
+        i32 radius = 0;
+        i32 tiles = 1;          // ab so vielen Tiles 100 % Effizienz; 0 Tiles = NoResource
+        bool active() const { return terrainMask != 0 && radius > 0; }
+    } resource;
+    i32 storage = 0;            // Hub: Lagerkapazitaet pro Ware, die dieses Gebaeude der Insel gibt
     struct Cost {
-        i32 money = 0, wood = 0, tools = 0, bricks = 0;
+        i32 money = 0;
+        std::vector<GoodAmount> materials; // z.B. {wood, 3}
     } cost;                     // ab M5 aktiv
     struct Production {
-        std::vector<i32> inputs; // Good-Indizes
-        i32 output = -1;
-        i32 rate = 0;
-    } production;               // ab M4 aktiv
+        std::vector<GoodAmount> inputs; // pro Zyklus aus dem Insel-Lager
+        i32 outputGood = -1;            // -1 = keine Produktion
+        i32 outputAmount = 0;
+        i32 cycleTicks = 0;             // Ticks pro Zyklus (0,1 s je Tick)
+        bool active() const { return outputGood >= 0 && cycleTicks > 0 && outputAmount > 0; }
+    } production;
 };
 
 using BuildingDefs = std::span<const BuildingDef>;
@@ -50,15 +64,31 @@ enum class PlaceError : u8 {
     NoIsland,     // Wasser-Gebaeude ohne angrenzendes Land
     NoFertility,
     NoCoast,
+    OutOfReach,   // kein Hub (Kontor/Markthaus) der Insel, in dessen Bauradius der Footprint liegt
 };
 const char* placeErrorName(PlaceError e);
 
 // Prueft, ob Def `def` mit Ursprung `origin` (oben-links des Footprints) gesetzt werden kann.
 // `islandOut` erhaelt die ermittelte Insel (bei Wasser-Gebaeuden die des angrenzenden Landes).
+// Bauradius: jede *baubare* Def (auch Strasse und Markthaus) muss im `radius` eines lebenden Hubs derselben
+// Insel liegen (footprintDistance) — der Bauradius waechst also nur ueber weitere Markthaeuser. Kontor und
+// Anleger (buildable=false, Startkontor / M7 FoundKontor) sind davon ausgenommen. Wird als letzte Regel
+// geprueft, damit spezifischere Fehler (Terrain, belegt, Fruchtbarkeit, Kueste) Vorrang haben.
 PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, bool allowUnbuildable = false,
                     u8* islandOut = nullptr);
 
-// Setzt ohne weitere Pruefung (vorher canPlace!). Gibt Handle zurueck, 0 bei vollem Handle-Raum.
+// Chebyshev-Abstand zweier Footprint-Rechtecke (0 = beruehren/ueberlappen).
+i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize);
+
+// Rechteck aller Tiles im Chebyshev-Radius `radius` um den Footprint (inkl. Footprint, ungeclippt).
+constexpr IRect reachRect(IVec2 origin, IVec2 fp, i32 radius) {
+    return {origin.x - radius, origin.y - radius, fp.x + 2 * radius, fp.y + 2 * radius};
+}
+
+// Liegt der Footprint im Radius eines lebenden Hubs der Insel? (Bauradius = Anbindungsradius, BuildingDef::radius)
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp);
+
+// Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum.
 u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island);
 
 // Entfernt ein Gebaeude, gibt Footprint-Tiles frei, Slot wandert in die Free-List. false bei indestructible.
@@ -70,5 +100,11 @@ bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u
 
 // Ist auf (x, y) eine Strasse? (fuer Auto-Varianten beim Rendern)
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y);
+
+// Anzahl Tiles im Chebyshev-Radius um den Footprint (Footprint selbst ausgenommen), deren Terrain in `terrainMask` liegt.
+i32 countTerrainInRadius(const World& w, IVec2 origin, IVec2 footprint, i32 radius, u32 terrainMask);
+
+// Effizienz in % fuer Def `d` an `origin`: 100 ohne resource, sonst clamp(count*100/tiles, 1, 100), 0 bei keinem Tile.
+u8 resourceEfficiency(const World& w, const BuildingDef& d, IVec2 origin);
 
 } // namespace anno::sim

@@ -1,0 +1,149 @@
+// sim_headless — Balancing-CLI: Defs + Karte laden, Startkontor, Szenario, N Ticks, Lagertabelle / CSV.
+// Kein SDL: nutzt nur anno_core. Pfade relativ zu ANNO_SOURCE_DIR, ueberschreibbar per --defs/--scenario.
+#include "core/log.h"
+#include "data/defs.h"
+#include "sim/buildings.h"
+#include "sim/commands.h"
+#include "sim/mapgen.h"
+#include "sim/production.h"
+#include "sim/scenario.h"
+#include "sim/world.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace anno;
+
+namespace {
+
+void usage() {
+    std::puts("sim_headless [--defs <dir>] [--scenario <json>|--no-scenario] [--minutes N | --ticks N]\n"
+              "             [--csv <file>] [--every N] [--list] [--quiet]\n"
+              "  --minutes N   Spielminuten (600 Ticks/Minute, Tick = 0,1 s). Default 10\n"
+              "  --ticks N     alternativ exakte Tick-Zahl\n"
+              "  --csv <file>  pro --every Ticks eine Zeile: tick,island,capacity,<waren...>\n"
+              "  --every N     CSV-Intervall in Ticks (Default 100)\n"
+              "  --list        alle Gebaeude (ohne Strassen) mit Handle, Ursprung, Status, Effizienz auflisten\n"
+              "  --quiet       nur Endtabelle ausgeben");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::string defsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
+    std::string scenarioFile = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
+    std::string csvFile;
+    u64 ticks = 10 * sim::kTicksPerMinute;
+    u64 every = 100;
+    bool useScenario = true, quiet = false, list = false;
+
+    for (int i = 1; i < argc; ++i) {
+        const char* a = argv[i];
+        auto next = [&](std::string& out) { if (i + 1 < argc) out = argv[++i]; };
+        if (!std::strcmp(a, "--defs")) next(defsDir);
+        else if (!std::strcmp(a, "--scenario")) next(scenarioFile);
+        else if (!std::strcmp(a, "--no-scenario")) useScenario = false;
+        else if (!std::strcmp(a, "--csv")) next(csvFile);
+        else if (!std::strcmp(a, "--minutes") && i + 1 < argc) ticks = static_cast<u64>(std::atoll(argv[++i])) * sim::kTicksPerMinute;
+        else if (!std::strcmp(a, "--ticks") && i + 1 < argc) ticks = static_cast<u64>(std::atoll(argv[++i]));
+        else if (!std::strcmp(a, "--every") && i + 1 < argc) every = static_cast<u64>(std::max(1ll, std::atoll(argv[++i])));
+        else if (!std::strcmp(a, "--quiet")) quiet = true;
+        else if (!std::strcmp(a, "--list")) list = true;
+        else { usage(); return !std::strcmp(a, "--help") || !std::strcmp(a, "-h") ? 0 : 2; }
+    }
+    if (quiet) log::setMinLevel(log::Level::Warn);
+
+    data::Defs defs;
+    if (!defs.load(defsDir)) return 1;
+    const sim::BuildingDefs bd = defs.buildingDefs();
+
+    sim::World world;
+    sim::generateWorld(world, defs.mapgen());
+    const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
+    if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1)) {
+        log::error("kein Startkontor");
+        return 1;
+    }
+
+    std::vector<sim::Command> cmds;
+    if (useScenario) {
+        sim::Scenario sc;
+        if (!defs.loadScenario(scenarioFile, sc)) return 1;
+        cmds = sim::buildSettlement(world, bd, sc);
+        log::info("szenario: {} Commands", cmds.size());
+    }
+
+    std::ofstream csv;
+    if (!csvFile.empty()) {
+        csv.open(csvFile);
+        if (!csv) {
+            log::error("kann {} nicht schreiben", csvFile);
+            return 1;
+        }
+        csv << "tick,island,capacity";
+        for (const data::GoodDef& g : defs.goods()) csv << ',' << g.id;
+        csv << '\n';
+    }
+    auto writeCsv = [&]() {
+        if (!csv) return;
+        for (const sim::Island& isl : world.islands) {
+            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id);
+            for (usize g = 0; g < defs.goods().size(); ++g) csv << ',' << isl.stock[g];
+            csv << '\n';
+        }
+    };
+
+    // Nur die Tick-Schleife messen
+    const auto t0 = std::chrono::steady_clock::now();
+    sim::step(world, bd, cmds); // Tick 1 traegt die Szenario-Commands
+    writeCsv();
+    for (u64 t = 1; t < ticks; ++t) {
+        sim::step(world, bd, {});
+        if (t % every == 0) writeCsv();
+    }
+    const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
+
+    // Endtabelle
+    for (const sim::Island& isl : world.islands) {
+        const i32 cap = sim::islandCapacity(world, bd, isl.id);
+        std::printf("\n== Insel %u '%s'  (Kapazitaet %d pro Ware)\n", isl.id, isl.name.c_str(), cap);
+        std::printf("  %-12s %8s\n", "Ware", "Bestand");
+        for (usize g = 0; g < defs.goods().size(); ++g)
+            if (isl.stock[g] != 0) std::printf("  %-12s %8d\n", defs.goods()[g].name.c_str(), isl.stock[g]);
+    }
+    // Status-Histogramm pro Def
+    std::printf("\n== Gebaeude (Status)\n");
+    for (usize d = 0; d < bd.size(); ++d) {
+        int count[sim::kWorkStatusCount] = {};
+        int total = 0;
+        for (usize i = 1; i < world.buildings.size(); ++i) {
+            const sim::Building& b = world.buildings[i];
+            if (!b.alive || b.def != d) continue;
+            ++total;
+            ++count[static_cast<usize>(b.status)];
+        }
+        if (!total || !bd[d].production.active()) continue;
+        std::printf("  %-14s x%-3d", bd[d].name.c_str(), total);
+        for (int s = 1; s < sim::kWorkStatusCount; ++s)
+            if (count[s]) std::printf("  %s:%d", sim::workStatusName(static_cast<sim::WorkStatus>(s)), count[s]);
+        std::printf("\n");
+    }
+    if (list) {
+        std::printf("\n== Gebaeude (Liste)\n  %-6s %-14s %-9s %-6s %-5s %s\n", "Handle", "Def", "Ursprung", "Insel", "Eff.", "Status");
+        for (usize i = 1; i < world.buildings.size(); ++i) {
+            const sim::Building& b = world.buildings[i];
+            if (!b.alive || b.def >= bd.size() || bd[b.def].road) continue;
+            std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x, b.origin.y,
+                        b.island, b.efficiency, sim::workStatusName(b.status));
+        }
+    }
+    std::printf("\n%llu Ticks (%.1f Spielminuten) in %.3f s = %.0f Ticks/s\nworldHash %016llx\n",
+                static_cast<unsigned long long>(world.tick), static_cast<f64>(world.tick) / sim::kTicksPerMinute, sec,
+                sec > 0 ? static_cast<f64>(world.tick) / sec : 0.0, static_cast<unsigned long long>(sim::worldHash(world)));
+    return 0;
+}

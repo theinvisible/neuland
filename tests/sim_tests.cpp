@@ -6,8 +6,12 @@
 #include "sim/buildings.h"
 #include "sim/commands.h"
 #include "sim/mapgen.h"
+#include "sim/production.h"
+#include "sim/roads.h"
+#include "sim/scenario.h"
 #include "sim/world.h"
 
+#include <chrono>
 #include <cmath>
 #include <vector>
 
@@ -20,7 +24,7 @@ const std::string kDefsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
 TEST_CASE("world step increments tick") {
     sim::World w;
     CHECK(w.tick == 0);
-    for (int i = 0; i < 10; ++i) sim::step(w);
+    for (int i = 0; i < 10; ++i) sim::step(w, {}, {});
     CHECK(w.tick == 10);
 }
 
@@ -176,21 +180,45 @@ sim::World makeFlatWorld(i32 w, i32 h, sim::Terrain t = sim::Terrain::Grass) {
     return world;
 }
 
-// Minimale Defs ohne JSON: 0 house 2x2, 1 fisher (Kueste), 2 farm (Fruchtbarkeit Good 4), 3 road,
-// 4 kontor 3x3 (nicht baubar, unzerstoerbar), 5 pier (Wasser, nicht baubar)
+// Minimale Defs ohne JSON. Good-Indizes wie goods.json: wood 0, food 3, grain 4, flour 5.
+//  0 house 2x2 · 1 fisher (Kueste) · 2 farm (Fruchtbarkeit grain, grain/80) · 3 road ·
+//  4 kontor 3x3 (hub, radius 12, storage 100; nicht baubar, unzerstoerbar) · 5 pier (Wasser) ·
+//  6 woodcutter (needsTerrain forest, radius 6, wood/60) · 7 mill (grain -> flour /40) ·
+//  8 bakery (flour -> 2 food /60) · 9 markthaus (hub, radius 10, storage 0)
+enum TestDef : u16 { kHouse, kFisher, kFarm, kRoad, kKontor, kPier, kWoodcutter, kMill, kBakery, kMarkthaus };
+enum TestGood : i32 { gWood = 0, gFood = 3, gGrain = 4, gFlour = 5 };
+
 std::vector<sim::BuildingDef> makeTestDefs() {
     const u32 land = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
-    std::vector<sim::BuildingDef> d(6);
-    d[0].id = "house";  d[0].footprint = {2, 2}; d[0].terrainMask = land;
-    d[1].id = "fisher"; d[1].footprint = {2, 2}; d[1].terrainMask = land; d[1].coast = true;
-    d[2].id = "farm";   d[2].footprint = {2, 2}; d[2].terrainMask = land; d[2].fertilityGood = 4;
-    d[3].id = "road";   d[3].footprint = {1, 1}; d[3].terrainMask = land; d[3].road = true;
-    d[4].id = "kontor"; d[4].footprint = {3, 3}; d[4].terrainMask = land; d[4].coast = true; d[4].kontor = true;
-    d[4].indestructible = true; d[4].buildable = false;
-    d[5].id = "pier";   d[5].footprint = {1, 1}; d[5].terrainMask = sim::terrainBit(sim::Terrain::Water);
-    d[5].indestructible = true; d[5].buildable = false;
+    std::vector<sim::BuildingDef> d(10);
+    for (sim::BuildingDef& b : d) { b.footprint = {2, 2}; b.terrainMask = land; }
+    d[kHouse].id = "house";
+    d[kFisher].id = "fisher"; d[kFisher].coast = true;
+    d[kFarm].id = "farm"; d[kFarm].fertilityGood = gGrain;
+    d[kFarm].production.outputGood = gGrain; d[kFarm].production.outputAmount = 1; d[kFarm].production.cycleTicks = 80;
+    d[kRoad].id = "road"; d[kRoad].footprint = {1, 1}; d[kRoad].road = true;
+    d[kKontor].id = "kontor"; d[kKontor].footprint = {3, 3}; d[kKontor].coast = true; d[kKontor].kontor = true;
+    d[kKontor].hub = true; d[kKontor].radius = 12; d[kKontor].storage = 100;
+    d[kKontor].indestructible = true; d[kKontor].buildable = false;
+    d[kPier].id = "pier"; d[kPier].footprint = {1, 1}; d[kPier].terrainMask = sim::terrainBit(sim::Terrain::Water);
+    d[kPier].indestructible = true; d[kPier].buildable = false;
+    d[kWoodcutter].id = "woodcutter"; d[kWoodcutter].resource = {sim::terrainBit(sim::Terrain::Forest), 6, 1};
+    d[kWoodcutter].production.outputGood = gWood; d[kWoodcutter].production.outputAmount = 1; d[kWoodcutter].production.cycleTicks = 60;
+    d[kMill].id = "mill"; d[kMill].production.inputs = {{gGrain, 1}};
+    d[kMill].production.outputGood = gFlour; d[kMill].production.outputAmount = 1; d[kMill].production.cycleTicks = 40;
+    d[kBakery].id = "bakery"; d[kBakery].production.inputs = {{gFlour, 1}};
+    d[kBakery].production.outputGood = gFood; d[kBakery].production.outputAmount = 2; d[kBakery].production.cycleTicks = 60;
+    d[kMarkthaus].id = "markthaus"; d[kMarkthaus].hub = true; d[kMarkthaus].radius = 10; d[kMarkthaus].storage = 0;
     return d;
 }
+
+// N Ticks ohne Commands
+void run(sim::World& w, sim::BuildingDefs defs, int ticks) {
+    for (int i = 0; i < ticks; ++i) sim::step(w, defs, {});
+}
+
+// Strasse direkt setzen (Insel 1)
+u16 placeRoad(sim::World& w, sim::BuildingDefs defs, IVec2 t) { return sim::placeBuilding(w, defs, kRoad, t, 1); }
 
 // Erster Ursprung auf der Insel, an dem Def `def` gesetzt werden kann (Zeilenreihenfolge).
 IVec2 findSpot(const sim::World& w, sim::BuildingDefs defs, u16 def, u8 island) {
@@ -229,7 +257,7 @@ TEST_CASE("defs: buildings laden") {
     CHECK_FALSE(b[static_cast<usize>(kontor)].buildable);
     CHECK(b[static_cast<usize>(fisher)].coast);
     CHECK(b[static_cast<usize>(farm)].fertilityGood == defs.goodIndex("grain"));
-    CHECK(b[static_cast<usize>(farm)].production.output == defs.goodIndex("grain"));
+    CHECK(b[static_cast<usize>(farm)].production.outputGood == defs.goodIndex("grain"));
     CHECK(b[static_cast<usize>(road)].road);
     CHECK(b[static_cast<usize>(road)].footprint == IVec2{1, 1});
     CHECK(b[static_cast<usize>(pier)].terrainMask == sim::terrainBit(sim::Terrain::Water));
@@ -249,8 +277,12 @@ TEST_CASE("buildings: canPlace prueft Terrain, Belegung, Inseln, Fruchtbarkeit, 
     // Wasser-Streifen ganz oben (y = 0) auf Insel A: Kueste bei y = 1
     for (i32 x = 0; x < 6; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
     w.at(2, 4).terrain = sim::Terrain::Forest;
+    // Bauradius: ohne Hub ist auf Insel A nichts baubar; Kontor (3..5 / 4..6) deckt alle geprueften Plaetze ab
+    CHECK(sim::canPlace(w, defs, 0, {0, 2}) == sim::PlaceError::OutOfReach);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {3, 4}, 1) != 0);
 
     CHECK(sim::canPlace(w, defs, 0, {0, 2}) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, 0, {7, 2}) == sim::PlaceError::OutOfReach); // Insel B hat keinen Hub
     CHECK(sim::canPlace(w, defs, 0, {0, 0}) == sim::PlaceError::BadTerrain);   // Wasser
     CHECK(sim::canPlace(w, defs, 0, {2, 4}) == sim::PlaceError::BadTerrain);   // Wald
     CHECK(sim::canPlace(w, defs, 0, {11, 2}) == sim::PlaceError::OutOfBounds); // ragt ueber den Rand
@@ -372,14 +404,17 @@ TEST_CASE("commands: replay ist deterministisch, reihenfolge zaehlt, teil-strass
 
     sim::World base;
     sim::generateWorld(base, defs.mapgen());
+    REQUIRE(sim::placeStartKontor(base, bd, kontor, static_cast<u16>(defs.buildingIndex("pier")), 1)); // Bauradius
     // Ein Platz, an dem 4x2 Tiles frei sind (Haus + zwei Strassen-Tiles rechts davon garantiert gueltig)
     IVec2 spot{-1, -1};
     for (i32 y = 0; y < base.size.y && spot.x < 0; ++y)
         for (i32 x = 0; x < base.size.x - 4 && spot.x < 0; ++x) {
             u8 isl = 0;
+            // Strassen-Tiles einzeln pruefen: ein 1x1 am selben Ursprung liegt weiter vom Kontor weg als ein 2x2 (Bauradius)
             if (sim::canPlace(base, bd, house, {x, y}, false, &isl) == sim::PlaceError::None && isl == 1 &&
                 sim::canPlace(base, bd, house, {x + 1, y}) == sim::PlaceError::None &&
-                sim::canPlace(base, bd, house, {x + 2, y}) == sim::PlaceError::None)
+                sim::canPlace(base, bd, road, {x + 2, y}) == sim::PlaceError::None &&
+                sim::canPlace(base, bd, road, {x + 3, y}) == sim::PlaceError::None)
                 spot = {x, y};
         }
     REQUIRE(spot.x >= 0);
@@ -407,7 +442,7 @@ TEST_CASE("commands: replay ist deterministisch, reihenfolge zaehlt, teil-strass
         sim::step(w1, bd, one);
     }
     sim::step(w2, bd, cmds);
-    for (usize i = 1; i < cmds.size(); ++i) sim::step(w2); // gleiche Tick-Zahl
+    for (usize i = 1; i < cmds.size(); ++i) sim::step(w2, bd, {}); // gleiche Tick-Zahl
     CHECK(w1.tick == w2.tick);
     CHECK(sim::worldHash(w1) == sim::worldHash(w2));
     CHECK(sim::terrainHash(w1) == sim::terrainHash(base));
@@ -471,4 +506,444 @@ TEST_CASE("iso: footprint-anker und streifen-tiefen") {
     CHECK(gfx::footprintLeft(ob, fpb) == 64.f);
     CHECK(gfx::footprintStripDepth(ob, fpb, 0) == doctest::Approx(13.5f));
     CHECK(gfx::footprintStripDepth(ob, fpb, 0) > gfx::footprintStripDepth(o, fp, 5));
+}
+
+// ---------------------------------------------------------------------------------------------------
+// M4: Produktion, Insellager, Szenario
+// ---------------------------------------------------------------------------------------------------
+
+TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const auto& b = defs.buildings();
+    const auto def = [&](const char* id) -> const sim::BuildingDef& {
+        const int i = defs.buildingIndex(id);
+        REQUIRE(i >= 0);
+        return b[static_cast<usize>(i)];
+    };
+    CHECK(def("kontor").hub);
+    CHECK(def("kontor").storage == 100);
+    CHECK(def("kontor").radius == 12);
+    CHECK(def("markthaus").hub);
+    CHECK(def("markthaus").radius == 10);
+    CHECK_FALSE(def("house").hub);
+    CHECK(def("woodcutter").resource.terrainMask == sim::terrainBit(sim::Terrain::Forest));
+    CHECK(def("woodcutter").resource.tiles == 20);
+    CHECK(def("fisher").resource.terrainMask == (sim::terrainBit(sim::Terrain::Water) | sim::terrainBit(sim::Terrain::DeepWater)));
+    CHECK(def("woodcutter").resource.radius == 3);
+    CHECK(def("woodcutter").production.active());
+    CHECK(def("woodcutter").production.outputGood == defs.goodIndex("wood"));
+    CHECK(def("woodcutter").production.cycleTicks == 300);
+    CHECK(def("woodcutter").production.inputs.empty());
+    REQUIRE(def("mill").production.inputs.size() == 1);
+    CHECK(def("mill").production.inputs[0].first == defs.goodIndex("grain"));
+    CHECK(def("mill").production.inputs[0].second == 1);
+    CHECK(def("mill").production.cycleTicks == 40);
+    CHECK(def("bakery").production.outputAmount == 2);
+    CHECK_FALSE(def("house").production.active());
+    CHECK(def("house").cost.money == 50);
+    REQUIRE(def("house").cost.materials.size() == 1);
+    CHECK(def("house").cost.materials[0].first == defs.goodIndex("wood"));
+    CHECK(def("house").cost.materials[0].second == 3);
+    // Waren-Namen ASCII (werden im Lager-Panel gezeigt)
+    for (const data::GoodDef& g : defs.goods())
+        for (const char c : g.name) CHECK(static_cast<unsigned char>(c) < 128);
+
+    // Startlager nur auf Nordland
+    REQUIRE(defs.mapgen().islands.size() == 2);
+    CHECK(defs.mapgen().islands[0].startStock.size() == 3);
+    CHECK(defs.mapgen().islands[1].startStock.empty());
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    CHECK(w.islands[0].stock[static_cast<usize>(defs.goodIndex("wood"))] == 40);
+    CHECK(w.islands[1].stock[static_cast<usize>(defs.goodIndex("wood"))] == 0);
+
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    CHECK(sc.island == 1);
+    CHECK(sc.roads);
+    CHECK(sc.items.size() >= 5);
+}
+
+TEST_CASE("production: woodcutter liefert exakt, ohne wald kein rohstoff") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1); // Wald (5,8) in Radius 6
+    placeRoad(w, defs, {4, 3}); // 4er-Nachbar von Kontor (3,3) und Holzfaeller (4,4)
+    REQUIRE(wc == 2);
+    CHECK(w.buildings[wc].efficiency == 100);
+    CHECK(sim::isConnected(w, defs, w.buildings[wc]));
+    CHECK(sim::islandCapacity(w, defs, 1) == 100);
+
+    run(w, defs, 179);
+    CHECK(w.islands[0].stock[gWood] == 2);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    run(w, defs, 1);
+    CHECK(w.islands[0].stock[gWood] == 3);
+    CHECK(w.buildings[wc].progress == 0);
+    CHECK(w.buildings[1].status == sim::WorkStatus::None); // Kontor (Handle 1) produziert nichts
+
+    // Ohne Wald im Radius: NoResource, nichts produziert
+    sim::World w2 = makeFlatWorld(40, 12);
+    sim::placeBuilding(w2, defs, kKontor, {1, 1}, 1);
+    const u16 wc2 = sim::placeBuilding(w2, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w2, defs, {4, 3});
+    CHECK(w2.buildings[wc2].efficiency == 0);
+    run(w2, defs, 120);
+    CHECK(w2.buildings[wc2].status == sim::WorkStatus::NoResource);
+    CHECK(w2.islands[0].stock[gWood] == 0);
+}
+
+TEST_CASE("production: kette grain -> flour -> food mit exakten zahlen") {
+    // Regel (production.h): Intake bei progress==0, Output am Ende von Tick Nr. cycleTicks danach,
+    // niedrigere Handles zuerst -> Muehle/Baeckerei sehen Output desselben Ticks.
+    // farm(80): Getreide bei 80/160/240/320/400, sofort von der Muehle genommen
+    // mill(40): Intake t, Output t+39 -> Mehl bei 119/199/279/359, sofort von der Baeckerei genommen
+    // bakery(60, 2 Nahrung): Intake t, Output t+59 -> Nahrung bei 178/258/338 (4. waere 418)
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    const u16 farm = sim::placeBuilding(w, defs, kFarm, {6, 1}, 1);
+    const u16 mill = sim::placeBuilding(w, defs, kMill, {9, 1}, 1);
+    const u16 bakery = sim::placeBuilding(w, defs, kBakery, {12, 1}, 1);
+    for (i32 x = 4; x <= 13; ++x) placeRoad(w, defs, {x, 3}); // Strasse laengs unter Kontor, Farm, Muehle, Baeckerei
+    REQUIRE(farm < mill);
+    REQUIRE(mill < bakery);
+
+    run(w, defs, 130);
+    CHECK(w.buildings[mill].status == sim::WorkStatus::MissingInput); // 120..159 wartet auf Getreide
+    CHECK(w.buildings[bakery].status == sim::WorkStatus::Working);    // Intake bei 119
+    run(w, defs, 70); // = 200
+    CHECK(w.islands[0].stock[gGrain] == 0);
+    CHECK(w.islands[0].stock[gFlour] == 0);
+    CHECK(w.islands[0].stock[gFood] == 2);
+    run(w, defs, 200); // = 400
+    CHECK(w.islands[0].stock[gGrain] == 0);
+    CHECK(w.islands[0].stock[gFlour] == 0);
+    CHECK(w.islands[0].stock[gFood] == 6);
+    CHECK(w.buildings[farm].progress == 0);
+    CHECK(w.buildings[mill].progress == 1 * sim::kProgressScale);
+    CHECK(w.buildings[bakery].progress == 42 * sim::kProgressScale);
+}
+
+TEST_CASE("production: nicht verbunden produziert nichts, markthaus bindet an") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12); // Insel A: x 0..19
+    w.at(18, 8).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {17, 4}, 1); // Abstand 14 > 12
+    placeRoad(w, defs, {17, 6}); placeRoad(w, defs, {16, 6}); placeRoad(w, defs, {16, 7}); // Strasse zum spaeteren Markthaus
+    CHECK(sim::footprintDistance({1, 1}, {3, 3}, {17, 4}, {2, 2}) == 14);
+    CHECK_FALSE(sim::isConnected(w, defs, w.buildings[wc]));
+    run(w, defs, 120);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NotConnected);
+    CHECK(w.islands[0].stock[gWood] == 0);
+
+    const u16 mh = sim::placeBuilding(w, defs, kMarkthaus, {14, 7}, 1); // Abstand 2 <= 10
+    CHECK(sim::isConnected(w, defs, w.buildings[wc]));
+    CHECK(sim::islandCapacity(w, defs, 1) == 100); // Markthaus gibt keine Kapazitaet
+    run(w, defs, 60);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    CHECK(w.islands[0].stock[gWood] == 1);
+
+    REQUIRE(sim::demolish(w, defs, mh));
+    run(w, defs, 60);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NotConnected);
+    CHECK(w.islands[0].stock[gWood] == 1); // kein Recompute noetig: Anbindung wird pro Tick berechnet
+}
+
+TEST_CASE("production: lager voll stoppt und ueberschreitet die kapazitaet nie") {
+    auto defs = makeTestDefs();
+    defs[kKontor].storage = 2;
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w, defs, {4, 3});
+    for (int t = 1; t <= 300; ++t) {
+        sim::step(w, defs, {});
+        REQUIRE(w.islands[0].stock[gWood] <= 2);
+        if (t >= 180) REQUIRE(w.buildings[wc].status == sim::WorkStatus::StorageFull);
+    }
+    CHECK(w.islands[0].stock[gWood] == 2);
+    CHECK(w.buildings[wc].progress == 60 * sim::kProgressScale);
+    CHECK(sim::worldHash(w) != 0);
+}
+
+TEST_CASE("scenario: buildSettlement liefert gueltige, nicht ueberlappende commands") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")),
+                                  static_cast<u16>(defs.buildingIndex("pier")), 1));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    const std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
+
+    int wanted = 0, placedCmds = 0;
+    for (const sim::ScenarioItem& it : sc.items) wanted += it.count;
+    for (const sim::Command& c : cmds)
+        if (const auto* p = std::get_if<sim::PlaceBuilding>(&c); p && !bd[p->def].road) ++placedCmds;
+    CHECK(placedCmds >= wanted / 2); // Platz um das Kontor ist begrenzt, aber der Grossteil muss passen
+    CHECK(placedCmds <= wanted);
+
+    const usize before = w.buildings.size();
+    sim::step(w, bd, cmds);
+    usize alive = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i)
+        if (w.buildings[i].alive && !bd[w.buildings[i].def].road) ++alive;
+    // Kontor + Pier + alle Nicht-Strassen-Commands wurden gesetzt (keine Ueberlappung/Ablehnung)
+    CHECK(alive == before - 1 + static_cast<usize>(placedCmds));
+}
+
+TEST_CASE("production: deterministisch auf echter karte, 6000 ticks headless < 1 s") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    sim::World base;
+    sim::generateWorld(base, defs.mapgen());
+    REQUIRE(sim::placeStartKontor(base, bd, static_cast<u16>(defs.buildingIndex("kontor")),
+                                  static_cast<u16>(defs.buildingIndex("pier")), 1));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    const std::vector<sim::Command> cmds = sim::buildSettlement(base, bd, sc);
+
+    sim::World a = base, b = base;
+    sim::step(a, bd, cmds);
+    sim::step(b, bd, cmds);
+    run(a, bd, 599);
+    run(b, bd, 599);
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    CHECK(a.islands[0].stock[static_cast<usize>(defs.goodIndex("food"))] > 30); // Fischer + Startlager 30
+
+    // Nur die Tick-Schleife messen (ohne Defs/Mapgen/Szenario)
+    sim::World t = base;
+    sim::step(t, bd, cmds);
+    const auto t0 = std::chrono::steady_clock::now();
+    run(t, bd, 6000 - 1);
+    const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
+    CHECK_MESSAGE(sec < 1.0, "6000 Ticks dauerten ", sec, " s");
+    CHECK(t.tick == 6000);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// M4-Nachschliff: Strassenpflicht, Effizienz, Einheiten-Tiefe
+// ---------------------------------------------------------------------------------------------------
+
+TEST_CASE("roads: reach markiert nur hub-verbundene strassen, pfad findet den naechsten hub") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1);
+    // Strasse vom Kontor (rechts von (3,3)) nach Osten bis x=9, und eine isolierte Strasse bei (12,8)
+    for (i32 x = 4; x <= 9; ++x) placeRoad(w, defs, {x, 3});
+    placeRoad(w, defs, {12, 8});
+
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    REQUIRE(rs.reach.size() == w.tiles.size());
+    auto reachAt = [&](i32 x, i32 y) { return rs.reach[static_cast<usize>(y) * w.size.x + x]; };
+    CHECK(reachAt(4, 3) == 1);
+    CHECK(reachAt(9, 3) == 1);
+    CHECK(reachAt(12, 8) == 0); // nicht verbunden
+    CHECK(reachAt(5, 5) == 0);  // keine Strasse
+
+    // Holzfaeller bei (8,4): Tile (8,3) grenzt an -> Zugang; bei (12,9): nur die isolierte Strasse -> kein Zugang
+    CHECK(sim::hasRoadAccess(w, rs.reach, 1, {8, 4}, {2, 2}));
+    CHECK_FALSE(sim::hasRoadAccess(w, rs.reach, 1, {12, 9}, {2, 2}));
+    CHECK_FALSE(sim::hasRoadAccess(w, rs.reach, 2, {8, 4}, {2, 2})); // andere Insel
+
+    std::vector<IVec2> path;
+    u16 hub = 0;
+    REQUIRE(sim::roadPathToHub(w, defs, {8, 4}, {2, 2}, 1, rs, path, &hub));
+    CHECK(hub == 1);
+    REQUIRE(path.size() == 5); // (8,3) -> (4,3)
+    CHECK(path.front() == IVec2{8, 3});
+    CHECK(path.back() == IVec2{4, 3});
+    CHECK_FALSE(sim::roadPathToHub(w, defs, {12, 9}, {2, 2}, 1, rs, path, &hub));
+}
+
+TEST_CASE("production: ohne strasse keine lieferung, strasse legen und abreissen") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    run(w, defs, 120);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NoRoad);
+    CHECK(w.islands[0].stock[gWood] == 0);
+    CHECK(w.buildings[wc].progress == 0);
+
+    const u16 road = placeRoad(w, defs, {4, 3});
+    run(w, defs, 60);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+    CHECK(w.islands[0].stock[gWood] == 1);
+
+    REQUIRE(sim::demolish(w, defs, road));
+    run(w, defs, 60);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NoRoad);
+    CHECK(w.islands[0].stock[gWood] == 1);
+
+    // Strasse, die nicht bis zum Kontor reicht, zaehlt nicht
+    placeRoad(w, defs, {6, 4}); // grenzt an den Holzfaeller (5,4), aber nicht an den Kontor
+    run(w, defs, 10);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NoRoad);
+    placeRoad(w, defs, {4, 3});
+    placeRoad(w, defs, {6, 3}); placeRoad(w, defs, {5, 3});
+    run(w, defs, 60);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+}
+
+TEST_CASE("production: effizienz skaliert den ausstoss") {
+    auto defs = makeTestDefs();
+    defs[kWoodcutter].resource.tiles = 2; // 2 Waldtiles = 100 %
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest; // genau ein Tile im Radius -> 50 %
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1);
+    const u16 wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w, defs, {4, 3});
+    CHECK(w.buildings[wc].efficiency == 50);
+    run(w, defs, 119);
+    CHECK(w.islands[0].stock[gWood] == 0);
+    CHECK(w.buildings[wc].progress == 119 * 50);
+    run(w, defs, 1); // Tick 120: 6000 erreicht
+    CHECK(w.islands[0].stock[gWood] == 1);
+    CHECK(w.buildings[wc].progress == 0);
+    run(w, defs, 120);
+    CHECK(w.islands[0].stock[gWood] == 2);
+
+    // Drei Waldtiles -> 100 % (geclampt); kein Wald -> 0 % und NoResource
+    sim::World w3 = makeFlatWorld(40, 12);
+    w3.at(5, 8).terrain = w3.at(6, 8).terrain = w3.at(7, 8).terrain = sim::Terrain::Forest;
+    sim::placeBuilding(w3, defs, kKontor, {1, 1}, 1);
+    CHECK(w3.buildings[sim::placeBuilding(w3, defs, kWoodcutter, {4, 4}, 1)].efficiency == 100);
+    sim::World w0 = makeFlatWorld(40, 12);
+    sim::placeBuilding(w0, defs, kKontor, {1, 1}, 1);
+    const u16 wc0 = sim::placeBuilding(w0, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w0, defs, {4, 3});
+    CHECK(w0.buildings[wc0].efficiency == 0);
+    run(w0, defs, 120);
+    CHECK(w0.buildings[wc0].status == sim::WorkStatus::NoResource);
+    CHECK(w0.islands[0].stock[gWood] == 0);
+    // Vorschau-Helfer liefert dasselbe wie das gesetzte Gebaeude
+    CHECK(sim::resourceEfficiency(w, defs[kWoodcutter], {4, 4}) == 50);
+}
+
+TEST_CASE("scenario: demo-siedlung ist komplett per strasse angebunden") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")),
+                                  static_cast<u16>(defs.buildingIndex("pier")), 1));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    sim::step(w, bd, sim::buildSettlement(w, bd, sc));
+    int producers = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || !bd[b.def].production.active()) continue;
+        ++producers;
+        CHECK(b.status != sim::WorkStatus::NoRoad);
+        CHECK(b.status != sim::WorkStatus::NotConnected);
+    }
+    CHECK(producers >= 5);
+
+    // Ohne Strassen: alle Produzenten melden "Keine Strasse"
+    sim::World w2;
+    sim::generateWorld(w2, defs.mapgen());
+    sim::placeStartKontor(w2, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1);
+    sc.roads = false;
+    sim::step(w2, bd, sim::buildSettlement(w2, bd, sc));
+    for (usize i = 1; i < w2.buildings.size(); ++i)
+        if (w2.buildings[i].alive && bd[w2.buildings[i].def].production.active())
+            CHECK(w2.buildings[i].status == sim::WorkStatus::NoRoad);
+}
+
+TEST_CASE("iso: entityDepth liegt zwischen den nachbar-streifen") {
+    // Einheit im Tile (5,5): Tiefe in [10.25, 10.75]
+    CHECK(gfx::entityDepth({5.f, 5.f}) == doctest::Approx(10.25f));
+    CHECK(gfx::entityDepth({5.999f, 5.999f}) == doctest::Approx(10.75f).epsilon(0.01));
+    CHECK(gfx::entityDepth({5.5f, 5.5f}) == doctest::Approx(10.5f));
+    // 1x1-Streifen eines Gebaeudes bei (6,5) (Summe 11) hat Tiefe 11.5 -> immer nach der Einheit;
+    // bei (4,5) (Summe 9) Tiefe 9.5 -> immer davor; seitlich (6,4) (Summe 10) Tiefe 10.5 -> hinter der
+    // Einheit, sobald diese in der vorderen Tile-Haelfte steht
+    CHECK(gfx::footprintStripDepth({6, 5}, {1, 1}, 0) > gfx::entityDepth({5.999f, 5.999f}));
+    CHECK(gfx::footprintStripDepth({4, 5}, {1, 1}, 0) < gfx::entityDepth({5.f, 5.f}));
+    CHECK(gfx::footprintStripDepth({6, 4}, {1, 1}, 0) < gfx::entityDepth({5.75f, 5.75f}));
+    CHECK(gfx::footprintStripDepth({6, 4}, {1, 1}, 0) > gfx::entityDepth({5.25f, 5.25f}));
+    // Boden-Layer liegt vor allem
+    CHECK(gfx::kGroundDepth < gfx::entityDepth({0.f, 0.f}));
+    CHECK(gfx::kRoadDepth < gfx::tileDepth({0, 0}));
+    // Radius-Overlay liegt auf dem Boden: nach Strassen, vor dem Terrain-Tile gleicher Summe und allen Streifen
+    CHECK(gfx::overlayDepth({5, 5}) > gfx::kRoadDepth);
+    CHECK(gfx::overlayDepth({5, 5}) < gfx::tileDepth({5, 5}));
+    CHECK(gfx::overlayDepth({5, 5}) < gfx::footprintStripDepth({5, 5}, {1, 1}, 0)); // Footprint-Tile unter dem Gebaeude
+    CHECK(gfx::overlayDepth({6, 5}) > gfx::footprintStripDepth({5, 5}, {1, 1}, 0)); // vorderer Nachbar: ueberlappt am Bildschirm nicht
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Bauradius: Kontor/Markthaus bestimmen, wo gebaut werden darf
+// ---------------------------------------------------------------------------------------------------
+
+TEST_CASE("buildings: bauradius von kontor und markthaus, erweiterung nur per markthaus") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(60, 12); // Insel A: x 0..29, Insel B: x 30..59
+    for (i32 x = 0; x < 30; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; } // Kueste bei y=1
+
+    // Ohne Hub ist nichts baubar — Kontor und Anleger (buildable=false) sind ausgenommen
+    CHECK(sim::canPlace(w, defs, kHouse, {2, 2}) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canPlace(w, defs, kRoad, {2, 2}) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canPlace(w, defs, kMarkthaus, {2, 2}) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canPlace(w, defs, kKontor, {1, 1}, true) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, kPier, {1, 0}, true) == sim::PlaceError::None);
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::OutOfReach)) == "ausserhalb des Bauradius");
+
+    // reachRect: Chebyshev-Rechteck um den Footprint
+    const IRect rr = sim::reachRect({1, 1}, {3, 3}, 12);
+    CHECK(rr.x == -11); CHECK(rr.y == -11); CHECK(rr.w == 27); CHECK(rr.h == 27);
+    CHECK(rr.right() == 16); CHECK(rr.bottom() == 16);
+
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1) == 1); // Footprint x 1..3
+    CHECK(sim::inHubReach(w, defs, 1, {15, 2}, {2, 2}));
+    CHECK_FALSE(sim::inHubReach(w, defs, 1, {16, 2}, {2, 2}));
+    CHECK_FALSE(sim::inHubReach(w, defs, 2, {15, 2}, {2, 2})); // andere Insel
+    CHECK(sim::canPlace(w, defs, kHouse, {15, 2}) == sim::PlaceError::None);       // Abstand 12
+    CHECK(sim::canPlace(w, defs, kHouse, {16, 2}) == sim::PlaceError::OutOfReach); // Abstand 13
+    CHECK(sim::canPlace(w, defs, kRoad, {15, 2}) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, kRoad, {16, 2}) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canPlace(w, defs, kHouse, {32, 2}) == sim::PlaceError::OutOfReach); // Insel B ohne Hub
+
+    // Markthaus muss selbst im Radius stehen, dann erweitert es den Bauradius
+    CHECK(sim::canPlace(w, defs, kMarkthaus, {16, 5}) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canPlace(w, defs, kMarkthaus, {15, 5}) == sim::PlaceError::None);
+    const u16 mh = sim::placeBuilding(w, defs, kMarkthaus, {15, 5}, 1); // Footprint x 15..16, y 5..6
+    REQUIRE(mh != 0);
+    CHECK(sim::canPlace(w, defs, kHouse, {16, 2}) == sim::PlaceError::None);       // nur im Markthaus-Radius
+    CHECK(sim::canPlace(w, defs, kHouse, {26, 5}) == sim::PlaceError::None);       // Abstand 10 zum Markthaus
+    CHECK(sim::canPlace(w, defs, kHouse, {27, 5}) == sim::PlaceError::OutOfReach); // Abstand 11
+
+    // Commands: ausserhalb wird abgelehnt (Welt wie ein Leerlauf-Tick), innerhalb gesetzt
+    sim::World idle = w;
+    const sim::Command rejected[1] = {sim::PlaceBuilding{kHouse, {27, 5}}};
+    sim::step(w, defs, rejected);
+    sim::step(idle, defs, {});
+    CHECK(w.buildingAt(27, 5) == nullptr);
+    CHECK(sim::worldHash(w) == sim::worldHash(idle));
+    const sim::Command accepted[1] = {sim::PlaceBuilding{kFarm, {16, 2}}};
+    sim::step(w, defs, accepted);
+    const sim::Building* farm = w.buildingAt(16, 2);
+    REQUIRE(farm != nullptr);
+    CHECK(sim::isConnected(w, defs, *farm)); // Anbindung = derselbe Radius
+
+    // Markthaus weg: Bauradius schrumpft, bestehende Gebaeude bleiben, Anbindung faellt weg
+    REQUIRE(sim::demolish(w, defs, mh));
+    CHECK(sim::canPlace(w, defs, kHouse, {26, 5}) == sim::PlaceError::OutOfReach);
+    CHECK(w.buildingAt(16, 2) != nullptr);
+    CHECK_FALSE(sim::isConnected(w, defs, *w.buildingAt(16, 2)));
+    CHECK_FALSE(sim::inHubReach(w, defs, 1, {16, 2}, {2, 2}));
 }

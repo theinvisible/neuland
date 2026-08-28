@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48">
+  <!-- Marktkarren mit Ochse. 1x1-Konvention: Aufstandslinie auf der Rautenmitte (y = 32), keine Boden-Raute
+       (Terrain bleibt sichtbar). Alles innerhalb der Raute, damit nichts in Nachbar-Tiles ragt. -->
+  <ellipse cx="32" cy="32" rx="14" ry="3" fill="#000000" opacity="0.18"/>
+  <!-- Raeder -->
+  <circle cx="24" cy="28" r="4.5" fill="#5a3b25" stroke="#2e1d10" stroke-width="1"/>
+  <circle cx="38" cy="30" r="4.5" fill="#5a3b25" stroke="#2e1d10" stroke-width="1"/>
+  <!-- Wagenkasten -->
+  <polygon points="18,20 40,26 40,16 18,10" fill="#a97c50"/>
+  <polygon points="18,10 40,16 44,14 22,8" fill="#c49a6a"/>
+  <!-- Ladung (Saecke) -->
+  <ellipse cx="26" cy="11" rx="4" ry="3" fill="#d9c58c"/>
+  <ellipse cx="33" cy="13" rx="4" ry="3" fill="#cdb673"/>
+  <!-- Ochse vorn rechts -->
+  <polygon points="44,24 52,27 52,20 44,16" fill="#8a6a4a"/>
+  <rect x="45" y="26" width="2" height="6" fill="#5a3b25"/>
+  <rect x="49" y="27" width="2" height="5" fill="#5a3b25"/>
+  <circle cx="53" cy="19" r="3" fill="#7a5a3a"/>
+  <path d="M50 17 q-2 -3 -1 -5 M56 18 q2 -3 1 -5" stroke="#e8e2d0" stroke-width="1.2" fill="none"/>
+</svg>

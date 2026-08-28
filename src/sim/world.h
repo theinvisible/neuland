@@ -2,6 +2,7 @@
 #include "core/math.h"
 #include "core/types.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -9,8 +10,16 @@
 namespace anno::sim {
 
 constexpr f64 kTickSeconds = 0.1; // 10 Hz fixed tick
+constexpr u32 kTicksPerMinute = 600;
+
+// Obergrenze fuer Waren: Fruchtbarkeits-Maske (u32) und Insel-Lager (array) haengen daran.
+constexpr usize kMaxGoods = 32;
 
 enum class Terrain : u8 { DeepWater, Water, Beach, Grass, Forest, Mountain };
+constexpr int kTerrainCount = 6;
+
+// Building::progress zaehlt in Hundertsteln eines Ticks: pro Tick += efficiency (0..100).
+constexpr u32 kProgressScale = 100;
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
 constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
@@ -18,7 +27,7 @@ constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
 struct Tile {
     Terrain terrain = Terrain::DeepWater;
     u8 island = 0;    // 0 = kein Land / niemandes Insel, sonst Island::id
-    u16 building = 0; // 0 = frei (Building-Handles ab M3)
+    u16 building = 0; // 0 = frei, sonst Handle in World::buildings
 };
 
 struct Island {
@@ -26,27 +35,43 @@ struct Island {
     std::string name;
     IRect bbox{};
     u32 fertilityMask = 0; // Bit = Index in den Goods-Defs
-    u16 kontor = 0;        // 0 = unbesiedelt (ab M3)
+    u16 kontor = 0;        // Handle des Kontors, 0 = unbesiedelt
     u32 landTiles = 0;
+    std::array<i32, kMaxGoods> stock{}; // Lager pro Insel (Index = Good). Kapazitaet: production.h/islandCapacity
 };
 
-// Gesetztes Gebaeude. Regeln (Footprint, Terrain ...) stehen in sim::BuildingDef (sim/buildings.h),
-// referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.
+// Produktionsstatus eines Gebaeudes, jeden Tick neu gesetzt (sim/production.h).
+enum class WorkStatus : u8 {
+    None,         // hat keine Produktion (Haus, Strasse, Hub ohne Output)
+    Working,
+    NotConnected, // kein Hub (Kontor/Markthaus) in Reichweite
+    NoRoad,       // keine Strasse vom Gebaeude zu einem Hub
+    NoResource,   // z.B. Holzfaeller ohne Wald im Radius
+    MissingInput,
+    StorageFull,
+};
+constexpr int kWorkStatusCount = 7;
+
+// Gesetztes Gebaeude. Regeln (Footprint, Terrain, Produktion ...) stehen in sim::BuildingDef
+// (sim/buildings.h), referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.
 struct Building {
     u16 def = 0;    // Index in den BuildingDefs
     u8 island = 0;  // Island::id (bei Wasser-Gebaeuden die des angrenzenden Landes)
-    u8 rot = 0;     // Rotation, in M3 ungenutzt
+    u8 rot = 0;     // Rotation, ungenutzt
     IVec2 origin{}; // oben-links des Footprints
     bool alive = false;
-    u16 next = 0;   // Free-List-Verkettung (nur wenn !alive)
+    u8 efficiency = 100;     // Produktionseffizienz in % aus BuildingDef::resource (Terrain statisch -> beim Setzen berechnet)
+    WorkStatus status = WorkStatus::None;
+    u32 progress = 0;        // Produktionsfortschritt in 1/kProgressScale Ticks (0 = wartet auf Inputs)
+    u16 next = 0;     // Free-List-Verkettung (nur wenn !alive)
 };
 
 struct World {
     IVec2 size{};
     std::vector<Tile> tiles;
-    std::vector<Island> islands;      // Index = id - 1
+    std::vector<Island> islands;        // Index = id - 1
     std::vector<Building> buildings{1}; // Slot 0 reserviert (Handle 0 = kein Gebaeude)
-    u16 freeHead = 0;                 // Kopf der Free-List, 0 = leer
+    u16 freeHead = 0;                   // Kopf der Free-List, 0 = leer
     u64 tick = 0;
 
     bool inBounds(i32 x, i32 y) const { return x >= 0 && y >= 0 && x < size.x && y < size.y; }
@@ -66,13 +91,10 @@ struct World {
     const Building* buildingAt(i32 x, i32 y) const { return inBounds(x, y) ? building(at(x, y).building) : nullptr; }
 };
 
-// Ein Simulationsschritt ohne Commands (Wrapper; die Vollversion steht in sim/commands.h).
-void step(World& w);
-
-// Hash ueber Terrain + Insel-IDs — fuer Determinismus-Tests.
+// Hash ueber Terrain + Insel-IDs — fuer Mapgen-Determinismus-Tests.
 u64 terrainHash(const World& w);
 
-// Hash ueber den kompletten Sim-Zustand (Terrain, Gebaeude, Kontore, Tick) — Command-Replay-Tests.
+// Hash ueber den kompletten Sim-Zustand (Terrain, Gebaeude inkl. Produktion, Lager, Kontore, Tick).
 u64 worldHash(const World& w);
 
 } // namespace anno::sim

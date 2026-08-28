@@ -1,0 +1,107 @@
+#include "sim/production.h"
+
+#include <algorithm>
+
+namespace anno::sim {
+
+i32 islandCapacity(const World& w, BuildingDefs defs, u8 island) {
+    i32 cap = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.island != island || b.def >= defs.size()) continue;
+        if (defs[b.def].hub) cap += defs[b.def].storage;
+    }
+    return cap;
+}
+
+bool isConnected(const World& w, BuildingDefs defs, const Building& b) {
+    if (b.def >= defs.size()) return false;
+    const BuildingDef& d = defs[b.def];
+    return d.hub || inHubReach(w, defs, b.island, b.origin, d.footprint);
+}
+
+namespace {
+
+bool connectedTo(const ProduceScratch& s, const Building& b, IVec2 fp) {
+    for (const ProduceScratch::Hub& h : s.hubs)
+        if (h.island == b.island && footprintDistance(b.origin, fp, h.origin, h.size) <= h.radius) return true;
+    return false;
+}
+
+} // namespace
+
+void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
+    // Hubs + Kapazitaeten + Strassen-Erreichbarkeit einmal pro Tick
+    s.hubs.clear();
+    s.capacity.assign(w.islands.size() + 1, 0);
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.def >= defs.size() || !defs[b.def].hub) continue;
+        const BuildingDef& d = defs[b.def];
+        s.hubs.push_back({b.island, b.origin, d.footprint, d.radius});
+        if (b.island < s.capacity.size()) s.capacity[b.island] += d.storage;
+    }
+    roadReach(w, defs, s.roads);
+
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        Building& b = w.buildings[i];
+        if (!b.alive || b.def >= defs.size()) continue;
+        const BuildingDef& d = defs[b.def];
+        if (!d.production.active() || b.island == 0 || b.island > w.islands.size()) {
+            b.status = WorkStatus::None;
+            continue;
+        }
+        if (!d.hub && !connectedTo(s, b, d.footprint)) {
+            b.status = WorkStatus::NotConnected;
+            continue;
+        }
+        if (!d.hub && !hasRoadAccess(w, s.roads.reach, b.island, b.origin, d.footprint)) {
+            b.status = WorkStatus::NoRoad;
+            continue;
+        }
+        if (b.efficiency == 0) {
+            b.status = WorkStatus::NoResource;
+            continue;
+        }
+        Island& isl = w.islands[b.island - 1];
+        const i32 cap = s.capacity[b.island];
+        const u32 goal = static_cast<u32>(d.production.cycleTicks) * kProgressScale;
+        if (b.progress == 0) {
+            bool have = true;
+            for (const GoodAmount& in : d.production.inputs)
+                if (isl.stock[static_cast<usize>(in.first)] < in.second) { have = false; break; }
+            if (!have) {
+                b.status = WorkStatus::MissingInput;
+                continue;
+            }
+            for (const GoodAmount& in : d.production.inputs) isl.stock[static_cast<usize>(in.first)] -= in.second;
+        }
+        b.progress += b.efficiency;
+        if (b.progress >= goal) {
+            i32& out = isl.stock[static_cast<usize>(d.production.outputGood)];
+            if (out + d.production.outputAmount > cap) {
+                b.progress = goal;
+                b.status = WorkStatus::StorageFull;
+                continue;
+            }
+            out += d.production.outputAmount;
+            b.progress = 0;
+        }
+        b.status = WorkStatus::Working;
+    }
+}
+
+const char* workStatusName(WorkStatus s) {
+    switch (s) {
+    case WorkStatus::None: return "-";
+    case WorkStatus::Working: return "Aktiv";
+    case WorkStatus::NotConnected: return "Nicht verbunden";
+    case WorkStatus::NoRoad: return "Keine Strasse";
+    case WorkStatus::NoResource: return "Kein Rohstoff";
+    case WorkStatus::MissingInput: return "Rohstoff fehlt";
+    case WorkStatus::StorageFull: return "Lager voll";
+    }
+    return "?";
+}
+
+} // namespace anno::sim

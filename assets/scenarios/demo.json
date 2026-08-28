@@ -1,0 +1,15 @@
+{
+  "island": 1,
+  "roads": true,
+  "buildings": [
+    { "id": "fisher", "count": 1 },
+    { "id": "house", "count": 4 },
+    { "id": "woodcutter", "count": 1 },
+    { "id": "farm_grain", "count": 1 },
+    { "id": "mill", "count": 1 },
+    { "id": "bakery", "count": 1 },
+    { "id": "farm_sheep", "count": 1 },
+    { "id": "weaver", "count": 1 },
+    { "id": "markthaus", "count": 1 }
+  ]
+}

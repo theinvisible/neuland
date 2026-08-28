@@ -1,7 +1,8 @@
 # Devlog 004 — M3: Bauen (Gebäude, Commands, Ghost, Straßen, Abriss)
 
 **Datum:** 2026-08-28 · **Stand:** Kontor + Anleger beim Start, Baumenü, Ghost, Straßen-Drag, Abriss;
-Build warnungsfrei, 13/13 Tests grün — Sichtprüfung auf dem neuen PC durch Smart App Control verzögert
+Build warnungsfrei, 13/13 Tests grün — Sichtprüfung wegen Smart App Control erst mit M4 nachgeholt
+(Screenshots in Devlog 005: Sortierung 2×2/3×3 gegen Wald und untereinander korrekt)
 
 ## Vorspiel: Build auf dem zweiten PC
 

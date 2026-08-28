@@ -21,6 +21,19 @@ cmake --preset linux-gcc-debug && cmake --build --preset linux-gcc-debug && ctes
 
 Binaries landen in `build/<preset>/bin/`.
 
+### sim_headless (Balancing-CLI, ohne SDL)
+
+```
+bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
+                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--quiet]
+```
+
+Lädt Defs + Karte, setzt das Startkontor und das Szenario (Command-Liste), simuliert N Ticks
+(600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
+Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
+Ticks eine Zeile `tick,island,capacity,<waren...>` — zum Tunen von `buildings.json`. `--list` listet alle
+Gebäude (ohne Straßen) mit Handle, Ursprung, Status und Effizienz.
+
 ## Struktur
 
 | Verzeichnis | Inhalt |
@@ -31,7 +44,9 @@ Binaries landen in `build/<preset>/bin/`.
 | `src/platform` | App-Loop, Fenster, Input, ImGui-Integration |
 | `src/gfx` | SDL_GPU-Device, Sprite-Batcher, Atlas, SVG-Rasterizer |
 | `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, ab M8 Save) |
-| `src/ui` | Debug-Panels (ImGui), später HUD |
+| `src/ui` | Debug-Panels, Lager-Panel (ImGui), später HUD |
+| `src/tools` | `sim_headless` (Balancing-CLI) |
+| `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | Sprites (SVG) |
 | `assets/defs` | Gebäude, Waren, Bevölkerung (JSON) |
 | `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs |
@@ -69,6 +84,29 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 (Nachbarschaft zur Render-Zeit). Gebäude-Definitionen liegen in `assets/defs/buildings.json`
 (`sprite` = Sprite-Name; Anzeigenamen ASCII wegen ImGui-Default-Font).
 
+### Gebäude-Definitionen (`assets/defs/buildings.json`)
+
+| Feld | Bedeutung |
+|---|---|
+| `footprint [w,h]`, `sprite`, `category`, `name` | Grundfläche, Sprite-Name, Baumenü-Kategorie, ASCII-Anzeigename |
+| `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`) · `coast: true` = braucht Wasser-Nachbar |
+| `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
+| `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
+| `resource { terrain [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"). Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3 |
+| `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs werden am Zyklusstart aus dem Insel-Lager genommen, Output am Ende hinzugefügt, wenn Kapazität reicht |
+| `cost { money, <ware>: n }` | Baukosten (ab M5 aktiv) |
+| `kontor`, `indestructible`, `buildable`, `road` | Flags |
+
+Bauregel: jede baubare Def braucht einen lebenden Hub derselben Insel, in dessen `radius` der Footprint liegt
+(`PlaceError::OutOfReach`, „ausserhalb des Bauradius"); Kontor und Anleger (`buildable: false`) sind ausgenommen.
+Ein Produktionsgebäude liefert nur, wenn ein Hub im Radius liegt **und** eine Straße (4er-Nachbar des
+Footprints) über das Straßennetz zu einem Hub der Insel führt — sonst Status „Keine Strasse". Die
+Effizienz skaliert den Fortschritt pro Tick (`progress += efficiency`, Zyklus fertig bei
+`cycleTicks × 100`). Das Insel-Lager ist ganzzahlig pro Ware (`Island::stock`), Kapazität = Summe
+`storage` aller Hubs der Insel.
+`assets/defs/islands.json` kann pro Insel ein `startStock` setzen; `assets/scenarios/*.json` beschreibt
+Siedlungen für `--demo` und `sim_headless`.
+
 ## Tasten & Argumente
 
 | Eingabe | Aktion |
@@ -77,20 +115,31 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
 | Baumenü (Fenster „Bauen") / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht) |
-| Linke Maustaste | Gebäude setzen; bei Straßen Ziehen für einen Straßenzug (L-Linie) |
+| Linke Maustaste | im Baumodus: Gebäude setzen (bei Straßen Ziehen für einen Straßenzug, L-Linie); sonst: Gebäude auswählen → Panel „Gebaeude" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
-| Rechtsklick (ohne Ziehen) / `Esc` | Baumodus abbrechen |
+| Rechtsklick (ohne Ziehen) | Baumodus abbrechen und Auswahl aufheben |
+| `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
 | `F1` | Debug-Overlay an/aus |
 | `F2` | Atlas-Seite 0 als PNG in den Cache-Ordner dumpen |
-| `Esc` | Beenden (wenn kein Baumodus aktiv) |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --novsync` — `--demo` setzt per Commands eine kleine
-Siedlung um das Kontor (Sichtprüfung der Sortierung).
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --novsync` — `--demo` setzt per Commands die
+Siedlung aus `assets/scenarios/demo.json` um das Kontor.
+
+Panels: „Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
+Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Bauradius/Lager bei Hubs,
+Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Buttons Abreissen/Schliessen), hinter `F1`
+Debug/Render/Insel (Insel-Panel zeigt dieselben Infos für das Gebäude unter der Maus). Über Gebäuden mit
+Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt /
+Lager voll. Marktkarren fahren kosmetisch über die Straßen Gebäude → Kontor und zurück.
+
+Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
+Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser) grün getönt. Im Baumodus wird der Bauradius aller Hubs
+blau angezeigt, dazu der Radius des Ghosts (Markthaus: künftiger Bauradius, Holzfäller: Wald-Radius).
 
 ## Meilensteine
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
-M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion · M5 Bevölkerung · M6 Schiff · M7 Seehandel ·
+M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung · M6 Schiff · M7 Seehandel ·
 M8 HUD+Save · M9 Polish.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt

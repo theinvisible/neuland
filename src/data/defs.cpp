@@ -25,15 +25,8 @@ bool parseFile(const std::string& file, json& out) {
     }
     return true;
 }
-} // namespace
 
-bool Defs::load(const std::string& defsDir) {
-    return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
-           loadBuildings(defsDir + "/buildings.json");
-}
-
-namespace {
-// Terrain-Namen in buildings.json -> Bit in BuildingDef::terrainMask
+// Terrain-Namen in buildings.json -> sim::Terrain
 const struct {
     const char* name;
     sim::Terrain terrain;
@@ -42,102 +35,16 @@ const struct {
     {"grass", sim::Terrain::Grass},          {"forest", sim::Terrain::Forest}, {"mountain", sim::Terrain::Mountain},
 };
 
-u32 parseTerrainMask(const json& arr, const std::string& id) {
-    u32 mask = 0;
-    for (const json& t : arr) {
-        const std::string name = t.get<std::string>();
-        bool found = false;
-        for (const auto& e : kTerrainNames)
-            if (name == e.name) {
-                mask |= sim::terrainBit(e.terrain);
-                found = true;
-            }
-        if (!found) log::warn("defs: unbekanntes Terrain '{}' bei Gebaeude '{}'", name, id);
-    }
-    return mask;
+int terrainByName(const std::string& name) {
+    for (const auto& e : kTerrainNames)
+        if (name == e.name) return static_cast<int>(e.terrain);
+    return -1;
 }
 } // namespace
 
-bool Defs::loadBuildings(const std::string& file) {
-    json j;
-    if (!parseFile(file, j)) return false;
-    buildings_.clear();
-    categories_.clear();
-    for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
-
-    const u32 defaultTerrain = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
-    for (const json& b : j.value("buildings", json::array())) {
-        sim::BuildingDef def;
-        def.id = b.value("id", "");
-        def.name = b.value("name", def.id);
-        def.sprite = b.value("sprite", "");
-        if (def.id.empty() || def.sprite.empty()) {
-            log::warn("defs: Gebaeude ohne id/sprite in {} uebersprungen", file);
-            continue;
-        }
-        const std::string cat = b.value("category", "");
-        const auto catIt = std::find(categories_.begin(), categories_.end(), cat);
-        if (catIt == categories_.end()) {
-            log::warn("defs: unbekannte Kategorie '{}' bei Gebaeude '{}'", cat, def.id);
-            def.category = 0;
-        } else {
-            def.category = static_cast<u8>(catIt - categories_.begin());
-        }
-        if (b.contains("footprint") && b["footprint"].is_array() && b["footprint"].size() == 2) {
-            def.footprint.x = std::clamp(b["footprint"][0].get<i32>(), 1, 4);
-            def.footprint.y = std::clamp(b["footprint"][1].get<i32>(), 1, 4);
-        }
-        def.terrainMask = b.contains("terrain") ? parseTerrainMask(b["terrain"], def.id) : defaultTerrain;
-        if (def.terrainMask == 0) {
-            log::warn("defs: Gebaeude '{}' hat kein gueltiges Terrain, nutze Default", def.id);
-            def.terrainMask = defaultTerrain;
-        }
-        def.coast = b.value("coast", false);
-        def.road = b.value("road", false);
-        def.kontor = b.value("kontor", false);
-        def.indestructible = b.value("indestructible", false);
-        def.buildable = b.value("buildable", true);
-        def.radius = b.value("radius", 0);
-        if (b.contains("fertility")) {
-            const std::string fid = b["fertility"].get<std::string>();
-            def.fertilityGood = goodIndex(fid);
-            if (def.fertilityGood < 0) log::warn("defs: unbekannte Fruchtbarkeit '{}' bei Gebaeude '{}'", fid, def.id);
-        }
-        if (b.contains("cost")) {
-            const json& c = b["cost"];
-            def.cost.money = c.value("money", 0);
-            def.cost.wood = c.value("wood", 0);
-            def.cost.tools = c.value("tools", 0);
-            def.cost.bricks = c.value("bricks", 0);
-        }
-        if (b.contains("production")) {
-            const json& p = b["production"];
-            for (const json& in : p.value("input", json::array())) {
-                const int idx = goodIndex(in.get<std::string>());
-                if (idx < 0) {
-                    log::warn("defs: unbekannte Eingangsware '{}' bei Gebaeude '{}'", in.get<std::string>(), def.id);
-                    continue;
-                }
-                def.production.inputs.push_back(idx);
-            }
-            const std::string out = p.value("output", "");
-            if (!out.empty()) {
-                def.production.output = goodIndex(out);
-                if (def.production.output < 0) log::warn("defs: unbekannte Ausgangsware '{}' bei Gebaeude '{}'", out, def.id);
-            }
-            def.production.rate = p.value("rate", 0);
-        }
-        if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
-        buildings_.push_back(std::move(def));
-    }
-    log::info("defs: {} Gebaeude, {} Kategorien", buildings_.size(), categories_.size());
-    return !buildings_.empty();
-}
-
-int Defs::buildingIndex(std::string_view id) const {
-    for (usize i = 0; i < buildings_.size(); ++i)
-        if (buildings_[i].id == id) return static_cast<int>(i);
-    return -1;
+bool Defs::load(const std::string& defsDir) {
+    return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
+           loadBuildings(defsDir + "/buildings.json");
 }
 
 bool Defs::loadGoods(const std::string& file) {
@@ -155,12 +62,35 @@ bool Defs::loadGoods(const std::string& file) {
         }
         goods_.push_back(std::move(def));
     }
-    if (goods_.size() > 32) {
-        log::error("defs: mehr als 32 Waren — Fruchtbarkeits-Maske (u32) reicht nicht mehr");
+    if (goods_.size() > sim::kMaxGoods) {
+        log::error("defs: mehr als {} Waren — Fruchtbarkeits-Maske (u32) und Insel-Lager reichen nicht", sim::kMaxGoods);
         return false;
     }
     log::info("defs: {} Waren", goods_.size());
     return !goods_.empty();
+}
+
+// {"wood": 3, "tools": 1} -> Liste (Good-Index, Menge); unbekannte Waren werden mit Warnung uebersprungen.
+static void parseGoodAmounts(const json& obj, const Defs& defs, const char* what, const std::string& owner,
+                             std::vector<sim::GoodAmount>& out, const char* skipKey = nullptr) {
+    if (!obj.is_object()) {
+        log::warn("defs: '{}' bei '{}' muss ein Objekt {{ware: menge}} sein", what, owner);
+        return;
+    }
+    for (const auto& [key, val] : obj.items()) {
+        if (skipKey && key == skipKey) continue;
+        const int idx = defs.goodIndex(key);
+        if (idx < 0) {
+            log::warn("defs: unbekannte Ware '{}' in {} bei '{}'", key, what, owner);
+            continue;
+        }
+        const i32 amount = val.is_number() ? val.get<i32>() : 0;
+        if (amount <= 0) {
+            log::warn("defs: Menge fuer '{}' in {} bei '{}' muss > 0 sein", key, what, owner);
+            continue;
+        }
+        out.push_back({idx, amount});
+    }
 }
 
 bool Defs::loadIslands(const std::string& file) {
@@ -192,11 +122,138 @@ bool Defs::loadIslands(const std::string& file) {
                 log::warn("defs: '{}' ist nicht als fertility markiert", goods_[static_cast<usize>(idx)].id);
             def.fertilityMask |= 1u << idx;
         }
+        if (i.contains("startStock")) parseGoodAmounts(i["startStock"], *this, "startStock", def.name, def.startStock);
         mapgen_.islands.push_back(std::move(def));
     }
     log::info("defs: {} Inseln, Karte {}x{}, Seed {}", mapgen_.islands.size(), mapgen_.size.x, mapgen_.size.y,
               mapgen_.seed);
     return !mapgen_.islands.empty();
+}
+
+bool Defs::loadBuildings(const std::string& file) {
+    json j;
+    if (!parseFile(file, j)) return false;
+    buildings_.clear();
+    categories_.clear();
+    for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
+
+    const u32 defaultTerrain = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
+    for (const json& b : j.value("buildings", json::array())) {
+        sim::BuildingDef def;
+        def.id = b.value("id", "");
+        def.name = b.value("name", def.id);
+        def.sprite = b.value("sprite", "");
+        if (def.id.empty() || def.sprite.empty()) {
+            log::warn("defs: Gebaeude ohne id/sprite in {} uebersprungen", file);
+            continue;
+        }
+        const std::string cat = b.value("category", "");
+        const auto catIt = std::find(categories_.begin(), categories_.end(), cat);
+        if (catIt == categories_.end()) {
+            log::warn("defs: unbekannte Kategorie '{}' bei Gebaeude '{}'", cat, def.id);
+            def.category = 0;
+        } else {
+            def.category = static_cast<u8>(catIt - categories_.begin());
+        }
+        if (b.contains("footprint") && b["footprint"].is_array() && b["footprint"].size() == 2) {
+            def.footprint.x = std::clamp(b["footprint"][0].get<i32>(), 1, 4);
+            def.footprint.y = std::clamp(b["footprint"][1].get<i32>(), 1, 4);
+        }
+        if (b.contains("terrain")) {
+            for (const json& t : b["terrain"]) {
+                const int ti = terrainByName(t.get<std::string>());
+                if (ti < 0) log::warn("defs: unbekanntes Terrain '{}' bei Gebaeude '{}'", t.get<std::string>(), def.id);
+                else def.terrainMask |= sim::terrainBit(static_cast<sim::Terrain>(ti));
+            }
+        } else {
+            def.terrainMask = defaultTerrain;
+        }
+        if (def.terrainMask == 0) {
+            log::warn("defs: Gebaeude '{}' hat kein gueltiges Terrain, nutze Default", def.id);
+            def.terrainMask = defaultTerrain;
+        }
+        def.coast = b.value("coast", false);
+        def.road = b.value("road", false);
+        def.kontor = b.value("kontor", false);
+        def.hub = b.value("hub", false);
+        def.indestructible = b.value("indestructible", false);
+        def.buildable = b.value("buildable", true);
+        def.radius = b.value("radius", 0);
+        def.storage = b.value("storage", 0);
+        if (def.storage > 0 && !def.hub) log::warn("defs: '{}' hat storage, ist aber kein hub", def.id);
+        if (b.contains("fertility")) {
+            const std::string fid = b["fertility"].get<std::string>();
+            def.fertilityGood = goodIndex(fid);
+            if (def.fertilityGood < 0) log::warn("defs: unbekannte Fruchtbarkeit '{}' bei Gebaeude '{}'", fid, def.id);
+        }
+        if (b.contains("needsTerrain")) log::warn("defs: 'needsTerrain' bei '{}' ist veraltet — bitte 'resource' {{terrain: [..], radius, tiles}}", def.id);
+        if (b.contains("resource") && b["resource"].is_object()) {
+            const json& r = b["resource"];
+            for (const json& t : r.value("terrain", json::array())) {
+                const int ti = terrainByName(t.get<std::string>());
+                if (ti < 0) log::warn("defs: unbekanntes resource.terrain '{}' bei Gebaeude '{}'", t.get<std::string>(), def.id);
+                else def.resource.terrainMask |= sim::terrainBit(static_cast<sim::Terrain>(ti));
+            }
+            def.resource.radius = r.value("radius", 0);
+            def.resource.tiles = std::max(1, r.value("tiles", 1));
+            if (!def.resource.active()) log::warn("defs: resource bei '{}' braucht terrain und radius > 0", def.id);
+        }
+        if (b.contains("cost")) {
+            const json& c = b["cost"];
+            def.cost.money = c.value("money", 0);
+            parseGoodAmounts(c, *this, "cost", def.id, def.cost.materials, "money");
+        }
+        if (b.contains("production")) {
+            const json& p = b["production"];
+            if (!p.is_object() || p.contains("rate") || (p.contains("input") && !p["input"].is_object()) ||
+                (p.contains("output") && !p["output"].is_string())) {
+                log::warn("defs: 'production' bei '{}' hat das alte Format — erwartet {{input: {{ware: n}}, "
+                          "output: \"ware\", outputAmount, cycleTicks}}; Produktion deaktiviert",
+                          def.id);
+            } else {
+                if (p.contains("input")) parseGoodAmounts(p["input"], *this, "production.input", def.id, def.production.inputs);
+                const std::string out = p.value("output", "");
+                def.production.outputGood = out.empty() ? -1 : goodIndex(out);
+                if (!out.empty() && def.production.outputGood < 0)
+                    log::warn("defs: unbekannte Ausgangsware '{}' bei Gebaeude '{}'", out, def.id);
+                def.production.outputAmount = p.value("outputAmount", 1);
+                def.production.cycleTicks = p.value("cycleTicks", 0);
+                if (def.production.outputGood >= 0 && def.production.cycleTicks <= 0) {
+                    log::warn("defs: 'production.cycleTicks' bei '{}' fehlt oder <= 0; Produktion deaktiviert", def.id);
+                    def.production.outputGood = -1;
+                }
+            }
+        }
+        if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
+        buildings_.push_back(std::move(def));
+    }
+    log::info("defs: {} Gebaeude, {} Kategorien", buildings_.size(), categories_.size());
+    return !buildings_.empty();
+}
+
+bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
+    json j;
+    if (!parseFile(file, j)) return false;
+    out = {};
+    out.island = static_cast<u8>(std::clamp(j.value("island", 1), 1, 255));
+    out.roads = j.value("roads", true);
+    for (const json& b : j.value("buildings", json::array())) {
+        const std::string id = b.value("id", "");
+        const int def = buildingIndex(id);
+        if (def < 0) {
+            log::warn("scenario: unbekanntes Gebaeude '{}' in {}", id, file);
+            continue;
+        }
+        out.items.push_back({static_cast<u16>(def), std::max(1, b.value("count", 1))});
+    }
+    log::info("scenario: {} — {} Eintraege, Insel {}", file, out.items.size(), out.island);
+    return true;
+}
+
+int Defs::buildingIndex(std::string_view id) const {
+    for (usize i = 0; i < buildings_.size(); ++i)
+        if (buildings_[i].id == id) return static_cast<int>(i);
+    return -1;
 }
 
 int Defs::goodIndex(std::string_view id) const {
@@ -208,6 +265,11 @@ int Defs::goodIndex(std::string_view id) const {
 const GoodDef* Defs::good(std::string_view id) const {
     const int i = goodIndex(id);
     return i < 0 ? nullptr : &goods_[static_cast<usize>(i)];
+}
+
+const char* Defs::goodName(i32 index) const {
+    if (index < 0 || static_cast<usize>(index) >= goods_.size()) return "?";
+    return goods_[static_cast<usize>(index)].name.c_str();
 }
 
 std::string Defs::fertilityNames(u32 mask) const {

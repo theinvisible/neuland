@@ -4,7 +4,8 @@
   "forestThreshold": 0.54,
   "mountainThreshold": 0.62,
   "islands": [
-    { "name": "Nordland", "center": [0.32, 0.30], "radius": 27, "fertility": ["grain", "wool"] },
+    { "name": "Nordland", "center": [0.32, 0.30], "radius": 27, "fertility": ["grain", "wool"],
+      "startStock": { "wood": 40, "tools": 20, "food": 30 } },
     { "name": "Suedgold", "center": [0.68, 0.70], "radius": 21, "fertility": ["tobacco", "sugar"] }
   ]
 }

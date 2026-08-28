@@ -65,6 +65,8 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
         isl.id = id;
         isl.name = def.name;
         isl.fertilityMask = def.fertilityMask;
+        for (const auto& [good, amount] : def.startStock)
+            if (good >= 0 && static_cast<usize>(good) < kMaxGoods) isl.stock[static_cast<usize>(good)] = amount;
         i32 minX = cfg.size.x, minY = cfg.size.y, maxX = -1, maxY = -1;
 
         const i32 reach = static_cast<i32>(def.radius * 1.6f) + 2;
