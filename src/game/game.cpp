@@ -7,7 +7,9 @@
 #include "sim/mapgen.h"
 #include "sim/production.h"
 #include "sim/scenario.h"
+#include "sim/economy.h"
 #include "ui/building_panel.h"
+#include "ui/city_panel.h"
 #include "ui/debug_panels.h"
 #include "ui/stock_panel.h"
 
@@ -38,6 +40,7 @@ bool Game::init(App& app) {
 
     if (!defs_.load(paths::asset("defs"))) return false;
     sim::generateWorld(world_, defs_.mapgen());
+    sim::initEconomy(world_, defs_.population());
 
     raster_ = gfx::createPlutoSvgRasterizer();
     if (!sprites_.init(app.gpu().handle(), raster_.get(), paths::asset("svg"))) return false;
@@ -79,6 +82,17 @@ bool Game::init(App& app) {
         log::warn("sprites ui/status_warn, ui/status_error oder units/cart fehlen — Status-Icons/Karren aus");
     overlaySprite_ = sprites_.find("ui/tile_overlay");
     if (overlaySprite_ == gfx::kInvalidSprite) log::warn("sprite ui/tile_overlay fehlt — Radius-Anzeige aus");
+    walkerSprite_ = sprites_.find("units/walker");
+    if (walkerSprite_ == gfx::kInvalidSprite) log::warn("sprite units/walker fehlt — Einwohner werden als Karren gezeichnet");
+    tierSprite_.clear();
+    for (const sim::PopulationDef::Tier& t : defs_.population().tiers) {
+        const gfx::SpriteId id = sprites_.find(t.sprite);
+        if (id == gfx::kInvalidSprite) {
+            log::error("sprite fehlt: {} (Stufe '{}')", t.sprite, t.id);
+            return false;
+        }
+        tierSprite_.push_back(id);
+    }
 
     // Startzustand: Kontor + Anleger an der Kueste der ersten Insel
     const int kontorDef = defs_.buildingIndex("kontor");
@@ -118,7 +132,7 @@ void Game::shutdown() {
 }
 
 void Game::tick(f64 /*dt*/) {
-    sim::step(world_, defs_.buildingDefs(), commands_);
+    sim::step(world_, defs_.simDefs(), commands_);
     commands_.clear();
 }
 
@@ -281,7 +295,7 @@ void Game::prepare(gfx::Frame& f) {
     }
 
     prepareBuildings(f, org);
-    carts_.draw(batch_, sprites_, cartSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_);
+    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_);
 
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
     if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
@@ -322,7 +336,9 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         const sim::Building& b = world_.buildings[i];
         if (!b.alive || b.def >= bd.size()) continue;
         const sim::BuildingDef& d = bd[b.def];
-        const gfx::SpriteRegion& r = sprites_.get(buildingSprite_[b.def], s);
+        // Wohnhaeuser: Sprite der Bevoelkerungsstufe
+        const gfx::SpriteId spriteId = d.residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
+        const gfx::SpriteRegion& r = sprites_.get(spriteId, s);
         const Rect rc = gfx::footprintScreenRect(r, cam_, org, b.origin, d.footprint);
         if (rc.right() < 0 || rc.x > vw || rc.bottom() < 0 || rc.y > vh) continue;
         ++visibleBuildings_;
@@ -360,7 +376,7 @@ void Game::render(gfx::Frame& f) {
 }
 
 void Game::drawRenderPanel() {
-    ImGui::SetNextWindowPos(ImVec2(10, 260), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(10, 490), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.75f);
     if (ImGui::Begin("Render", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         const auto& st = sprites_.stats();
@@ -387,7 +403,7 @@ void Game::drawIslandPanel() {
     const sim::Tile& tile = world_.at(h.x, h.y);
     static const char* terrainNames[6] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg"};
 
-    ImGui::SetNextWindowPos(ImVec2(10, 520), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(410, 240), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.75f);
     if (ImGui::Begin("Insel", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::Text("Tile %d/%d: %s", h.x, h.y, terrainNames[static_cast<usize>(tile.terrain)]);
@@ -432,6 +448,8 @@ void Game::drawIslandPanel() {
 void Game::gui() {
     buildMode_.drawMenu(defs_);
     ui::drawStockPanel(defs_, world_, defs_.buildingDefs(), 1);
+    const ui::CityPanelAction ca = ui::drawCityPanel(defs_, world_);
+    if (ca.taxTier >= 0) commands_.push_back(sim::SetTax{static_cast<u8>(ca.taxTier), static_cast<u8>(std::clamp(ca.taxPercent, 0, 200))});
     if (const sim::Building* b = selectedBuilding()) {
         const ui::BuildingPanelAction a = ui::drawBuildingPanel(defs_, world_, defs_.buildingDefs(), selected_);
         if (a.demolish) commands_.push_back(sim::Demolish{b->origin});

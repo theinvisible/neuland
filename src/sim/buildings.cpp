@@ -58,8 +58,10 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
     if (!coastOk) return PlaceError::NoCoast;
     // Felder/Weiden nur im resource-Radius eines passenden Hofs
     if (d.field && d.fieldFor >= 0 && !coveredByResourceOwner(w, defs, origin, island, d.fieldFor, 0)) return PlaceError::NoResourceOwner;
-    // Bauradius zuletzt: nur baubare Defs (Kontor/Anleger sind exempt), siehe buildings.h
+    // Bauradius: nur baubare Defs (Kontor/Anleger sind exempt), siehe buildings.h
     if (d.buildable && !inHubReach(w, defs, island, origin, d.footprint)) return PlaceError::OutOfReach;
+    // Baumaterial zuletzt (Geometrie-Fehler haben Vorrang im Ghost-Text)
+    if (d.buildable && !hasMaterials(w, d, island)) return PlaceError::NoMaterials;
     if (islandOut) *islandOut = island;
     return PlaceError::None;
 }
@@ -80,6 +82,7 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::NoCoast: return "braucht Kueste";
     case PlaceError::OutOfReach: return "ausserhalb des Bauradius";
     case PlaceError::NoResourceOwner: return "kein passender Betrieb im Radius";
+    case PlaceError::NoMaterials: return "Material fehlt";
     }
     return "?";
 }
@@ -267,6 +270,22 @@ bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 is
         if (footprintDistance(b.origin, d.footprint, tile, {1, 1}) <= d.resource.radius) return true;
     }
     return false;
+}
+
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island) {
+    if (island == 0 || island > w.islands.size()) return d.cost.materials.empty();
+    const Island& isl = w.islands[island - 1];
+    for (const GoodAmount& m : d.cost.materials)
+        if (m.first < 0 || static_cast<usize>(m.first) >= kMaxGoods || isl.stock[static_cast<usize>(m.first)] < m.second) return false;
+    return true;
+}
+
+void payCost(World& w, const BuildingDef& d, u8 island) {
+    w.money -= d.cost.money;
+    if (island == 0 || island > w.islands.size()) return;
+    Island& isl = w.islands[island - 1];
+    for (const GoodAmount& m : d.cost.materials)
+        if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods) isl.stock[static_cast<usize>(m.first)] = std::max(0, isl.stock[static_cast<usize>(m.first)] - m.second);
 }
 
 PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile) {

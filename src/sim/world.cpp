@@ -34,7 +34,15 @@ u64 worldHash(const World& w) {
         h = fnv1a(&b.outStock, sizeof b.outStock, h);
         h = fnv1a(&b.outReserved, sizeof b.outReserved, h);
         h = fnv1a(b.inStock.data(), sizeof(i32) * kMaxInputs, h);
+        h = fnv1a(&b.tier, sizeof b.tier, h);
+        h = fnv1a(&b.residents, sizeof b.residents, h);
+        h = fnv1a(&b.unmet, sizeof b.unmet, h);
+        h = fnv1a(&b.advance, sizeof b.advance, h);
+        h = fnv1a(b.needAcc.data(), sizeof(u32) * kMaxInputs, h);
     }
+    h = fnv1a(&w.money, sizeof w.money, h);
+    h = fnv1a(&w.moneyAcc, sizeof w.moneyAcc, h);
+    h = fnv1a(w.taxRate.data(), kMaxTiers, h);
     for (const Cart& c : w.carts) {
         const u8 state = static_cast<u8>(c.state);
         const u8 fromStock = c.fromStock ? 1 : 0;

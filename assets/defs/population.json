@@ -1,0 +1,33 @@
+{
+  "economy": {
+    "startMoney": 5000,
+    "moveInTicks": 100,
+    "moveOutTicks": 200,
+    "advanceTicks": 900,
+    "declineTicks": 1200,
+    "houseBuffer": 4,
+    "walkerSpeed": 1.0,
+    "walkerCapacity": 2,
+    "growthMaxTax": 120,
+    "stayMaxTax": 160
+  },
+  "tiers": [
+    { "id": "pioneer", "name": "Pioniere", "sprite": "buildings/house", "maxResidents": 8, "taxPerResidentPerMinute": 2.0,
+      "needs": [
+        { "goods": ["food"], "perResidentPerMinute": 0.12 },
+        { "goods": ["cloth"], "perResidentPerMinute": 0.02, "forAdvance": true }
+      ] },
+    { "id": "settler", "name": "Siedler", "sprite": "buildings/house_settler", "maxResidents": 15, "taxPerResidentPerMinute": 3.0,
+      "needs": [
+        { "goods": ["food"], "perResidentPerMinute": 0.15 },
+        { "goods": ["cloth"], "perResidentPerMinute": 0.05 },
+        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.03, "forAdvance": true }
+      ] },
+    { "id": "citizen", "name": "Buerger", "sprite": "buildings/house_citizen", "maxResidents": 25, "taxPerResidentPerMinute": 4.0,
+      "needs": [
+        { "goods": ["food"], "perResidentPerMinute": 0.20 },
+        { "goods": ["cloth"], "perResidentPerMinute": 0.08 },
+        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.05 }
+      ] }
+  ]
+}

@@ -110,10 +110,12 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
                 if (roads && !field && !findRoadRoute(scratch, defs, static_cast<u16>(roadDef), {x, y}, fp, sc.island, route)) continue;
 
                 placeBuilding(scratch, defs, item.def, {x, y}, isl);
+                payCost(scratch, defs[item.def], isl); // wie der Command spaeter: Material muss fuer alle Folge-Bauten reichen
                 out.push_back(PlaceBuilding{item.def, {x, y}});
                 if (roads && !field)
                     for (const IVec2 t : route) {
                         placeBuilding(scratch, defs, static_cast<u16>(roadDef), t, sc.island);
+                        payCost(scratch, defs[static_cast<usize>(roadDef)], sc.island);
                         out.push_back(PlaceBuilding{static_cast<u16>(roadDef), t});
                     }
                 --count;

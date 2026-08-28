@@ -1,11 +1,13 @@
 #include "ui/building_panel.h"
 
 #include "data/defs.h"
+#include "sim/population.h"
 #include "sim/production.h"
 #include "sim/world.h"
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -53,12 +55,37 @@ void drawBuildingInfo(const data::Defs& defs, const sim::World& world, sim::Buil
             ImGui::Text("Eingang: %d/%d %s", b.inStock[k], d.inputBuffer, defs.goodName(d.production.inputs[k].first));
         if (!d.hub) ImGui::TextDisabled("braucht Strasse zu Kontor/Markthaus");
     }
-    // Karren dieses Gebaeudes (Hub oder Verarbeiter)
+    // Wohnhaus: Stufe, Einwohner, Beduerfnisse, Aufstieg
+    const sim::PopulationDef& pop = defs.population();
+    if (d.residence && pop.active() && b.tier < pop.tiers.size()) {
+        const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
+        ImGui::Text("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, world.taxRate[b.tier]);
+        ImGui::Text("Status: %s", sim::workStatusName(b.status));
+        for (usize k = 0; k < t.needs.size() && k < sim::kMaxInputs; ++k) {
+            std::string names;
+            for (const i32 g : t.needs[k].goods) {
+                if (!names.empty()) names += "/";
+                names += defs.goodName(g);
+            }
+            const bool met = sim::needMet(b, k);
+            ImGui::TextColored(met ? ImVec4(0.7f, 1.f, 0.7f, 1.f) : ImVec4(1.f, 0.6f, 0.6f, 1.f), "%s %s: Vorrat %d/%d%s", met ? "[ok]" : "[!!]",
+                               names.c_str(), b.inStock[k], pop.houseBuffer, t.needs[k].forAdvance ? "  (fuer Aufstieg)" : "");
+        }
+        if (b.tier + 1u < pop.tiers.size()) {
+            ImGui::Text("Aufstieg zu %s:", pop.tiers[b.tier + 1].name.c_str());
+            ImGui::SameLine();
+            ImGui::ProgressBar(static_cast<f32>(b.advance) / static_cast<f32>(std::max(1, pop.advanceTicks)), ImVec2(160.f, 0.f));
+        }
+        if (!(d.resource.active()) && b.unmet > 0) ImGui::TextDisabled("Grundbedarf fehlt seit %u Ticks (Abstieg bei %d)", b.unmet, pop.declineTicks);
+        ImGui::TextDisabled("Einwohner holen beim Kontor/Markthaus im Radius ab (Strasse noetig)");
+    }
+    // Karren dieses Gebaeudes (Hub, Verarbeiter oder Einwohner eines Hauses)
+    const char* who = d.residence ? "Einwohner" : "Karren";
     int total = 0, busy = 0;
     for (const sim::Cart& c : world.carts)
         if (c.home == handle) { ++total; if (c.state != sim::CartState::Idle) ++busy; }
     if (total > 0) {
-        ImGui::Text("Karren: %d (%d unterwegs)", total, busy);
+        ImGui::Text("%s: %d (%d unterwegs)", who, total, busy);
         for (const sim::Cart& c : world.carts) {
             if (c.home != handle) continue;
             const sim::Building* src = world.building(c.source);

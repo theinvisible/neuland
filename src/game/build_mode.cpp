@@ -179,6 +179,10 @@ void BuildMode::drawMenu(const data::Defs& defs) {
                     ImGui::Text("%dx%d Tiles", d.footprint.x, d.footprint.y);
                     ImGui::Text("Kosten: %d Gold", d.cost.money);
                     for (const sim::GoodAmount& m : d.cost.materials) ImGui::Text("  %d %s", m.second, defs.goodName(m.first));
+                    if (d.upkeepH > 0) ImGui::Text("Unterhalt: %.1f Gold / min", static_cast<f64>(d.upkeepH) / 100.0);
+                    if (d.residence && !defs.population().tiers.empty())
+                        ImGui::TextDisabled("Wohnhaus: %s, bis %d Einwohner; Einwohner holen beim Kontor/Markthaus ab",
+                                            defs.population().tiers[0].name.c_str(), defs.population().tiers[0].maxResidents);
                     if (d.production.active()) {
                         std::string in;
                         for (const sim::GoodAmount& g : d.production.inputs) {

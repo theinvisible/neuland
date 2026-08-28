@@ -38,6 +38,8 @@ struct BuildingDef {
     } resource;
     bool field = false;   // flaches 1x1-Nutztile (Feld/Weide): zaehlt fuer resource.buildingDefs eines Hofs, Szenario ohne Abstand/Strasse
     i32 fieldFor = -1;    // Def-Index des Hofs, in dessen resource.radius das Feld liegen muss (-1 = keine Bindung)
+    bool residence = false; // Wohnhaus: Stufen/Beduerfnisse aus population.json (sim/population.h), Einwohner = Karren
+    i32 upkeepH = 0;        // Unterhalt in Hundertstel Gold pro Minute (sim/economy.h)
     i32 storage = 0;            // Hub: Lagerkapazitaet pro Ware, die dieses Gebaeude der Insel gibt
     struct Cost {
         i32 money = 0;
@@ -78,6 +80,7 @@ enum class PlaceError : u8 {
     NoCoast,
     OutOfReach,   // kein Hub (Kontor/Markthaus) der Insel, in dessen Bauradius der Footprint liegt
     NoResourceOwner, // Feld/Weide ausserhalb des Radius eines passenden Hofs; Wald pflanzen ausserhalb eines Holzfaeller-Radius
+    NoMaterials,     // Baumaterial (cost.materials) fehlt im Insel-Lager
 };
 const char* placeErrorName(PlaceError e);
 
@@ -135,5 +138,11 @@ bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 is
 
 // Wald pflanzen (Command PlantForest): freies Gras-Tile im resource-Radius eines Betriebs, der Wald zaehlt.
 PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile);
+
+// Baukosten: Material (cost.materials) muss im Insel-Lager liegen, Geld (cost.money) darf ins Minus gehen.
+// canPlace prueft hasMaterials fuer baubare Defs; bezahlt wird nur ueber den PlaceBuilding-Command (commands.cpp)
+// und im Szenario auf der Scratch-Welt — direktes placeBuilding (Tests, Startkontor) ist kostenlos.
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island);
+void payCost(World& w, const BuildingDef& d, u8 island);
 
 } // namespace anno::sim

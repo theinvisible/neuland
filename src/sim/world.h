@@ -21,8 +21,11 @@ constexpr int kTerrainCount = 6;
 // Building::progress zaehlt in Hundertsteln eines Ticks: pro Tick += efficiency (0..100).
 constexpr u32 kProgressScale = 100;
 
-// Eingangspuffer je Verarbeiter: production.inputs wird beim Laden darauf begrenzt.
-constexpr usize kMaxInputs = 2;
+// Eingangspuffer je Verarbeiter (production.inputs) bzw. Hausvorrat je Bedarf (PopulationDef::Tier::needs);
+// beides wird beim Laden darauf begrenzt.
+constexpr usize kMaxInputs = 3;
+// Bevoelkerungsstufen (population.json "tiers"), Index = Building::tier; World::taxRate hat je Stufe einen Satz.
+constexpr usize kMaxTiers = 4;
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
 constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
@@ -69,7 +72,13 @@ struct Building {
     // Pull-Logistik (sim/logistics.h): Output landet im eigenen Puffer, Karren holen ab.
     i32 outStock = 0;                      // Ausgangspuffer (Ware = production.outputGood), max BuildingDef::buffer
     i32 outReserved = 0;                   // davon fuer unterwegs befindliche Karren reserviert
-    std::array<i32, kMaxInputs> inStock{}; // Eingangspuffer je production.inputs[k], max BuildingDef::inputBuffer
+    std::array<i32, kMaxInputs> inStock{}; // Eingangspuffer je production.inputs[k] bzw. Hausvorrat je Bedarf k
+    // Bevoelkerung (sim/population.h), nur fuer BuildingDef::residence. Zuzugs-/Abwanderungs-Timer laeuft in `progress`.
+    u8 tier = 0;                           // Index in PopulationDef::tiers
+    u16 residents = 0;
+    u16 unmet = 0;                         // Ticks in Folge mit unerfuelltem Grundbeduerfnis (Abstieg bei declineTicks)
+    u32 advance = 0;                       // Ticks in Folge mit allen Beduerfnissen erfuellt bei vollem Haus (Aufstieg)
+    std::array<u32, kMaxInputs> needAcc{}; // Verbrauchs-Akkumulator je Bedarf (1 Ware bei kNeedScale)
     u16 next = 0;     // Free-List-Verkettung (nur wenn !alive)
 };
 
@@ -102,6 +111,11 @@ struct World {
     std::vector<Cart> carts;            // Reihenfolge = Erzeugung (placeBuilding), Abriss entfernt per erase_if
     u16 freeHead = 0;                   // Kopf der Free-List, 0 = leer
     u64 tick = 0;
+    // Wirtschaft (sim/economy.h): Gold des Spielers (darf negativ werden), Akkumulator in 1/kMoneyScale Gold,
+    // Steuersatz je Bevoelkerungsstufe in Prozent (Command SetTax).
+    i64 money = 0;
+    i64 moneyAcc = 0;
+    std::array<u8, kMaxTiers> taxRate{100, 100, 100, 100};
 
     bool inBounds(i32 x, i32 y) const { return x >= 0 && y >= 0 && x < size.x && y < size.y; }
     Tile& at(i32 x, i32 y) { return tiles[static_cast<usize>(y) * size.x + x]; }

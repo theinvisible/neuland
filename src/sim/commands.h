@@ -2,6 +2,7 @@
 #include "core/math.h"
 #include "core/types.h"
 #include "sim/buildings.h"
+#include "sim/population.h"
 #include "sim/world.h"
 
 #include <span>
@@ -26,12 +27,20 @@ struct PlantForest {
     IVec2 tile{};
 };
 
-using Command = std::variant<PlaceBuilding, Demolish, PlantForest>;
+// Steuersatz einer Bevoelkerungsstufe in Prozent (0..200), World::taxRate[tier].
+struct SetTax {
+    u8 tier = 0;
+    u8 percent = 100;
+};
 
-// Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log).
+using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax>;
+
+// Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log). PlaceBuilding bezahlt (payCost).
 void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds);
 
-// Ein Simulationsschritt: Commands -> (ab M4: Produktion ...) -> tick++.
+// Ein Simulationsschritt: Commands -> Produktion -> Karren -> Bevoelkerung -> Wirtschaft -> tick++.
+void step(World& w, const SimDefs& defs, std::span<const Command> cmds);
+// Ohne Bevoelkerungs-Defs (Haeuser inert, kein Geldfluss ausser Baukosten) — fuer Tests der Produktion/Logistik.
 void step(World& w, BuildingDefs defs, std::span<const Command> cmds);
 
 } // namespace anno::sim

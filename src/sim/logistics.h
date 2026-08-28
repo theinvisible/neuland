@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "sim/population.h"
 #include "sim/production.h"
 #include "sim/world.h"
 
@@ -16,13 +17,16 @@
 //    (< inputBuffer) sucht er einen Produzenten dieser Ware im fetchRadius (Strassenzugang, verfuegbar > 0),
 //    ersatzweise einen aktiven Hub im Hub-Radius mit Bestand im Insel-Lager (kein Reservieren, geladen wird bei
 //    Ankunft). Ankunft zu Hause: inStock[slot] += Menge.
+//  Einwohner (Haus mit BuildingDef::residence, carts 1): wie ein Verarbeiter-Karren, aber Slots = Beduerfnisse der
+//    Stufe (PopulationDef) und Quelle **nur** ein aktiver Hub im Radius mit Bestand einer der Alternativ-Waren;
+//    Kapazitaet/Tempo = walkerCapacity/walkerSpeed (in cartCapacity/cartSpeed des Haus-Defs).
 //  Idle-Karren suchen nur alle retryTicks Ticks (gestaffelt nach Karren-Index) — BFS nur bei echtem Dispatch.
 //  Fahrzeit: progress += cartSpeed pro Tick, Weglaenge (path.size()+1)*100. Alles Integer, deterministisch.
 //  Quelle waehrend der Fahrt abgerissen/ersetzt (alive/sourceOrigin/Ware) -> Karren faehrt leer zurueck.
 namespace anno::sim {
 
 // Ein Logistik-Schritt; erwartet `s.roads` (Reach + hubActive) und `s.capacity` aus produce() desselben Ticks.
-void runCarts(World& w, BuildingDefs defs, ProduceScratch& s);
+void runCarts(World& w, const SimDefs& defs, ProduceScratch& s);
 
 const char* cartStateName(CartState s);
 

@@ -2,6 +2,7 @@
 #include "core/types.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
+#include "sim/population.h"
 #include "sim/scenario.h"
 
 #include <string>
@@ -35,6 +36,10 @@ public:
     int buildingIndex(std::string_view id) const;
     const std::vector<std::string>& categories() const { return categories_; }
 
+    // Bevoelkerung (population.json): Stufen, Beduerfnisse, Wirtschaftswerte. simDefs() buendelt alles fuer sim::step.
+    const sim::PopulationDef& population() const { return population_; }
+    sim::SimDefs simDefs() const { return {buildings_, &population_}; }
+
     // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
     bool loadScenario(const std::string& file, sim::Scenario& out) const;
 
@@ -45,11 +50,13 @@ private:
     bool loadGoods(const std::string& file);
     bool loadIslands(const std::string& file);
     bool loadBuildings(const std::string& file);
+    bool loadPopulation(const std::string& file);
 
     std::vector<GoodDef> goods_;
     sim::MapGenConfig mapgen_;
     std::vector<sim::BuildingDef> buildings_;
     std::vector<std::string> categories_;
+    sim::PopulationDef population_;
 };
 
 } // namespace anno::data

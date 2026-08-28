@@ -31,8 +31,10 @@ bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.js
 Lädt Defs + Karte, setzt das Startkontor und das Szenario (Command-Liste), simuliert N Ticks
 (600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
 Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
-Ticks eine Zeile `tick,island,capacity,<waren...>` — zum Tunen von `buildings.json`. `--list` listet alle
-Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`) und Status sowie die Karren nach Zustand.
+Ticks eine Zeile `tick,island,capacity,money,residents,<waren...>` — zum Tunen von `buildings.json`/`population.json`.
+`--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
+`T<Stufe> <Einwohner>E <Vorrat>`) und Status sowie die Karren nach Zustand; die Kopfzeile zeigt Gold, Steuern/Unterhalt
+je Minute und die Bevölkerung je Stufe.
 
 ## Struktur
 
@@ -96,8 +98,26 @@ Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme
 | `field: true`, `for: "<hof>"` | Feld/Weide: flaches 1×1-Nutztile ohne Produktion, nur im `resource`-Radius eines lebenden Hofs der Def `for` baubar („kein passender Betrieb im Radius"); im Szenario ohne Abstand/Straße |
 | `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs kommen am Zyklusstart aus dem eigenen Eingangspuffer (max. 2 Inputs), Output geht am Ende in den eigenen Ausgangspuffer (voll ⇒ „Lager voll") |
 | `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus/Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
-| `cost { money, <ware>: n }` | Baukosten (ab M5 aktiv) |
+| `cost { money, <ware>: n }` | Baukosten: Geld wird beim Setzen abgezogen (darf negativ werden), Waren müssen im Insel-Lager liegen („Material fehlt") |
+| `residence: true`, `upkeep` | Wohnhaus (Stufen aus `population.json`, Einwohner-Karren) · Unterhalt in Gold/min |
 | `kontor`, `indestructible`, `buildable`, `road` | Flags |
+
+### Bevölkerung & Geld (`assets/defs/population.json`)
+
+| Feld | Bedeutung |
+|---|---|
+| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Startgeld; Zuzug/Abwanderung-Intervalle; Ticks bis Auf-/Abstieg; Hausvorrat je Bedarf; Tempo/Kapazität der Einwohner; Steuer-Schwellen in % (Zuzug bis `growthMaxTax`, Abwanderung ab `stayMaxTax`+1) |
+| `tiers[] { id, name, sprite, maxResidents, taxPerResidentPerMinute, needs[] }` | Stufen (Pioniere → Siedler → Bürger), Sprite je Stufe, Steuer je Einwohner |
+| `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Bedarf: Alternativliste (Bürger: Alkohol **oder** Tabak), Verbrauch je Einwohner und Minute; `forAdvance` zählt nur für den Aufstieg, nicht für die Grundzufriedenheit |
+
+Häuser (`residence: true` in `buildings.json`) haben einen **Einwohner-Karren**, der beim aktiven Kontor/Markthaus
+im Radius (Straße nötig) Waren aus dem Insel-Lager holt (`walkerSpeed`, `walkerCapacity`) und im Hausvorrat
+(`inStock`, max `houseBuffer`) ablegt. Verbrauch läuft pro Tick aus dem Vorrat. Grundbedürfnisse erfüllt und
+Steuer ≤ `growthMaxTax` ⇒ Zuzug; ein Grundbedürfnis fehlt oder Steuer > `stayMaxTax` ⇒ Abwanderung; volles Haus mit
+**allen** Bedürfnissen für `advanceTicks` ⇒ nächste Stufe (Sprite wechselt, Einwohner bleiben); Grundbedarf
+`declineTicks` lang unerfüllt ⇒ eine Stufe zurück. Steuern: `residents × taxPerResidentPerMinute × taxRate[tier]`
+(Command `SetTax`, HUD-Slider je Stufe); Unterhalt: `upkeep` (Gold/min) je Gebäude in `buildings.json`; Baukosten
+beim Setzen (`cost.money` — Geld darf negativ werden; `cost.<ware>` muss im Insel-Lager liegen, sonst „Material fehlt").
 
 ### Logistik (Pull-Modell)
 
@@ -148,8 +168,10 @@ Siedlungen für `--demo` und `sim_headless`.
 `anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --novsync` — `--demo` setzt per Commands die
 Siedlung aus `assets/scenarios/demo.json` um das Kontor.
 
-Panels: „Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
-Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Bauradius/Lager bei Hubs,
+Panels: „Stadt" (links oben: Gold, ±Gold/min, Einwohner je Stufe, Steuer-Slider je Stufe 0–200 %),
+„Bauen" (rechts oben), „Lager" (rechts unten: Bestand/Kapazität der Kontor-Insel, aktive/wartende
+Betriebe), „Gebaeude" (links unten, nach Klick auf ein Gebäude: Footprint, Bauradius/Lager bei Hubs, bei Häusern
+Stufe/Einwohner/Bedürfnisse mit Vorrat und Aufstiegsbalken,
 Produktion, Status, Effizienz mit Tile-Zahl, Fortschritt, Puffer „3/4 Holz", Eingang „2/4 Getreide", Karren mit
 Zustand „unterwegs zu X (holt Y)" / „bringt n Y", Buttons Abreissen/Schliessen; Holzfäller: „Wald pflanzen",
 Höfe: „Getreidefeld anlegen"/„Weide anlegen" — die Auswahl bleibt, das Overlay zeigt den erlaubten Radius), hinter `F1`
@@ -165,7 +187,7 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 ## Meilensteine
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
-M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung · M6 Schiff · M7 Seehandel ·
+M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff · M7 Seehandel ·
 M8 HUD+Save · M9 Polish.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt

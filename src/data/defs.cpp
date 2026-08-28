@@ -44,7 +44,80 @@ int terrainByName(const std::string& name) {
 
 bool Defs::load(const std::string& defsDir) {
     return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
-           loadBuildings(defsDir + "/buildings.json");
+           loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json");
+}
+
+// population.json: economy-Block + tiers[] mit needs[] (goods = Alternativliste). Raten/Steuern in Hundertsteln.
+// Setzt ausserdem Tempo/Kapazitaet der Einwohner-Karren an allen residence-Defs (muss nach loadBuildings laufen).
+bool Defs::loadPopulation(const std::string& file) {
+    json j;
+    if (!parseFile(file, j)) return false;
+    population_ = {};
+    f64 walkerSpeed = 1.0;
+    i32 walkerCapacity = 2;
+    if (j.contains("economy") && j["economy"].is_object()) {
+        const json& e = j["economy"];
+        population_.startMoney = e.value("startMoney", 0ll);
+        population_.moveInTicks = std::max(1, e.value("moveInTicks", 100));
+        population_.moveOutTicks = std::max(1, e.value("moveOutTicks", 200));
+        population_.advanceTicks = std::max(1, e.value("advanceTicks", 900));
+        population_.declineTicks = std::max(1, e.value("declineTicks", 1200));
+        population_.houseBuffer = std::max(1, e.value("houseBuffer", 4));
+        population_.growthMaxTax = e.value("growthMaxTax", 120);
+        population_.stayMaxTax = e.value("stayMaxTax", 160);
+        walkerSpeed = e.value("walkerSpeed", 1.0);
+        walkerCapacity = std::max(1, e.value("walkerCapacity", 2));
+    }
+    for (const json& t : j.value("tiers", json::array())) {
+        sim::PopulationDef::Tier tier;
+        tier.id = t.value("id", "");
+        tier.name = t.value("name", tier.id);
+        tier.sprite = t.value("sprite", "buildings/house");
+        tier.maxResidents = std::max(1, t.value("maxResidents", 8));
+        tier.taxH = static_cast<i32>(t.value("taxPerResidentPerMinute", 0.0) * 100.0 + 0.5);
+        for (const json& n : t.value("needs", json::array())) {
+            sim::PopulationDef::Need need;
+            if (n.contains("goods") && n["goods"].is_array()) {
+                for (const json& g : n["goods"]) {
+                    const int idx = goodIndex(g.get<std::string>());
+                    if (idx < 0) log::warn("defs: unbekannte Ware '{}' in population.json Stufe '{}'", g.get<std::string>(), tier.id);
+                    else need.goods.push_back(idx);
+                }
+            } else if (n.contains("good")) {
+                const int idx = goodIndex(n["good"].get<std::string>());
+                if (idx >= 0) need.goods.push_back(idx);
+            }
+            need.rateH = static_cast<i32>(n.value("perResidentPerMinute", 0.0) * 100.0 + 0.5);
+            need.forAdvance = n.value("forAdvance", false);
+            if (need.goods.empty()) {
+                log::warn("defs: Bedarf ohne gueltige Ware in Stufe '{}' uebersprungen", tier.id);
+                continue;
+            }
+            tier.needs.push_back(std::move(need));
+        }
+        if (tier.needs.size() > sim::kMaxInputs) {
+            log::warn("defs: Stufe '{}' hat {} Beduerfnisse, erlaubt sind {} — Rest ignoriert", tier.id, tier.needs.size(), sim::kMaxInputs);
+            tier.needs.resize(sim::kMaxInputs);
+        }
+        if (tier.id.empty()) {
+            log::warn("defs: Stufe ohne id in {}", file);
+            continue;
+        }
+        population_.tiers.push_back(std::move(tier));
+    }
+    if (population_.tiers.size() > sim::kMaxTiers) {
+        log::warn("defs: mehr als {} Stufen — Rest ignoriert", sim::kMaxTiers);
+        population_.tiers.resize(sim::kMaxTiers);
+    }
+    const i32 speed = std::max(1, static_cast<i32>(walkerSpeed * 100.0 * sim::kTickSeconds + 0.5));
+    for (sim::BuildingDef& d : buildings_) {
+        if (!d.residence) continue;
+        d.cartSpeed = speed;
+        d.cartCapacity = walkerCapacity;
+        if (d.carts <= 0) d.carts = 1;
+    }
+    log::info("defs: {} Bevoelkerungsstufen, Startgeld {}", population_.tiers.size(), population_.startMoney);
+    return true;
 }
 
 bool Defs::loadGoods(const std::string& file) {
@@ -262,9 +335,11 @@ bool Defs::loadBuildings(const std::string& file) {
         def.buffer = std::max(1, b.value("buffer", lg.outBuf));
         def.inputBuffer = std::max(1, b.value("inputBuffer", lg.inBuf));
         def.fetchRadius = std::max(0, b.value("fetchRadius", lg.fetch));
-        def.carts = std::max(0, b.value("carts", def.hub || def.production.processor() ? 1 : 0));
-        if (def.carts > 0 && !def.hub && !def.production.processor())
-            log::warn("defs: '{}' hat Karren, ist aber weder Hub noch Verarbeiter", def.id);
+        def.residence = b.value("residence", false);
+        def.upkeepH = static_cast<i32>(b.value("upkeep", 0.0) * 100.0 + 0.5);
+        def.carts = std::max(0, b.value("carts", def.hub || def.production.processor() || def.residence ? 1 : 0));
+        if (def.carts > 0 && !def.hub && !def.production.processor() && !def.residence)
+            log::warn("defs: '{}' hat Karren, ist aber weder Hub, Verarbeiter noch Wohnhaus", def.id);
         if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
         buildings_.push_back(std::move(def));
     }

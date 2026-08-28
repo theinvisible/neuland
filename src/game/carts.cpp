@@ -46,15 +46,19 @@ bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const s
     return true;
 }
 
-void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::SpriteId sprite, const gfx::Camera& cam, Vec2 org,
-                        const sim::World& w, sim::BuildingDefs defs, f32 alpha) const {
+void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::SpriteId sprite, gfx::SpriteId walker, const gfx::Camera& cam,
+                        Vec2 org, const sim::World& w, sim::BuildingDefs defs, f32 alpha) const {
     if (sprite == gfx::kInvalidSprite) return;
     const f32 s = cam.scale();
-    const gfx::SpriteRegion& r = lib.get(sprite, s);
-    if (!r.valid()) return;
+    const gfx::SpriteRegion& cartRegion = lib.get(sprite, s);
+    const gfx::SpriteRegion& walkerRegion = walker != gfx::kInvalidSprite ? lib.get(walker, s) : cartRegion;
+    if (!cartRegion.valid()) return;
     for (const sim::Cart& c : w.carts) {
         Vec2 pos;
         if (!position(w, defs, c, alpha, pos)) continue;
+        const sim::Building* home = w.building(c.home);
+        const bool isWalker = home && home->def < defs.size() && defs[home->def].residence;
+        const gfx::SpriteRegion& r = isWalker && walkerRegion.valid() ? walkerRegion : cartRegion;
         // Fuss = Bodenpunkt der Position; 1x1-Konvention wie drawTileSprite (Rautenmitte des Sprites auf dem Fuss)
         const Vec2 foot = cam.worldToScreen(gfx::tileToWorld(pos.x, pos.y), org);
         const f32 x = foot.x - static_cast<f32>(gfx::kTileW / 2) * s;

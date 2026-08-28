@@ -190,10 +190,21 @@ Mehl 54, Stoff 59, Hash bei zwei Läufen identisch, ~570 k Ticks/s (Debug). Abwe
 Wald pflanzen + Zykluszeiten Farm 30 s / Mühle 15 s / Bäckerei 10 s (Devlog 009: 37/37 Tests; Demo mit 12
 Feldern + 12 Weiden: Holz 57, Nahrung 80, Stoff 50, Hash `cd6c03bd6e34a207`, ~33 k Ticks/s).
 
-### ⬜ M5 — Bevölkerung, Bedürfnisse, Geld, Aufstieg (20–28 h)
+### ✅ M5 — Bevölkerung, Bedürfnisse, Geld, Aufstieg (fertig)
 
 **Sichtbar:** Einwohner ziehen ein, Geld läuft, Steuerregler, Häuser steigen zu Siedlern auf
 (Sprite-Wechsel), Zufriedenheits-Icon.
+
+**Ist-Stand (2026-08-28, Devlog 010):** `assets/defs/population.json` (economy + 3 Stufen, Bedürfnisse als
+Alternativlisten, Raten/Steuern in Hundertsteln), `sim/population.*` (Verbrauch, Zuzug/Abwanderung, Auf-/Abstieg,
+Status), `sim/economy.*` (Steuern je Stufe `World::taxRate`, Unterhalt `upkeep`, Baukosten `payCost` im Command,
+`NoMaterials`), Command `SetTax{tier, percent}`, `SimDefs` als Sim-Eingang (`step(World&, SimDefs, cmds)`).
+**Abweichungen:** Einwohner sind Karren (`World::carts`, `home` = Haus, holen nur beim aktiven Hub im Radius —
+Rückfrage: „sichtbar selbst abholen"), Steuersatz **je Stufe** (Rückfrage), Zufriedenheit = Grundbedürfnisse +
+Steuerschwellen (`growthMaxTax`/`stayMaxTax`) statt Score, Zufriedenheits-Icon = bestehendes `MissingInput`-Icon.
+HUD „Stadt" (ImGui, oben links), Haus-Panel, Sprites `house_settler/house_citizen`, `units/walker`.
+45/45 Tests; Demo 30 min: 43 Einwohner, 3 Siedlerhäuser, Gold 6076 (+74/min), Hash `e51025b48482d00e`.
+Bürger brauchen Alkohol/Tabak ⇒ nur über M7 erreichbar (Design-Anker steht).
 
 - `assets/defs/population.json`: Stufen Pioniere/Siedler/Bürger — Einwohner/Haus, Bedürfnisse
   (Ware, Menge/Einwohner/Tick), Steuern/Einwohner, Aufstiegsbedingungen (Bedürfnisse erfüllt für

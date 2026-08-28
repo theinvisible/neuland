@@ -1,8 +1,12 @@
 #include "sim/commands.h"
 
 #include "core/log.h"
+#include "sim/economy.h"
 #include "sim/logistics.h"
+#include "sim/population.h"
 #include "sim/production.h"
+
+#include <algorithm>
 
 namespace anno::sim {
 
@@ -20,6 +24,12 @@ struct Applier {
             return;
         }
         placeBuilding(w, defs, c.def, c.origin, island);
+        payCost(w, defs[c.def], island);
+    }
+
+    void operator()(const SetTax& c) const {
+        if (c.tier >= kMaxTiers) return;
+        w.taxRate[c.tier] = static_cast<u8>(std::min<int>(c.percent, 200));
     }
 
     void operator()(const Demolish& c) const {
@@ -46,13 +56,17 @@ void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds) {
     for (const Command& c : cmds) std::visit(apply, c);
 }
 
-// Tick-Reihenfolge: Commands -> Produktion -> Karren (Logistik) -> (M5: Verbrauch/Bevoelkerung) -> (M6: Schiffe) -> tick++
-void step(World& w, BuildingDefs defs, std::span<const Command> cmds) {
+// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> (M6: Schiffe) -> tick++
+void step(World& w, const SimDefs& defs, std::span<const Command> cmds) {
     static thread_local ProduceScratch scratch; // nur Arbeitsspeicher, kein Sim-Zustand
-    applyCommands(w, defs, cmds);
-    produce(w, defs, scratch);
+    applyCommands(w, defs.buildings, cmds);
+    produce(w, defs.buildings, scratch);
     runCarts(w, defs, scratch);
+    updatePopulation(w, defs, scratch);
+    updateEconomy(w, defs);
     ++w.tick;
 }
+
+void step(World& w, BuildingDefs defs, std::span<const Command> cmds) { step(w, SimDefs{defs, nullptr}, cmds); }
 
 } // namespace anno::sim

@@ -16,7 +16,7 @@ void drawDebugOverlay(const App& app, const sim::World& world) {
     history[static_cast<size_t>(head)] = static_cast<float>(s.frameMs);
     head = (head + 1) % static_cast<int>(history.size());
 
-    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(10, 240), ImGuiCond_FirstUseEver); // unter dem HUD "Stadt"
     ImGui::SetNextWindowBgAlpha(0.75f);
     if (ImGui::Begin("Debug", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::Text("%.0f fps  %.2f ms", s.fps, s.frameMs);

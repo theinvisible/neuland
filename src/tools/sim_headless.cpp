@@ -4,11 +4,14 @@
 #include "data/defs.h"
 #include "sim/buildings.h"
 #include "sim/commands.h"
+#include "sim/economy.h"
 #include "sim/mapgen.h"
+#include "sim/population.h"
 #include "sim/production.h"
 #include "sim/scenario.h"
 #include "sim/world.h"
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -61,9 +64,11 @@ int main(int argc, char** argv) {
     data::Defs defs;
     if (!defs.load(defsDir)) return 1;
     const sim::BuildingDefs bd = defs.buildingDefs();
+    const sim::SimDefs sd = defs.simDefs();
 
     sim::World world;
     sim::generateWorld(world, defs.mapgen());
+    sim::initEconomy(world, defs.population());
     const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
     if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1)) {
         log::error("kein Startkontor");
@@ -85,14 +90,17 @@ int main(int argc, char** argv) {
             log::error("kann {} nicht schreiben", csvFile);
             return 1;
         }
-        csv << "tick,island,capacity";
+        csv << "tick,island,capacity,money,residents";
         for (const data::GoodDef& g : defs.goods()) csv << ',' << g.id;
         csv << '\n';
     }
     auto writeCsv = [&]() {
         if (!csv) return;
         for (const sim::Island& isl : world.islands) {
-            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id);
+            i64 residents = 0;
+            for (usize i = 1; i < world.buildings.size(); ++i)
+                if (world.buildings[i].alive && world.buildings[i].island == isl.id) residents += world.buildings[i].residents;
+            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id) << ',' << world.money << ',' << residents;
             for (usize g = 0; g < defs.goods().size(); ++g) csv << ',' << isl.stock[g];
             csv << '\n';
         }
@@ -100,15 +108,25 @@ int main(int argc, char** argv) {
 
     // Nur die Tick-Schleife messen
     const auto t0 = std::chrono::steady_clock::now();
-    sim::step(world, bd, cmds); // Tick 1 traegt die Szenario-Commands
+    sim::step(world, sd, cmds); // Tick 1 traegt die Szenario-Commands
     writeCsv();
     for (u64 t = 1; t < ticks; ++t) {
-        sim::step(world, bd, {});
+        sim::step(world, sd, {});
         if (t % every == 0) writeCsv();
     }
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
 
-    // Endtabelle
+    // Endtabelle: Geld + Bevoelkerung, dann Lager je Insel
+    {
+        const i64 taxH = sim::taxPerMinuteH(world, sd), upkeepH = sim::upkeepPerMinuteH(world, bd);
+        std::printf("\n== Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", static_cast<long long>(world.money),
+                    static_cast<f64>(taxH) / 100.0, static_cast<f64>(upkeepH) / 100.0);
+        std::array<sim::TierStats, sim::kMaxTiers> stats;
+        sim::tierStats(world, sd, stats);
+        for (usize t = 0; t < defs.population().tiers.size(); ++t)
+            std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner  Steuer %u%%\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
+                        stats[t].satisfied, stats[t].residents, world.taxRate[t]);
+    }
     for (const sim::Island& isl : world.islands) {
         const i32 cap = sim::islandCapacity(world, bd, isl.id);
         std::printf("\n== Insel %u '%s'  (Kapazitaet %d pro Ware)\n", isl.id, isl.name.c_str(), cap);
@@ -142,6 +160,8 @@ int main(int argc, char** argv) {
             if (bd[b.def].production.active()) {
                 if (bd[b.def].production.processor()) std::snprintf(buf, sizeof buf, "%d in %d", b.inStock[0], b.outStock);
                 else std::snprintf(buf, sizeof buf, "%d", b.outStock);
+            } else if (bd[b.def].residence) {
+                std::snprintf(buf, sizeof buf, "T%u %uE %d/%d", b.tier, b.residents, b.inStock[0], b.inStock[1]); // Stufe, Einwohner, Vorrat
             }
             std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %-9s %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x,
                         b.origin.y, b.island, b.efficiency, buf, sim::workStatusName(b.status));

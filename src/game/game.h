@@ -68,6 +68,8 @@ private:
     gfx::SpriteId iconWarn_ = gfx::kInvalidSprite;  // ui/status_warn (Rohstoff fehlt, Lager voll)
     gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)
     gfx::SpriteId cartSprite_ = gfx::kInvalidSprite;
+    gfx::SpriteId walkerSprite_ = gfx::kInvalidSprite;  // units/walker (Einwohner)
+    std::vector<gfx::SpriteId> tierSprite_;            // Index = Bevoelkerungsstufe (Wohnhaus-Sprite je Stufe)
     gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
 
     std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), pro Frame neu

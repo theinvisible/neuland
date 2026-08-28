@@ -1,0 +1,66 @@
+#pragma once
+#include "core/types.h"
+#include "sim/buildings.h"
+#include "sim/production.h"
+#include "sim/world.h"
+
+#include <array>
+#include <string>
+#include <vector>
+
+// Bevoelkerung (M5): Haeuser (BuildingDef::residence) haben eine Stufe (Building::tier), Einwohner und einen
+// Hausvorrat je Bedarf (Building::inStock[k], Slot k = PopulationDef::Tier::needs[k]). Der Einwohner ist ein Karren
+// (World::carts, home = Haus), der beim aktiven Kontor/Markthaus im Radius Waren aus dem Insel-Lager holt
+// (sim/logistics.h). Verbrauch, Zuzug/Abwanderung, Auf-/Abstieg laufen hier, Steuern in sim/economy.h.
+// Alles Integer: Raten in Hundertsteln pro Einwohner und Minute, Akkumulatoren in kNeedScale.
+namespace anno::sim {
+
+// Eine Ware ist verbraucht, wenn needAcc (+= residents * rateH pro Tick) kNeedScale erreicht.
+constexpr u32 kNeedScale = 100 * kTicksPerMinute; // Hundertstel * Ticks pro Minute = 60000
+
+struct PopulationDef {
+    struct Need {
+        std::vector<i32> goods; // Alternativen (Good-Indizes): die erste vorraetige wird geholt (Buerger: Alkohol oder Tabak)
+        i32 rateH = 0;          // Verbrauch in Hundertstel Ware pro Einwohner und Minute
+        bool forAdvance = false; // zaehlt nicht zur Grundzufriedenheit, aber zum Aufstieg
+    };
+    struct Tier {
+        std::string id, name, sprite;
+        i32 maxResidents = 8;
+        i32 taxH = 100;          // Steuer in Hundertstel Gold pro Einwohner und Minute bei 100 %
+        std::vector<Need> needs; // Slot-Reihenfolge ueber die Stufen stabil halten (Vorrat bleibt beim Aufstieg)
+    };
+    std::vector<Tier> tiers;     // Index = Building::tier
+    i64 startMoney = 0;
+    i32 moveInTicks = 100;       // +1 Einwohner, wenn Grundbeduerfnisse erfuellt und Steuer <= growthMaxTax
+    i32 moveOutTicks = 200;      // -1 Einwohner, wenn ein Grundbeduerfnis fehlt oder Steuer > stayMaxTax
+    i32 advanceTicks = 900;      // alle Beduerfnisse erfuellt bei vollem Haus -> naechste Stufe
+    i32 declineTicks = 1200;     // Grundbeduerfnis so lange unerfuellt -> eine Stufe zurueck
+    i32 houseBuffer = 4;         // Hausvorrat je Bedarf (Einheiten), bis dahin holt der Einwohner nach
+    i32 growthMaxTax = 120;      // Prozent
+    i32 stayMaxTax = 160;        // Prozent
+    bool active() const { return !tiers.empty(); }
+};
+
+// Alles, was die Sim pro Tick braucht. `population == nullptr` = keine Bevoelkerung (Haeuser inert, alte Tests).
+struct SimDefs {
+    BuildingDefs buildings;
+    const PopulationDef* population = nullptr;
+    const PopulationDef& pop() const;
+};
+extern const PopulationDef kNoPopulation;
+inline const PopulationDef& SimDefs::pop() const { return population ? *population : kNoPopulation; }
+
+// Ein Bevoelkerungsschritt (nach runCarts): Verbrauch aus dem Hausvorrat, Zufriedenheit, Zuzug/Abwanderung,
+// Auf-/Abstieg, Status (Working / MissingInput / NotConnected / NoRoad). Erwartet s.roads aus produce().
+void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s);
+
+struct TierStats {
+    i32 houses = 0, residents = 0, satisfied = 0; // satisfied = Haeuser mit erfuellten Grundbeduerfnissen
+};
+void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out);
+
+// Ist Bedarf k des Hauses erfuellt (Vorrat > 0 oder keine Einwohner)?
+bool needMet(const Building& b, usize slot);
+
+} // namespace anno::sim

@@ -15,6 +15,7 @@ struct Pick {
     u16 source = 0;
     bool fromStock = false;
     i32 slot = -1;
+    i32 good = -1; // bei fromStock: die Ware, die geholt wird
 };
 
 // Gibt es einen Verarbeiter, der die Ware des Produzenten `b` verbraucht und ihn direkt (nur Strassen, im eigenen
@@ -94,29 +95,52 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
         if (home.inStock[slot] >= hd.inputBuffer) continue;
         const i32 good = hd.production.inputs[slot].first;
         if (const u16 src = pickProducer(w, defs, s, home, hd, hd.fetchRadius, good, false))
-            return {src, false, static_cast<i32>(slot)};
+            return {src, false, static_cast<i32>(slot), good};
         if (isl.stock[static_cast<usize>(good)] > 0)
-            if (const u16 hub = pickHub(w, defs, s, home, hd)) return {hub, true, static_cast<i32>(slot)};
+            if (const u16 hub = pickHub(w, defs, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
     }
     return {};
 }
 
-void dispatch(World& w, BuildingDefs defs, ProduceScratch& s, Cart& c) {
+// Einwohner: Bedarf mit niedrigstem Hausvorrat (< houseBuffer) zuerst, erste vorraetige Alternativ-Ware, nur Hubs.
+Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
+    const PopulationDef& pop = sd.pop();
+    if (home.tier >= pop.tiers.size()) return {};
+    const PopulationDef::Tier& t = pop.tiers[home.tier];
+    const usize n = std::min(t.needs.size(), kMaxInputs);
+    usize order[kMaxInputs] = {0, 1, 2};
+    for (usize a = 1; a < n; ++a) // Insertion-Sort nach inStock aufsteigend (stabil, n <= 3)
+        for (usize k = a; k > 0 && home.inStock[order[k]] < home.inStock[order[k - 1]]; --k) std::swap(order[k], order[k - 1]);
+    const Island& isl = w.islands[home.island - 1];
+    for (usize k = 0; k < n; ++k) {
+        const usize slot = order[k];
+        if (home.inStock[slot] >= pop.houseBuffer) continue;
+        for (const i32 good : t.needs[slot].goods) {
+            if (good < 0 || static_cast<usize>(good) >= kMaxGoods || isl.stock[static_cast<usize>(good)] <= 0) continue;
+            if (const u16 hub = pickHub(w, sd.buildings, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
+        }
+    }
+    return {};
+}
+
+void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
+    const BuildingDefs defs = sd.buildings;
     const Building& home = w.buildings[c.home];
     const BuildingDef& hd = defs[home.def];
     Pick p;
     if (hd.hub) p.source = pickProducer(w, defs, s, home, hd, hd.radius, -1, true);
     else if (hd.production.processor()) p = pickForProcessor(w, defs, s, home, hd);
+    else if (hd.residence) p = pickForResident(w, sd, s, home, hd);
     if (p.source == 0) return;
 
     const Building& src = w.buildings[p.source];
-    const BuildingDef& sd = defs[src.def];
-    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, sd.footprint, home.island, s.roads, c.path)) return;
+    const BuildingDef& srcDef = defs[src.def];
+    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, srcDef.footprint, home.island, s.roads, c.path)) return;
     c.source = p.source;
     c.sourceOrigin = src.origin;
     c.fromStock = p.fromStock;
     c.inputSlot = p.slot;
-    c.good = p.fromStock ? hd.production.inputs[static_cast<usize>(p.slot)].first : sd.production.outputGood;
+    c.good = p.fromStock ? p.good : srcDef.production.outputGood;
     c.amount = 0;
     c.progress = 0;
     c.state = CartState::ToSource;
@@ -165,7 +189,8 @@ void unload(World& w, const ProduceScratch& s, Cart& c, Building& home, const Bu
 
 } // namespace
 
-void runCarts(World& w, BuildingDefs defs, ProduceScratch& s) {
+void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
+    const BuildingDefs defs = sd.buildings;
     // Karren toter Gebaeude entfernen (Reservierungen freigeben)
     std::erase_if(w.carts, [&](const Cart& c) {
         const Building* home = w.building(c.home);
@@ -181,7 +206,7 @@ void runCarts(World& w, BuildingDefs defs, ProduceScratch& s) {
         const BuildingDef& hd = defs[home.def];
         switch (c.state) {
         case CartState::Idle:
-            if ((w.tick + ci) % static_cast<u64>(std::max(1, hd.retryTicks)) == 0) dispatch(w, defs, s, c);
+            if ((w.tick + ci) % static_cast<u64>(std::max(1, hd.retryTicks)) == 0) dispatch(w, sd, s, c);
             break;
         case CartState::ToSource:
             c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));
