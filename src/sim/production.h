@@ -34,22 +34,29 @@
 // NoRoad. Alles wird pro Tick aus World + Defs berechnet, nichts davon ist Zustand.
 namespace anno::sim {
 
-// Lagerkapazitaet pro Ware einer Insel = Summe `storage` aller lebenden *aktiven* Hubs dort (roads.h).
-i32 islandCapacity(const World& w, BuildingDefs defs, u8 island);
+// Lagerkapazitaet pro Ware einer *Stadt* = Summe `storage` aller lebenden *aktiven* Hubs dieser Partei auf
+// der Insel (roads.h). Seit M12 hat jede Partei auf einer Insel ihr eigenes Lager (world.h: IslandCity).
+i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player);
 
-// Liegt ein aktiver Hub der Insel in Reichweite (buildings.h: inHubReach)? Fuer Hubs selbst: ist der Hub aktiv
+// Liegt ein aktiver Hub *derselben Partei* in Reichweite (buildings.h: inHubReach)? Fuer Hubs selbst: ist der Hub aktiv
 // (Kontor immer, Markthaus nur mit Strasse zum Kontor)? Ohne Strassen-Pruefung des Gebaeudes selbst.
 bool isConnected(const World& w, BuildingDefs defs, const Building& b);
 
 // Wiederverwendbarer Arbeitsspeicher fuer produce() (keine Allokation im Tick).
 struct ProduceScratch {
     struct Hub {
-        u8 island;
+        u8 island, owner;
         IVec2 origin, size;
         i32 radius;
     };
     std::vector<Hub> hubs;
-    std::vector<i32> capacity; // Index = Island::id
+    // Lagerkapazitaet je (Insel, Partei): Index = island * kMaxPlayers + (player - 1).
+    std::vector<i32> capacity;
+    i32 cap(u8 island, u8 player) const {
+        if (!validPlayer(player)) return 0;
+        const usize i = static_cast<usize>(island) * kMaxPlayers + player - 1;
+        return i < capacity.size() ? capacity[i] : 0;
+    }
     RoadScratch roads;
     std::vector<IVec2> tmpPath; // Logistik: Pfad-Puffer fuer Erreichbarkeits-Checks
 };

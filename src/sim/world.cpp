@@ -20,11 +20,12 @@ u64 worldHash(const World& w) {
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive) continue;
-        const u16 handle = static_cast<u16>(i);
+        const BuildingHandle handle = static_cast<BuildingHandle>(i);
         const u8 status = static_cast<u8>(b.status);
         h = fnv1a(&handle, sizeof handle, h);
         h = fnv1a(&b.def, sizeof b.def, h);
         h = fnv1a(&b.island, sizeof b.island, h);
+        h = fnv1a(&b.owner, sizeof b.owner, h);
         h = fnv1a(&b.rot, sizeof b.rot, h);
         h = fnv1a(&b.origin.x, sizeof b.origin.x, h);
         h = fnv1a(&b.origin.y, sizeof b.origin.y, h);
@@ -40,8 +41,13 @@ u64 worldHash(const World& w) {
         h = fnv1a(&b.advance, sizeof b.advance, h);
         h = fnv1a(b.needAcc.data(), sizeof(u32) * kMaxInputs, h);
     }
-    h = fnv1a(&w.money, sizeof w.money, h);
-    h = fnv1a(&w.moneyAcc, sizeof w.moneyAcc, h);
+    // Parteien: feste Zahl Slots, damit der Hash-Umfang nicht von der Spielerzahl abhaengt.
+    for (const Player& p : w.players) {
+        const u8 kind = static_cast<u8>(p.kind);
+        h = fnv1a(&kind, sizeof kind, h);
+        h = fnv1a(&p.money, sizeof p.money, h);
+        h = fnv1a(&p.moneyAcc, sizeof p.moneyAcc, h);
+    }
     for (const Cart& c : w.carts) {
         const u8 state = static_cast<u8>(c.state);
         const u8 fromStock = c.fromStock ? 1 : 0;
@@ -64,6 +70,7 @@ u64 worldHash(const World& w) {
     for (const Ship& s : w.ships) {
         const u8 state = static_cast<u8>(s.state), noPath = s.noPath ? 1 : 0;
         h = fnv1a(&s.def, sizeof s.def, h);
+        h = fnv1a(&s.owner, sizeof s.owner, h);
         h = fnv1a(&state, sizeof state, h);
         h = fnv1a(&s.pos.x, sizeof s.pos.x, h);
         h = fnv1a(&s.pos.y, sizeof s.pos.y, h);
@@ -99,9 +106,11 @@ u64 worldHash(const World& w) {
         }
     }
     for (const Island& isl : w.islands) {
-        h = fnv1a(&isl.kontor, sizeof isl.kontor, h);
-        h = fnv1a(isl.stock.data(), sizeof(i32) * kMaxGoods, h); // std::array<i32> hat kein Padding
-        h = fnv1a(isl.taxRate.data(), kMaxTiers, h);
+        for (const IslandCity& c : isl.cities) { // alle kMaxPlayers Slots, auch leere
+            h = fnv1a(&c.kontor, sizeof c.kontor, h);
+            h = fnv1a(c.stock.data(), sizeof(i32) * kMaxGoods, h); // std::array<i32> hat kein Padding
+            h = fnv1a(c.taxRate.data(), kMaxTiers, h);
+        }
     }
     return h;
 }

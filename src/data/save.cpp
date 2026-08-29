@@ -22,6 +22,7 @@ const char* const kWorkStatusIds[sim::kWorkStatusCount] = {"none", "working", "n
                                                             "storage_full"};
 const char* const kCartStateIds[sim::kCartStateCount] = {"idle", "to_source", "to_home"};
 const char* const kShipStateIds[sim::kShipStateCount] = {"idle", "moving", "docked"};
+const char* const kPlayerKindIds[sim::kPlayerKindCount] = {"none", "human", "ai", "neutral"};
 
 template <int N> int idIndex(const char* const (&ids)[N], const std::string& s) {
     for (int i = 0; i < N; ++i)
@@ -156,6 +157,8 @@ template <int N> int toEnum(const char* const (&ids)[N], const json& j, const ch
     return v;
 }
 
+sim::PlayerKind toPlayerKind(const json& j) { return static_cast<sim::PlayerKind>(toEnum(kPlayerKindIds, j, "player.kind")); }
+
 // --- Tiles (RLE) -----------------------------------------------------------------------------------------------
 
 json tilesJson(const sim::World& w) {
@@ -205,15 +208,22 @@ json islandJson(const SaveDefs& d, const sim::Island& isl) {
         if (isl.fertilityMask & (1u << g)) fert.push_back(goodJson(d, static_cast<i32>(g)));
     j["fertility"] = fert;
     j["landTiles"] = isl.landTiles;
-    j["kontor"] = isl.kontor;
-    json stock = json::object();
-    for (usize g = 0; g < sim::kMaxGoods; ++g)
-        if (isl.stock[g] != 0) {
-            const json key = goodJson(d, static_cast<i32>(g));
-            stock[key.is_string() ? key.get<std::string>() : std::to_string(g)] = isl.stock[g];
-        }
-    j["stock"] = stock;
-    j["taxRate"] = json::array({isl.taxRate[0], isl.taxRate[1], isl.taxRate[2], isl.taxRate[3]});
+    // Je Partei eine Niederlassung (M12): Lager, Steuersaetze, Kontor. Feste Laenge = sim::kMaxPlayers.
+    json cities = json::array();
+    for (const sim::IslandCity& c : isl.cities) {
+        json cj;
+        cj["kontor"] = c.kontor;
+        json stock = json::object();
+        for (usize g = 0; g < sim::kMaxGoods; ++g)
+            if (c.stock[g] != 0) {
+                const json key = goodJson(d, static_cast<i32>(g));
+                stock[key.is_string() ? key.get<std::string>() : std::to_string(g)] = c.stock[g];
+            }
+        cj["stock"] = stock;
+        cj["taxRate"] = json::array({c.taxRate[0], c.taxRate[1], c.taxRate[2], c.taxRate[3]});
+        cities.push_back(std::move(cj));
+    }
+    j["cities"] = cities;
     return j;
 }
 sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
@@ -230,17 +240,24 @@ sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
         if (g >= 0 && static_cast<usize>(g) < sim::kMaxGoods) isl.fertilityMask |= 1u << g;
     }
     isl.landTiles = num<u32>(j, "landTiles", "island");
-    isl.kontor = num<u16>(j, "kontor", "island");
-    const json& stock = field(j, "stock", "island");
-    if (!stock.is_object()) fail(LoadError::Corrupt, "island: stock");
-    for (auto it = stock.begin(); it != stock.end(); ++it) {
-        const i32 g = toGood(d, json(it.key()), "island.stock");
-        if (g < 0 || static_cast<usize>(g) >= sim::kMaxGoods || !it.value().is_number_integer()) fail(LoadError::Corrupt, "island: stock");
-        isl.stock[static_cast<usize>(g)] = it.value().get<i32>();
+    const json& cities = field(j, "cities", "island");
+    if (!cities.is_array() || cities.size() != sim::kMaxPlayers) fail(LoadError::Corrupt, "island: cities");
+    for (usize p = 0; p < sim::kMaxPlayers; ++p) {
+        sim::IslandCity& c = isl.cities[p];
+        const json& cj = cities[p];
+        if (!cj.is_object()) fail(LoadError::Corrupt, "island: city");
+        c.kontor = num<sim::BuildingHandle>(cj, "kontor", "island.city");
+        const json& stock = field(cj, "stock", "island.city");
+        if (!stock.is_object()) fail(LoadError::Corrupt, "island: stock");
+        for (auto it = stock.begin(); it != stock.end(); ++it) {
+            const i32 g = toGood(d, json(it.key()), "island.stock");
+            if (g < 0 || static_cast<usize>(g) >= sim::kMaxGoods || !it.value().is_number_integer()) fail(LoadError::Corrupt, "island: stock");
+            c.stock[static_cast<usize>(g)] = it.value().get<i32>();
+        }
+        const json& tax = field(cj, "taxRate", "island.city");
+        if (!tax.is_array() || tax.size() != sim::kMaxTiers) fail(LoadError::Corrupt, "island: taxRate");
+        for (usize t = 0; t < sim::kMaxTiers; ++t) c.taxRate[t] = static_cast<u8>(tax[t].get<int>());
     }
-    const json& tax = field(j, "taxRate", "island");
-    if (!tax.is_array() || tax.size() != sim::kMaxTiers) fail(LoadError::Corrupt, "island: taxRate");
-    for (usize t = 0; t < sim::kMaxTiers; ++t) isl.taxRate[t] = static_cast<u8>(tax[t].get<int>());
     return isl;
 }
 
@@ -251,6 +268,7 @@ json buildingJson(const SaveDefs& d, const sim::Building& b) {
     json j;
     j["def"] = defJson(d, b.def);
     j["island"] = b.island;
+    j["owner"] = b.owner;
     j["rot"] = b.rot;
     j["origin"] = ivec(b.origin);
     j["efficiency"] = b.efficiency;
@@ -272,12 +290,13 @@ sim::Building readBuilding(const SaveDefs& d, const json& j) {
     if (!j.is_object()) fail(LoadError::Corrupt, "building: kein Objekt");
     if (!j.contains("def")) { // tot
         b.alive = false;
-        b.next = num<u16>(j, "next", "building");
+        b.next = num<sim::BuildingHandle>(j, "next", "building");
         return b;
     }
     b.alive = true;
     b.def = toDef(d, j["def"], "building");
     b.island = num<u8>(j, "island", "building");
+    b.owner = num<u8>(j, "owner", "building");
     b.rot = num<u8>(j, "rot", "building");
     b.origin = toIVec(field(j, "origin", "building"), "building.origin");
     b.efficiency = num<u8>(j, "efficiency", "building");
@@ -318,8 +337,8 @@ json cartJson(const SaveDefs& d, const sim::Cart& c) {
 }
 sim::Cart readCart(const SaveDefs& d, const json& j) {
     sim::Cart c;
-    c.home = num<u16>(j, "home", "cart");
-    c.source = num<u16>(j, "source", "cart");
+    c.home = num<sim::BuildingHandle>(j, "home", "cart");
+    c.source = num<sim::BuildingHandle>(j, "source", "cart");
     c.sourceOrigin = toIVec(field(j, "sourceOrigin", "cart"), "cart.sourceOrigin");
     c.state = static_cast<sim::CartState>(toEnum(kCartStateIds, field(j, "state", "cart"), "cart.state"));
     c.fromStock = boolean(j, "fromStock", "cart");
@@ -337,6 +356,7 @@ sim::Cart readCart(const SaveDefs& d, const json& j) {
 json shipJson(const SaveDefs& d, const sim::Ship& s) {
     json j;
     j["def"] = shipDefJson(d, s.def);
+    j["owner"] = s.owner;
     j["state"] = enumJson(kShipStateIds, static_cast<int>(s.state));
     j["pos"] = ivec(s.pos);
     j["heading"] = s.heading;
@@ -370,6 +390,7 @@ json shipJson(const SaveDefs& d, const sim::Ship& s) {
 sim::Ship readShip(const SaveDefs& d, const json& j) {
     sim::Ship s;
     s.def = toShipDef(d, field(j, "def", "ship"), "ship");
+    s.owner = num<u8>(j, "owner", "ship");
     s.state = static_cast<sim::ShipState>(toEnum(kShipStateIds, field(j, "state", "ship"), "ship.state"));
     s.pos = toIVec(field(j, "pos", "ship"), "ship.pos");
     s.heading = num<u8>(j, "heading", "ship");
@@ -379,7 +400,7 @@ sim::Ship readShip(const SaveDefs& d, const json& j) {
     s.path = toPath(field(j, "path", "ship"), "ship.path");
     s.pathIdx = num<u32>(j, "pathIdx", "ship");
     s.target = toIVec(field(j, "target", "ship"), "ship.target");
-    s.dockedAt = num<u16>(j, "dockedAt", "ship");
+    s.dockedAt = num<sim::BuildingHandle>(j, "dockedAt", "ship");
     const json& hold = field(j, "hold", "ship");
     if (!hold.is_array() || hold.size() != sim::kMaxHoldSlots) fail(LoadError::Corrupt, "ship: hold");
     for (usize k = 0; k < sim::kMaxHoldSlots; ++k) {
@@ -418,7 +439,7 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         if (t.island > w.islands.size()) fail(LoadError::Corrupt, "tiles: Insel-ID ohne Insel");
 
     const json& buildings = field(j, "buildings", "world");
-    if (!buildings.is_array() || buildings.empty() || buildings.size() > 0xFFFF) fail(LoadError::Corrupt, "world: buildings");
+    if (!buildings.is_array() || buildings.empty() || buildings.size() > 0xFFFFFFFFull) fail(LoadError::Corrupt, "world: buildings");
     w.buildings.clear();
     for (const json& b : buildings) w.buildings.push_back(readBuilding(d, b));
     w.buildings[0].alive = false; // Slot 0 ist reserviert
@@ -433,13 +454,14 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
                 const i32 tx = b.origin.x + x, ty = b.origin.y + y;
                 if (!w.inBounds(tx, ty)) fail(LoadError::Corrupt, "building: Footprint ausserhalb der Karte");
                 if (w.at(tx, ty).building != 0) fail(LoadError::Corrupt, "building: Footprints ueberlappen");
-                w.at(tx, ty).building = static_cast<u16>(h);
+                w.at(tx, ty).building = static_cast<sim::BuildingHandle>(h);
             }
     }
-    w.freeHead = num<u16>(j, "freeHead", "world");
+    w.freeHead = num<sim::BuildingHandle>(j, "freeHead", "world");
     if (w.freeHead >= w.buildings.size()) fail(LoadError::Corrupt, "world: freeHead");
     for (const sim::Island& isl : w.islands)
-        if (isl.kontor != 0 && !w.building(isl.kontor)) fail(LoadError::Corrupt, "island: kontor zeigt auf kein lebendes Gebaeude");
+        for (const sim::IslandCity& c : isl.cities)
+            if (c.kontor != 0 && !w.building(c.kontor)) fail(LoadError::Corrupt, "island: kontor zeigt auf kein lebendes Gebaeude");
 
     w.carts.clear();
     for (const json& c : field(j, "carts", "world")) w.carts.push_back(readCart(d, c));
@@ -449,8 +471,16 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         if (s.def >= d.ships.size()) fail(LoadError::Corrupt, "ship: def-Index ausserhalb");
 
     w.tick = num<u64>(j, "tick", "world");
-    w.money = num<i64>(j, "money", "world");
-    w.moneyAcc = num<i64>(j, "moneyAcc", "world");
+    const json& players = field(j, "players", "world");
+    if (!players.is_array() || players.size() != sim::kMaxPlayers) fail(LoadError::Corrupt, "world: players");
+    for (usize p = 0; p < sim::kMaxPlayers; ++p) {
+        const json& pj = players[p];
+        if (!pj.is_object()) fail(LoadError::Corrupt, "world: player");
+        sim::Player& pl = w.players[p];
+        pl.kind = toPlayerKind(field(pj, "kind", "player"));
+        pl.money = num<i64>(pj, "money", "player");
+        pl.moneyAcc = num<i64>(pj, "moneyAcc", "player");
+    }
 }
 
 } // namespace
@@ -499,8 +529,10 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     for (const sim::Ship& s : w.ships) ships.push_back(shipJson(d, s));
     world["ships"] = ships;
     world["tick"] = w.tick;
-    world["money"] = w.money;
-    world["moneyAcc"] = w.moneyAcc;
+    json players = json::array();
+    for (const sim::Player& p : w.players)
+        players.push_back(json{{"kind", kPlayerKindIds[static_cast<usize>(p.kind)]}, {"money", p.money}, {"moneyAcc", p.moneyAcc}});
+    world["players"] = players;
     j["world"] = std::move(world);
     return j;
 }

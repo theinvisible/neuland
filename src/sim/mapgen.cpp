@@ -51,6 +51,9 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
     w.buildings.assign(1, Building{}); // Slot 0 reserviert
     w.freeHead = 0;
     w.tick = 0;
+    // Einspieler-Default: Partei 1 ist der Mensch. Mehrspieler-Welten setzen weitere Parteien danach (M14).
+    w.players = {};
+    w.player(1).kind = PlayerKind::Human;
 
     const u32 seed = static_cast<u32>(cfg.seed ^ (cfg.seed >> 32));
 
@@ -65,8 +68,9 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
         isl.id = id;
         isl.name = def.name;
         isl.fertilityMask = def.fertilityMask;
+        // Startlager gehoert Partei 1 (die Insel-Defs kennen keine Parteien).
         for (const auto& [good, amount] : def.startStock)
-            if (good >= 0 && static_cast<usize>(good) < kMaxGoods) isl.stock[static_cast<usize>(good)] = amount;
+            if (good >= 0 && static_cast<usize>(good) < kMaxGoods) isl.city(1).stock[static_cast<usize>(good)] = amount;
         i32 minX = cfg.size.x, minY = cfg.size.y, maxX = -1, maxY = -1;
 
         const i32 reach = static_cast<i32>(def.radius * 1.6f) + 2;

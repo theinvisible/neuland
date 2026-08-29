@@ -43,7 +43,7 @@ const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser",
 
 } // namespace
 
-InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, const sim::Building& b, u16 handle) {
+InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, const sim::Building& b, sim::BuildingHandle handle) {
     InfoLines out;
     const sim::BuildingDefs bd = defs.buildingDefs();
     if (b.def >= bd.size()) return out;
@@ -54,7 +54,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, con
         int inReach = 0;
         for (usize i = 1; i < world.buildings.size(); ++i) {
             const sim::Building& o = world.buildings[i];
-            if (!o.alive || i == handle || o.island != b.island || o.def >= bd.size() || bd[o.def].road) continue;
+            if (!o.alive || i == handle || o.island != b.island || o.owner != b.owner || o.def >= bd.size() || bd[o.def].road) continue;
             if (sim::footprintDistance(b.origin, d.footprint, o.origin, bd[o.def].footprint) <= d.radius) ++inReach;
         }
         if (b.status == sim::WorkStatus::NoRoad) {
@@ -65,14 +65,14 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, con
             if (!d.kontor) add(out, Tone::Ok, "Straße zum Kontor: ja");
             add(out, Tone::Normal, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
         }
-        add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(world, bd, b.island)));
+        add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(world, bd, b.island, b.owner)));
     }
     if (d.production.active()) {
         add(out, Tone::Normal, productionText(defs, d));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
         if (d.resource.active())
             add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn,
-                fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, sim::countResourceTiles(world, bd, b.origin, d.footprint, d.resource),
+                fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, sim::countResourceTiles(world, bd, b.origin, d.footprint, d.resource, b.owner),
                     d.resource.tiles, d.resource.radius));
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
         add(out, Tone::Normal, "Fortschritt", goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
@@ -84,7 +84,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, con
     const sim::PopulationDef& pop = defs.population();
     if (d.residence && pop.active() && b.tier < pop.tiers.size()) {
         const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
-        add(out, Tone::Normal, fmt("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, world.taxRateOf(b.island, b.tier)));
+        add(out, Tone::Normal, fmt("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, world.taxRateOf(b.island, b.owner, b.tier)));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
         for (usize k = 0; k < t.needs.size() && k < sim::kMaxInputs; ++k) {
             std::string names;
@@ -184,7 +184,7 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::World& world, u16 shi
     return out;
 }
 
-InfoLines islandInfoLines(const data::Defs& defs, const sim::World& world, IVec2 tile) {
+InfoLines islandInfoLines(const data::Defs& defs, const sim::World& world, IVec2 tile, u8 player) {
     InfoLines out;
     if (!world.inBounds(tile.x, tile.y)) return out;
     const sim::Tile& t = world.at(tile.x, tile.y);
@@ -194,12 +194,14 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::World& world, IVec2
         add(out, Tone::Dim, fmt("Tile %d/%d: %s · Insel %u", tile.x, tile.y, kTerrainDisplay[static_cast<usize>(t.terrain)], isl->id));
         add(out, Tone::Normal, fmt("Land: %u Tiles", isl->landTiles));
         add(out, Tone::Normal, fmt("Fruchtbarkeit: %s", defs.fertilityNames(isl->fertilityMask).c_str()));
-        const i32 cap = sim::islandCapacity(world, bd, isl->id);
-        if (isl->kontor) add(out, Tone::Ok, fmt("besiedelt · Kapazität %d je Ware", cap));
+        const i32 cap = sim::islandCapacity(world, bd, isl->id, player);
+        const sim::IslandCity& city = isl->city(player);
+        if (city.kontor) add(out, Tone::Ok, fmt("eigenes Kontor · Kapazität %d je Ware", cap));
+        else if (isl->settled()) add(out, Tone::Warn, "fremd besiedelt – eigenes Kontor per Schiff gründen");
         else add(out, Tone::Warn, "unbesiedelt – Kontor per Schiff gründen");
         std::string stock;
         for (usize g = 0; g < defs.goods().size(); ++g)
-            if (isl->stock[g] != 0) stock += fmt("%s%s %d", stock.empty() ? "" : ", ", defs.goods()[g].name.c_str(), isl->stock[g]);
+            if (city.stock[g] != 0) stock += fmt("%s%s %d", stock.empty() ? "" : ", ", defs.goods()[g].name.c_str(), city.stock[g]);
         if (!stock.empty()) add(out, Tone::Dim, "Lager: " + stock);
     } else {
         add(out, Tone::Title, "Offenes Meer");
@@ -208,20 +210,20 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::World& world, IVec2
     return out;
 }
 
-InfoLine placeLine(const data::Defs& defs, const sim::World& world, u16 def, IVec2 tile) {
+InfoLine placeLine(const data::Defs& defs, const sim::World& world, u16 def, IVec2 tile, u8 player) {
     if (def >= defs.buildings().size()) return {"", Tone::Dim};
     if (!world.inBounds(tile.x, tile.y)) return {"Bauplatz: ausserhalb", Tone::Dim};
     const sim::BuildingDefs bd = defs.buildingDefs();
-    const sim::PlaceError err = sim::canPlace(world, bd, def, tile);
+    const sim::PlaceError err = sim::canPlace(world, bd, def, tile, player);
     const sim::BuildingDef& d = defs.buildings()[def];
     if (err != sim::PlaceError::None) return {fmt("Bauplatz: %s", sim::placeErrorName(err)), Tone::Warn};
-    if (d.resource.active()) return {fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(world, bd, d, tile)), Tone::Ok};
+    if (d.resource.active()) return {fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(world, bd, d, tile, player)), Tone::Ok};
     return {"Bauplatz frei", Tone::Ok};
 }
 
-InfoLine plantLine(const data::Defs& defs, const sim::World& world, IVec2 tile) {
+InfoLine plantLine(const data::Defs& defs, const sim::World& world, IVec2 tile, u8 player) {
     if (!world.inBounds(tile.x, tile.y)) return {"Wald pflanzen: ausserhalb", Tone::Dim};
-    const sim::PlaceError err = sim::canPlantForest(world, defs.buildingDefs(), tile);
+    const sim::PlaceError err = sim::canPlantForest(world, defs.buildingDefs(), tile, player);
     return err == sim::PlaceError::None ? InfoLine{"Wald pflanzen: möglich", Tone::Ok} : InfoLine{fmt("Wald pflanzen: %s", sim::placeErrorName(err)), Tone::Warn};
 }
 
@@ -231,25 +233,25 @@ InfoLine foundLine(const data::Defs& defs, const sim::World& world, u16 ship, IV
     return err == sim::PlaceError::None ? InfoLine{"Kontor gründen: möglich", Tone::Ok} : InfoLine{fmt("Kontor gründen: %s", sim::placeErrorName(err)), Tone::Warn};
 }
 
-u8 unsettledIslandNear(const sim::World& world, IVec2 tile, i32 radius) {
+u8 unsettledIslandNear(const sim::World& world, IVec2 tile, i32 radius, u8 player) {
     for (i32 dy = -radius; dy <= radius; ++dy)
         for (i32 dx = -radius; dx <= radius; ++dx) {
             const sim::Island* isl = world.islandAt(tile.x + dx, tile.y + dy);
-            if (isl && isl->kontor == 0) return isl->id;
+            if (isl && sim::validPlayer(player) && isl->city(player).kontor == 0) return isl->id;
         }
     return 0;
 }
 
-StockSummary stockSummary(const data::Defs& defs, const sim::World& world, u8 island) {
+StockSummary stockSummary(const data::Defs& defs, const sim::World& world, u8 island, u8 player) {
     StockSummary s;
-    if (island == 0 || island > world.islands.size()) return s;
-    const sim::Island& isl = world.islands[island - 1];
+    if (island == 0 || island > world.islands.size() || !sim::validPlayer(player)) return s;
+    const sim::IslandCity& city = world.city(island, player);
     const sim::BuildingDefs bd = defs.buildingDefs();
-    s.capacity = sim::islandCapacity(world, bd, island);
-    for (usize g = 0; g < sim::kMaxGoods; ++g) s.relevant[g] = isl.stock[g] != 0;
+    s.capacity = sim::islandCapacity(world, bd, island, player);
+    for (usize g = 0; g < sim::kMaxGoods; ++g) s.relevant[g] = city.stock[g] != 0;
     for (usize i = 1; i < world.buildings.size(); ++i) {
         const sim::Building& b = world.buildings[i];
-        if (!b.alive || b.island != island || b.def >= bd.size()) continue;
+        if (!b.alive || b.island != island || b.owner != player || b.def >= bd.size()) continue;
         const sim::BuildingDef::Production& p = bd[b.def].production;
         if (!p.active()) continue;
         if (p.outputGood >= 0 && static_cast<usize>(p.outputGood) < sim::kMaxGoods) s.relevant[static_cast<usize>(p.outputGood)] = true;
@@ -261,10 +263,11 @@ StockSummary stockSummary(const data::Defs& defs, const sim::World& world, u8 is
     return s;
 }
 
-u8 settledIslandOr(const sim::World& world, u8 island) {
-    if (island != 0 && island <= world.islands.size() && world.islands[island - 1].kontor) return island;
+u8 settledIslandOr(const sim::World& world, u8 island, u8 player) {
+    if (!sim::validPlayer(player)) return 0;
+    if (island != 0 && island <= world.islands.size() && world.city(island, player).kontor) return island;
     for (const sim::Island& i : world.islands)
-        if (i.kontor) return i.id;
+        if (i.city(player).kontor) return i.id;
     return 0;
 }
 

@@ -113,7 +113,7 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
 }
 
 void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org,
-                          const sim::World& w, const sim::SimDefs& sd, const Sprites& sprites) const {
+                          const sim::World& w, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
     if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
     const f32 s = cam.scale();
     const sim::BuildingDefs defs = sd.buildings;
@@ -142,7 +142,7 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         if (sprites.cursor == gfx::kInvalidSprite) return;
         const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
         auto drawAt = [&](IVec2 t) {
-            const bool ok = sim::canPlantForest(w, defs, t) == sim::PlaceError::None;
+            const bool ok = sim::canPlantForest(w, defs, t, player) == sim::PlaceError::None;
             gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
@@ -155,14 +155,14 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
     const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_], s);
     if (d.road || d.field) {
         auto drawAt = [&](IVec2 t) {
-            const bool ok = sim::canPlace(w, defs, def_, t) == sim::PlaceError::None;
+            const bool ok = sim::canPlace(w, defs, def_, t, player) == sim::PlaceError::None;
             gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
         else drawAt(hover_);
         return;
     }
-    const bool ok = sim::canPlace(w, defs, def_, hover_) == sim::PlaceError::None;
+    const bool ok = sim::canPlace(w, defs, def_, hover_, player) == sim::PlaceError::None;
     gfx::drawFootprint(batch, r, cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
 }
 

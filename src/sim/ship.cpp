@@ -25,7 +25,7 @@ const char* shipStateName(ShipState s) {
     return "?";
 }
 
-u16 pierNear(const World& w, BuildingDefs bdefs, IVec2 tile) {
+BuildingHandle pierNear(const World& w, BuildingDefs bdefs, IVec2 tile) {
     for (i32 dy = -1; dy <= 1; ++dy)
         for (i32 dx = -1; dx <= 1; ++dx) {
             const Building* b = w.buildingAt(tile.x + dx, tile.y + dy);
@@ -34,10 +34,11 @@ u16 pierNear(const World& w, BuildingDefs bdefs, IVec2 tile) {
     return 0;
 }
 
-u16 spawnShip(World& w, ShipDefs defs, u16 def, IVec2 tile, u8 heading) {
+u16 spawnShip(World& w, ShipDefs defs, u16 def, IVec2 tile, u8 heading, u8 owner) {
     if (def >= defs.size() || !isNavigable(w, tile.x, tile.y) || w.ships.size() >= 0xFFFE) return 0;
     Ship s;
     s.def = def;
+    s.owner = owner;
     s.state = ShipState::Idle;
     s.pos = tileCenterQ(tile);
     s.heading = s.targetHeading = static_cast<u8>(heading % 8);
@@ -45,14 +46,14 @@ u16 spawnShip(World& w, ShipDefs defs, u16 def, IVec2 tile, u8 heading) {
     return static_cast<u16>(w.ships.size());
 }
 
-u16 placeStartShip(World& w, BuildingDefs bdefs, ShipDefs sdefs, u16 def, u8 island) {
-    if (island == 0 || island > w.islands.size()) return 0;
-    const Building* kontor = w.building(w.islands[island - 1].kontor);
+u16 placeStartShip(World& w, BuildingDefs bdefs, ShipDefs sdefs, u16 def, u8 island, u8 owner) {
+    if (island == 0 || island > w.islands.size() || !validPlayer(owner)) return 0;
+    const Building* kontor = w.building(w.city(island, owner).kontor);
     if (!kontor || kontor->def >= bdefs.size()) return 0;
     const IVec2 kfp = bdefs[kontor->def].footprint;
     const IVec2 kc{kontor->origin.x * 2 + kfp.x, kontor->origin.y * 2 + kfp.y}; // Kontor-Mitte, verdoppelt (Integer)
 
-    const u16 pier = islandPier(w, bdefs, island); // Anleger der Insel (erster lebender Pier-Handle)
+    const BuildingHandle pier = islandPier(w, bdefs, island, owner); // eigener Anleger der Insel
     IVec2 tile{-1, -1};
     if (pier) tile = w.buildings[pier].origin;
     else {
@@ -64,7 +65,7 @@ u16 placeStartShip(World& w, BuildingDefs bdefs, ShipDefs sdefs, u16 def, u8 isl
     }
     if (tile.x < 0) return 0;
     const u8 heading = dirIndex(tile.x * 2 + 1 - kc.x, tile.y * 2 + 1 - kc.y); // vom Kontor weg
-    const u16 h = spawnShip(w, sdefs, def, tile, heading);
+    const u16 h = spawnShip(w, sdefs, def, tile, heading, owner);
     if (h && pier) {
         w.ships[h - 1].state = ShipState::Docked;
         w.ships[h - 1].dockedAt = pier;
@@ -211,10 +212,12 @@ bool holdHas(const Ship& s, std::span<const GoodAmount> mats) {
 }
 
 u8 dockedIsland(const World& w, BuildingDefs bdefs, const Ship& s) {
-    if (s.state != ShipState::Docked) return 0;
+    if (s.state != ShipState::Docked || !validPlayer(s.owner)) return 0;
     const Building* pier = w.building(s.dockedAt);
     if (!pier || pier->def >= bdefs.size() || !bdefs[pier->def].pier || pier->island == 0) return 0;
-    return w.islands[pier->island - 1].kontor ? pier->island : 0;
+    // Umgeschlagen wird nur am *eigenen* Anleger einer Insel, auf der die Partei ein Kontor hat (M12).
+    if (pier->owner != s.owner) return 0;
+    return w.city(pier->island, s.owner).kontor ? pier->island : 0;
 }
 
 void dockShip(World& w, BuildingDefs bdefs, Ship& s) { arrive(w, bdefs, s); }
@@ -227,10 +230,12 @@ PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, co
     const Ship& s = w.ships[ship - 1];
     const BuildingDef& d = bdefs[static_cast<usize>(kontorDef)];
     u8 island = 0;
-    const PlaceError err = canPlace(w, bdefs, static_cast<u16>(kontorDef), origin, true, &island);
+    if (!validPlayer(s.owner)) return PlaceError::NotOwner;
+    const PlaceError err = canPlace(w, bdefs, static_cast<u16>(kontorDef), origin, s.owner, true, &island);
     if (err != PlaceError::None) return err;
     if (islandOut) *islandOut = island;
-    if (island == 0 || w.islands[island - 1].kontor != 0) return PlaceError::IslandSettled;
+    // Mehrere Parteien duerfen dieselbe Insel besiedeln — nur ein *zweites eigenes* Kontor ist verboten.
+    if (island == 0 || w.city(island, s.owner).kontor != 0) return PlaceError::IslandSettled;
     if (s.state == ShipState::Moving || footprintDistance(posTile(s.pos), {1, 1}, origin, d.footprint) > nav.foundRadius) return PlaceError::ShipTooFar;
     if (!holdHas(s, d.cost.materials)) return PlaceError::NoMaterials;
     return PlaceError::None;
@@ -247,10 +252,10 @@ bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav
     const BuildingDef& d = bdefs[static_cast<usize>(kontorDef)];
     Ship& s = w.ships[ship - 1];
     for (const GoodAmount& m : d.cost.materials) unloadHold(s, m.first, m.second); // Material verbaut
-    w.money -= d.cost.money;
-    const u16 h = placeBuilding(w, bdefs, static_cast<u16>(kontorDef), origin, island);
-    u16 pier = 0;
-    if (pierDef >= 0) pier = placePierNextTo(w, bdefs, origin, d.footprint, island, static_cast<u16>(pierDef));
+    w.player(s.owner).money -= d.cost.money;
+    const BuildingHandle h = placeBuilding(w, bdefs, static_cast<u16>(kontorDef), origin, island, s.owner);
+    BuildingHandle pier = 0;
+    if (pierDef >= 0) pier = placePierNextTo(w, bdefs, origin, d.footprint, island, static_cast<u16>(pierDef), s.owner);
     log::info("Kontor gegruendet auf '{}' bei {}/{} (Handle {}, Anleger {})", w.islands[island - 1].name, origin.x, origin.y, h, pier);
     dockShip(w, bdefs, s); // Docked, wenn der neue Anleger nebenan liegt, sonst Idle
     return true;

@@ -23,7 +23,7 @@ struct BuildingDef {
     u32 terrainMask = 0;        // Bit = static_cast<u32>(Terrain); darauf darf gebaut werden
     bool coast = false;         // mind. ein Footprint-Tile braucht einen Wasser-4-Nachbarn
     bool road = false;          // Strasse: 1x1, Auto-Varianten-Sprite
-    bool kontor = false;        // setzt Island::kontor
+    bool kontor = false;        // setzt IslandCity::kontor
     bool pier = false;          // Anleger: Schiffe docken im Chebyshev-Abstand <= 1 an (sim/ship.h)
     bool hub = false;           // Kontor/Markthaus: bindet Gebaeude in `radius` an, `storage` = Lagerkapazitaet
     bool indestructible = false;
@@ -79,21 +79,27 @@ enum class PlaceError : u8 {
     NoIsland,     // Wasser-Gebaeude ohne angrenzendes Land
     NoFertility,
     NoCoast,
-    OutOfReach,   // kein Hub (Kontor/Markthaus) der Insel, in dessen Bauradius der Footprint liegt
-    NoResourceOwner, // Feld/Weide ausserhalb des Radius eines passenden Hofs; Wald pflanzen ausserhalb eines Holzfaeller-Radius
-    NoMaterials,     // Baumaterial (cost.materials) fehlt im Insel-Lager (Kontor gruenden: im Laderaum)
-    IslandSettled,   // Kontor gruenden: Insel hat schon ein Kontor
-    ShipTooFar,      // Kontor gruenden: Schiff nicht in NavDef::foundRadius (oder unterwegs)
+    OutOfReach,   // kein *eigener* Hub (Kontor/Markthaus), in dessen Bauradius der Footprint liegt
+    ForeignTerritory, // Footprint liegt im Bauradius einer anderen Partei (M12)
+    NoResourceOwner,  // Feld/Weide ausserhalb des Radius eines passenden eigenen Hofs; Wald pflanzen dito
+    NoMaterials,      // Baumaterial (cost.materials) fehlt im eigenen Insel-Lager (Kontor gruenden: im Laderaum)
+    IslandSettled,    // Kontor gruenden: diese Partei hat auf der Insel schon ein Kontor
+    ShipTooFar,       // Kontor gruenden: Schiff nicht in NavDef::foundRadius (oder unterwegs)
+    NotOwner,         // Command betrifft fremdes Eigentum (Abriss, Schiff, Steuersatz)
 };
 const char* placeErrorName(PlaceError e);
 
-// Prueft, ob Def `def` mit Ursprung `origin` (oben-links des Footprints) gesetzt werden kann.
+// Ergebnis der Gebietspruefung (M12). `Foreign` blockiert auch dann, wenn zusaetzlich ein eigener Hub
+// in Reichweite ist — ueberlappende Baugebiete sind fuer beide Parteien gesperrt.
+enum class Territory : u8 { Ok, NoOwnHub, Foreign };
+
+// Prueft, ob Def `def` mit Ursprung `origin` fuer `player` (1-basiert) gesetzt werden kann.
 // `islandOut` erhaelt die ermittelte Insel (bei Wasser-Gebaeuden die des angrenzenden Landes).
-// Bauradius: jede *baubare* Def (auch Strasse und Markthaus) muss im `radius` eines lebenden Hubs derselben
-// Insel liegen (footprintDistance) — der Bauradius waechst also nur ueber weitere Markthaeuser. Kontor und
-// Anleger (buildable=false, Startkontor / M7 FoundKontor) sind davon ausgenommen. Wird als letzte Regel
-// geprueft, damit spezifischere Fehler (Terrain, belegt, Fruchtbarkeit, Kueste) Vorrang haben.
-PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, bool allowUnbuildable = false,
+// Bauradius: jede *baubare* Def (auch Strasse und Markthaus) muss im `radius` eines lebenden, aktiven Hubs
+// **derselben Partei** auf derselben Insel liegen (Territory::NoOwnHub -> OutOfReach). Zusaetzlich blockiert
+// das Baugebiet jeder *fremden* Partei (Territory::Foreign -> ForeignTerritory) — auch fuer Kontor und
+// Anleger, die vom positiven Radius ausgenommen sind (buildable=false).
+PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, bool allowUnbuildable = false,
                     u8* islandOut = nullptr);
 
 // Chebyshev-Abstand zweier Footprint-Rechtecke (0 = beruehren/ueberlappen).
@@ -104,60 +110,76 @@ constexpr IRect reachRect(IVec2 origin, IVec2 fp, i32 radius) {
     return {origin.x - radius, origin.y - radius, fp.x + 2 * radius, fp.y + 2 * radius};
 }
 
-// Liegt der Footprint im Radius eines *aktiven* Hubs der Insel? (Bauradius = Anbindungsradius, BuildingDef::radius.)
-// Aktiv = Kontor, oder Markthaus mit Strassenverbindung zum Kontor (sim/roads.h: roadReach -> hubActive).
+// Liegt der Footprint im Radius eines *aktiven eigenen* Hubs der Insel? (Bauradius = Anbindungsradius.)
+// Aktiv = Kontor, oder Markthaus mit Strassenverbindung zum eigenen Kontor (sim/roads.h: roadReach -> hubActive).
+// Fremde Hubs werden hier ignoriert — fuer die *Anbindung* eines Betriebs (production.h) zaehlt nur der
+// eigene Hub; blockiert wird erst beim Bauen, siehe territoryCheck.
 // Die Variante ohne `hubActive` berechnet die Strassen-Erreichbarkeit selbst (Ghost, canPlace, Tests);
 // produce()/Game reichen ihr pro Tick/Frame berechnetes `hubActive` durch.
-bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp);
-bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp, std::span<const u8> hubActive);
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp);
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp, std::span<const u8> hubActive);
+
+// Eigener Hub in Reichweite **und** kein fremder — die Bauregel in einem Durchlauf ueber die Hubs.
+Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp);
+Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp,
+                         std::span<const u8> hubActive);
 
 // Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum.
-u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island);
+BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
 
-// Entfernt ein Gebaeude (samt seiner Karren), gibt Footprint-Tiles frei, Slot wandert in die Free-List. false bei indestructible.
-bool demolish(World& w, BuildingDefs defs, u16 handle);
+// Entfernt ein Gebaeude (samt seiner Karren), gibt Footprint-Tiles frei, Slot wandert in die Free-List.
+// false bei indestructible. Die Eigentumspruefung sitzt im Command (sim/commands.cpp), nicht hier —
+// Tests und Startaufbau reissen bewusst ohne Absender ab.
+bool demolish(World& w, BuildingDefs defs, BuildingHandle handle);
 
 // Gibt die Reservierung eines Karrens an seiner Quelle frei (wenn er auf dem Hinweg zu einem Produzenten ist).
 void releaseCartReservation(World& w, const Cart& c);
 
 // Startzustand: Kontor an der Kueste der Insel (Beach-Tile mit Wasser-Nachbar, moeglichst nah an der
 // BBox-Mitte), Anleger auf einem angrenzenden Wasser-Tile. Deterministisch. false, wenn kein Platz.
-bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island);
+bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island, u8 owner);
 
 // Def-Index des (ersten) Kontors bzw. Anlegers in den Defs, -1 wenn keiner.
 i32 kontorDefIndex(BuildingDefs defs);
 i32 pierDefIndex(BuildingDefs defs);
 
-// Bester Kontor-Platz einer Insel (Kuestenpflicht wie die Def, Fallback ohne; naechst zur BBox-Mitte) und das
-// Wasser-Tile des Anlegers daneben (pier = (-1,-1), wenn keiner passt). Ohne die Welt zu aendern — fuer
-// placeStartKontor und die Szenario-Zeitleiste (sail/found auf eine unbesiedelte Insel). false, wenn kein Platz.
-bool kontorSpot(const World& w, BuildingDefs defs, u8 island, IVec2& origin, IVec2& pier);
+// Bester Kontor-Platz einer Insel fuer `player` (Kuestenpflicht wie die Def, Fallback ohne; naechst zur
+// BBox-Mitte) und das Wasser-Tile des Anlegers daneben (pier = (-1,-1), wenn keiner passt). Ohne die Welt
+// zu aendern — fuer placeStartKontor und die Szenario-Zeitleiste. false, wenn kein Platz.
+bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier);
 
 // Anleger auf ein Wasser-Tile 4-adjazent zum Footprint setzen (erstes passendes). Handle, 0 wenn kein Platz.
-u16 placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef);
+BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 owner);
 
 // Ist auf (x, y) eine Strasse? (fuer Auto-Varianten beim Rendern)
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y);
+// Ist auf (x, y) eine Strasse von `player`? Strassennetze verschiedener Parteien sind getrennt (sim/roads.h).
+bool isRoadOf(const World& w, BuildingDefs defs, i32 x, i32 y, u8 player);
 
 // Anzahl Tiles im Chebyshev-Radius um den Footprint (Footprint selbst ausgenommen), die fuer `res` zaehlen:
-// Terrain in terrainMask oder ein lebendes Gebaeude, dessen Def in buildingDefs steht (Felder/Weiden).
-i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res);
+// Terrain in terrainMask oder ein lebendes Gebaeude **von `player`**, dessen Def in buildingDefs steht
+// (Felder/Weiden) — fremde Felder zaehlen nicht.
+i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res,
+                       u8 player);
 
 // Effizienz in % fuer Def `d` an `origin`: 100 ohne resource, sonst clamp(count*100/tiles, 1, 100), 0 bei keinem Tile.
 // Wird pro Tick neu berechnet (produce), weil Felder gebaut/abgerissen und Wald gepflanzt werden kann.
-u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin);
+u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 player);
 
-// Liegt `tile` im resource-Radius eines lebenden Gebaeudes der Insel, das als "Besitzer" passt: Def == ownerDef
-// (Felder: der Hof) oder resource.terrainMask & ownerTerrain != 0 (Wald pflanzen: jeder Holzfaeller)?
-bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, i32 ownerDef, u32 ownerTerrain);
+// Liegt `tile` im resource-Radius eines lebenden Gebaeudes **von `player`** auf der Insel, das als "Besitzer"
+// passt: Def == ownerDef (Felder: der Hof) oder resource.terrainMask & ownerTerrain != 0 (Wald pflanzen:
+// jeder eigene Holzfaeller)?
+bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, u8 player, i32 ownerDef,
+                            u32 ownerTerrain);
 
-// Wald pflanzen (Command PlantForest): freies Gras-Tile im resource-Radius eines Betriebs, der Wald zaehlt.
-PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile);
+// Wald pflanzen (Command PlantForest): freies Gras-Tile im resource-Radius eines eigenen Betriebs, der Wald zaehlt.
+PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player);
 
-// Baukosten: Material (cost.materials) muss im Insel-Lager liegen, Geld (cost.money) darf ins Minus gehen.
-// canPlace prueft hasMaterials fuer baubare Defs; bezahlt wird nur ueber den PlaceBuilding-Command (commands.cpp)
-// und im Szenario auf der Scratch-Welt — direktes placeBuilding (Tests, Startkontor) ist kostenlos.
-bool hasMaterials(const World& w, const BuildingDef& d, u8 island);
-void payCost(World& w, const BuildingDef& d, u8 island);
+// Baukosten: Material (cost.materials) muss im Lager der Partei auf dieser Insel liegen, Geld (cost.money)
+// darf ins Minus gehen. canPlace prueft hasMaterials fuer baubare Defs; bezahlt wird nur ueber den
+// PlaceBuilding-Command (commands.cpp) und im Szenario auf der Scratch-Welt — direktes placeBuilding
+// (Tests, Startkontor) ist kostenlos.
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player);
+void payCost(World& w, const BuildingDef& d, u8 island, u8 player);
 
 } // namespace anno::sim

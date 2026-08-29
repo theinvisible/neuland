@@ -179,8 +179,8 @@ bool Game::init(App& app) {
     const int pierDef = defs_.buildingIndex("pier");
     if (kontorDef >= 0 && !world_.islands.empty())
         sim::placeStartKontor(world_, defs_.buildingDefs(), static_cast<u16>(kontorDef),
-                              pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1);
-    if (!defs_.ships().empty() && !world_.islands.empty() && !sim::placeStartShip(world_, defs_.buildingDefs(), defs_.shipDefs(), 0, 1))
+                              pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, localPlayer_);
+    if (!defs_.ships().empty() && !world_.islands.empty() && !sim::placeStartShip(world_, defs_.buildingDefs(), defs_.shipDefs(), 0, 1, localPlayer_))
         log::warn("kein Startschiff (kein Wasser am Kontor?)");
 
     // Start ueber dem Kontor / der ersten Insel (oder Kartenmitte bei --overview), zentriert im freien Viewport
@@ -188,7 +188,7 @@ bool Game::init(App& app) {
     cam_.dpiScale = app.stats().displayScale;
     if (opts_.overview || world_.islands.empty()) {
         centerOn(gfx::tileToWorld(static_cast<f32>(world_.size.x) * 0.5f, static_cast<f32>(world_.size.y) * 0.5f));
-    } else if (const sim::Building* k = world_.building(world_.islands[0].kontor)) {
+    } else if (const sim::Building* k = world_.building(world_.city(1, localPlayer_).kontor)) {
         centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
     } else {
         const IRect& b = world_.islands[0].bbox;
@@ -269,7 +269,7 @@ void Game::shutdown() {
 void Game::tick(f64 /*dt*/) {
     const ScopeMs tmr{timings_.tick};
     if (demoActive_) sim::timelineCommands(world_, defs_.simDefs(), demo_, world_.tick, 1, commands_); // Schiff 1
-    sim::step(world_, defs_.simDefs(), commands_);
+    sim::step(world_, defs_.simDefs(), commands_, localPlayer_); // alle Commands dieses Spiels kommen von localPlayer_
     commands_.clear();
     // Autosave im eingestellten Intervall (Einstellungen -> Allgemein; 0 = aus). Nicht waehrend
     // --skip: app_ laeuft dann zwar, aber realTime_ ist noch 0.
@@ -376,7 +376,7 @@ const sim::Building* Game::selectedBuilding() {
 void Game::selectTile(IVec2 t) {
     selected_ = 0;
     if (!world_.inBounds(t.x, t.y)) return;
-    const u16 h = world_.at(t.x, t.y).building;
+    const sim::BuildingHandle h = world_.at(t.x, t.y).building;
     const sim::Building* b = world_.building(h);
     if (!b || b->def >= defs_.buildings().size() || defs_.buildings()[b->def].road) return; // Strassen nicht waehlbar
     selected_ = h;
@@ -393,13 +393,15 @@ void Game::updateStats() {
     const sim::BuildingDefs bd = sd.buildings;
     sim::roadReach(world_, bd, roads_);
     sim::tierStats(world_, sd, stats_.tiers);
-    stats_.taxH = sim::taxPerMinuteH(world_, sd);
-    stats_.upkeepH = sim::upkeepPerMinuteH(world_, bd);
-    // Lagerkapazitaet je Insel: Summe der storage aller *aktiven* Hubs — dieselbe Regel wie in sim::produce().
+    stats_.taxH = sim::taxPerMinuteH(world_, sd, localPlayer_);
+    stats_.upkeepH = sim::upkeepPerMinuteH(world_, bd, localPlayer_);
+    // Lagerkapazitaet je Insel: Summe der storage aller *aktiven eigenen* Hubs — Regel wie in sim::produce().
     stats_.capacity.assign(world_.islands.size() + 1, 0);
     for (usize i = 1; i < world_.buildings.size(); ++i) {
         const sim::Building& b = world_.buildings[i];
-        if (!b.alive || b.def >= bd.size() || !bd[b.def].hub || i >= roads_.hubActive.size() || !roads_.hubActive[i]) continue;
+        if (!b.alive || b.owner != localPlayer_ || b.def >= bd.size() || !bd[b.def].hub || i >= roads_.hubActive.size() ||
+            !roads_.hubActive[i])
+            continue;
         if (b.island < stats_.capacity.size()) stats_.capacity[b.island] += bd[b.def].storage;
     }
     statsTick_ = world_.tick;
@@ -561,7 +563,7 @@ void Game::prepare(gfx::Frame& f) {
         BuildMode::Sprites bs;
         bs.buildings = &buildingSprite_;
         bs.cursor = cursorSprite_;
-        buildMode_.drawGhost(batch_, sprites_, cam_, org, world_, defs_.simDefs(), bs);
+        buildMode_.drawGhost(batch_, sprites_, cam_, org, world_, defs_.simDefs(), bs, localPlayer_);
     }
 
     // Bau-/Abriss-Blitze (M9): Footprint-Tiles kurz aufleuchten lassen
@@ -684,7 +686,7 @@ void Game::orderShip(IVec2 target) {
     const sim::BuildingDefs bd = defs_.buildingDefs();
     if (const sim::Building* b = world_.buildingAt(target.x, target.y); b && b->def < bd.size()) {
         if (bd[b->def].pier) target = b->origin;
-        else if (const u16 pier = sim::islandPier(world_, bd, b->island)) target = world_.buildings[pier].origin;
+        else if (const sim::BuildingHandle pier = sim::islandPier(world_, bd, b->island, localPlayer_)) target = world_.buildings[pier].origin;
     }
     commands_.push_back(sim::MoveShip{selectedShip_, target});
 }

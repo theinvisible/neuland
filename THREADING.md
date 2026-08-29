@@ -155,42 +155,69 @@ Nichts Neues: `alpha` existiert und wird bereits von `CartRenderer::position()` 
 `ShipRenderer::position()` benutzt. Beide lesen dabei `path` und `progress` — die liegen dann im
 Snapshot statt in der lebenden Welt. Kein konzeptioneller Unterschied.
 
-## 5. Spieler- und Besitzmodell — die eigentliche Voraussetzung
+## 5. Spieler- und Besitzmodell — die eigentliche Voraussetzung ✅ (M12, erledigt)
 
-**Das ist der Brocken, nicht das Threading.**
+**Das war der Brocken, nicht das Threading.** Vor M12 gab es *keinen* Spielerbegriff: eine globale
+Kasse, kein Owner-Feld, kein Absender am Command. Ohne Absender konnte `applyCommands` einen
+KI-Befehl gar nicht gegen fremdes Eigentum prüfen — die Anforderung „die KI darf nicht cheaten" war
+damit primär ein **Datenmodell**-Thema, nicht ein Threading-Thema.
 
-Heute gibt es **keinen Spielerbegriff**:
-
-- `World::money` und `moneyAcc` sind *eine* globale Kasse (`sim/world.h:166-167`).
-- `Island`, `Building`, `Ship` haben **kein** Owner-Feld. Dass eine Insel „dem Spieler gehört",
-  ist implizit über `Island::kontor != 0` kodiert.
-- **Kein Command hat einen Absender** (`sim/commands.h:16-67`).
-
-Ohne Absender kann `applyCommands` einen KI-Befehl gar nicht gegen fremdes Eigentum prüfen. Die
-Anforderung „die KI darf nicht cheaten" ist damit primär ein **Datenmodell**-Thema.
-
-Nötig ist mindestens:
+### Was M12 gebaut hat
 
 ```cpp
-struct Player { i64 money = 0, moneyAcc = 0; };
-// World: std::vector<Player> players;   statt money/moneyAcc
-// Island / Building / Ship:  u8 owner;
-// jedes Command:             u8 player;
+enum class PlayerKind : u8 { None, Human, Ai, Neutral };
+struct Player { PlayerKind kind; i64 money, moneyAcc; };
+// World: std::array<Player, kMaxPlayers> players;   // Index = owner - 1, 1-basiert wie Island::id
+// Building / Ship:                       u8 owner;  // Cart erbt ihn vom home-Gebaeude
+// Command:                               PlayerCommand{ u8 player; Command cmd; }
 ```
 
-Offene Designfrage, die vorab entschieden werden muss: **Darf eine Insel Kontore mehrerer Parteien
-tragen?** In Anno 1602 ja. Dann gilt Grundsatz 4 („Lager pro Insel") künftig als *Lager pro
-(Insel, Spieler)* — eine Erweiterung, die man besser jetzt trifft als später, aus genau dem Grund,
-aus dem Grundsatz 4 eine Tag-1-Regel war.
+Die offene Designfrage ist entschieden: **eine Insel trägt Kontore mehrerer Parteien** (wie Anno
+1602). Grundsatz 4 aus PLAN.md gilt seither als *Lager pro (Insel, Spieler)* — `Island::stock`,
+`taxRate` und `kontor` sind in `IslandCity` gewandert, Zugriff über `World::city(island, player)`.
+Feste Arrays statt Vektoren: kein Sizing beim Weltbau, konstanter Hash-Umfang.
 
-### Der Preis, offen benannt
+Der Absender sitzt bewusst in der **Hülle** `PlayerCommand`, nicht als Feld in jeder der neun
+Alternativen — sie nimmt in M16 zusätzlich `slot` und `seq` der Lockstep-Ordnung auf, ohne die
+Alternativen noch einmal anzufassen. `applyCommands` baut den `Applier` je Absender und prüft in
+jedem Handler gegen ihn; es gibt keinen zweiten Schreibpfad.
 
-- `worldHash` hasht `money`/`moneyAcc` (`sim/world.cpp:43-44`) und je Insel `kontor`/`stock`/
-  `taxRate` (`sim/world.cpp:101`). Jede Owner-Erweiterung ändert den Hash und **entwertet einmalig
-  alle Referenz-Hashes in `docs/devlog/*`**. Das ist unvermeidbar; es muss einmal sauber neu
-  festgeschrieben werden.
-- `kSaveVersion` 3 → 4 (`data/save.h:20`). Alte Spielstände sind nicht migrierbar, solange kein
-  Remapping gebaut ist (siehe „Offene Punkte" in PLAN.md).
+### Territorium — die einzige neue Spielregel
+
+`territoryCheck` (`sim/buildings.h`) beantwortet in *einem* Hub-Durchlauf beide Hälften: „eigener
+aktiver Hub in Reichweite?" (sonst `OutOfReach`) und „fremder in Reichweite?" (dann
+`ForeignTerritory`). Der fremde gewinnt — überlappende Baugebiete sind für beide Parteien tote Zone.
+Neutrale Parteien (Eingeborenendörfer) blockieren über denselben Mechanismus, nehmen aber an Steuern
+und Unterhalt nicht teil (`Player::economic()`).
+
+Wichtig für die Anbindung: `inHubReach` bleibt daneben bestehen und *ignoriert* fremde Hubs, statt an
+ihnen zu scheitern. Bauen und Anbinden sind zwei verschiedene Fragen — ein fremdes Markthaus
+blockiert das Bauen, aber es macht einen Betrieb nicht „verbunden".
+
+### Straßennetze trennen sich von allein
+
+Weil jedes Straßen-Tile genau einen Besitzer hat, sind die BFS-Bäume verschiedener Parteien
+**disjunkt**. `roadReach` startet weiterhin *einmal* von allen Kontoren und liest den Besitzer des
+Astes aus dem Straßen-Tile selbst — kein Parallel-Array, kein Lauf je Spieler, keine
+Kostenmultiplikation. Ein fremdes Netz aktiviert kein eigenes Markthaus.
+
+### Der Preis, wie angekündigt bezahlt
+
+- `worldHash` hasht jetzt zusätzlich `players` (alle `kMaxPlayers` Slots), `Building::owner`,
+  `Ship::owner` und je Insel alle `cities`. Der Hash ist **einmalig gebrochen**; alle Referenzwerte
+  in `docs/devlog/*` gelten nur noch für ihren Stand. Neuer Referenzwert:
+  `sim_headless --minutes 30` ⇒ `d14e2f8abdfec7bd`.
+- `kSaveVersion` 3 → 4 (`data/save.h`). Alte Spielstände werden mit `LoadError::Version` abgelehnt;
+  ein Remapping ist weiterhin nicht gebaut (siehe „Offene Punkte" in PLAN.md).
+- Glücksfall bei der Umsetzung: in `src/` und `tests/` stand **kein einziger hartkodierter
+  World-Hash** — alle Test-Assertions sind relativ (`worldHash(a) == worldHash(b)`). Der Bruch hat
+  die Testsuite deshalb nicht angefasst, nur die Prosa in den Dokumenten.
+
+### Was danach noch offen ist
+
+`kMaxPlayers` steht auf 8 (1 Mensch + bis 4 KI + Neutrale). Der replay-relevante Teil eines
+späteren `AiState` (RNG-Zustand, langfristige Absichten) muss in die `World` — das ist noch nicht
+gebaut, weil es noch keine KI gibt (M14).
 
 ## 6. KI-Architektur
 
@@ -378,12 +405,12 @@ steppt, teilt seinen Scratch mit niemandem. Das ist bewusst unbedenklich — der
 `sim/visited.h` lebt im Scratch, nicht in der World, genau damit Weltkopien ihn nicht entwerten
 (siehe Devlog 006 und 017).
 
-**Die u16-Handle-Grenze** (65 534 Gebäude inklusive Straßen, Wächter in `sim/buildings.cpp:127`)
-wird mit mehreren Spielern deutlich früher erreicht — Straßen sind 1×1-Gebäude und zählen voll mit.
-Die Verbreiterung auf `u32` ist deshalb **Teil von M12**, gebündelt mit dem Spielermodell: beide
-brechen `worldHash` und das Save-Format, und das soll nur einmal passieren. Umfang und Trade-offs
-(inklusive der Option, Straßen ganz aus `World::buildings` herauszunehmen) stehen in
-[PLAN.md](PLAN.md) unter „Warum M12 zwei Dinge auf einmal macht".
+**Die u16-Handle-Grenze ist weg** (M12): Handles sind `sim::BuildingHandle = u32`. Sie wurde
+gebündelt mit dem Spielermodell verbreitert, weil beide `worldHash` und das Save-Format brechen und
+das nur einmal passieren sollte. Der Alias ist dabei der Sicherheitsgurt — das Risiko war nicht die
+Breite, sondern die Verwechslung mit **Def-Indizes** und **Schiffsnummern**, die `u16` bleiben
+mussten. Straßen belegen weiterhin je einen `Building`-Slot; sie ganz aus `World::buildings`
+herauszunehmen wäre der größere Hebel und bleibt als möglicher M12b offen, siehe [PLAN.md](PLAN.md).
 
 ## 11. Was ausdrücklich nicht getan wird
 
@@ -402,7 +429,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 
 | | Inhalt | Threads? | `worldHash` |
 |---|---|---|---|
-| **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Island/Building/Ship, `player` auf Commands, Eigentumsprüfung in `applyCommands`, Save v4 | nein | **bricht einmalig** |
+| ✅ **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Building/Ship, `IslandCity` je (Insel, Partei), `PlayerCommand` als Absender-Hülle, Territoriumsregel, Eigentumsprüfung in `applyCommands`, u32-Handles, Save v4 | nein | **einmalig gebrochen** (`d14e2f8abdfec7bd`) |
 | **M13** | Snapshot-Layer: Renderer, HUD, Panels und Ton lesen einen Snapshot statt `world_`. Eine Injektionsstelle (`game.h:128`) | nein | unverändert |
 | **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Balancing und Anti-Cheat hier validieren. `findRoadRoute` auf `visited.h` umstellen | nein | unverändert |
 | **M15** | Sim-Thread. `playCue`/Autosave/Load entkoppeln. Eigene Uhr statt App-Akkumulator | **ja** | unverändert |

@@ -32,6 +32,7 @@ struct TimelineStep {
 };
 
 struct Scenario {
+    u8 player = 1; // Partei, fuer die das Szenario gebaut wird (M12)
     u8 island = 1;
     bool roads = true;
     std::vector<ScenarioItem> items;

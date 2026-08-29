@@ -7,18 +7,21 @@
 
 namespace anno::sim {
 
-u16 islandPier(const World& w, BuildingDefs bdefs, u8 island) {
+BuildingHandle islandPier(const World& w, BuildingDefs bdefs, u8 island, u8 player) {
     if (island == 0) return 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (b.alive && b.island == island && b.def < bdefs.size() && bdefs[b.def].pier) return static_cast<u16>(i);
+        if (b.alive && b.island == island && b.owner == player && b.def < bdefs.size() && bdefs[b.def].pier)
+            return static_cast<BuildingHandle>(i);
     }
     return 0;
 }
 
 i32 transferAtDock(World& w, BuildingDefs bdefs, const ShipDef& d, Ship& s, u8 island, i32 good, i32 amount) {
     if (island == 0 || island > w.islands.size() || good < 0 || good >= static_cast<i32>(kMaxGoods) || amount == 0) return 0;
-    i32& stock = w.islands[island - 1].stock[static_cast<usize>(good)];
+    if (!validPlayer(s.owner)) return 0;
+    // Umgeschlagen wird immer mit dem Lager der Partei, der das Schiff gehoert (M12).
+    i32& stock = w.city(island, s.owner).stock[static_cast<usize>(good)];
     if (amount > 0) {
         const i32 n = std::min({amount, stock, holdFree(s, d, good)});
         if (n <= 0) return 0;
@@ -26,7 +29,7 @@ i32 transferAtDock(World& w, BuildingDefs bdefs, const ShipDef& d, Ship& s, u8 i
         stock -= moved;
         return moved;
     }
-    const i32 room = std::max(0, islandCapacity(w, bdefs, island) - stock);
+    const i32 room = std::max(0, islandCapacity(w, bdefs, island, s.owner) - stock);
     const i32 n = std::min({-amount, holdTotal(s, good), room});
     if (n <= 0) return 0;
     const i32 moved = unloadHold(s, good, n);
@@ -46,8 +49,8 @@ bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute&
     for (usize k = 0; k < kRouteStops; ++k) {
         const RouteStop& st = r.stops[k];
         if (st.island == 0 || st.island > w.islands.size()) return fail("Stop ohne Insel");
-        if (!w.building(w.islands[st.island - 1].kontor)) return fail("Insel ohne Kontor");
-        if (!islandPier(w, d.buildings, st.island)) return fail("Insel ohne Anleger");
+        if (!w.building(w.city(st.island, s.owner).kontor)) return fail("dort kein eigenes Kontor");
+        if (!islandPier(w, d.buildings, st.island, s.owner)) return fail("dort kein eigener Anleger");
         for (usize i = 0; i < st.goods.size(); ++i) {
             const GoodAmount& g = st.goods[i];
             if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods)) return fail("unbekannte Ware");
@@ -84,7 +87,7 @@ void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
             r.timer = kRouteDwellTicks;
             continue;
         }
-        const u16 pier = islandPier(w, d.buildings, stop.island);
+        const BuildingHandle pier = islandPier(w, d.buildings, stop.island, s.owner);
         if (!pier) { // Insel verloren (kein Anleger mehr) -> Route stoppen
             log::debug("route Schiff {}: Insel {} ohne Anleger, Route gestoppt", i + 1, stop.island);
             r.active = false;

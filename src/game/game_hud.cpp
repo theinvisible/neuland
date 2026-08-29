@@ -84,7 +84,7 @@ void Game::focusNextIsland() {
     const usize n = world_.islands.size();
     for (usize k = 1; k <= n; ++k) {
         const u8 id = static_cast<u8>((stockIsland_ - 1 + k) % n + 1);
-        const sim::Building* kontor = world_.building(world_.islands[id - 1].kontor);
+        const sim::Building* kontor = world_.building(world_.city(id, localPlayer_).kontor);
         if (!kontor) continue;
         stockIsland_ = id;
         const IVec2 fp = kontor->def < defs_.buildings().size() ? defs_.buildings()[kontor->def].footprint : IVec2{3, 3};
@@ -281,14 +281,14 @@ void Game::gui() {
     }
     d.hoverTile = mouseOnUi() ? IVec2{-1, -1} : hoveredTile();
     if (d.hoverTile.x >= 0) {
-        d.hoverLines = ui::islandInfoLines(defs_, world_, d.hoverTile);
+        d.hoverLines = ui::islandInfoLines(defs_, world_, d.hoverTile, localPlayer_);
         if (const sim::Building* b = world_.buildingAt(d.hoverTile.x, d.hoverTile.y)) {
             const ui::InfoLines bl = ui::buildingInfoLines(defs_, world_, *b, world_.at(d.hoverTile.x, d.hoverTile.y).building);
             d.hoverLines.insert(d.hoverLines.end(), bl.begin(), bl.end());
         }
         switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: d.placeText = ui::placeLine(defs_, world_, buildMode_.selectedDef(), d.hoverTile).text; break;
-        case BuildMode::Mode::Plant: d.placeText = ui::plantLine(defs_, world_, d.hoverTile).text; break;
+        case BuildMode::Mode::Place: d.placeText = ui::placeLine(defs_, world_, buildMode_.selectedDef(), d.hoverTile, localPlayer_).text; break;
+        case BuildMode::Mode::Plant: d.placeText = ui::plantLine(defs_, world_, d.hoverTile, localPlayer_).text; break;
         case BuildMode::Mode::Found: d.placeText = ui::foundLine(defs_, world_, buildMode_.foundShip(), d.hoverTile).text; break;
         default: break;
         }
@@ -528,7 +528,7 @@ void Game::buildFeedback(usize firstNewCommand) {
     for (usize i = firstNewCommand; i < commands_.size(); ++i) {
         const sim::Command& c = commands_[i];
         if (const auto* p = std::get_if<sim::PlaceBuilding>(&c)) {
-            const sim::PlaceError err = sim::canPlace(world_, bd, p->def, p->origin);
+            const sim::PlaceError err = sim::canPlace(world_, bd, p->def, p->origin, localPlayer_);
             if (err == sim::PlaceError::None) flash(p->origin, p->def < bd.size() ? bd[p->def].footprint : IVec2{1, 1}, true);
             else if (error.empty()) error = sim::placeErrorName(err);
         } else if (const auto* d = std::get_if<sim::Demolish>(&c)) {
@@ -537,7 +537,7 @@ void Game::buildFeedback(usize firstNewCommand) {
             if (b->def < bd.size() && bd[b->def].indestructible) { if (error.empty()) error = "unzerstörbar"; }
             else flash(b->origin, b->def < bd.size() ? bd[b->def].footprint : IVec2{1, 1}, false);
         } else if (const auto* pf = std::get_if<sim::PlantForest>(&c)) {
-            const sim::PlaceError err = sim::canPlantForest(world_, bd, pf->tile);
+            const sim::PlaceError err = sim::canPlantForest(world_, bd, pf->tile, localPlayer_);
             if (err == sim::PlaceError::None) flash(pf->tile, {1, 1}, true);
             else if (error.empty()) error = sim::placeErrorName(err);
         } else if (const auto* fk = std::get_if<sim::FoundKontor>(&c)) {
@@ -604,7 +604,7 @@ void Game::hudMinimap() {
     // Kontore (gold) und Schiffe (weiss) als kleine Quadrate
     const f32 dot = std::max(2.f, hud_.s(3));
     for (const sim::Island& isl : world_.islands)
-        if (const sim::Building* k = world_.building(isl.kontor)) {
+        if (const sim::Building* k = world_.building(isl.city(localPlayer_).kontor)) {
             const Vec2 p = ui::tileToMinimap(map, size, toVec2(k->origin) + Vec2{1.5f, 1.5f});
             hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, ui::col::gold, ui::Layer::Text);
         }
@@ -614,7 +614,7 @@ void Game::hudMinimap() {
         const Vec2 p = ui::tileToMinimap(map, size, tp);
         hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, static_cast<u16>(i + 1) == selectedShip_ ? ui::col::textTitle : gfx::kWhite, ui::Layer::Text);
         if (sh.route.active) { // Route als gepunktete Linie zwischen den Anlegern
-            const u16 pa = sim::islandPier(world_, bd, sh.route.stops[0].island), pb = sim::islandPier(world_, bd, sh.route.stops[1].island);
+            const sim::BuildingHandle pa = sim::islandPier(world_, bd, sh.route.stops[0].island, localPlayer_), pb = sim::islandPier(world_, bd, sh.route.stops[1].island, localPlayer_);
             if (pa && pb)
                 hud_.dots(ui::tileToMinimap(map, size, toVec2(world_.buildings[pa].origin)), ui::tileToMinimap(map, size, toVec2(world_.buildings[pb].origin)),
                           hud_.s(5), std::max(1.f, hud_.s(1.5f)), gfx::rgbaPremul(255, 235, 200, 170), ui::Layer::Text);
@@ -660,7 +660,7 @@ void Game::hudTopBar() {
     const f64 net = static_cast<f64>(stats_.taxH - stats_.upkeepH) / 100.0; // aus updateStats(), einmal je Tick
     hud_.icon(hudSprites_.iconCoin, {x, iy, ih, ih});
     x += ih + hud_.s(4);
-    x = hud_.text(fmt("%lld", static_cast<long long>(world_.money)), x, ty, body, world_.money < 0 ? ui::col::textWarn : ui::col::gold) + hud_.s(4);
+    x = hud_.text(fmt("%lld", static_cast<long long>(world_.player(localPlayer_).money)), x, ty, body, world_.player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold) + hud_.s(4);
     x = hud_.text(fmt("%+.1f/min", net), x, tySmall, small, net >= 0 ? ui::col::textOk : ui::col::textWarn) + gap * 2;
 
     // Einwohner gesamt + je Stufe (Haus-Sprite der Stufe als Icon)
@@ -824,8 +824,8 @@ void Game::hudBuildTab() {
         const IVec2 h = hoveredTile();
         ui::InfoLine l;
         switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: l = ui::placeLine(defs_, world_, buildMode_.selectedDef(), h); break;
-        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, world_, h); break;
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, world_, buildMode_.selectedDef(), h, localPlayer_); break;
+        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, world_, h, localPlayer_); break;
         case BuildMode::Mode::Found: l = ui::foundLine(defs_, world_, buildMode_.foundShip(), h); break;
         default: break;
         }
@@ -836,7 +836,7 @@ void Game::hudBuildTab() {
 }
 
 void Game::hudStockTab() {
-    stockIsland_ = ui::settledIslandOr(world_, stockIsland_);
+    stockIsland_ = ui::settledIslandOr(world_, stockIsland_, localPlayer_);
     if (stockIsland_ == 0) {
         hud_.header("Lager");
         hud_.labelRow("Keine Insel besiedelt", ui::col::textDim);
@@ -844,18 +844,18 @@ void Game::hudStockTab() {
     }
     const sim::Island& isl = world_.islands[stockIsland_ - 1];
     int settled = 0;
-    for (const sim::Island& i : world_.islands) settled += i.kontor ? 1 : 0;
+    for (const sim::Island& i : world_.islands) settled += i.city(localPlayer_).kontor ? 1 : 0;
     hud_.header("Lager " + isl.name);
     if (settled > 1) {
         for (const sim::Island& i : world_.islands) {
-            if (!i.kontor) continue;
+            if (!i.city(localPlayer_).kontor) continue;
             char id[32];
             std::snprintf(id, sizeof id, "isl#%u", i.id);
             if (hud_.selectableRow(id, hud_.row(hud_.metrics().rowH), i.name, i.id == stockIsland_)) stockIsland_ = i.id;
         }
         hud_.spacing(4);
     }
-    const ui::StockSummary st = ui::stockSummary(defs_, world_, stockIsland_);
+    const ui::StockSummary st = ui::stockSummary(defs_, world_, stockIsland_, localPlayer_);
     hud_.labelRow(fmt("Kapazität %d je Ware", st.capacity), ui::col::textDim, hud_.smallPx());
     hud_.labelRow(fmt("Betriebe: %d aktiv, %d warten", st.working, st.idle), st.idle > 0 ? ui::col::textWarn : ui::col::textDim, hud_.smallPx());
     hud_.spacing(4);
@@ -869,9 +869,9 @@ void Game::hudStockTab() {
         x += ih + hud_.s(6);
         hud_.text(defs_.goods()[g].name, x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
         x += nameW;
-        hud_.textRight(fmt("%d", isl.stock[g]), {x, r.y, numW, r.h}, hud_.bodyPx(), isl.stock[g] >= st.capacity && st.capacity > 0 ? ui::col::textWarn : ui::col::text);
+        hud_.textRight(fmt("%d", isl.city(localPlayer_).stock[g]), {x, r.y, numW, r.h}, hud_.bodyPx(), isl.city(localPlayer_).stock[g] >= st.capacity && st.capacity > 0 ? ui::col::textWarn : ui::col::text);
         x += numW + hud_.s(8);
-        const f32 frac = st.capacity > 0 ? static_cast<f32>(isl.stock[g]) / static_cast<f32>(st.capacity) : 0.f;
+        const f32 frac = st.capacity > 0 ? static_cast<f32>(isl.city(localPlayer_).stock[g]) / static_cast<f32>(st.capacity) : 0.f;
         hud_.progress({x, r.y + hud_.s(6), std::max(0.f, r.right() - x), r.h - hud_.s(12)}, frac, frac >= 1.f ? ui::col::barFillWarn : ui::col::barFill);
     }
 }
@@ -888,7 +888,7 @@ u8 Game::cameraIsland() const {
             for (i32 dx = -r; dx <= r; ++dx) {
                 if (std::max(std::abs(dx), std::abs(dy)) != r) continue; // nur der Ring dieses Radius
                 const sim::Island* isl = world_.islandAt(mid.x + dx, mid.y + dy);
-                if (isl && isl->kontor) return isl->id;
+                if (isl && isl->city(localPlayer_).kontor) return isl->id;
             }
     return 0;
 }
@@ -902,31 +902,31 @@ void Game::hudCityTab() {
         cityIslandAuto_ = cam;
         cityIsland_ = cam;
     }
-    cityIsland_ = ui::settledIslandOr(world_, cityIsland_);
+    cityIsland_ = ui::settledIslandOr(world_, cityIsland_, localPlayer_);
 
     // Kopf: Gold und Gesamtbilanz gelten fuer alle Inseln zusammen
     i32 totalResidents = 0;
     for (const sim::TierStats& t : stats_.tiers) totalResidents += t.residents; // aus updateStats()
     if (cityIsland_ == 0) {
         hud_.header("Stadt");
-        hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
+        hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.player(localPlayer_).money)), world_.player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold);
         hud_.labelRow("Keine Insel besiedelt", ui::col::textDim);
         return;
     }
     const sim::Island& isl = world_.islands[cityIsland_ - 1];
     hud_.header("Stadt " + isl.name);
     int settled = 0;
-    for (const sim::Island& i : world_.islands) settled += i.kontor ? 1 : 0;
+    for (const sim::Island& i : world_.islands) settled += i.city(localPlayer_).kontor ? 1 : 0;
     if (settled > 1) {
         for (const sim::Island& i : world_.islands) {
-            if (!i.kontor) continue;
+            if (!i.city(localPlayer_).kontor) continue;
             char id[32];
             std::snprintf(id, sizeof id, "city#%u", i.id);
             if (hud_.selectableRow(id, hud_.row(hud_.metrics().rowH), i.name, i.id == cityIsland_)) cityIsland_ = i.id;
         }
         hud_.spacing(4);
     }
-    hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
+    hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.player(localPlayer_).money)), world_.player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold);
     hud_.labelRow(fmt("Gesamt: %d Einwohner · Steuern +%.1f  Unterhalt −%.1f je Minute", totalResidents,
                       static_cast<f64>(stats_.taxH) / 100.0, static_cast<f64>(stats_.upkeepH) / 100.0),
                   ui::col::textDim, hud_.smallPx());
@@ -947,9 +947,9 @@ void Game::hudCityTab() {
     }
     const f32 ih = hud_.s(20);
     for (usize t = 0; t < pop.tiers.size() && t < sim::kMaxTiers; ++t) {
-        if (taxWorld[t] != isl.taxRate[t]) { // Welt hat sich geaendert (SetTax angewendet / geladen) -> Regler folgt
-            taxWorld[t] = isl.taxRate[t];
-            taxUi[t] = isl.taxRate[t];
+        if (taxWorld[t] != isl.city(localPlayer_).taxRate[t]) { // Welt hat sich geaendert (SetTax angewendet / geladen) -> Regler folgt
+            taxWorld[t] = isl.city(localPlayer_).taxRate[t];
+            taxUi[t] = isl.city(localPlayer_).taxRate[t];
         }
         hud_.separator();
         Rect r = hud_.row(hud_.metrics().rowH + 2);
@@ -977,7 +977,7 @@ void Game::hudInfoTab() {
     else hudIslandInfo();
 }
 
-void Game::hudBuildingInfo(const sim::Building& b, u16 handle) {
+void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
     const sim::BuildingDefs bd = defs_.buildingDefs();
     if (b.def >= bd.size()) return;
     const sim::BuildingDef& d = bd[b.def];
@@ -1042,7 +1042,7 @@ void Game::hudShipInfo() {
     const u8 island = sim::dockedIsland(world_, bd, s);
     if (island != 0 && d) {
         const sim::Island& isl = world_.islands[island - 1];
-        const i32 cap = sim::islandCapacity(world_, bd, island);
+        const i32 cap = sim::islandCapacity(world_, bd, island, localPlayer_);
         hud_.spacing(4);
         hud_.header("Umladen – " + isl.name);
         hud_.labelRow(fmt("Kapazität %d je Ware · + Lager → Schiff · − Schiff → Lager", cap), ui::col::textDim, hud_.smallPx());
@@ -1050,15 +1050,15 @@ void Game::hudShipInfo() {
         for (usize g = 0; g < defs_.goods().size(); ++g) {
             const i32 gi = static_cast<i32>(g);
             const i32 onShip = sim::holdTotal(s, gi);
-            if (isl.stock[g] <= 0 && onShip <= 0) continue;
+            if (isl.city(localPlayer_).stock[g] <= 0 && onShip <= 0) continue;
             Rect r = hud_.row(hud_.metrics().rowH);
             const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
             if (g < goodIcon_.size()) hud_.icon(goodIcon_[g], {r.x, r.y + std::round((r.h - ih) * 0.5f), ih, ih});
             hud_.text(defs_.goods()[g].name, r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
-            hud_.textRight(fmt("Lager %d · Schiff %d", isl.stock[g], onShip), r, hud_.smallPx(), ui::col::textDim);
+            hud_.textRight(fmt("Lager %d · Schiff %d", isl.city(localPlayer_).stock[g], onShip), r, hud_.smallPx(), ui::col::textDim);
             r = hud_.row(24);
-            const bool canLoad = isl.stock[g] > 0 && sim::holdFree(s, *d, gi) > 0;
-            const bool canUnload = onShip > 0 && isl.stock[g] < cap;
+            const bool canLoad = isl.city(localPlayer_).stock[g] > 0 && sim::holdFree(s, *d, gi) > 0;
+            const bool canUnload = onShip > 0 && isl.city(localPlayer_).stock[g] < cap;
             char id[32];
             f32 x = r.x + ih + hud_.s(6);
             std::snprintf(id, sizeof id, "ld10#%zu", g);
@@ -1083,7 +1083,7 @@ void Game::hudShipInfo() {
             routeDraftShip_ = selectedShip_;
             if (routeDraft_.stops[0].island == 0) { // Vorbelegung: Heimat + naechste besiedelte Insel
                 for (const sim::Island& isl : world_.islands)
-                    if (isl.kontor && sim::islandPier(world_, bd, isl.id)) {
+                    if (isl.city(localPlayer_).kontor && sim::islandPier(world_, bd, isl.id, localPlayer_)) {
                         if (routeDraft_.stops[0].island == 0) routeDraft_.stops[0].island = isl.id;
                         else if (routeDraft_.stops[1].island == 0) routeDraft_.stops[1].island = isl.id;
                     }
@@ -1092,7 +1092,7 @@ void Game::hudShipInfo() {
         hud_.spacing(4);
         hud_.header("Handelsroute");
         int settled = 0;
-        for (const sim::Island& isl : world_.islands) settled += (isl.kontor && sim::islandPier(world_, bd, isl.id)) ? 1 : 0;
+        for (const sim::Island& isl : world_.islands) settled += (isl.city(localPlayer_).kontor && sim::islandPier(world_, bd, isl.id, localPlayer_)) ? 1 : 0;
         if (settled < 2) {
             hud_.labelRow("Braucht zwei besiedelte Inseln mit Anleger", ui::col::textDim, hud_.smallPx());
         } else {
@@ -1111,7 +1111,7 @@ void Game::hudShipInfo() {
                     for (usize step = 1; step <= n; ++step) {
                         const u8 id2 = static_cast<u8>((cur - 1 + step) % n + 1);
                         const sim::Island& isl = world_.islands[id2 - 1];
-                        if (isl.kontor && id2 != other && sim::islandPier(world_, bd, id2)) { routeDraft_.stops[k].island = id2; break; }
+                        if (isl.city(localPlayer_).kontor && id2 != other && sim::islandPier(world_, bd, id2, localPlayer_)) { routeDraft_.stops[k].island = id2; break; }
                     }
                 }
             }
@@ -1127,7 +1127,7 @@ void Game::hudShipInfo() {
                 bool relevant = sim::holdTotal(s, gi) > 0 || entry(0, gi) || entry(1, gi);
                 for (usize k = 0; k < sim::kRouteStops && !relevant; ++k) {
                     const u8 isl = routeDraft_.stops[k].island;
-                    relevant = isl >= 1 && isl <= world_.islands.size() && world_.islands[isl - 1].stock[g] > 0;
+                    relevant = isl >= 1 && isl <= world_.islands.size() && world_.city(isl, localPlayer_).stock[g] > 0;
                 }
                 if (!relevant) continue;
                 const Rect r = hud_.row(hud_.metrics().rowH + 4);
@@ -1192,7 +1192,7 @@ void Game::hudShipInfo() {
     const i32 kontorDef = sim::kontorDefIndex(bd);
     const IVec2 t = sim::posTile(s.pos);
     if (s.state != sim::ShipState::Moving && kontorDef >= 0) {
-        if (const u8 near = ui::unsettledIslandNear(world_, t, defs_.nav().foundRadius); near != 0) {
+        if (const u8 near = ui::unsettledIslandNear(world_, t, defs_.nav().foundRadius, localPlayer_); near != 0) {
             const sim::BuildingDef& kd = bd[static_cast<usize>(kontorDef)];
             hud_.spacing(4);
             hud_.header("Unbesiedelte Insel: " + world_.islands[near - 1].name);
@@ -1214,7 +1214,7 @@ void Game::hudShipInfo() {
     const Rect r = hud_.row(hud_.metrics().buttonH);
     if (hud_.button("s-stop", "Stopp", {r.x, r.y, third, bh})) orderShip(t);
     if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) { // Anleger der Heimatinsel (1)
-        if (const u16 pier = sim::islandPier(world_, bd, 1)) orderShip(world_.buildings[pier].origin);
+        if (const sim::BuildingHandle pier = sim::islandPier(world_, bd, 1, localPlayer_)) orderShip(world_.buildings[pier].origin);
     }
     if (hud_.button("s-close", "Schließen", {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
 }
@@ -1226,7 +1226,7 @@ void Game::hudIslandInfo() {
         hud_.labelRow("Klick auf Gebäude oder Schiff: Details", ui::col::textDim);
         return;
     }
-    hud_.infoLines(ui::islandInfoLines(defs_, world_, stickyTile_));
+    hud_.infoLines(ui::islandInfoLines(defs_, world_, stickyTile_, localPlayer_));
     if (const sim::Building* b = world_.buildingAt(stickyTile_.x, stickyTile_.y); b && !mouseOnUi()) {
         hud_.spacing(4);
         hud_.infoLines(ui::buildingInfoLines(defs_, world_, *b, world_.at(stickyTile_.x, stickyTile_.y).building));
@@ -1235,8 +1235,8 @@ void Game::hudIslandInfo() {
         const IVec2 h = hoveredTile();
         ui::InfoLine l;
         switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: l = ui::placeLine(defs_, world_, buildMode_.selectedDef(), h); break;
-        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, world_, h); break;
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, world_, buildMode_.selectedDef(), h, localPlayer_); break;
+        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, world_, h, localPlayer_); break;
         case BuildMode::Mode::Found: l = ui::foundLine(defs_, world_, buildMode_.foundShip(), h); break;
         default: break;
         }

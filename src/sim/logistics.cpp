@@ -12,7 +12,7 @@ namespace {
 i32 available(const Building& b) { return b.outStock - b.outReserved; }
 
 struct Pick {
-    u16 source = 0;
+    BuildingHandle source = 0;
     bool fromStock = false;
     i32 slot = -1;
     i32 good = -1; // bei fromStock: die Ware, die geholt wird
@@ -24,15 +24,15 @@ bool hasReachableConsumer(const World& w, BuildingDefs defs, ProduceScratch& s, 
     const i32 good = d.production.outputGood;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& p = w.buildings[i];
-        if (!p.alive || p.island != b.island || p.def >= defs.size() || &p == &b) continue;
+        if (!p.alive || p.island != b.island || p.owner != b.owner || p.def >= defs.size() || &p == &b) continue;
         const BuildingDef& pd = defs[p.def];
         if (!pd.production.processor() || pd.carts <= 0) continue;
         bool wants = false;
         for (const GoodAmount& in : pd.production.inputs) wants = wants || in.first == good;
         if (!wants) continue;
         if (footprintDistance(p.origin, pd.footprint, b.origin, d.footprint) > pd.fetchRadius) continue;
-        if (!hasRoadAccess(w, s.roads.reach, p.island, p.origin, pd.footprint)) continue;
-        if (roadPath(w, defs, p.origin, pd.footprint, b.origin, d.footprint, b.island, s.roads, s.tmpPath)) return true;
+        if (!hasRoadAccess(w, s.roads.reach, p.island, p.owner, p.origin, pd.footprint)) continue;
+        if (roadPath(w, defs, p.origin, pd.footprint, b.origin, d.footprint, b.island, b.owner, s.roads, s.tmpPath)) return true;
     }
     return false;
 }
@@ -40,44 +40,44 @@ bool hasReachableConsumer(const World& w, BuildingDefs defs, ProduceScratch& s, 
 // Betrieb mit groesstem verfuegbaren Ausgangspuffer, der `wantGood` (oder alles, -1) liefert, im Radius um `home`.
 // forHub: nur wenn das Insel-Lager Platz hat, und nur dann, wenn der Puffer voll ist oder kein Verarbeiter den
 // Betrieb direkt per Strasse erreicht (Verarbeiter haben Vorrang beim Abholen).
-u16 pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd, i32 radius,
-                 i32 wantGood, bool forHub) {
-    u16 best = 0;
+BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd,
+                            i32 radius, i32 wantGood, bool forHub) {
+    BuildingHandle best = 0;
     i32 bestAvail = 0;
-    const Island& isl = w.islands[home.island - 1];
-    const i32 cap = home.island < s.capacity.size() ? s.capacity[home.island] : 0;
+    const IslandCity& city = w.city(home.island, home.owner);
+    const i32 cap = s.cap(home.island, home.owner);
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.island != home.island || b.def >= defs.size() || &b == &home) continue;
+        if (!b.alive || b.island != home.island || b.owner != home.owner || b.def >= defs.size() || &b == &home) continue;
         const BuildingDef& d = defs[b.def];
         if (!d.production.active()) continue;
         if (wantGood >= 0 && d.production.outputGood != wantGood) continue;
         const i32 av = available(b);
         if (av <= 0) continue;
-        if (forHub && isl.stock[static_cast<usize>(d.production.outputGood)] >= cap) continue;
+        if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) continue;
         if (footprintDistance(home.origin, hd.footprint, b.origin, d.footprint) > radius) continue;
-        if (!hasRoadAccess(w, s.roads.reach, b.island, b.origin, d.footprint)) continue;
+        if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) continue;
         if (forHub && b.outStock < d.buffer && hasReachableConsumer(w, defs, s, b, d)) continue;
         if (av > bestAvail) {
             bestAvail = av;
-            best = static_cast<u16>(i);
+            best = static_cast<BuildingHandle>(i);
         }
     }
     return best;
 }
 
 // Naechster aktiver Hub, in dessen Radius `home` liegt (Lager-Fallback fuer Verarbeiter).
-u16 pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
-    u16 best = 0;
+BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
+    BuildingHandle best = 0;
     i32 bestDist = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& h = w.buildings[i];
-        if (!h.alive || h.island != home.island || h.def >= defs.size() || !defs[h.def].hub) continue;
+        if (!h.alive || h.island != home.island || h.owner != home.owner || h.def >= defs.size() || !defs[h.def].hub) continue;
         if (i >= s.roads.hubActive.size() || !s.roads.hubActive[i]) continue;
         const i32 dist = footprintDistance(home.origin, hd.footprint, h.origin, defs[h.def].footprint);
         if (dist > defs[h.def].radius) continue;
         if (best == 0 || dist < bestDist) {
-            best = static_cast<u16>(i);
+            best = static_cast<BuildingHandle>(i);
             bestDist = dist;
         }
     }
@@ -89,15 +89,15 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
     // Slots nach Fuellstand aufsteigend (n <= 2)
     usize order[kMaxInputs] = {0, 1};
     if (n == 2 && home.inStock[1] < home.inStock[0]) std::swap(order[0], order[1]);
-    const Island& isl = w.islands[home.island - 1];
+    const IslandCity& city = w.city(home.island, home.owner);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
         if (home.inStock[slot] >= hd.inputBuffer) continue;
         const i32 good = hd.production.inputs[slot].first;
-        if (const u16 src = pickProducer(w, defs, s, home, hd, hd.fetchRadius, good, false))
+        if (const BuildingHandle src = pickProducer(w, defs, s, home, hd, hd.fetchRadius, good, false))
             return {src, false, static_cast<i32>(slot), good};
-        if (isl.stock[static_cast<usize>(good)] > 0)
-            if (const u16 hub = pickHub(w, defs, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
+        if (city.stock[static_cast<usize>(good)] > 0)
+            if (const BuildingHandle hub = pickHub(w, defs, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
     }
     return {};
 }
@@ -111,13 +111,13 @@ Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s,
     usize order[kMaxInputs] = {0, 1, 2};
     for (usize a = 1; a < n; ++a) // Insertion-Sort nach inStock aufsteigend (stabil, n <= 3)
         for (usize k = a; k > 0 && home.inStock[order[k]] < home.inStock[order[k - 1]]; --k) std::swap(order[k], order[k - 1]);
-    const Island& isl = w.islands[home.island - 1];
+    const IslandCity& city = w.city(home.island, home.owner);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
         if (home.inStock[slot] >= pop.houseBuffer) continue;
         for (const i32 good : t.needs[slot].goods) {
-            if (good < 0 || static_cast<usize>(good) >= kMaxGoods || isl.stock[static_cast<usize>(good)] <= 0) continue;
-            if (const u16 hub = pickHub(w, sd.buildings, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
+            if (good < 0 || static_cast<usize>(good) >= kMaxGoods || city.stock[static_cast<usize>(good)] <= 0) continue;
+            if (const BuildingHandle hub = pickHub(w, sd.buildings, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
         }
     }
     return {};
@@ -135,7 +135,7 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
 
     const Building& src = w.buildings[p.source];
     const BuildingDef& srcDef = defs[src.def];
-    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, srcDef.footprint, home.island, s.roads, c.path)) return;
+    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, srcDef.footprint, home.island, home.owner, s.roads, c.path)) return;
     c.source = p.source;
     c.sourceOrigin = src.origin;
     c.fromStock = p.fromStock;
@@ -156,8 +156,8 @@ void load(World& w, BuildingDefs defs, Cart& c, const Building& home, const Buil
     const bool valid = src && src->alive && src->origin == c.sourceOrigin && src->def < defs.size();
     c.amount = 0;
     if (valid && c.fromStock) {
-        if (src->island == home.island && defs[src->def].hub) {
-            i32& st = w.islands[home.island - 1].stock[static_cast<usize>(c.good)];
+        if (src->island == home.island && src->owner == home.owner && defs[src->def].hub) {
+            i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
             c.amount = std::min(hd.cartCapacity, st);
             st -= c.amount;
         }
@@ -177,8 +177,8 @@ void load(World& w, BuildingDefs defs, Cart& c, const Building& home, const Buil
 void unload(World& w, const ProduceScratch& s, Cart& c, Building& home, const BuildingDef& hd) {
     if (c.amount > 0 && c.good >= 0) {
         if (hd.hub) {
-            i32& st = w.islands[home.island - 1].stock[static_cast<usize>(c.good)];
-            const i32 cap = home.island < s.capacity.size() ? s.capacity[home.island] : 0;
+            i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
+            const i32 cap = s.cap(home.island, home.owner);
             st += std::clamp(cap - st, 0, c.amount);
         } else if (c.inputSlot >= 0 && static_cast<usize>(c.inputSlot) < kMaxInputs) {
             home.inStock[static_cast<usize>(c.inputSlot)] += c.amount;
@@ -203,6 +203,7 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
     for (usize ci = 0; ci < w.carts.size(); ++ci) {
         Cart& c = w.carts[ci];
         Building& home = w.buildings[c.home];
+        if (!validPlayer(home.owner)) continue; // Karren ohne Partei gibt es nicht (placeBuilding setzt den Besitzer)
         const BuildingDef& hd = defs[home.def];
         switch (c.state) {
         case CartState::Idle:

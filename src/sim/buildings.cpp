@@ -11,6 +11,14 @@ namespace {
 
 constexpr IVec2 kNeighbors4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
+// Arbeitsspeicher der Pruefpfade (canPlace, kontorSpot, inHubReach ohne hubActive). Thread-gebunden,
+// nie geteilt (R7 in THREADING.md). Wer eine Spanne auf rs.hubActive haelt, darf roadReach nicht erneut
+// aufrufen — deshalb reichen die inneren Helfer die Spanne durch, statt selbst neu zu rechnen.
+RoadScratch& checkScratch() {
+    static thread_local RoadScratch rs;
+    return rs;
+}
+
 bool hasWaterNeighbor(const World& w, IVec2 p) {
     for (const IVec2 n : kNeighbors4) {
         const IVec2 q = p + n;
@@ -27,7 +35,8 @@ u8 adjacentLandIsland(const World& w, IVec2 p) {
     return 0;
 }
 
-PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8* islandOut) {
+PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 player,
+                       std::span<const u8> hubActive, u8* islandOut) {
     u8 island = 0;
     bool coastOk = !d.coast;
     for (i32 dy = 0; dy < d.footprint.y; ++dy) {
@@ -56,14 +65,33 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
         if (!(w.islands[island - 1].fertilityMask & bit)) return PlaceError::NoFertility;
     }
     if (!coastOk) return PlaceError::NoCoast;
-    // Felder/Weiden nur im resource-Radius eines passenden Hofs
-    if (d.field && d.fieldFor >= 0 && !coveredByResourceOwner(w, defs, origin, island, d.fieldFor, 0)) return PlaceError::NoResourceOwner;
-    // Bauradius: nur baubare Defs (Kontor/Anleger sind exempt), siehe buildings.h
-    if (d.buildable && !inHubReach(w, defs, island, origin, d.footprint)) return PlaceError::OutOfReach;
+    // Felder/Weiden nur im resource-Radius eines passenden *eigenen* Hofs
+    if (d.field && d.fieldFor >= 0 && !coveredByResourceOwner(w, defs, origin, island, player, d.fieldFor, 0))
+        return PlaceError::NoResourceOwner;
+    // Territorium (M12): fremdes Baugebiet blockiert immer — auch Kontor/Anleger, die vom eigenen Bauradius
+    // ausgenommen sind (buildable=false). Der positive Radius gilt nur fuer baubare Defs, siehe buildings.h.
+    const Territory terr = territoryCheck(w, defs, island, player, origin, d.footprint, hubActive);
+    if (terr == Territory::Foreign) return PlaceError::ForeignTerritory;
+    if (d.buildable && terr == Territory::NoOwnHub) return PlaceError::OutOfReach;
     // Baumaterial zuletzt (Geometrie-Fehler haben Vorrang im Ghost-Text)
-    if (d.buildable && !hasMaterials(w, d, island)) return PlaceError::NoMaterials;
+    if (d.buildable && !hasMaterials(w, d, island, player)) return PlaceError::NoMaterials;
     if (islandOut) *islandOut = island;
     return PlaceError::None;
+}
+
+// Erstes Wasser-Tile 4-adjazent zum Footprint, auf das der Anleger passt; (-1,-1) wenn keins.
+IVec2 pierSpot(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 player,
+               std::span<const u8> hubActive) {
+    if (pierDef >= defs.size()) return {-1, -1};
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (i32 dx = 0; dx < fp.x; ++dx)
+            for (const IVec2 n : kNeighbors4) {
+                const IVec2 q{origin.x + dx + n.x, origin.y + dy + n.y};
+                if (q.x >= origin.x && q.x < origin.x + fp.x && q.y >= origin.y && q.y < origin.y + fp.y) continue;
+                u8 found = 0;
+                if (canPlaceDef(w, defs, defs[pierDef], q, player, hubActive, &found) == PlaceError::None && found == island) return q;
+            }
+    return {-1, -1};
 }
 
 } // namespace
@@ -81,19 +109,23 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::NoFertility: return "Fruchtbarkeit fehlt";
     case PlaceError::NoCoast: return "braucht Küste";
     case PlaceError::OutOfReach: return "außerhalb des Bauradius";
+    case PlaceError::ForeignTerritory: return "fremdes Gebiet";
     case PlaceError::NoResourceOwner: return "kein passender Betrieb im Radius";
     case PlaceError::NoMaterials: return "Material fehlt";
-    case PlaceError::IslandSettled: return "Insel schon besiedelt";
+    case PlaceError::IslandSettled: return "hier steht schon ein eigenes Kontor";
     case PlaceError::ShipTooFar: return "Schiff zu weit weg";
+    case PlaceError::NotOwner: return "gehört einer anderen Partei";
     }
     return "?";
 }
 
-PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, bool allowUnbuildable, u8* islandOut) {
+PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, bool allowUnbuildable, u8* islandOut) {
     if (def >= defs.size()) return PlaceError::BadDef;
     const BuildingDef& d = defs[def];
     if (!allowUnbuildable && !d.buildable) return PlaceError::NotBuildable;
-    return canPlaceDef(w, defs, d, origin, islandOut);
+    RoadScratch& rs = checkScratch();
+    roadReach(w, defs, rs);
+    return canPlaceDef(w, defs, d, origin, player, rs.hubActive, islandOut);
 }
 
 i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
@@ -102,47 +134,71 @@ i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
     return std::max(gapX, gapY);
 }
 
-bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp) {
-    static thread_local RoadScratch rs; // nur Arbeitsspeicher, wird pro Aufruf komplett neu gefuellt
-    roadReach(w, defs, rs);
-    return inHubReach(w, defs, island, origin, fp, rs.hubActive);
-}
-
-bool inHubReach(const World& w, BuildingDefs defs, u8 island, IVec2 origin, IVec2 fp, std::span<const u8> hubActive) {
+Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp,
+                         std::span<const u8> hubActive) {
+    bool own = false;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& h = w.buildings[i];
         if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
+        if (i >= hubActive.size() || !hubActive[i]) continue;
+        if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) > defs[h.def].radius) continue;
+        // Ein fremder Hub blockiert sofort — auch wenn zusaetzlich ein eigener in Reichweite ist.
+        // Ueberlappende Baugebiete sind damit fuer beide Parteien tote Zone (bewusste Entscheidung, M12).
+        if (h.owner != player) return Territory::Foreign;
+        own = true;
+    }
+    return own ? Territory::Ok : Territory::NoOwnHub;
+}
+
+Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp) {
+    RoadScratch& rs = checkScratch();
+    roadReach(w, defs, rs);
+    return territoryCheck(w, defs, island, player, origin, fp, rs.hubActive);
+}
+
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp) {
+    RoadScratch& rs = checkScratch();
+    roadReach(w, defs, rs);
+    return inHubReach(w, defs, island, player, origin, fp, rs.hubActive);
+}
+
+bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp, std::span<const u8> hubActive) {
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& h = w.buildings[i];
+        if (!h.alive || h.island != island || h.owner != player || h.def >= defs.size() || !defs[h.def].hub) continue;
         if (i >= hubActive.size() || !hubActive[i]) continue;
         if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) <= defs[h.def].radius) return true;
     }
     return false;
 }
 
-u16 placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island) {
-    u16 h = 0;
+BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner) {
+    BuildingHandle h = 0;
     if (w.freeHead != 0) {
         h = w.freeHead;
         w.freeHead = w.buildings[h].next;
     } else {
-        if (w.buildings.size() >= 0xFFFF) {
+        // u32-Handles seit M12: praktisch unerreichbar, aber der Slot-Index muss in BuildingHandle passen.
+        if (w.buildings.size() >= 0xFFFFFFFFull) {
             log::warn("buildings: Handle-Raum voll");
             return 0;
         }
-        h = static_cast<u16>(w.buildings.size());
+        h = static_cast<BuildingHandle>(w.buildings.size());
         w.buildings.emplace_back();
     }
     Building& b = w.buildings[h];
     b = {};
     b.def = def;
     b.island = island;
+    b.owner = owner;
     b.origin = origin;
     b.alive = true;
 
     const BuildingDef& d = defs[def];
-    b.efficiency = resourceEfficiency(w, defs, d, origin);
+    b.efficiency = resourceEfficiency(w, defs, d, origin, owner);
     for (i32 dy = 0; dy < d.footprint.y; ++dy)
         for (i32 dx = 0; dx < d.footprint.x; ++dx) w.at(origin.x + dx, origin.y + dy).building = h;
-    if (d.kontor && island != 0) w.islands[island - 1].kontor = h;
+    if (d.kontor && island != 0 && validPlayer(owner)) w.city(island, owner).kontor = h;
     for (i32 k = 0; k < d.carts; ++k) {
         Cart c;
         c.home = h;
@@ -157,7 +213,7 @@ void releaseCartReservation(World& w, const Cart& c) {
         w.buildings[c.source].outReserved = std::max(0, s->outReserved - c.reserved);
 }
 
-bool demolish(World& w, BuildingDefs defs, u16 handle) {
+bool demolish(World& w, BuildingDefs defs, BuildingHandle handle) {
     if (handle == 0 || handle >= w.buildings.size()) return false;
     Building& b = w.buildings[handle];
     if (!b.alive || b.def >= defs.size()) return false;
@@ -169,7 +225,8 @@ bool demolish(World& w, BuildingDefs defs, u16 handle) {
             Tile& t = w.at(b.origin.x + dx, b.origin.y + dy);
             if (t.building == handle) t.building = 0;
         }
-    if (d.kontor && b.island != 0 && w.islands[b.island - 1].kontor == handle) w.islands[b.island - 1].kontor = 0;
+    if (d.kontor && b.island != 0 && validPlayer(b.owner) && w.city(b.island, b.owner).kontor == handle)
+        w.city(b.island, b.owner).kontor = 0;
     // Eigene Karren verschwinden (Reservierungen bei Quellen freigeben); fremde Karren, die hierher unterwegs
     // sind, merken den Abriss bei Ankunft (sourceOrigin/alive) und fahren leer zurueck. Pufferinhalt geht verloren.
     std::erase_if(w.carts, [&](const Cart& c) {
@@ -195,28 +252,17 @@ i32 pierDefIndex(BuildingDefs defs) {
     return -1;
 }
 
-namespace {
-// Erstes Wasser-Tile 4-adjazent zum Footprint, auf das der Anleger passt; (-1,-1) wenn keins.
-IVec2 pierSpot(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef) {
-    if (pierDef >= defs.size()) return {-1, -1};
-    for (i32 dy = 0; dy < fp.y; ++dy)
-        for (i32 dx = 0; dx < fp.x; ++dx)
-            for (const IVec2 n : kNeighbors4) {
-                const IVec2 q{origin.x + dx + n.x, origin.y + dy + n.y};
-                if (q.x >= origin.x && q.x < origin.x + fp.x && q.y >= origin.y && q.y < origin.y + fp.y) continue;
-                u8 found = 0;
-                if (canPlace(w, defs, pierDef, q, true, &found) == PlaceError::None && found == island) return q;
-            }
-    return {-1, -1};
-}
-} // namespace
-
-bool kontorSpot(const World& w, BuildingDefs defs, u8 island, IVec2& origin, IVec2& pier) {
+bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier) {
     origin = pier = {-1, -1};
     const i32 kontorDef = kontorDefIndex(defs);
     if (kontorDef < 0 || island == 0 || island > w.islands.size()) return false;
     const Island& isl = w.islands[island - 1];
     const IVec2 center{isl.bbox.x + isl.bbox.w / 2, isl.bbox.y + isl.bbox.h / 2};
+
+    // Strassen-Erreichbarkeit einmal fuer den ganzen Suchlauf — canPlaceDef laeuft hier ueber die komplette
+    // Insel-BBox, ein roadReach je Kandidat waere eine BFS ueber die ganze Karte je Tile.
+    RoadScratch& rs = checkScratch();
+    roadReach(w, defs, rs);
 
     // Zwei Durchgaenge: erst mit Kuestenpflicht (wie Def), dann als Fallback ohne.
     BuildingDef d = defs[static_cast<usize>(kontorDef)];
@@ -231,7 +277,7 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, IVec2& origin, IVe
             for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
                 if (w.at(x, y).island != island) continue;
                 u8 found = 0;
-                if (canPlaceDef(w, defs, d, {x, y}, &found) != PlaceError::None || found != island) continue;
+                if (canPlaceDef(w, defs, d, {x, y}, player, rs.hubActive, &found) != PlaceError::None || found != island) continue;
                 const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
                 const i64 dist = cx * cx + cy * cy;
                 if (dist < bestDist) {
@@ -244,32 +290,35 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, IVec2& origin, IVe
     if (best.x < 0) return false;
     origin = best;
     const i32 pierDef = pierDefIndex(defs);
-    if (pierDef >= 0) pier = pierSpot(w, defs, best, d.footprint, island, static_cast<u16>(pierDef));
+    if (pierDef >= 0) pier = pierSpot(w, defs, best, d.footprint, island, static_cast<u16>(pierDef), player, rs.hubActive);
     return true;
 }
 
-u16 placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef) {
-    const IVec2 q = pierSpot(w, defs, origin, fp, island, pierDef);
+BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 owner) {
+    RoadScratch& rs = checkScratch();
+    roadReach(w, defs, rs);
+    const IVec2 q = pierSpot(w, defs, origin, fp, island, pierDef, owner, rs.hubActive);
     if (q.x < 0) return 0;
-    return placeBuilding(w, defs, pierDef, q, island);
+    return placeBuilding(w, defs, pierDef, q, island, owner);
 }
 
-bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island) {
+bool placeStartKontor(World& w, BuildingDefs defs, u16 kontorDef, u16 pierDef, u8 island, u8 owner) {
     if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
     const Island& isl = w.islands[island - 1];
     IVec2 best, pier;
-    if (!kontorSpot(w, defs, island, best, pier)) {
+    if (!kontorSpot(w, defs, island, owner, best, pier)) {
         log::error("startkontor: kein Platz fuer das Kontor auf '{}'", isl.name);
         return false;
     }
-    const u16 h = placeBuilding(w, defs, kontorDef, best, island);
-    log::info("startkontor: '{}' bei {}/{} (Handle {})", isl.name, best.x, best.y, h);
-    if (pierDef < defs.size() && !placePierNextTo(w, defs, best, defs[kontorDef].footprint, island, pierDef))
+    const BuildingHandle h = placeBuilding(w, defs, kontorDef, best, island, owner);
+    log::info("startkontor: '{}' bei {}/{} (Handle {}, Partei {})", isl.name, best.x, best.y, h, owner);
+    if (pierDef < defs.size() && !placePierNextTo(w, defs, best, defs[kontorDef].footprint, island, pierDef, owner))
         log::warn("startkontor: kein Platz fuer den Anleger auf '{}'", isl.name);
     return true;
 }
 
-i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res) {
+i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res,
+                       u8 player) {
     const IRect r = reachRect(origin, footprint, res.radius);
     const i32 x0 = std::max(0, r.x), x1 = std::min(w.size.x - 1, r.right() - 1);
     const i32 y0 = std::max(0, r.y), y1 = std::min(w.size.y - 1, r.bottom() - 1);
@@ -280,24 +329,28 @@ i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fo
             const Tile& t = w.at(x, y);
             if (res.terrainMask & terrainBit(t.terrain)) { ++count; continue; }
             if (res.buildingDefs.empty()) continue;
+            // Nur eigene Felder/Weiden zaehlen — sonst speisten fremde Felder die eigene Effizienz (M12).
             const Building* b = w.building(t.building);
-            if (b && b->def < defs.size() && std::find(res.buildingDefs.begin(), res.buildingDefs.end(), b->def) != res.buildingDefs.end()) ++count;
+            if (b && b->owner == player && b->def < defs.size() &&
+                std::find(res.buildingDefs.begin(), res.buildingDefs.end(), b->def) != res.buildingDefs.end())
+                ++count;
         }
     return count;
 }
 
-u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin) {
+u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 player) {
     if (!d.resource.active()) return 100;
-    const i32 count = countResourceTiles(w, defs, origin, d.footprint, d.resource);
+    const i32 count = countResourceTiles(w, defs, origin, d.footprint, d.resource, player);
     if (count <= 0) return 0;
     const i32 pct = count * 100 / std::max(1, d.resource.tiles);
     return static_cast<u8>(std::clamp(pct, 1, 100));
 }
 
-bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, i32 ownerDef, u32 ownerTerrain) {
+bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, u8 player, i32 ownerDef,
+                            u32 ownerTerrain) {
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.island != island || b.def >= defs.size()) continue;
+        if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size()) continue;
         const BuildingDef& d = defs[b.def];
         if (!d.resource.active()) continue;
         const bool matches = (ownerDef >= 0 && b.def == static_cast<u16>(ownerDef)) || (ownerTerrain != 0 && (d.resource.terrainMask & ownerTerrain) != 0);
@@ -307,38 +360,48 @@ bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 is
     return false;
 }
 
-bool hasMaterials(const World& w, const BuildingDef& d, u8 island) {
-    if (island == 0 || island > w.islands.size()) return d.cost.materials.empty();
-    const Island& isl = w.islands[island - 1];
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player) {
+    if (island == 0 || island > w.islands.size() || !validPlayer(player)) return d.cost.materials.empty();
+    const IslandCity& c = w.city(island, player);
     for (const GoodAmount& m : d.cost.materials)
-        if (m.first < 0 || static_cast<usize>(m.first) >= kMaxGoods || isl.stock[static_cast<usize>(m.first)] < m.second) return false;
+        if (m.first < 0 || static_cast<usize>(m.first) >= kMaxGoods || c.stock[static_cast<usize>(m.first)] < m.second) return false;
     return true;
 }
 
-void payCost(World& w, const BuildingDef& d, u8 island) {
-    w.money -= d.cost.money;
+void payCost(World& w, const BuildingDef& d, u8 island, u8 player) {
+    if (!validPlayer(player)) return;
+    w.player(player).money -= d.cost.money;
     if (island == 0 || island > w.islands.size()) return;
-    Island& isl = w.islands[island - 1];
+    IslandCity& c = w.city(island, player);
     for (const GoodAmount& m : d.cost.materials)
-        if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods) isl.stock[static_cast<usize>(m.first)] = std::max(0, isl.stock[static_cast<usize>(m.first)] - m.second);
+        if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods)
+            c.stock[static_cast<usize>(m.first)] = std::max(0, c.stock[static_cast<usize>(m.first)] - m.second);
 }
 
-PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile) {
+PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player) {
     if (!w.inBounds(tile.x, tile.y)) return PlaceError::OutOfBounds;
     const Tile& t = w.at(tile.x, tile.y);
     if (t.terrain != Terrain::Grass) return PlaceError::BadTerrain;
     if (t.building != 0) return PlaceError::Occupied;
     if (t.island == 0) return PlaceError::NoIsland;
-    if (!coveredByResourceOwner(w, defs, tile, t.island, -1, terrainBit(Terrain::Forest))) return PlaceError::NoResourceOwner;
+    if (!coveredByResourceOwner(w, defs, tile, t.island, player, -1, terrainBit(Terrain::Forest))) return PlaceError::NoResourceOwner;
     return PlaceError::None;
 }
 
 bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y) {
     if (!w.inBounds(x, y)) return false;
-    const u16 h = w.at(x, y).building;
+    const BuildingHandle h = w.at(x, y).building;
     if (h == 0 || h >= w.buildings.size()) return false;
     const Building& b = w.buildings[h];
     return b.alive && b.def < defs.size() && defs[b.def].road;
+}
+
+bool isRoadOf(const World& w, BuildingDefs defs, i32 x, i32 y, u8 player) {
+    if (!w.inBounds(x, y)) return false;
+    const BuildingHandle h = w.at(x, y).building;
+    if (h == 0 || h >= w.buildings.size()) return false;
+    const Building& b = w.buildings[h];
+    return b.alive && b.owner == player && b.def < defs.size() && defs[b.def].road;
 }
 
 } // namespace anno::sim

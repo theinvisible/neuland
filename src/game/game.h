@@ -103,7 +103,7 @@ private:
     void hudStockTab();
     void hudCityTab();
     void hudInfoTab();
-    void hudBuildingInfo(const sim::Building& b, u16 handle);
+    void hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle);
     void hudShipInfo();
     void hudIslandInfo();
     // Einstellungen (Taste O): zentriertes Fenster, links die Gruppen, rechts deren Werte.
@@ -189,7 +189,8 @@ private:
     struct Stats {
         std::array<sim::TierStats, sim::kMaxTiers> tiers{}; // ueber alle Inseln
         i64 taxH = 0, upkeepH = 0;                          // Hundertstel Gold je Spielminute
-        std::vector<i32> capacity;                          // Index = Island::id, Lagerkapazitaet je Ware
+        // Lagerkapazitaet je Ware der *eigenen* Stadt, Index = Island::id (M12: je Partei ein eigenes Lager)
+        std::vector<i32> capacity;
     };
     Stats stats_;
     u64 statsTick_ = ~0ull; // Sim-Tick, fuer den stats_ und roads_ gelten (~0 = noch nie berechnet)
@@ -197,7 +198,9 @@ private:
     i32 islandCapacity(u8 island) const {
         return island < stats_.capacity.size() ? stats_.capacity[island] : 0;
     }
-    u16 selected_ = 0;        // ausgewaehltes Gebaeude (Handle), 0 = nichts
+    // Partei, die dieses Spiel steuert (M12). Kein Sim-Zustand — geht in SaveMeta, nicht in den worldHash.
+    u8 localPlayer_ = 1;
+    sim::BuildingHandle selected_ = 0; // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
 
     f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus App::frame), fuer die Karren-Interpolation

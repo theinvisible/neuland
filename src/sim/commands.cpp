@@ -19,32 +19,51 @@ struct Applier {
     const SimDefs& sd;
     BuildingDefs defs;
     NavScratch& nav;
+    u8 player; // Absender, 1-basiert — jede Pruefung laeuft gegen ihn
+
+    // Eigenes Schiff zur Nummer (Nr. + 1), sonst nullptr. Fremde Schiffe sind fuer jeden Command tabu.
+    Ship* ownShip(u16 no, const char* what) const {
+        if (no == 0 || no > w.ships.size()) return nullptr;
+        Ship& s = w.ships[no - 1];
+        if (s.owner != player) {
+            log::debug("cmd {} Schiff {}: gehoert Partei {}, nicht {}", what, no, s.owner, player);
+            return nullptr;
+        }
+        return &s;
+    }
 
     void operator()(const PlaceBuilding& c) const {
         u8 island = 0;
-        const PlaceError err = canPlace(w, defs, c.def, c.origin, false, &island);
+        const PlaceError err = canPlace(w, defs, c.def, c.origin, player, false, &island);
         if (err != PlaceError::None) {
             log::debug("cmd PlaceBuilding {} @ {}/{} abgelehnt: {}", c.def, c.origin.x, c.origin.y, placeErrorName(err));
             return;
         }
-        placeBuilding(w, defs, c.def, c.origin, island);
-        payCost(w, defs[c.def], island);
+        placeBuilding(w, defs, c.def, c.origin, island, player);
+        payCost(w, defs[c.def], island, player);
     }
 
     void operator()(const SetTax& c) const {
         if (c.tier >= kMaxTiers || c.island == 0 || c.island > w.islands.size()) return;
-        w.islands[c.island - 1].taxRate[c.tier] = static_cast<u8>(std::min<int>(c.percent, 200));
+        // Jede Partei stellt nur ihre eigene Stadt ein.
+        w.city(c.island, player).taxRate[c.tier] = static_cast<u8>(std::min<int>(c.percent, 200));
     }
 
     void operator()(const Demolish& c) const {
         if (!w.inBounds(c.tile.x, c.tile.y)) return;
-        const u16 h = w.at(c.tile.x, c.tile.y).building;
+        const BuildingHandle h = w.at(c.tile.x, c.tile.y).building;
         if (h == 0) return;
+        const Building* b = w.building(h);
+        if (!b) return;
+        if (b->owner != player) {
+            log::debug("cmd Demolish @ {}/{} abgelehnt: {}", c.tile.x, c.tile.y, placeErrorName(PlaceError::NotOwner));
+            return;
+        }
         if (!demolish(w, defs, h)) log::debug("cmd Demolish @ {}/{} abgelehnt", c.tile.x, c.tile.y);
     }
 
     void operator()(const PlantForest& c) const {
-        const PlaceError err = canPlantForest(w, defs, c.tile);
+        const PlaceError err = canPlantForest(w, defs, c.tile, player);
         if (err != PlaceError::None) {
             log::debug("cmd PlantForest @ {}/{} abgelehnt: {}", c.tile.x, c.tile.y, placeErrorName(err));
             return;
@@ -53,28 +72,34 @@ struct Applier {
     }
 
     void operator()(const MoveShip& c) const {
-        if (c.ship != 0 && c.ship <= w.ships.size()) w.ships[c.ship - 1].route.active = false; // manueller Befehl stoppt die Route
+        Ship* s = ownShip(c.ship, "MoveShip");
+        if (!s) return;
+        s->route.active = false; // manueller Befehl stoppt die Route
         orderMove(w, defs, sd.ships, sd.navDef(), c.ship, c.target, nav);
     }
 
     void operator()(const Transfer& c) const {
-        if (c.ship == 0 || c.ship > w.ships.size() || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods) || c.amount == 0) return;
-        Ship& s = w.ships[c.ship - 1];
+        Ship* sp = ownShip(c.ship, "Transfer");
+        if (!sp || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods) || c.amount == 0) return;
+        Ship& s = *sp;
         if (s.def >= sd.ships.size()) return;
         const u8 island = dockedIsland(w, defs, s);
         if (island == 0) {
-            log::debug("cmd Transfer Schiff {}: nicht an einem Kontor-Anleger", c.ship);
+            log::debug("cmd Transfer Schiff {}: nicht an einem eigenen Kontor-Anleger", c.ship);
             return;
         }
         transferAtDock(w, defs, sd.ships[s.def], s, island, c.good, c.amount);
     }
 
     void operator()(const FoundKontor& c) const {
-        if (c.ship != 0 && c.ship <= w.ships.size()) w.ships[c.ship - 1].route.active = false;
+        Ship* s = ownShip(c.ship, "FoundKontor");
+        if (!s) return;
+        s->route.active = false;
         foundKontor(w, defs, sd.ships, sd.navDef(), c.ship, c.origin);
     }
 
     void operator()(const SetRoute& c) const {
+        if (!ownShip(c.ship, "SetRoute")) return;
         const char* why = nullptr;
         if (!validateRoute(w, sd, c.ship, c.route, &why)) {
             log::debug("cmd SetRoute Schiff {} abgelehnt: {}", c.ship, why ? why : "?");
@@ -87,26 +112,43 @@ struct Applier {
     }
 
     void operator()(const ClearRoute& c) const {
-        if (c.ship == 0 || c.ship > w.ships.size()) return;
-        w.ships[c.ship - 1].route = TradeRoute{};
+        Ship* s = ownShip(c.ship, "ClearRoute");
+        if (!s) return;
+        s->route = TradeRoute{};
     }
 };
 
 } // namespace
 
-void applyCommands(World& w, const SimDefs& defs, std::span<const Command> cmds) {
+void applyCommands(World& w, const SimDefs& defs, std::span<const PlayerCommand> cmds) {
     static thread_local NavScratch nav; // nur Arbeitsspeicher
-    const Applier apply{w, defs, defs.buildings, nav};
+    for (const PlayerCommand& pc : cmds) {
+        if (!validPlayer(pc.player)) continue;
+        const Applier apply{w, defs, defs.buildings, nav, pc.player};
+        std::visit(apply, pc.cmd);
+    }
+}
+
+void applyCommands(World& w, BuildingDefs defs, std::span<const PlayerCommand> cmds) {
+    applyCommands(w, SimDefs{defs, nullptr}, cmds);
+}
+
+void applyCommands(World& w, const SimDefs& defs, std::span<const Command> cmds, u8 player) {
+    if (!validPlayer(player)) return;
+    static thread_local NavScratch nav;
+    const Applier apply{w, defs, defs.buildings, nav, player};
     for (const Command& c : cmds) std::visit(apply, c);
 }
 
-void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds) { applyCommands(w, SimDefs{defs, nullptr}, cmds); }
+void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds, u8 player) {
+    applyCommands(w, SimDefs{defs, nullptr}, cmds, player);
+}
 
-// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> Routen -> tick++
-void step(World& w, const SimDefs& defs, std::span<const Command> cmds) {
+namespace {
+// Der Tick hinter allen step()-Varianten — nur die Command-Anwendung unterscheidet sie.
+void stepRest(World& w, const SimDefs& defs) {
     static thread_local ProduceScratch scratch; // nur Arbeitsspeicher, kein Sim-Zustand
     static thread_local NavScratch routeNav;
-    applyCommands(w, defs, cmds);
     produce(w, defs.buildings, scratch);
     runCarts(w, defs, scratch);
     updatePopulation(w, defs, scratch);
@@ -115,7 +157,21 @@ void step(World& w, const SimDefs& defs, std::span<const Command> cmds) {
     updateRoutes(w, defs, routeNav);
     ++w.tick;
 }
+} // namespace
 
-void step(World& w, BuildingDefs defs, std::span<const Command> cmds) { step(w, SimDefs{defs, nullptr}, cmds); }
+// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> Routen -> tick++
+void step(World& w, const SimDefs& defs, std::span<const PlayerCommand> cmds) {
+    applyCommands(w, defs, cmds);
+    stepRest(w, defs);
+}
+
+void step(World& w, BuildingDefs defs, std::span<const PlayerCommand> cmds) { step(w, SimDefs{defs, nullptr}, cmds); }
+
+void step(World& w, const SimDefs& defs, std::span<const Command> cmds, u8 player) {
+    applyCommands(w, defs, cmds, player);
+    stepRest(w, defs);
+}
+
+void step(World& w, BuildingDefs defs, std::span<const Command> cmds, u8 player) { step(w, SimDefs{defs, nullptr}, cmds, player); }
 
 } // namespace anno::sim

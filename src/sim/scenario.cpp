@@ -15,11 +15,11 @@ bool insideFootprint(IVec2 p, IVec2 origin, IVec2 fp) {
     return p.x >= origin.x && p.x < origin.x + fp.x && p.y >= origin.y && p.y < origin.y + fp.y;
 }
 
-// Liegt neben p ein lebender Hub der Insel?
-bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island) {
+// Liegt neben p ein lebender *eigener* Hub der Insel?
+bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player) {
     for (const IVec2 n : kN4) {
         const Building* b = w.buildingAt(p.x + n.x, p.y + n.y);
-        if (b && b->island == island && b->def < defs.size() && defs[b->def].hub) return true;
+        if (b && b->island == island && b->owner == player && b->def < defs.size() && defs[b->def].hub) return true;
     }
     return false;
 }
@@ -27,7 +27,7 @@ bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island) {
 // BFS auf der Scratch-Welt von den Rand-Tiles des Footprints zu einer bestehenden Strasse oder einem Tile
 // neben einem Hub. Begehbar: freies Land, auf dem eine Strasse stehen darf, oder bereits Strasse.
 // Liefert die Tiles, auf denen noch Strassen fehlen (deterministisch: FIFO, feste Nachbarreihenfolge).
-bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island,
+bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
                    std::vector<IVec2>& newRoads) {
     newRoads.clear();
     const usize n = w.tiles.size();
@@ -37,11 +37,11 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     auto at = [&](u32 i) { return IVec2{static_cast<i32>(i % static_cast<u32>(w.size.x)), static_cast<i32>(i / static_cast<u32>(w.size.x))}; };
     auto walkable = [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
-        if (isRoad(w, defs, p.x, p.y)) return true;
+        if (isRoadOf(w, defs, p.x, p.y, player)) return true;
         u8 isl = 0;
-        return canPlace(w, defs, roadDef, p, false, &isl) == PlaceError::None && isl == island;
+        return canPlace(w, defs, roadDef, p, player, false, &isl) == PlaceError::None && isl == island;
     };
-    auto isGoal = [&](IVec2 p) { return isRoad(w, defs, p.x, p.y) || nextToHub(w, defs, p, island); };
+    auto isGoal = [&](IVec2 p) { return isRoadOf(w, defs, p.x, p.y, player) || nextToHub(w, defs, p, island, player); };
 
     // Start: Tiles 4-adjazent zum Footprint
     std::vector<IVec2> starts;
@@ -83,7 +83,8 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
 std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Scenario& sc) {
     std::vector<Command> out;
     if (sc.island == 0 || sc.island > w.islands.size()) return out;
-    const Building* k = w.building(w.islands[sc.island - 1].kontor);
+    if (!validPlayer(sc.player)) return out;
+    const Building* k = w.building(w.city(sc.island, sc.player).kontor);
     if (!k) return out;
     const IVec2 c = k->origin;
     World scratch = w; // Vorab-Pruefung, damit sich die Gebaeude nicht ueberlappen und Strassen passen
@@ -102,22 +103,24 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
         for (i32 y = c.y - 8; y <= c.y + 10 && count > 0; ++y)
             for (i32 x = c.x - 10; x <= c.x + 10 && count > 0; ++x) {
                 u8 isl = 0;
-                if (canPlace(scratch, defs, item.def, {x, y}, false, &isl) != PlaceError::None || isl != sc.island) continue;
+                if (canPlace(scratch, defs, item.def, {x, y}, sc.player, false, &isl) != PlaceError::None || isl != sc.island) continue;
                 // Ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder zaehlen nicht)
                 bool spaced = true;
                 for (i32 dy = -1; dy <= fp.y && spaced && !field; ++dy)
                     for (i32 dx = -1; dx <= fp.x && spaced; ++dx)
                         if (const Building* b = scratch.buildingAt(x + dx, y + dy); b && !defs[b->def].road && !defs[b->def].field) spaced = false;
                 if (!spaced) continue;
-                if (roads && !field && !findRoadRoute(scratch, defs, static_cast<u16>(roadDef), {x, y}, fp, sc.island, route)) continue;
+                if (roads && !field &&
+                    !findRoadRoute(scratch, defs, static_cast<u16>(roadDef), {x, y}, fp, sc.island, sc.player, route))
+                    continue;
 
-                placeBuilding(scratch, defs, item.def, {x, y}, isl);
-                payCost(scratch, defs[item.def], isl); // wie der Command spaeter: Material muss fuer alle Folge-Bauten reichen
+                placeBuilding(scratch, defs, item.def, {x, y}, isl, sc.player);
+                payCost(scratch, defs[item.def], isl, sc.player); // wie der Command spaeter: Material muss fuer alle Folge-Bauten reichen
                 out.push_back(PlaceBuilding{item.def, {x, y}});
                 if (roads && !field)
                     for (const IVec2 t : route) {
-                        placeBuilding(scratch, defs, static_cast<u16>(roadDef), t, sc.island);
-                        payCost(scratch, defs[static_cast<usize>(roadDef)], sc.island);
+                        placeBuilding(scratch, defs, static_cast<u16>(roadDef), t, sc.island, sc.player);
+                        payCost(scratch, defs[static_cast<usize>(roadDef)], sc.island, sc.player);
                         out.push_back(PlaceBuilding{static_cast<u16>(roadDef), t});
                     }
                 --count;
@@ -129,14 +132,14 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
 namespace {
 // Anleger-Tile einer Insel: besiedelt -> ihr Anleger-Gebaeude (sonst Kontor-Ursprung), unbesiedelt -> prospektiver
 // Anleger neben dem besten Kontor-Platz (kontorSpot). (-1,-1) wenn nichts passt.
-IVec2 pierTarget(const World& w, BuildingDefs defs, u8 island) {
-    if (island == 0 || island > w.islands.size()) return {-1, -1};
-    if (const Building* k = w.building(w.islands[island - 1].kontor)) {
-        if (const u16 pier = islandPier(w, defs, island)) return w.buildings[pier].origin;
+IVec2 pierTarget(const World& w, BuildingDefs defs, u8 island, u8 player) {
+    if (island == 0 || island > w.islands.size() || !validPlayer(player)) return {-1, -1};
+    if (const Building* k = w.building(w.city(island, player).kontor)) {
+        if (const BuildingHandle pier = islandPier(w, defs, island, player)) return w.buildings[pier].origin;
         return k->origin;
     }
     IVec2 origin, pier;
-    if (!kontorSpot(w, defs, island, origin, pier)) return {-1, -1};
+    if (!kontorSpot(w, defs, island, player, origin, pier)) return {-1, -1};
     return pier.x >= 0 ? pier : origin;
 }
 } // namespace
@@ -146,13 +149,13 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
         if (st.tick != tick) continue;
         switch (st.kind) {
         case TimelineStep::Kind::Sail: {
-            const IVec2 t = st.tile.x >= 0 ? st.tile : pierTarget(w, d.buildings, st.island);
+            const IVec2 t = st.tile.x >= 0 ? st.tile : pierTarget(w, d.buildings, st.island, sc.player);
             if (t.x >= 0) out.push_back(MoveShip{ship, t});
             break;
         }
         case TimelineStep::Kind::Found: {
             IVec2 origin, pier;
-            if (kontorSpot(w, d.buildings, st.island, origin, pier)) out.push_back(FoundKontor{ship, origin});
+            if (kontorSpot(w, d.buildings, st.island, sc.player, origin, pier)) out.push_back(FoundKontor{ship, origin});
             break;
         }
         case TimelineStep::Kind::Load:
@@ -163,6 +166,7 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
             break;
         case TimelineStep::Kind::Build: {
             Scenario sub;
+            sub.player = sc.player;
             sub.island = st.island;
             sub.roads = st.roads;
             sub.items = st.items;

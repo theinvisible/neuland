@@ -43,7 +43,7 @@ public:
 
     // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
     void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::World& w,
-                   const sim::SimDefs& sd, const Sprites& sprites) const;
+                   const sim::SimDefs& sd, const Sprites& sprites, u8 player) const;
 
 
     // Reihenfolge der baubaren Defs im Menue (Kategorie, dann Def-Index) — fuer Hotkeys 1..9.

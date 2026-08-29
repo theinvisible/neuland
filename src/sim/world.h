@@ -25,16 +25,50 @@ constexpr u32 kProgressScale = 100;
 // Eingangspuffer je Verarbeiter (production.inputs) bzw. Hausvorrat je Bedarf (PopulationDef::Tier::needs);
 // beides wird beim Laden darauf begrenzt.
 constexpr usize kMaxInputs = 3;
-// Bevoelkerungsstufen (population.json "tiers"), Index = Building::tier; Island::taxRate hat je Stufe einen Satz.
+// Bevoelkerungsstufen (population.json "tiers"), Index = Building::tier; IslandCity::taxRate hat je Stufe einen Satz.
 constexpr usize kMaxTiers = 4;
+
+// Handle = Index in World::buildings, 0 = kein Gebaeude (Slot 0 ist reserviert).
+// Seit M12 u32: Strassen sind 1x1-Gebaeude und belegen je einen vollen Slot — 65 534 Handles reichen auf
+// grossen Karten mit mehreren Parteien nicht. **Nicht** fuer Def-Indizes (Building::def, PlaceBuilding::def)
+// oder Schiffsnummern (Command::ship) verwenden, die bleiben u16.
+using BuildingHandle = u32;
+
+// Parteien (M12). owner / player sind 1-basiert wie Island::id — 0 heisst "niemand".
+// Mensch, KI und (spaeter) Netzwerkspieler sind am Sim-Rand ununterscheidbar: gleiche Commands, gleiche
+// Pruefungen, kein zweiter Schreibpfad (siehe THREADING.md). Neutrale (Eingeborene) besitzen Gebaeude und
+// blockieren Baugebiet, betreiben aber keine Steuer-/Unterhaltswirtschaft.
+constexpr usize kMaxPlayers = 8;
+enum class PlayerKind : u8 { None, Human, Ai, Neutral };
+constexpr int kPlayerKindCount = 4;
+constexpr bool validPlayer(u8 p) { return p >= 1 && p <= kMaxPlayers; }
+
+struct Player {
+    PlayerKind kind = PlayerKind::None;
+    // Gold der Partei (darf negativ werden), Akkumulator in 1/kMoneyScale Gold (sim/economy.h).
+    i64 money = 0;
+    i64 moneyAcc = 0;
+    bool active() const { return kind != PlayerKind::None; }
+    bool economic() const { return kind == PlayerKind::Human || kind == PlayerKind::Ai; }
+};
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
 constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
 
 struct Tile {
     Terrain terrain = Terrain::DeepWater;
-    u8 island = 0;    // 0 = kein Land / niemandes Insel, sonst Island::id
-    u16 building = 0; // 0 = frei, sonst Handle in World::buildings
+    u8 island = 0;               // 0 = kein Land / niemandes Insel, sonst Island::id
+    BuildingHandle building = 0; // 0 = frei, sonst Handle in World::buildings
+};
+
+// Niederlassung einer Partei auf einer Insel (M12): eigenes Lager, eigene Steuersaetze, eigenes Kontor.
+// Grundsatz 4 aus PLAN.md gilt damit als "Lager pro (Insel, Spieler)" — mehrere Parteien duerfen dieselbe
+// Insel besiedeln, teilen sich aber nichts ausser dem Boden.
+struct IslandCity {
+    std::array<i32, kMaxGoods> stock{}; // Lager dieser Partei auf dieser Insel (Index = Good)
+    // Steuersatz je Bevoelkerungsstufe in Prozent (Command SetTax).
+    std::array<u8, kMaxTiers> taxRate{100, 100, 100, 100};
+    BuildingHandle kontor = 0;          // Kontor dieser Partei auf dieser Insel, 0 = keins
 };
 
 struct Island {
@@ -42,11 +76,19 @@ struct Island {
     std::string name;
     IRect bbox{};
     u32 fertilityMask = 0; // Bit = Index in den Goods-Defs
-    u16 kontor = 0;        // Handle des Kontors, 0 = unbesiedelt
     u32 landTiles = 0;
-    std::array<i32, kMaxGoods> stock{}; // Lager pro Insel (Index = Good). Kapazitaet: production.h/islandCapacity
-    // Steuersatz je Bevoelkerungsstufe in Prozent, pro Insel / Stadt (Command SetTax).
-    std::array<u8, kMaxTiers> taxRate{100, 100, 100, 100};
+    // Feste Groesse statt Vektor: synthetische Welten (Tests, mapgen) brauchen keine Initialisierung,
+    // und der Hash laeuft ueber eine konstante Zahl Slots. ~1 KB je Insel.
+    std::array<IslandCity, kMaxPlayers> cities{}; // Index = owner - 1
+
+    IslandCity& city(u8 player) { return cities[player - 1]; }
+    const IslandCity& city(u8 player) const { return cities[player - 1]; }
+    // Hat irgendeine Partei hier ein Kontor?
+    bool settled() const {
+        for (const IslandCity& c : cities)
+            if (c.kontor != 0) return true;
+        return false;
+    }
 };
 
 // Produktionsstatus eines Gebaeudes, jeden Tick neu gesetzt (sim/production.h).
@@ -64,8 +106,9 @@ constexpr int kWorkStatusCount = 7;
 // Gesetztes Gebaeude. Regeln (Footprint, Terrain, Produktion ...) stehen in sim::BuildingDef
 // (sim/buildings.h), referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.
 struct Building {
-    u16 def = 0;    // Index in den BuildingDefs
+    u16 def = 0;    // Index in den BuildingDefs (KEIN Handle)
     u8 island = 0;  // Island::id (bei Wasser-Gebaeuden die des angrenzenden Landes)
+    u8 owner = 0;   // Partei, der das Gebaeude gehoert (1-basiert); 0 nur in toten Slots
     u8 rot = 0;     // Rotation, ungenutzt
     IVec2 origin{}; // oben-links des Footprints
     bool alive = false;
@@ -82,19 +125,20 @@ struct Building {
     u16 unmet = 0;                         // Ticks in Folge mit unerfuelltem Grundbeduerfnis (Abstieg bei declineTicks)
     u32 advance = 0;                       // Ticks in Folge mit allen Beduerfnissen erfuellt bei vollem Haus (Aufstieg)
     std::array<u32, kMaxInputs> needAcc{}; // Verbrauchs-Akkumulator je Bedarf (1 Ware bei kNeedScale)
-    u16 next = 0;     // Free-List-Verkettung (nur wenn !alive)
+    BuildingHandle next = 0;               // Free-List-Verkettung (nur wenn !alive)
 };
 
 // Karren (Sim-Zustand, gehasht): gehoert einem Hub (holt bei Betrieben im Radius ab) oder einem Verarbeiter
 // (holt Inputs direkt beim Produzenten, ersatzweise beim Insel-Lager eines Hubs). Faehrt den Strassenpfad
 // Home -> Source und zurueck; Fahrzeit ist Sim-Zeit (BuildingDef::cartSpeed Hundertstel-Tiles pro Tick).
+// Der Besitzer steht nicht hier — er ist der des `home`-Gebaeudes.
 enum class CartState : u8 { Idle, ToSource, ToHome };
 constexpr int kCartStateCount = 3;
 
 struct Cart {
-    u16 home = 0;            // Hub oder Verarbeiter, dem der Karren gehoert
-    u16 source = 0;          // Zielgebaeude der aktuellen Fahrt (Produzent oder Hub beim Lager-Fallback)
-    IVec2 sourceOrigin{};    // erkennt Abriss/Handle-Reuse der Quelle waehrend der Fahrt
+    BuildingHandle home = 0;   // Hub oder Verarbeiter, dem der Karren gehoert
+    BuildingHandle source = 0; // Zielgebaeude der aktuellen Fahrt (Produzent oder Hub beim Lager-Fallback)
+    IVec2 sourceOrigin{};      // erkennt Abriss/Handle-Reuse der Quelle waehrend der Fahrt
     CartState state = CartState::Idle;
     bool fromStock = false;  // Quelle ist das Insel-Lager eines Hubs (keine Reservierung)
     i32 good = -1;
@@ -137,7 +181,8 @@ struct TradeRoute {
 };
 
 struct Ship {
-    u16 def = 0;              // Index in den ShipDefs
+    u16 def = 0;  // Index in den ShipDefs (KEIN Handle)
+    u8 owner = 0; // Partei, der das Schiff gehoert (1-basiert)
     ShipState state = ShipState::Idle;
     IVec2 pos{};              // Mitte des Tiles t = t * kPosScale + kPosScale / 2
     u8 heading = 0;           // 0..7 (pathfind.h kDir8), dreht je turnTicks einen Schritt auf targetHeading zu
@@ -146,8 +191,8 @@ struct Ship {
     bool noPath = false;      // letzter Fahrbefehl hatte kein Ziel auf dem Wasser erreichbar
     std::vector<IVec2> path;  // Wegpunkte (Tile-Koordinaten), path[pathIdx] = naechster
     u32 pathIdx = 0;
-    IVec2 target{-1, -1};     // Ziel-Tile fuer Marker/Panel, (-1,-1) = keins
-    u16 dockedAt = 0;         // Handle des Anlegers, an dem das Schiff liegt (Docked), sonst 0
+    IVec2 target{-1, -1};        // Ziel-Tile fuer Marker/Panel, (-1,-1) = keins
+    BuildingHandle dockedAt = 0; // Handle des Anlegers, an dem das Schiff liegt (Docked), sonst 0
     std::array<HoldSlot, kMaxHoldSlots> hold{}; // Laderaum (Command Transfer, sim/ship.h)
     TradeRoute route;                           // Handelsroute (sim/route.h), Konfiguration bleibt auch inaktiv erhalten
 };
@@ -159,12 +204,10 @@ struct World {
     std::vector<Building> buildings{1}; // Slot 0 reserviert (Handle 0 = kein Gebaeude)
     std::vector<Cart> carts;            // Reihenfolge = Erzeugung (placeBuilding), Abriss entfernt per erase_if
     std::vector<Ship> ships;            // Index = Schiffs-Nr. (Commands: Nr. + 1); Schiffe werden im POC nicht entfernt
-    u16 freeHead = 0;                   // Kopf der Free-List, 0 = leer
+    BuildingHandle freeHead = 0;        // Kopf der Free-List, 0 = leer
     u64 tick = 0;
-    // Wirtschaft (sim/economy.h): Gold des Spielers (darf negativ werden), Akkumulator in 1/kMoneyScale Gold.
-    // Steuersaetze stehen pro Insel in Island::taxRate.
-    i64 money = 0;
-    i64 moneyAcc = 0;
+    // Parteien (M12), Index = owner - 1. Feste Groesse: kein Sizing beim Weltbau, konstanter Hash-Umfang.
+    std::array<Player, kMaxPlayers> players{};
 
     bool inBounds(i32 x, i32 y) const { return x >= 0 && y >= 0 && x < size.x && y < size.y; }
     Tile& at(i32 x, i32 y) { return tiles[static_cast<usize>(y) * size.x + x]; }
@@ -174,23 +217,34 @@ struct World {
         const u8 id = at(x, y).island;
         return id ? &islands[id - 1] : nullptr;
     }
-    // Steuersatz einer Insel je Bevoelkerungsstufe in Prozent; unbekannte Insel oder Stufe -> 100 (Default).
-    u8 taxRateOf(u8 island, u8 tier) const {
-        return island && island <= islands.size() && tier < kMaxTiers ? islands[island - 1].taxRate[tier] : 100;
+    // Partei (1-basiert). Vorbedingung: validPlayer(p) — Commands pruefen das am Rand.
+    Player& player(u8 p) { return players[p - 1]; }
+    const Player& player(u8 p) const { return players[p - 1]; }
+    // Niederlassung einer Partei auf einer Insel (beides 1-basiert).
+    IslandCity& city(u8 island, u8 p) { return islands[island - 1].cities[p - 1]; }
+    const IslandCity& city(u8 island, u8 p) const { return islands[island - 1].cities[p - 1]; }
+    // Steuersatz einer Stadt je Bevoelkerungsstufe in Prozent; unbekannte Insel/Partei/Stufe -> 100 (Default).
+    u8 taxRateOf(u8 island, u8 p, u8 tier) const {
+        return island && island <= islands.size() && validPlayer(p) && tier < kMaxTiers ? city(island, p).taxRate[tier] : 100;
     }
     // Lebendes Gebaeude zu einem Handle, sonst nullptr.
-    const Building* building(u16 handle) const {
+    const Building* building(BuildingHandle handle) const {
         if (handle == 0 || handle >= buildings.size() || !buildings[handle].alive) return nullptr;
         return &buildings[handle];
     }
     // Gebaeude auf einem Tile, sonst nullptr.
     const Building* buildingAt(i32 x, i32 y) const { return inBounds(x, y) ? building(at(x, y).building) : nullptr; }
+    // Besitzer des Gebaeudes auf einem Tile (0 = keins / niemand) — u.a. fuer Strassenbesitz.
+    u8 ownerAt(i32 x, i32 y) const {
+        const Building* b = buildingAt(x, y);
+        return b ? b->owner : 0;
+    }
 };
 
 // Hash ueber Terrain + Insel-IDs — fuer Mapgen-Determinismus-Tests.
 u64 terrainHash(const World& w);
 
-// Hash ueber den kompletten Sim-Zustand (Terrain, Gebaeude inkl. Produktion, Lager, Kontore, Tick).
+// Hash ueber den kompletten Sim-Zustand (Terrain, Parteien, Gebaeude inkl. Produktion, Lager, Kontore, Tick).
 u64 worldHash(const World& w);
 
 } // namespace anno::sim

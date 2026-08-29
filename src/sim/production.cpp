@@ -14,12 +14,12 @@ RoadScratch& localRoads(const World& w, BuildingDefs defs) {
 
 } // namespace
 
-i32 islandCapacity(const World& w, BuildingDefs defs, u8 island) {
+i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player) {
     const RoadScratch& rs = localRoads(w, defs);
     i32 cap = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.island != island || b.def >= defs.size() || !rs.hubActive[i]) continue;
+        if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size() || !rs.hubActive[i]) continue;
         if (defs[b.def].hub) cap += defs[b.def].storage;
     }
     return cap;
@@ -33,14 +33,14 @@ bool isConnected(const World& w, BuildingDefs defs, const Building& b) {
         const usize h = static_cast<usize>(&b - w.buildings.data()); // Handle aus der Adresse (b liegt in w.buildings)
         return h < rs.hubActive.size() && rs.hubActive[h] != 0;
     }
-    return inHubReach(w, defs, b.island, b.origin, d.footprint, rs.hubActive);
+    return inHubReach(w, defs, b.island, b.owner, b.origin, d.footprint, rs.hubActive);
 }
 
 namespace {
 
 bool connectedTo(const ProduceScratch& s, const Building& b, IVec2 fp) {
     for (const ProduceScratch::Hub& h : s.hubs)
-        if (h.island == b.island && footprintDistance(b.origin, fp, h.origin, h.size) <= h.radius) return true;
+        if (h.island == b.island && h.owner == b.owner && footprintDistance(b.origin, fp, h.origin, h.size) <= h.radius) return true;
     return false;
 }
 
@@ -50,13 +50,16 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
     // Strassen-Erreichbarkeit (aktiviert Markthaeuser), dann aktive Hubs + Kapazitaeten — einmal pro Tick
     roadReach(w, defs, s.roads);
     s.hubs.clear();
-    s.capacity.assign(w.islands.size() + 1, 0);
+    s.capacity.assign((w.islands.size() + 1) * kMaxPlayers, 0);
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive || b.def >= defs.size() || !defs[b.def].hub || !s.roads.hubActive[i]) continue;
         const BuildingDef& d = defs[b.def];
-        s.hubs.push_back({b.island, b.origin, d.footprint, d.radius});
-        if (b.island < s.capacity.size()) s.capacity[b.island] += d.storage;
+        s.hubs.push_back({b.island, b.owner, b.origin, d.footprint, d.radius});
+        if (validPlayer(b.owner)) {
+            const usize ci = static_cast<usize>(b.island) * kMaxPlayers + b.owner - 1;
+            if (ci < s.capacity.size()) s.capacity[ci] += d.storage;
+        }
     }
 
     for (usize i = 1; i < w.buildings.size(); ++i) {
@@ -69,12 +72,12 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
             continue;
         }
         // Effizienz pro Tick: Felder/Weiden kommen und gehen, Wald wird gepflanzt
-        if (d.resource.active()) b.efficiency = resourceEfficiency(w, defs, d, b.origin);
+        if (d.resource.active()) b.efficiency = resourceEfficiency(w, defs, d, b.origin, b.owner);
         if (!d.hub && !connectedTo(s, b, d.footprint)) {
             b.status = WorkStatus::NotConnected;
             continue;
         }
-        if (!d.hub && !hasRoadAccess(w, s.roads.reach, b.island, b.origin, d.footprint)) {
+        if (!d.hub && !hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) {
             b.status = WorkStatus::NoRoad;
             continue;
         }

@@ -24,11 +24,14 @@ Entwurf in [THREADING.md](THREADING.md).)*
 3. **Spieler-Input nur über Commands.** Alle Aktionen (`PlaceBuilding`, `Demolish`, `PlantForest`, `SetTax`,
    `MoveShip`, `Transfer`, `FoundKontor`) sind Structs in einer Queue, angewendet am Tick-Anfang
    → Replay-fähig, testbar, später netzwerkfähig.
-   Ab M12 tragen Commands einen Absender (`u8 player`); Gegner-KI und Netzwerkspieler nutzen denselben
-   Weg, siehe [THREADING.md](THREADING.md).
-4. **Lager ist pro Insel** — von Anfang an. Jedes Gebäude kennt seine Insel, Produktion/Verbrauch
-   laufen gegen `Island`-Stock. (Der teuerste nachträgliche Refactor, deshalb Tag-1-Regel.)
-   Mit mehreren Parteien wird daraus „Lager pro (Insel, Spieler)" — offene Designfrage in [THREADING.md](THREADING.md) §5.
+   Seit M12 trägt jeder Command einen Absender — nicht als Feld je Alternative, sondern als Hülle
+   `PlayerCommand{player, cmd}`; sie nimmt in M16 zusätzlich Slot und Sequenz der Lockstep-Ordnung auf.
+   Gegner-KI und Netzwerkspieler nutzen denselben Weg, siehe [THREADING.md](THREADING.md).
+4. **Lager ist pro (Insel, Spieler)** — die Insel-Hälfte von Anfang an, die Spieler-Hälfte seit M12.
+   Jedes Gebäude kennt seine Insel *und* seinen Besitzer; Produktion/Verbrauch laufen gegen
+   `World::city(island, player)` (`IslandCity`: eigenes Lager, eigene Steuersätze, eigenes Kontor).
+   Mehrere Parteien dürfen dieselbe Insel besiedeln und teilen sich nichts außer dem Boden.
+   (Der teuerste nachträgliche Refactor — deshalb war die Insel-Hälfte eine Tag-1-Regel.)
 5. **Alles Balancing ist Daten.** Gebäude, Waren, Bevölkerungsstufen, Bedürfnisse, Inseln liegen in
    `assets/defs/*.json` — Ändern ohne Rebuild.
 6. **SVG-Assets, Atlas zur Laufzeit.** Sprites werden pro (Zoomstufe × DPI) exakt pixelgenau
@@ -301,7 +304,7 @@ freien Viewport, `--uiscale`/`--speed`/`--pause`. Alte ImGui-Panels gelöscht, e
 hinter F1 (Default aus), `NavEnableKeyboard` entfernt. 15 UI-SVGs + 11 Waren-Icons. **Abweichungen:** Immediate-Mode
 statt Retained; `data/save` statt `game/save`; binär (CBOR) statt JSON-Datei; Waren-/Stufen-Icons per Namenskonvention
 (`goods/<id>`, Haus-Sprite der Stufe) statt JSON-Feld; Tempo-Tasten `,`/`.` (Zoom bleibt +/−). 66/66 Tests (8 neu),
-Headless-Round-Trip 10 min speichern + 15 min weiter = Hash des 25-min-Laufs (`10b8b456b5fcc68c`); HUD bei 1280×720@1,25
+Headless-Round-Trip 10 min speichern + 15 min weiter = Hash des 25-min-Laufs (`10b8b456b5fcc68c`, Stand M8 — durch den M12-Bruch ungültig); HUD bei 1280×720@1,25
 und 1920×1080 mit `--uiscale 2` geprüft.
 
 - `ui/hud`: kleines Retained-UI auf dem SpriteBatch (Panel, Button, Icon, Label, Slider),
@@ -381,7 +384,8 @@ im Debug-Panel (F1) zum Abstimmen der Kurven. One-Shots hängen an `Game::buildF
 der Aufstiegs-Jingle vergleicht `sim::tierStats` mit dem Vortick — **ohne Eingriff in die Sim**.
 
 **Determinismus:** Audio liest die Welt nur und benutzt einen eigenen RNG (nie `core/rng.h`).
-`sim_headless --minutes 30` liefert unverändert `worldHash 32ee50c23f28b79a`. Fehlt ein Ausgabegerät oder eine
+`sim_headless --minutes 30` lieferte unverändert `worldHash 32ee50c23f28b79a` (Stand M10 — durch den
+M12-Bruch ungültig, aktuell `d14e2f8abdfec7bd`). Fehlt ein Ausgabegerät oder eine
 Datei, läuft das Spiel stumm weiter — Ton ist nie eine Startbedingung.
 
 - `assets/defs/audio.json`: Playlist, Ambiente-Layer mit Quelle/Kurve/Radius, Lautstärken (Regel 4: kein Balancing in C++)
@@ -434,7 +438,7 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 
 | | Inhalt | Threads? | `worldHash` |
 |---|---|---|---|
-| ⬜ **M12** | **Datenmodell-Bruch, gebündelt:** Spieler-/Besitzmodell (`Player`, `owner`, `player` auf Commands, Eigentumsprüfung) **+ Gebäude-Handles u16 → u32**, Save v4 | nein | **bricht einmalig** |
+| ✅ **M12** | **Datenmodell-Bruch, gebündelt:** Spieler-/Besitzmodell (`Player`, `owner`, `PlayerCommand`, Territorium) **+ Gebäude-Handles u16 → u32**, Save v4 | nein | **einmalig gebrochen** |
 | ⬜ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
 | ⬜ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded | nein | unverändert |
 | ⬜ **M15** | Sim-Thread; `playCue`/Autosave/Load entkoppelt | ja | unverändert |
@@ -443,38 +447,70 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 
 Die KI ist am Sim-Rand nicht von einem Menschen zu unterscheiden: gleiche Commands, gleiche
 Prüfungen, kein zweiter Schreibpfad. **Cheating ist damit strukturell ausgeschlossen**, nicht per
-Disziplin. M12 ist der eigentliche Brocken — heute gibt es keinerlei Spieler- oder Besitzbegriff.
+Disziplin. M12 war der eigentliche Brocken — vorher gab es keinerlei Spieler- oder Besitzbegriff.
 
-### Warum M12 zwei Dinge auf einmal macht
+### ✅ M12 — Spieler-/Besitzmodell und u32-Handles (fertig)
+
+**Ist-Stand (2026-08-29, Devlog 018):** `World::players` (feste `std::array<Player, 8>`, Index =
+`owner - 1`, `PlayerKind None/Human/Ai/Neutral`) ersetzt die globale Kasse; `Island::stock`/
+`taxRate`/`kontor` sind in `IslandCity` gewandert (`std::array<IslandCity, kMaxPlayers> cities`,
+Zugriff über `World::city(island, player)`). `Building` und `Ship` tragen `u8 owner`, Karren erben
+ihn vom `home`-Gebäude. Commands bekommen den Absender über die Hülle `PlayerCommand{player, cmd}`;
+`applyCommands` prüft jeden Handler gegen den Absender (Abriss, Steuersatz, alle Schiffs-Commands).
+Handles sind `sim::BuildingHandle = u32`, Save-Version 4. 93/93 Tests (9 neu), Debug und Release warnungsfrei.
+
+**Territorium** ist die einzige neue *Spiel*-Regel: `territoryCheck` beantwortet in **einem**
+Hub-Durchlauf beide Hälften — „eigener aktiver Hub in Reichweite?" (sonst `OutOfReach`) und „fremder
+in Reichweite?" (dann `ForeignTerritory`, auch für Kontor und Anleger, die vom eigenen Bauradius
+ausgenommen sind). Der fremde Hub gewinnt: **überlappende Baugebiete sind für beide Parteien tote
+Zone.** Neutrale Parteien (Eingeborenendörfer) blockieren über genau denselben Mechanismus, nehmen
+aber an Steuern und Unterhalt nicht teil.
+
+**Straßennetze trennen sich von allein.** Weil jedes Straßen-Tile genau einen Besitzer hat, sind die
+BFS-Bäume der Parteien disjunkt — `roadReach` startet weiterhin *einmal* von allen Kontoren und
+liest den Besitzer des Astes aus dem Straßen-Tile selbst. Kein Lauf je Spieler, keine
+Kostenmultiplikation. Ein fremdes Straßennetz aktiviert kein eigenes Markthaus.
+
+**Nebenbei geschlossen:** `countResourceTiles` zählte Felder ohne Besitzerprüfung — fremde Felder
+hätten die eigene Farm-Effizienz gespeist. Zählt jetzt nur eigene.
+
+**Referenz-Hash neu:** `sim_headless --minutes 30` ⇒ **`d14e2f8abdfec7bd`** (drei Läufe identisch),
+286–317 k Ticks/s. Balancing unverändert: 100 Bürger, Gold 8705, +308 Gold/min (Steuern +400,
+Unterhalt −92). **Alle älteren Referenz-Hashes in PLAN.md und `docs/devlog/*` sind mit diesem Bruch
+ungültig** — sie bleiben als historischer Messwert stehen, gelten aber nur für ihren Stand.
+Spielstände vor Version 4 werden mit `LoadError::Version` abgelehnt (kein Migrationspfad, siehe
+„Offene Punkte").
+
+### Warum M12 zwei Dinge auf einmal gemacht hat
 
 Sowohl das Spielermodell als auch die Verbreiterung der Gebäude-Handles ändern das `World`-Layout
-und damit `worldHash` **und** das Save-Format. Getrennt umgesetzt bräuchte es zwei Hash-Brüche und
-zwei Save-Versionen. Deshalb bündelt M12 alles, was die Datenstruktur bricht — danach ist der Hash
-wieder für lange Zeit stabil.
+und damit `worldHash` **und** das Save-Format. Getrennt umgesetzt hätte es zwei Hash-Brüche und zwei
+Save-Versionen gebraucht. Deshalb bündelte M12 alles, was die Datenstruktur bricht — danach ist der
+Hash wieder für lange Zeit stabil.
 
-**Handle-Grenze:** `Tile::building` ist heute ein `u16`, `placeBuilding` lehnt ab `>= 0xFFFF`
-(`sim/buildings.cpp:127`). Das sind **65 534 Gebäude inklusive Straßen** — und Straßen sind
-1×1-Gebäude, die voll mitzählen (Devlog 006 maß 49 Gebäude, davon ~35 Straßen-Tiles). Für
-1024×1024 mit mehreren ausgebauten Inseln und mehreren Parteien ist das zu wenig.
+**Handle-Grenze:** `Tile::building` war ein `u16`, `placeBuilding` lehnte ab `>= 0xFFFF`. Das waren
+**65 534 Gebäude inklusive Straßen** — und Straßen sind 1×1-Gebäude, die voll mitzählen (Devlog 006
+maß 49 Gebäude, davon ~35 Straßen-Tiles). Für 1024×1024 mit mehreren ausgebauten Inseln und mehreren
+Parteien zu wenig. Ein Test setzt jetzt 70 000 Straßen und prüft, dass ein Handle jenseits von
+0xFFFF sauber auf sein Tile zeigt und die Free-List ihn wiederverwendet.
 
-Betroffen sind genau sechs Felder — alles echte Handles in `World::buildings`:
-`Tile::building`, `Building::next` (Free-List), `Island::kontor`, `Cart::home`, `Cart::source`,
-`Ship::dockedAt`, dazu `World::freeHead` und spielseitig `Game::selected_` sowie die Indizierung
-von `RoadScratch::hubActive`. **Nicht** betroffen: `Building::def`/`Ship::def` (Indizes in die Defs,
-ein paar Dutzend), `residents`/`unmet`/`timer` (Zähler) und `Command::ship` (Schiffsnummer —
-65 535 Schiffe reichen).
+Der Alias `sim::BuildingHandle` war dabei der eigentliche Sicherheitsgurt: das Risiko war nicht die
+Breite, sondern die Verwechslung mit **Def-Indizes** und **Schiffsnummern**, die `u16` bleiben
+mussten (`Building::def`, `PlaceBuilding::def`, `Resource::buildingDefs`, alle `Command::ship`,
+`gfx::SpriteId`).
 
 Kosten: `Tile` wächst durch die Ausrichtung von 4 auf 8 Byte, die Kachelfläche bei 1024² also von
 4,2 auf 8,4 MB — neben den ~600 MB der Sprite-Atlanten vernachlässigbar.
 
-**Der größere Hebel wäre, Straßen gar nicht erst als Gebäude zu führen.** Sie sind 1×1, haben keine
-Produktion, keine Karren und keinen Zustand außer „existiert" — kosten aber je einen vollen
-`Building`-Slot (~64 B) und werden von *jedem* Full-Scan mitgelaufen (`produce`,
-`prepareBuildings`, `soundscape`). Ein Bit bzw. Byte in `Tile` würde die Mehrzahl der Handles
-freigeben, Speicher sparen und alle Scans beschleunigen. Das berührt aber `isRoad`, `roadReach`,
-`placeBuilding`/`demolish`, den `BuildMode`, das Straßenarm-Rendering und den Save — also die
-riskantere Hälfte. Vorschlag: in M12 bewerten, bei Bedarf als eigener Schritt M12b abspalten. Die
-u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage nicht dringlich.
+**Der größere Hebel bleibt offen: Straßen gar nicht erst als Gebäude zu führen.** Sie sind 1×1,
+haben keine Produktion, keine Karren und keinen Zustand außer „existiert" — kosten aber je einen
+vollen `Building`-Slot (~64 B) und werden von *jedem* Full-Scan mitgelaufen (`produce`,
+`prepareBuildings`, `soundscape`). Ein Byte in `Tile` (Besitzer statt Handle) würde die Mehrzahl
+aller Handles freigeben, Speicher sparen und alle Scans beschleunigen. Das berührt aber `isRoad`,
+`roadReach`, `placeBuilding`/`demolish`, den `BuildMode`, das Straßenarm-Rendering und den Save —
+also die riskantere Hälfte, und es wäre ein **weiterer** Save-/Hash-Bruch. Bewusst nicht in M12
+mitgenommen (Rückfrage): die u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage
+nicht dringlich. Bleibt als möglicher **M12b**.
 
 ---
 
@@ -494,6 +530,15 @@ u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage nicht dringl
   Minimap. Für das 1024×1024-Ziel muss die Karte auf die 256er-Textur heruntergerechnet werden
   (Downsampling mit Dominanz-Farbe je Block statt Punktabtastung, sonst verschwinden schmale Inseln).
   Bis dahin ist die Minimap oberhalb 256 nicht benutzbar.
+- **Überlappende Baugebiete sind tote Zone** (M12): `territoryCheck` lässt einen fremden aktiven Hub in
+  Reichweite immer gewinnen, also darf dort *keine* der beiden Parteien bauen — wer zuerst ein Markthaus
+  setzt, friert das Nachbargebiet ein. Das ist die wörtliche Umsetzung der Vorgabe „man kann nicht im
+  Baugebiet des anderen bauen". Die Alternative „nächster Hub gewinnt" (keine tote Zone, Grenze in der
+  Mitte) wäre ein Einzeiler in `sim/buildings.cpp: territoryCheck` — offene Balancing-Entscheidung.
+- **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell): der Sim kennt *keine Preise*
+  — `transferAtDock` ist reiner Tausch, `ShipDef` hat kein `cost`. Umgeschlagen wird nur am eigenen
+  Anleger einer Insel, auf der die Partei ein Kontor hat. Eingeborenen-Handel braucht zuerst ein
+  Preismodell (M14).
 - **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** Gemessen (Release, Demo,
   160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
   dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
@@ -526,7 +571,8 @@ u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage nicht dringl
 - Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `anno_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan mit dem
   Spiel selbst bleibt offen (keine Linux-Box)
 - Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
-  ein Migrationspfad (Version 2 mit Remapping) ist nicht gebaut — Spielstände sind an die Def-Version gebunden
+  ein Migrationspfad ist weiterhin nicht gebaut — Spielstände sind an die Def-Version gebunden, und der M12-Bruch
+  (Version 4) hat alle älteren Stände entwertet
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist

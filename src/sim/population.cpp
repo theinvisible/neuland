@@ -26,8 +26,8 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
         const usize n = std::min(t.needs.size(), kMaxInputs);
 
         // Anbindung wie bei Betrieben: aktiver Hub im Radius + Strasse dorthin (der Einwohner muss zum Markt laufen)
-        const bool connected = inHubReach(w, bd, b.island, b.origin, d.footprint, s.roads.hubActive);
-        const bool road = connected && hasRoadAccess(w, s.roads.reach, b.island, b.origin, d.footprint);
+        const bool connected = inHubReach(w, bd, b.island, b.owner, b.origin, d.footprint, s.roads.hubActive);
+        const bool road = connected && hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint);
 
         // Verbrauch aus dem Hausvorrat (nur mit Anbindung: ohne Markt gibt es nichts zu verbrauchen)
         if (road) {
@@ -49,7 +49,7 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
             allMet = false;
             if (!t.needs[k].forAdvance) baseMet = false;
         }
-        const i32 tax = w.taxRateOf(b.island, b.tier); // Steuersatz der Insel / Stadt
+        const i32 tax = w.taxRateOf(b.island, b.owner, b.tier); // Steuersatz der eigenen Stadt
 
         // Zuzug / Abwanderung (Timer in Building::progress — Haeuser produzieren nichts)
         if (baseMet && tax <= pop.growthMaxTax) {

@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         sim::generateWorld(world, defs.mapgen());
         sim::initEconomy(world, defs.population());
         const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
-        if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1)) {
+        if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1, 1)) {
             log::error("kein Startkontor");
             return 1;
         }
@@ -141,9 +141,9 @@ int main(int argc, char** argv) {
                 if (bd[b.def].residence) ++houses;
                 if (bd[b.def].production.active()) (b.status == sim::WorkStatus::Working ? working : idle)++;
             }
-            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id) << ',' << world.money << ',' << residents << ',' << houses << ','
+            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id, 1) << ',' << world.player(1).money << ',' << residents << ',' << houses << ','
                 << working << ',' << idle;
-            for (usize g = 0; g < defs.goods().size(); ++g) csv << ',' << isl.stock[g];
+            for (usize g = 0; g < defs.goods().size(); ++g) csv << ',' << isl.city(1).stock[g];
             csv << '\n';
         }
     };
@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
             if (bd[b.def].production.active()) { ++total; working += b.status == sim::WorkStatus::Working; }
         }
         const f64 net = static_cast<f64>(sim::taxPerMinuteH(world, sd) - sim::upkeepPerMinuteH(world, bd)) / 100.0;
-        std::printf("%6llu %8lld %+8.1f", static_cast<unsigned long long>(world.tick / sim::kTicksPerMinute), static_cast<long long>(world.money), net);
+        std::printf("%6llu %8lld %+8.1f", static_cast<unsigned long long>(world.tick / sim::kTicksPerMinute), static_cast<long long>(world.player(1).money), net);
         for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf(" %10d", st[t].residents);
         std::printf(" %7d %3d/%-3d\n", houses, working, total);
     };
@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
     // Endtabelle: Geld + Bevoelkerung, dann Lager je Insel
     {
         const i64 taxH = sim::taxPerMinuteH(world, sd), upkeepH = sim::upkeepPerMinuteH(world, bd);
-        std::printf("\n== Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", static_cast<long long>(world.money),
+        std::printf("\n== Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", static_cast<long long>(world.player(1).money),
                     static_cast<f64>(taxH) / 100.0, static_cast<f64>(upkeepH) / 100.0);
         std::array<sim::TierStats, sim::kMaxTiers> stats;
         sim::tierStats(world, sd, stats);
@@ -200,21 +200,21 @@ int main(int argc, char** argv) {
             std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
                         stats[t].satisfied, stats[t].residents);
         for (const sim::Island& isl : world.islands) { // Steuersaetze gelten je Insel / Stadt
-            if (!isl.kontor) continue;
+            if (!isl.city(1).kontor) continue;
             std::printf("  Steuer Insel %u '%s':", isl.id, isl.name.c_str());
-            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf("  %s %u%%", defs.population().tiers[t].name.c_str(), isl.taxRate[t]);
+            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf("  %s %u%%", defs.population().tiers[t].name.c_str(), isl.city(1).taxRate[t]);
             std::printf("\n");
         }
         if (firstCitizenTick) std::printf("  erster Buerger bei Tick %llu (%.1f Spielminuten)\n", static_cast<unsigned long long>(firstCitizenTick),
                                           static_cast<f64>(firstCitizenTick) / sim::kTicksPerMinute);
     }
     for (const sim::Island& isl : world.islands) {
-        if (!isl.kontor) continue; // nur besiedelte Inseln haben ein Lager
-        const i32 cap = sim::islandCapacity(world, bd, isl.id);
+        if (!isl.city(1).kontor) continue; // nur besiedelte Inseln haben ein Lager
+        const i32 cap = sim::islandCapacity(world, bd, isl.id, 1);
         std::printf("\n== Insel %u '%s'  (Kapazitaet %d pro Ware)\n", isl.id, isl.name.c_str(), cap);
         std::printf("  %-12s %8s\n", "Ware", "Bestand");
         for (usize g = 0; g < defs.goods().size(); ++g)
-            if (isl.stock[g] != 0) std::printf("  %-12s %8d\n", defs.goods()[g].name.c_str(), isl.stock[g]);
+            if (isl.city(1).stock[g] != 0) std::printf("  %-12s %8d\n", defs.goods()[g].name.c_str(), isl.city(1).stock[g]);
     }
     // Status-Histogramm pro Def
     std::printf("\n== Gebaeude (Status)\n");

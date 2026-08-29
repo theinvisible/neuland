@@ -8,24 +8,32 @@ namespace {
 
 constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
-inline bool isRoadTile(const World& w, BuildingDefs defs, const Tile& t) {
+// Strasse von `player` — die einzige Variante, die fuer Erreichbarkeit und Karrenwege zaehlt (M12).
+inline bool isRoadTile(const World& w, BuildingDefs defs, const Tile& t, u8 player) {
     if (t.building == 0 || t.building >= w.buildings.size()) return false;
     const Building& b = w.buildings[t.building];
-    return b.alive && b.def < defs.size() && defs[b.def].road;
+    return b.alive && b.owner == player && b.def < defs.size() && defs[b.def].road;
+}
+
+// Besitzer des Gebaeudes auf dem Tile (0 = keins). Fuer Strassen-Tiles = Besitzer des Strassennetzes.
+inline u8 tileOwner(const World& w, const Tile& t) {
+    if (t.building == 0 || t.building >= w.buildings.size()) return 0;
+    const Building& b = w.buildings[t.building];
+    return b.alive ? b.owner : 0;
 }
 
 inline u32 tileIndex(const World& w, IVec2 p) { return static_cast<u32>(p.y) * static_cast<u32>(w.size.x) + static_cast<u32>(p.x); }
 inline IVec2 tileAt(const World& w, u32 idx) { return {static_cast<i32>(idx % static_cast<u32>(w.size.x)), static_cast<i32>(idx / static_cast<u32>(w.size.x))}; }
 
-// Handle eines lebenden Hubs derselben Insel, der 4-adjazent zu Tile p liegt (0 = keiner).
-u16 adjacentHub(const World& w, BuildingDefs defs, IVec2 p, u8 island) {
+// Handle eines lebenden Hubs derselben Insel **und derselben Partei**, der 4-adjazent zu Tile p liegt (0 = keiner).
+BuildingHandle adjacentHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player) {
     for (const IVec2 n : kN4) {
         const IVec2 q = p + n;
         if (!w.inBounds(q.x, q.y)) continue;
-        const u16 h = w.at(q.x, q.y).building;
+        const BuildingHandle h = w.at(q.x, q.y).building;
         if (h == 0 || h >= w.buildings.size()) continue;
         const Building& b = w.buildings[h];
-        if (b.alive && b.island == island && b.def < defs.size() && defs[b.def].hub) return h;
+        if (b.alive && b.island == island && b.owner == player && b.def < defs.size() && defs[b.def].hub) return h;
     }
     return 0;
 }
@@ -57,62 +65,67 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
     s.reach.assign(w.tiles.size(), 0);
     s.hubActive.assign(w.buildings.size(), 0);
     s.queue.clear();
-    // Hub aktivieren: seine Nachbarstrassen werden Quellen
-    auto activate = [&](u16 h) {
+    // Hub aktivieren: seine Nachbarstrassen werden Quellen — aber nur die *eigenen*.
+    auto activate = [&](BuildingHandle h) {
         const Building& b = w.buildings[h];
         s.hubActive[h] = 1;
         forEachAdjacent(w, b.origin, defs[b.def].footprint, [&](IVec2 p) {
             if (!w.inBounds(p.x, p.y)) return;
             const u32 idx = tileIndex(w, p);
-            if (s.reach[idx] != 0 || !isRoadTile(w, defs, w.tiles[idx])) return;
+            if (s.reach[idx] != 0 || !isRoadTile(w, defs, w.tiles[idx], b.owner)) return;
             s.reach[idx] = b.island;
             s.queue.push_back(idx);
         });
     };
-    // Quellen: Kontore (immer aktiv)
+    // Quellen: Kontore (immer aktiv), je Partei ein eigener Baum
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (b.alive && b.def < defs.size() && defs[b.def].hub && defs[b.def].kontor) activate(static_cast<u16>(i));
+        if (b.alive && b.def < defs.size() && defs[b.def].hub && defs[b.def].kontor) activate(static_cast<BuildingHandle>(i));
     }
     for (usize head = 0; head < s.queue.size(); ++head) {
         const u32 idx = s.queue[head];
         const IVec2 p = tileAt(w, idx);
         const u8 island = s.reach[idx];
+        // Der Besitzer des Astes steht im Strassen-Tile selbst — kein Parallel-Array noetig. Weil eine Strasse
+        // genau einen Besitzer hat, koennen sich die Baeume verschiedener Parteien nicht ueberschneiden.
+        const u8 owner = tileOwner(w, w.tiles[idx]);
         for (const IVec2 n : kN4) {
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
             const Tile& t = w.tiles[qi];
-            if (isRoadTile(w, defs, t)) {
+            if (isRoadTile(w, defs, t, owner)) {
                 if (s.reach[qi] != 0) continue;
                 s.reach[qi] = island;
                 s.queue.push_back(qi);
             } else if (t.building != 0 && t.building < w.buildings.size() && !s.hubActive[t.building]) {
-                // Strasse grenzt an ein noch inaktives Markthaus derselben Insel -> aktivieren, Kette fortsetzen
+                // Strasse grenzt an ein noch inaktives Markthaus derselben Insel *und derselben Partei* -> aktivieren
                 const Building& hb = w.buildings[t.building];
-                if (hb.alive && hb.island == island && hb.def < defs.size() && defs[hb.def].hub) activate(t.building);
+                if (hb.alive && hb.island == island && hb.owner == owner && hb.def < defs.size() && defs[hb.def].hub)
+                    activate(t.building);
             }
         }
     }
 }
 
-bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, IVec2 origin, IVec2 fp) {
+bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, u8 player, IVec2 origin, IVec2 fp) {
     if (reach.size() != w.tiles.size()) return false;
     bool ok = false;
     forEachAdjacent(w, origin, fp, [&](IVec2 p) {
-        if (!ok && w.inBounds(p.x, p.y) && reach[tileIndex(w, p)] == island) ok = true;
+        if (ok || !w.inBounds(p.x, p.y)) return;
+        if (reach[tileIndex(w, p)] == island && w.ownerAt(p.x, p.y) == player) ok = true;
     });
     return ok;
 }
 
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
-              RoadScratch& s, std::vector<IVec2>& path) {
+              u8 player, RoadScratch& s, std::vector<IVec2>& path) {
     path.clear();
     const bool useReach = s.reach.size() == w.tiles.size();
-    // Begehbar sind nur erreichbare Strassen der Insel — nicht die Footprints von Kontor/Markthaus. Trennt ein Hub
-    // zwei Strassenaeste, gibt es keine direkte Verbindung: dann holt der Hub ab, und Verarbeiter bedienen sich
-    // ueber den Lager-Fallback (sim/logistics.h).
-    auto walkable = [&](u32 idx) { return isRoadTile(w, defs, w.tiles[idx]) && (!useReach || s.reach[idx] == island); };
+    // Begehbar sind nur erreichbare *eigene* Strassen der Insel — nicht die Footprints von Kontor/Markthaus. Trennt
+    // ein Hub zwei Strassenaeste, gibt es keine direkte Verbindung: dann holt der Hub ab, und Verarbeiter bedienen
+    // sich ueber den Lager-Fallback (sim/logistics.h).
+    auto walkable = [&](u32 idx) { return isRoadTile(w, defs, w.tiles[idx], player) && (!useReach || s.reach[idx] == island); };
     s.visited.begin(w.tiles.size());
     s.parent.resize(w.tiles.size());
     s.queue.clear();
@@ -148,8 +161,8 @@ bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp,
     return false;
 }
 
-bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, RoadScratch& s,
-                   std::vector<IVec2>& path, u16* hubOut) {
+bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u8 player, RoadScratch& s,
+                   std::vector<IVec2>& path, BuildingHandle* hubOut) {
     path.clear();
     s.visited.begin(w.tiles.size());
     s.parent.resize(w.tiles.size());
@@ -157,7 +170,7 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
     forEachAdjacent(w, origin, fp, [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y)) return;
         const u32 idx = tileIndex(w, p);
-        if (s.visited.seen(idx) || !isRoadTile(w, defs, w.tiles[idx])) return;
+        if (s.visited.seen(idx) || !isRoadTile(w, defs, w.tiles[idx], player)) return;
         s.visited.set(idx);
         s.parent[idx] = static_cast<i32>(idx); // Wurzel zeigt auf sich selbst
         s.queue.push_back(idx);
@@ -165,7 +178,7 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
     for (usize head = 0; head < s.queue.size(); ++head) {
         const u32 idx = s.queue[head];
         const IVec2 p = tileAt(w, idx);
-        if (const u16 hub = adjacentHub(w, defs, p, island)) {
+        if (const BuildingHandle hub = adjacentHub(w, defs, p, island, player)) {
             // Pfad rueckwaerts einsammeln
             for (u32 cur = idx;; cur = static_cast<u32>(s.parent[cur])) {
                 path.push_back(tileAt(w, cur));
@@ -179,7 +192,7 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
-            if (s.visited.seen(qi) || !isRoadTile(w, defs, w.tiles[qi])) continue;
+            if (s.visited.seen(qi) || !isRoadTile(w, defs, w.tiles[qi], player)) continue;
             s.visited.set(qi);
             s.parent[qi] = static_cast<i32>(idx);
             s.queue.push_back(qi);
