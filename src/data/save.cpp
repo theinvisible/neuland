@@ -213,6 +213,7 @@ json islandJson(const SaveDefs& d, const sim::Island& isl) {
             stock[key.is_string() ? key.get<std::string>() : std::to_string(g)] = isl.stock[g];
         }
     j["stock"] = stock;
+    j["taxRate"] = json::array({isl.taxRate[0], isl.taxRate[1], isl.taxRate[2], isl.taxRate[3]});
     return j;
 }
 sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
@@ -237,6 +238,9 @@ sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
         if (g < 0 || static_cast<usize>(g) >= sim::kMaxGoods || !it.value().is_number_integer()) fail(LoadError::Corrupt, "island: stock");
         isl.stock[static_cast<usize>(g)] = it.value().get<i32>();
     }
+    const json& tax = field(j, "taxRate", "island");
+    if (!tax.is_array() || tax.size() != sim::kMaxTiers) fail(LoadError::Corrupt, "island: taxRate");
+    for (usize t = 0; t < sim::kMaxTiers; ++t) isl.taxRate[t] = static_cast<u8>(tax[t].get<int>());
     return isl;
 }
 
@@ -447,9 +451,6 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
     w.tick = num<u64>(j, "tick", "world");
     w.money = num<i64>(j, "money", "world");
     w.moneyAcc = num<i64>(j, "moneyAcc", "world");
-    const json& tax = field(j, "taxRate", "world");
-    if (!tax.is_array() || tax.size() != sim::kMaxTiers) fail(LoadError::Corrupt, "world: taxRate");
-    for (usize t = 0; t < sim::kMaxTiers; ++t) w.taxRate[t] = static_cast<u8>(tax[t].get<int>());
 }
 
 } // namespace
@@ -500,7 +501,6 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     world["tick"] = w.tick;
     world["money"] = w.money;
     world["moneyAcc"] = w.moneyAcc;
-    world["taxRate"] = json::array({w.taxRate[0], w.taxRate[1], w.taxRate[2], w.taxRate[3]});
     j["world"] = std::move(world);
     return j;
 }

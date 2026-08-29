@@ -84,7 +84,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, con
     const sim::PopulationDef& pop = defs.population();
     if (d.residence && pop.active() && b.tier < pop.tiers.size()) {
         const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
-        add(out, Tone::Normal, fmt("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, world.taxRate[b.tier]));
+        add(out, Tone::Normal, fmt("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, world.taxRateOf(b.island, b.tier)));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
         for (usize k = 0; k < t.needs.size() && k < sim::kMaxInputs; ++k) {
             std::string names;

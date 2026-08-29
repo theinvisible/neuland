@@ -49,7 +49,7 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
             allMet = false;
             if (!t.needs[k].forAdvance) baseMet = false;
         }
-        const i32 tax = w.taxRate[b.tier];
+        const i32 tax = w.taxRateOf(b.island, b.tier); // Steuersatz der Insel / Stadt
 
         // Zuzug / Abwanderung (Timer in Building::progress — Haeuser produzieren nichts)
         if (baseMet && tax <= pop.growthMaxTax) {
@@ -98,12 +98,13 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
     }
 }
 
-void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out) {
+void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out, u8 island) {
     out.fill({});
     const BuildingDefs bd = defs.buildings;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive || b.def >= bd.size() || !bd[b.def].residence || b.tier >= kMaxTiers) continue;
+        if (island != 0 && b.island != island) continue;
         TierStats& ts = out[b.tier];
         ++ts.houses;
         ts.residents += b.residents;

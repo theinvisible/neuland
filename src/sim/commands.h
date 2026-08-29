@@ -27,8 +27,9 @@ struct PlantForest {
     IVec2 tile{};
 };
 
-// Steuersatz einer Bevoelkerungsstufe in Prozent (0..200), World::taxRate[tier].
+// Steuersatz einer Bevoelkerungsstufe in Prozent (0..200) fuer eine Insel / Stadt, Island::taxRate[tier].
 struct SetTax {
+    u8 island = 0; // Island::id, 0 = ungueltig (ignoriert)
     u8 tier = 0;
     u8 percent = 100;
 };

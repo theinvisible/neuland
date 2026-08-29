@@ -17,7 +17,7 @@
 // erhalten, damit der Hash vor und nach dem Laden identisch ist. Tile::building wird aus den Footprints rekonstruiert.
 namespace anno::data {
 
-constexpr int kSaveVersion = 2; // 2: Handelsroute je Schiff (M9)
+constexpr int kSaveVersion = 3; // 3: Steuersatz je Insel (Island::taxRate)
 constexpr const char* kSaveMagic = "anno-poc-save";
 
 // Nicht-Sim-Zustand des Spiels, der mitgespeichert wird.

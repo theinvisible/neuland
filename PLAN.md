@@ -200,10 +200,10 @@ Feldern + 12 Weiden: Holz 57, Nahrung 80, Stoff 50, Hash `cd6c03bd6e34a207`, ~33
 
 **Ist-Stand (2026-08-28, Devlog 010):** `assets/defs/population.json` (economy + 3 Stufen, Bedürfnisse als
 Alternativlisten, Raten/Steuern in Hundertsteln), `sim/population.*` (Verbrauch, Zuzug/Abwanderung, Auf-/Abstieg,
-Status), `sim/economy.*` (Steuern je Stufe `World::taxRate`, Unterhalt `upkeep`, Baukosten `payCost` im Command,
-`NoMaterials`), Command `SetTax{tier, percent}`, `SimDefs` als Sim-Eingang (`step(World&, SimDefs, cmds)`).
+Status), `sim/economy.*` (Steuern je Stufe und Insel `Island::taxRate`, Unterhalt `upkeep`, Baukosten `payCost` im
+Command, `NoMaterials`), Command `SetTax{island, tier, percent}`, `SimDefs` als Sim-Eingang (`step(World&, SimDefs, cmds)`).
 **Abweichungen:** Einwohner sind Karren (`World::carts`, `home` = Haus, holen nur beim aktiven Hub im Radius —
-Rückfrage: „sichtbar selbst abholen"), Steuersatz **je Stufe** (Rückfrage), Zufriedenheit = Grundbedürfnisse +
+Rückfrage: „sichtbar selbst abholen"), Steuersatz **je Stufe und Insel/Stadt** (Rückfrage), Zufriedenheit = Grundbedürfnisse +
 Steuerschwellen (`growthMaxTax`/`stayMaxTax`) statt Score, Zufriedenheits-Icon = bestehendes `MissingInput`-Icon.
 HUD „Stadt" (ImGui, oben links), Haus-Panel, Sprites `house_settler/house_citizen`, `units/walker`.
 45/45 Tests; Demo 30 min: 43 Einwohner, 3 Siedlerhäuser, Gold 6076 (+74/min), Hash `e51025b48482d00e`.

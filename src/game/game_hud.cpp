@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 
@@ -872,26 +873,83 @@ void Game::hudStockTab() {
     }
 }
 
+// Insel in der Mitte des freien Viewports (der Stadt-Tab folgt der Kamera). Die Mitte kann auf Wasser liegen,
+// darum ringweise nach aussen suchen; 0 = keine besiedelte Insel in der Naehe.
+u8 Game::cameraIsland() const {
+    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+    const Vec2 c = gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org));
+    const IVec2 mid{static_cast<i32>(std::floor(c.x)), static_cast<i32>(std::floor(c.y))};
+    constexpr i32 kSearch = 16;
+    for (i32 r = 0; r <= kSearch; ++r)
+        for (i32 dy = -r; dy <= r; ++dy)
+            for (i32 dx = -r; dx <= r; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dy)) != r) continue; // nur der Ring dieses Radius
+                const sim::Island* isl = world_.islandAt(mid.x + dx, mid.y + dy);
+                if (isl && isl->kontor) return isl->id;
+            }
+    return 0;
+}
+
 void Game::hudCityTab() {
     const sim::SimDefs sd = defs_.simDefs();
     const sim::PopulationDef& pop = defs_.population();
-    hud_.header("Stadt");
-    const i64 taxH = sim::taxPerMinuteH(world_, sd), upkeepH = sim::upkeepPerMinuteH(world_, sd.buildings);
+    // Vorauswahl: die Insel unter der Kamera, flankengetriggert — eine Auswahl in der Liste bleibt stehen,
+    // bis die Kamera auf eine andere Insel faehrt.
+    if (const u8 cam = cameraIsland(); cam != 0 && cam != cityIslandAuto_) {
+        cityIslandAuto_ = cam;
+        cityIsland_ = cam;
+    }
+    cityIsland_ = ui::settledIslandOr(world_, cityIsland_);
+
+    // Kopf: Gold und Gesamtbilanz gelten fuer alle Inseln zusammen
+    const i64 upkeepH = sim::upkeepPerMinuteH(world_, sd.buildings);
+    std::array<sim::TierStats, sim::kMaxTiers> all;
+    sim::tierStats(world_, sd, all);
+    i32 totalResidents = 0;
+    for (const sim::TierStats& t : all) totalResidents += t.residents;
+    if (cityIsland_ == 0) {
+        hud_.header("Stadt");
+        hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
+        hud_.labelRow("Keine Insel besiedelt", ui::col::textDim);
+        return;
+    }
+    const sim::Island& isl = world_.islands[cityIsland_ - 1];
+    hud_.header("Stadt " + isl.name);
+    int settled = 0;
+    for (const sim::Island& i : world_.islands) settled += i.kontor ? 1 : 0;
+    if (settled > 1) {
+        for (const sim::Island& i : world_.islands) {
+            if (!i.kontor) continue;
+            char id[32];
+            std::snprintf(id, sizeof id, "city#%u", i.id);
+            if (hud_.selectableRow(id, hud_.row(hud_.metrics().rowH), i.name, i.id == cityIsland_)) cityIsland_ = i.id;
+        }
+        hud_.spacing(4);
+    }
     hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
-    hud_.labelRow(fmt("Steuern +%.1f  Unterhalt −%.1f  je Minute", static_cast<f64>(taxH) / 100.0, static_cast<f64>(upkeepH) / 100.0), ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(fmt("Gesamt: %d Einwohner · Steuern +%.1f  Unterhalt −%.1f je Minute", totalResidents,
+                      static_cast<f64>(sim::taxPerMinuteH(world_, sd)) / 100.0, static_cast<f64>(upkeepH) / 100.0),
+                  ui::col::textDim, hud_.smallPx());
+    // Ab hier nur die gewaehlte Insel: Steuern, Stufen, Regler
     std::array<sim::TierStats, sim::kMaxTiers> stats;
-    sim::tierStats(world_, sd, stats);
-    i32 total = 0;
-    for (const sim::TierStats& t : stats) total += t.residents;
-    hud_.labelRow(fmt("Einwohner: %d", total));
+    sim::tierStats(world_, sd, stats, cityIsland_);
+    i32 islandResidents = 0;
+    for (const sim::TierStats& t : stats) islandResidents += t.residents;
+    hud_.labelRow(fmt("Einwohner: %d · Steuern +%.1f je Minute", islandResidents,
+                      static_cast<f64>(sim::taxPerMinuteH(world_, sd, cityIsland_)) / 100.0));
     hud_.spacing(4);
     static int taxUi[sim::kMaxTiers] = {100, 100, 100, 100};
     static int taxWorld[sim::kMaxTiers] = {-1, -1, -1, -1};
+    static u8 taxUiIsland = 0;
+    if (taxUiIsland != cityIsland_) { // Insel gewechselt: Regler aus deren Saetzen neu laden
+        taxUiIsland = cityIsland_;
+        for (int& t : taxWorld) t = -1;
+    }
     const f32 ih = hud_.s(20);
     for (usize t = 0; t < pop.tiers.size() && t < sim::kMaxTiers; ++t) {
-        if (taxWorld[t] != world_.taxRate[t]) { // Welt hat sich geaendert (SetTax angewendet / geladen) -> Regler folgt
-            taxWorld[t] = world_.taxRate[t];
-            taxUi[t] = world_.taxRate[t];
+        if (taxWorld[t] != isl.taxRate[t]) { // Welt hat sich geaendert (SetTax angewendet / geladen) -> Regler folgt
+            taxWorld[t] = isl.taxRate[t];
+            taxUi[t] = isl.taxRate[t];
         }
         hud_.separator();
         Rect r = hud_.row(hud_.metrics().rowH + 2);
@@ -904,12 +962,13 @@ void Game::hudCityTab() {
         char id[32];
         std::snprintf(id, sizeof id, "tax#%zu", t);
         if (hud_.sliderInt(id, {r.x, r.y, r.w - valW - hud_.s(6), r.h}, taxUi[t], 0, 200, 10))
-            commands_.push_back(sim::SetTax{static_cast<u8>(t), static_cast<u8>(std::clamp(taxUi[t], 0, 200))});
+            commands_.push_back(sim::SetTax{cityIsland_, static_cast<u8>(t), static_cast<u8>(std::clamp(taxUi[t], 0, 200))});
         const u32 col = taxUi[t] > pop.stayMaxTax ? ui::col::textWarn : (taxUi[t] > pop.growthMaxTax ? ui::col::barFillWarn : ui::col::text);
         hud_.textRight(fmt("%d %%", taxUi[t]), {r.right() - valW, r.y, valW, r.h}, hud_.bodyPx(), col);
     }
     hud_.spacing(6);
     hud_.labelRow(fmt("Zuzug bis %d %% Steuer, Abwanderung ab %d %%", pop.growthMaxTax, pop.stayMaxTax + 1), ui::col::textDim, hud_.smallPx());
+    hud_.labelRow("Steuern gelten je Stadt / Insel", ui::col::textDim, hud_.smallPx());
 }
 
 void Game::hudInfoTab() {

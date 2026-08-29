@@ -1647,13 +1647,13 @@ TEST_CASE("population: steuern bremsen den zuzug (>120 %) und treiben aus (>160 
         placeRoad(w, defs, {4, 3});
         w.buildings[house].residents = residents;
         w.buildings[house].inStock[0] = 4;
-        const sim::Command cmd[1] = {sim::SetTax{0, tax}};
+        const sim::Command cmd[1] = {sim::SetTax{1, 0, tax}};
         sim::step(w, sd, cmd);
         return std::pair{w, house};
     };
     auto [w130, h130] = setup(130, 0);
     run(w130, sd, 400);
-    CHECK(w130.taxRate[0] == 130);
+    CHECK(w130.islands[0].taxRate[0] == 130);
     CHECK(w130.buildings[h130].residents == 0); // Stagnation: versorgt, aber niemand kommt
     CHECK(w130.buildings[h130].status == sim::WorkStatus::Working);
 
@@ -1667,10 +1667,11 @@ TEST_CASE("population: steuern bremsen den zuzug (>120 %) und treiben aus (>160 
     run(w100, sd, 500);
     CHECK(w100.buildings[h100].residents == 8);
 
-    // SetTax ausserhalb: Stufe >= kMaxTiers ignoriert, > 200 geclampt
-    const sim::Command bad[2] = {sim::SetTax{9, 50}, sim::SetTax{1, 250}};
+    // SetTax ausserhalb: Stufe >= kMaxTiers ignoriert, unbekannte Insel ignoriert, > 200 geclampt
+    const sim::Command bad[4] = {sim::SetTax{1, 9, 50}, sim::SetTax{0, 0, 50}, sim::SetTax{9, 0, 50}, sim::SetTax{1, 1, 250}};
     sim::step(w100, sd, bad);
-    CHECK(w100.taxRate[1] == 200);
+    CHECK(w100.islands[0].taxRate[0] == 100); // Insel 0 und Insel 9 haben nichts geaendert
+    CHECK(w100.islands[0].taxRate[1] == 200);
 }
 
 TEST_CASE("population: aufstieg mit stoff nach advanceTicks, abstieg ohne nahrung nach declineTicks") {
@@ -1737,7 +1738,7 @@ TEST_CASE("economy: steuern und unterhalt exakt, SetTax, geld darf negativ werde
     CHECK(w.money == 1026); // +16 - 6
 
     // 150 %: mehr Steuern, aber unter stayMaxTax (160) — niemand zieht aus (200 % wuerde die Einwohner vertreiben)
-    const sim::Command tax150[1] = {sim::SetTax{0, 150}};
+    const sim::Command tax150[1] = {sim::SetTax{1, 0, 150}};
     sim::step(w, sd, tax150);
     CHECK(sim::taxPerMinuteH(w, sd) == 2400);
     run(w, sd, 599);
@@ -1746,10 +1747,48 @@ TEST_CASE("economy: steuern und unterhalt exakt, SetTax, geld darf negativ werde
 
     w.money = 0;
     w.moneyAcc = 0;
-    const sim::Command tax0[1] = {sim::SetTax{0, 0}};
+    const sim::Command tax0[1] = {sim::SetTax{1, 0, 0}};
     sim::step(w, sd, tax0);
     run(w, sd, 599);
     CHECK(w.money == -6);
+}
+
+TEST_CASE("economy: steuersatz gilt je insel / stadt") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12); // linke Haelfte Insel 1, rechte Insel 2
+    sim::initEconomy(w, pop);
+    auto settle = [&](u8 island, i32 x) { // Kontor + versorgtes Haus, Layout je Insel gleich
+        sim::placeBuilding(w, defs, kKontor, {x + 1, 1}, island);
+        w.islands[island - 1].stock[gFood] = 100;
+        const u16 house = sim::placeBuilding(w, defs, kHouse, {x + 4, 4}, island);
+        placeRoad(w, defs, {x + 4, 3});
+        w.buildings[house].residents = 8;
+        w.buildings[house].inStock[0] = 4;
+        return house;
+    };
+    const u16 houseA = settle(1, 0), houseB = settle(2, 20);
+    const sim::Command cmds[2] = {sim::SetTax{1, 0, 100}, sim::SetTax{2, 0, 170}};
+    sim::step(w, sd, cmds);
+    CHECK(w.islands[0].taxRate[0] == 100);
+    CHECK(w.islands[1].taxRate[0] == 170);
+
+    // 8 Einwohner * 2 Gold je Minute, Insel B mit 170 %
+    CHECK(sim::taxPerMinuteH(w, sd, 1) == 1600);
+    CHECK(sim::taxPerMinuteH(w, sd, 2) == 2720);
+    CHECK(sim::taxPerMinuteH(w, sd) == 4320); // island = 0: alle Inseln
+
+    // Nur die teure Insel wandert ab (> stayMaxTax 160), die guenstige bleibt voll
+    run(w, sd, 200);
+    CHECK(w.buildings[houseA].residents == 8);
+    CHECK(w.buildings[houseB].residents == 7);
+
+    std::array<sim::TierStats, sim::kMaxTiers> statsA{}, all{};
+    sim::tierStats(w, sd, statsA, 1);
+    sim::tierStats(w, sd, all);
+    CHECK(statsA[0].houses == 1);
+    CHECK(all[0].houses == 2);
 }
 
 TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
@@ -2726,7 +2765,7 @@ TEST_CASE("save: version, magic, unbekannte ids und manipulation werden abgelehn
     sim::initEconomy(w, pop);
     REQUIRE(sim::placeBuilding(w, bdefs, kKontor, {2, 2}, 1) != 0);
     REQUIRE(sim::placeBuilding(w, bdefs, kHouse, {6, 2}, 1) != 0);
-    w.taxRate[0] = 130;
+    w.islands[0].taxRate[0] = 130;
     w.money = -250;
     run(w, sd, 50);
     const u64 h0 = sim::worldHash(w);
@@ -2747,7 +2786,7 @@ TEST_CASE("save: version, magic, unbekannte ids und manipulation werden abgelehn
     j = good; j["world"]["islands"][0]["stock"]["gold"] = 5; expectError(j, data::LoadError::UnknownId);
     j = good; j["world"]["buildings"][2]["tier"] = "adel"; expectError(j, data::LoadError::UnknownId);
     j = good; j["world"]["money"] = 999999; expectError(j, data::LoadError::HashMismatch);   // Wert manipuliert
-    j = good; j["world"]["taxRate"][0] = 100; expectError(j, data::LoadError::HashMismatch);
+    j = good; j["world"]["islands"][0]["taxRate"][0] = 100; expectError(j, data::LoadError::HashMismatch);
     j = good; j["world"]["buildings"][2]["residents"] = 99; expectError(j, data::LoadError::HashMismatch);
     j = good; j["world"]["tiles"] = nlohmann::json::array({"grass", 1, 5}); expectError(j, data::LoadError::Corrupt); // Karte unvollstaendig
     j = good; j["world"]["freeHead"] = 4000; expectError(j, data::LoadError::Corrupt);
@@ -2758,7 +2797,7 @@ TEST_CASE("save: version, magic, unbekannte ids und manipulation werden abgelehn
     // Das unveraenderte Dokument laedt: Steuer, negatives Geld, Stufen-ID, Bewohner kommen zurueck
     REQUIRE(data::worldFromJson(good, saveDefs, target, meta) == data::LoadError::None);
     CHECK(sim::worldHash(target) == h0);
-    CHECK(target.taxRate[0] == 130);
+    CHECK(target.islands[0].taxRate[0] == 130);
     CHECK(target.money == w.money);
     CHECK(good["world"]["buildings"][2]["tier"] == "pioneer");
     CHECK(target.buildings[2].residents == w.buildings[2].residents);
@@ -3201,7 +3240,7 @@ TEST_CASE("route: save/load mitten auf der fahrt") {
     REQUIRE(w.ships[0].state == sim::ShipState::Moving);
     REQUIRE(w.ships[0].route.active);
     const nlohmann::json doc = data::worldToJson(w, saveDefs, {});
-    CHECK(doc["version"] == 2);
+    CHECK(doc["version"] == data::kSaveVersion);
     CHECK(doc["world"]["ships"][0]["route"]["active"] == true);
     CHECK(doc["world"]["ships"][0]["route"]["next"] == 1);
     CHECK(doc["world"]["ships"][0]["route"]["stops"][1]["island"] == 2);

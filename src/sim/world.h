@@ -25,7 +25,7 @@ constexpr u32 kProgressScale = 100;
 // Eingangspuffer je Verarbeiter (production.inputs) bzw. Hausvorrat je Bedarf (PopulationDef::Tier::needs);
 // beides wird beim Laden darauf begrenzt.
 constexpr usize kMaxInputs = 3;
-// Bevoelkerungsstufen (population.json "tiers"), Index = Building::tier; World::taxRate hat je Stufe einen Satz.
+// Bevoelkerungsstufen (population.json "tiers"), Index = Building::tier; Island::taxRate hat je Stufe einen Satz.
 constexpr usize kMaxTiers = 4;
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
@@ -45,6 +45,8 @@ struct Island {
     u16 kontor = 0;        // Handle des Kontors, 0 = unbesiedelt
     u32 landTiles = 0;
     std::array<i32, kMaxGoods> stock{}; // Lager pro Insel (Index = Good). Kapazitaet: production.h/islandCapacity
+    // Steuersatz je Bevoelkerungsstufe in Prozent, pro Insel / Stadt (Command SetTax).
+    std::array<u8, kMaxTiers> taxRate{100, 100, 100, 100};
 };
 
 // Produktionsstatus eines Gebaeudes, jeden Tick neu gesetzt (sim/production.h).
@@ -159,11 +161,10 @@ struct World {
     std::vector<Ship> ships;            // Index = Schiffs-Nr. (Commands: Nr. + 1); Schiffe werden im POC nicht entfernt
     u16 freeHead = 0;                   // Kopf der Free-List, 0 = leer
     u64 tick = 0;
-    // Wirtschaft (sim/economy.h): Gold des Spielers (darf negativ werden), Akkumulator in 1/kMoneyScale Gold,
-    // Steuersatz je Bevoelkerungsstufe in Prozent (Command SetTax).
+    // Wirtschaft (sim/economy.h): Gold des Spielers (darf negativ werden), Akkumulator in 1/kMoneyScale Gold.
+    // Steuersaetze stehen pro Insel in Island::taxRate.
     i64 money = 0;
     i64 moneyAcc = 0;
-    std::array<u8, kMaxTiers> taxRate{100, 100, 100, 100};
 
     bool inBounds(i32 x, i32 y) const { return x >= 0 && y >= 0 && x < size.x && y < size.y; }
     Tile& at(i32 x, i32 y) { return tiles[static_cast<usize>(y) * size.x + x]; }
@@ -172,6 +173,10 @@ struct World {
         if (!inBounds(x, y)) return nullptr;
         const u8 id = at(x, y).island;
         return id ? &islands[id - 1] : nullptr;
+    }
+    // Steuersatz einer Insel je Bevoelkerungsstufe in Prozent; unbekannte Insel oder Stufe -> 100 (Default).
+    u8 taxRateOf(u8 island, u8 tier) const {
+        return island && island <= islands.size() && tier < kMaxTiers ? islands[island - 1].taxRate[tier] : 100;
     }
     // Lebendes Gebaeude zu einem Handle, sonst nullptr.
     const Building* building(u16 handle) const {

@@ -42,7 +42,6 @@ u64 worldHash(const World& w) {
     }
     h = fnv1a(&w.money, sizeof w.money, h);
     h = fnv1a(&w.moneyAcc, sizeof w.moneyAcc, h);
-    h = fnv1a(w.taxRate.data(), kMaxTiers, h);
     for (const Cart& c : w.carts) {
         const u8 state = static_cast<u8>(c.state);
         const u8 fromStock = c.fromStock ? 1 : 0;
@@ -102,6 +101,7 @@ u64 worldHash(const World& w) {
     for (const Island& isl : w.islands) {
         h = fnv1a(&isl.kontor, sizeof isl.kontor, h);
         h = fnv1a(isl.stock.data(), sizeof(i32) * kMaxGoods, h); // std::array<i32> hat kein Padding
+        h = fnv1a(isl.taxRate.data(), kMaxTiers, h);
     }
     return h;
 }

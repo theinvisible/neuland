@@ -32,8 +32,8 @@ struct Applier {
     }
 
     void operator()(const SetTax& c) const {
-        if (c.tier >= kMaxTiers) return;
-        w.taxRate[c.tier] = static_cast<u8>(std::min<int>(c.percent, 200));
+        if (c.tier >= kMaxTiers || c.island == 0 || c.island > w.islands.size()) return;
+        w.islands[c.island - 1].taxRate[c.tier] = static_cast<u8>(std::min<int>(c.percent, 200));
     }
 
     void operator()(const Demolish& c) const {

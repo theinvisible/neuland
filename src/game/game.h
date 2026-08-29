@@ -72,6 +72,7 @@ private:
     void focusNextIsland();       // N: Kamera auf das Kontor der naechsten besiedelten Insel
     void centerOn(Vec2 world);    // Kamera: Weltpunkt in die Mitte des freien Viewports (ohne HUD)
     Vec2 viewCenterPx() const;    // Mitte des freien Viewports in Framebuffer-px
+    u8 cameraIsland() const;      // besiedelte Insel um die Viewport-Mitte (Stadt-Tab), 0 = keine in der Naehe
     void setTimeScale(f32 s);
     void toast(std::string text, bool warn = false);
     // Save/Load (data/save.h): Speichern laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Laden sofort.
@@ -129,6 +130,8 @@ private:
     sim::Scenario demo_;                 // --demo: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     bool demoActive_ = false;
     u8 stockIsland_ = 1;                 // im Lager-Tab gezeigte Insel (folgt der Auswahl)
+    u8 cityIsland_ = 1;                  // im Stadt-Tab gezeigte Insel / Stadt (folgt der Kamera, Liste ueberschreibt)
+    u8 cityIslandAuto_ = 0;              // zuletzt automatisch erkannte Kamera-Insel (Flankenerkennung)
     BuildMode buildMode_;
     CartRenderer carts_;
     ShipRenderer ships_;

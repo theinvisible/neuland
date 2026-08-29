@@ -197,8 +197,14 @@ int main(int argc, char** argv) {
         std::array<sim::TierStats, sim::kMaxTiers> stats;
         sim::tierStats(world, sd, stats);
         for (usize t = 0; t < defs.population().tiers.size(); ++t)
-            std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner  Steuer %u%%\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
-                        stats[t].satisfied, stats[t].residents, world.taxRate[t]);
+            std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
+                        stats[t].satisfied, stats[t].residents);
+        for (const sim::Island& isl : world.islands) { // Steuersaetze gelten je Insel / Stadt
+            if (!isl.kontor) continue;
+            std::printf("  Steuer Insel %u '%s':", isl.id, isl.name.c_str());
+            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf("  %s %u%%", defs.population().tiers[t].name.c_str(), isl.taxRate[t]);
+            std::printf("\n");
+        }
         if (firstCitizenTick) std::printf("  erster Buerger bei Tick %llu (%.1f Spielminuten)\n", static_cast<unsigned long long>(firstCitizenTick),
                                           static_cast<f64>(firstCitizenTick) / sim::kTicksPerMinute);
     }

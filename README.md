@@ -225,9 +225,10 @@ im Radius (Straße nötig) Waren aus dem Insel-Lager holt (`walkerSpeed`, `walke
 (`inStock`, max `houseBuffer`) ablegt. Verbrauch läuft pro Tick aus dem Vorrat. Grundbedürfnisse erfüllt und
 Steuer ≤ `growthMaxTax` ⇒ Zuzug; ein Grundbedürfnis fehlt oder Steuer > `stayMaxTax` ⇒ Abwanderung; volles Haus mit
 **allen** Bedürfnissen für `advanceTicks` ⇒ nächste Stufe (Sprite wechselt, Einwohner bleiben); Grundbedarf
-`declineTicks` lang unerfüllt ⇒ eine Stufe zurück. Steuern: `residents × taxPerResidentPerMinute × taxRate[tier]`
-(Command `SetTax`, HUD-Slider je Stufe); Unterhalt: `upkeep` (Gold/min) je Gebäude in `buildings.json`; Baukosten
-beim Setzen (`cost.money` — Geld darf negativ werden; `cost.<ware>` muss im Insel-Lager liegen, sonst „Material fehlt").
+`declineTicks` lang unerfüllt ⇒ eine Stufe zurück. Steuern: `residents × taxPerResidentPerMinute ×
+Island::taxRate[tier]` — der Satz gilt **je Stadt/Insel** (Command `SetTax{island, tier, percent}`, HUD-Slider je
+Stufe); Unterhalt: `upkeep` (Gold/min) je Gebäude in `buildings.json`; Baukosten beim Setzen (`cost.money` — Geld
+darf negativ werden; `cost.<ware>` muss im Insel-Lager liegen, sonst „Material fehlt").
 
 ### Logistik (Pull-Modell)
 
@@ -294,18 +295,20 @@ Display-Skalierung des Fensters.
 Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
 Tabs: **Bauen** (Raster je Kategorie mit Hotkey-Badges 1–9, Tooltip-Datenblatt, Aktionen, Modus-Zeile und
 Platzierungs-Feedback zum Tile unter der Maus), **Lager** (Inselwahl sobald zwei Inseln besiedelt sind, Kapazität,
-Betriebe aktiv/wartend, je Ware Icon/Bestand/Füllbalken), **Stadt** (Gold, Steuern/Unterhalt, Einwohner, je Stufe
-Häuser/versorgt/Einwohner und Steuer-Slider 0–200 % in Zehnerschritten — wirkt beim Loslassen), **Info** (Auswahl:
-Gebäude mit Footprint, Bauradius/Lager bei Hubs, Produktion, Status, Effizienz, Fortschrittsbalken, Puffer, Eingänge,
-bei Häusern Stufe/Bedürfnisse/Aufstiegsbalken, Karren-Liste und Buttons „Wald pflanzen"/„<Feld> anlegen"/„Abreißen"/
-„Schließen"; Schiff mit Zustand, Laderaum-Slots, Tabelle „Umladen" am Kontor-Anleger mit +10/+50 (Lager → Schiff) und
-−10/alle (Schiff → Lager), Block „Unbesiedelte Insel" mit Materialliste und „Kontor gründen" → Ghost an der Küste,
-Buttons Stopp / Zum Anleger / Schließen; ohne Auswahl die Insel unter der Maus). Eine Auswahl wechselt auf „Info",
-Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der Inhalt jedes Tabs scrollt per Mausrad. Die Kamera zentriert
-(Tab/N/Start) auf die Mitte des freien Viewports links neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel
-(FPS/Frametime, Render-/Atlas-/Font-Statistik, Tick/Tempo, Kamera, Tile/Insel/Gebäude unter der Maus,
-Platzierungstext). Über Gebäuden mit Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff,
-gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
+Betriebe aktiv/wartend, je Ware Icon/Bestand/Füllbalken), **Stadt** (Inselwahl wie im Lager-Tab, vorausgewählt ist die
+Insel unter der Kamera; Gold und eine Gesamtzeile über alle Inseln, darunter für die gewählte Stadt Einwohner, Steuern
+je Minute, je Stufe Häuser/versorgt/Einwohner und Steuer-Slider 0–200 % in Zehnerschritten — wirkt beim Loslassen),
+**Info** (Auswahl: Gebäude mit Footprint, Bauradius/Lager bei Hubs, Produktion, Status, Effizienz,
+Fortschrittsbalken, Puffer, Eingänge, bei Häusern Stufe/Bedürfnisse/Aufstiegsbalken, Karren-Liste und Buttons
+„Wald pflanzen"/„<Feld> anlegen"/„Abreißen"/„Schließen"; Schiff mit Zustand, Laderaum-Slots, Tabelle „Umladen" am
+Kontor-Anleger mit +10/+50 (Lager → Schiff) und −10/alle (Schiff → Lager), Block „Unbesiedelte Insel" mit
+Materialliste und „Kontor gründen" → Ghost an der Küste, Buttons Stopp / Zum Anleger / Schließen; ohne Auswahl die
+Insel unter der Maus). Eine Auswahl wechselt auf „Info", Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der
+Inhalt jedes Tabs scrollt per Mausrad. Die Kamera zentriert (Tab/N/Start) auf die Mitte des freien Viewports links
+neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel (FPS/Frametime, Render-/Atlas-/Font-Statistik,
+Tick/Tempo, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierungstext). Über Gebäuden mit Problem erscheint ein
+Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
+Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 
 **Einstellungen** (`O` oder der Schraubenschlüssel oben rechts): zentriertes Fenster mit zwei Spalten — links die
 Gruppen, rechts deren Werte. **Allgemein**: Autosave-Intervall (feste Stufen aus / 1 / 2 / 5 / 10 / 15 / 30

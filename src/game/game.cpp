@@ -507,13 +507,6 @@ void Game::prepare(gfx::Frame& f) {
         bs.buildings = &buildingSprite_;
         bs.cursor = cursorSprite_;
         buildMode_.drawGhost(batch_, sprites_, cam_, org, world_, defs_.simDefs(), bs);
-
-        const IVec2 h = hoveredTile();
-        if (cursorSprite_ != gfx::kInvalidSprite && h.x >= 0) {
-            const gfx::SpriteRegion& r = sprites_.get(cursorSprite_, s);
-            const Vec2 top = cam_.worldToScreen(gfx::tileToWorld(static_cast<f32>(h.x), static_cast<f32>(h.y)), org);
-            batch_.draw(r, top.x - halfW, top.y, gfx::kWhite, 1e6f);
-        }
     }
 
     // Bau-/Abriss-Blitze (M9): Footprint-Tiles kurz aufleuchten lassen
