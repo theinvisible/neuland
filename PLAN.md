@@ -8,7 +8,9 @@ Ziel-Spielschleife des POC: Insel besiedeln → Produktionsketten → Bevölkeru
 
 **Bewusst nicht im POC:** fremde Händler/Piraten, Kampf, Feuer/Seuche, Diplomatie, Fog-of-War,
 stufenloser Zoom, KI-Gegner, Multiplayer, Packaging.
-*(Nachgezogen: automatische Handelsrouten kamen in M9 dazu, Ton in M10.)*
+*(Nachgezogen: automatische Handelsrouten kamen in M9 dazu, Ton in M10, Einstellungen in M11.
+KI-Gegner und Multiplayer bleiben außerhalb des POC, sind aber ab M12 als Ausbaustufe geplant —
+Entwurf in [THREADING.md](THREADING.md).)*
 
 ---
 
@@ -22,8 +24,11 @@ stufenloser Zoom, KI-Gegner, Multiplayer, Packaging.
 3. **Spieler-Input nur über Commands.** Alle Aktionen (`PlaceBuilding`, `Demolish`, `PlantForest`, `SetTax`,
    `MoveShip`, `Transfer`, `FoundKontor`) sind Structs in einer Queue, angewendet am Tick-Anfang
    → Replay-fähig, testbar, später netzwerkfähig.
+   Ab M12 tragen Commands einen Absender (`u8 player`); Gegner-KI und Netzwerkspieler nutzen denselben
+   Weg, siehe [THREADING.md](THREADING.md).
 4. **Lager ist pro Insel** — von Anfang an. Jedes Gebäude kennt seine Insel, Produktion/Verbrauch
    laufen gegen `Island`-Stock. (Der teuerste nachträgliche Refactor, deshalb Tag-1-Regel.)
+   Mit mehreren Parteien wird daraus „Lager pro (Insel, Spieler)" — offene Designfrage in [THREADING.md](THREADING.md) §5.
 5. **Alles Balancing ist Daten.** Gebäude, Waren, Bevölkerungsstufen, Bedürfnisse, Inseln liegen in
    `assets/defs/*.json` — Ändern ohne Rebuild.
 6. **SVG-Assets, Atlas zur Laufzeit.** Sprites werden pro (Zoomstufe × DPI) exakt pixelgenau
@@ -414,6 +419,31 @@ zeichnen — vorher nur über `--uiscale` erreichbar, jetzt einen Klick entfernt
 - `src/ui/ui_layout.h` (`splitPanes`), `src/platform/settings.*`, `src/game/game_hud.cpp` (Fenster),
   `assets/svg/ui/icon_settings.svg`
 - **Abnahme:** Optionen sind an einem Ort, überleben den Neustart und wirken sofort. 81/81 Tests (2 neu).
+
+---
+
+## Ausblick: Mehrspieler, Gegner-KI, Nebenläufigkeit (M12–M17)
+
+Entwurf, Regelwerk und Begründung stehen in **[THREADING.md](THREADING.md)** — dort auch, warum
+Threading heute *keine* Performance bringt (Sim-Tick 3,4 µs von 100 ms, Devlog 017) und trotzdem
+gebaut wird: 3–4 Gegner-KIs sollen je einen eigenen Thread bekommen, Netzwerk-Multiplayer ist
+später geplant.
+
+Leitgedanke: **Nebenläufigkeit kommt zuletzt.** Erst das Datenmodell, dann die Entkopplung, dann
+Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
+
+| | Inhalt | Threads? | `worldHash` |
+|---|---|---|---|
+| ⬜ **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Island/Building/Ship, `player` auf Commands, Eigentumsprüfung, Save v4 | nein | **bricht einmalig** |
+| ⬜ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
+| ⬜ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded | nein | unverändert |
+| ⬜ **M15** | Sim-Thread; `playCue`/Autosave/Load entkoppelt | ja | unverändert |
+| ⬜ **M16** | KI-Threads mit festen Slots und Barriere | ja | unverändert |
+| ⬜ **M17** | Netzwerk-Lockstep über dieselben Slots | ja | unverändert |
+
+Die KI ist am Sim-Rand nicht von einem Menschen zu unterscheiden: gleiche Commands, gleiche
+Prüfungen, kein zweiter Schreibpfad. **Cheating ist damit strukturell ausgeschlossen**, nicht per
+Disziplin. M12 ist der eigentliche Brocken — heute gibt es keinerlei Spieler- oder Besitzbegriff.
 
 ---
 

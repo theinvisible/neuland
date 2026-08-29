@@ -4,10 +4,13 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M9 mit Status (✅/⬜), Architektur-Grundsätze,
-  Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und Ist-Stand eintragen.
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M11 (fertig) und M12–M17 (geplant) mit Status (✅/⬜),
+  Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
+  Ist-Stand eintragen.
 - **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
   abgeschlossenen Meilenstein einen neuen Eintrag anlegen: was entstand, Messwerte, Stolpersteine.
+- **[THREADING.md](THREADING.md)** — Regelwerk und Stufenplan für Nebenläufigkeit (Sim-Thread,
+  Gegner-KI je eigener Thread, Netzwerk). **Pflicht, bevor irgendetwas nebenläufig wird.**
 - [README.md](README.md) — Build-Anleitung, Tasten, Asset-/Shader-Konventionen.
 
 ## Eiserne Regeln
@@ -22,7 +25,10 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,
    Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
    JSON-Defs ebenfalls.
-7. Commits nur, wenn der User es sagt.
+7. Nebenläufigkeit **nur nach [THREADING.md](THREADING.md)**: keine Threading-Primitive
+   (`<thread>`/`<mutex>`/`<atomic>`) in `anno_core`, genau ein schreibender Welt-Besitzer,
+   Command-Reihenfolge `(tick, slot, seq)` — nie nach Ankunftszeit. `thread_local` bleibt erlaubt.
+8. Commits nur, wenn der User es sagt.
 
 ## Build & Test (Windows)
 
