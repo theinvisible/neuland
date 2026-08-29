@@ -1,0 +1,23 @@
+{
+  "thinkTicks": 40,
+  "maxPlaceTries": 400,
+  "maxCommands": 14,
+  "reserveMoney": 150,
+  "failsBeforeGiveUp": 3,
+  "buildRange": 11,
+
+  "opponents": [3],
+
+  "build": [
+    { "id": "woodcutter", "atLeast": 1, "perHouses": 6, "atMost": 3 },
+    { "id": "fisher",     "atLeast": 2, "perHouses": 3, "atMost": 6 },
+    { "id": "house",      "atLeast": 2, "perHouses": 0, "atMost": 2 },
+    { "id": "farm_grain", "atLeast": 1, "perHouses": 6, "atMost": 2 },
+    { "id": "mill",       "atLeast": 1, "perHouses": 0, "atMost": 1 },
+    { "id": "bakery",     "atLeast": 1, "perHouses": 0, "atMost": 2 },
+    { "id": "farm_sheep", "atLeast": 1, "perHouses": 6, "atMost": 2 },
+    { "id": "weaver",     "atLeast": 1, "perHouses": 0, "atMost": 2 },
+    { "id": "markthaus",  "atLeast": 0, "perHouses": 5, "atMost": 2 },
+    { "id": "house",      "atLeast": 1, "perHouses": 1, "atMost": 16 }
+  ]
+}

@@ -4,7 +4,7 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M13 (fertig) und M14–M17 (geplant) mit Status (✅/⬜),
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M14 (fertig) und M15–M17 (geplant) mit Status (✅/⬜),
   Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
   Ist-Stand eintragen.
 - **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
@@ -21,6 +21,9 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
    über Commands. Determinismus-Tests (`terrainHash`/World-Hash) dürfen nie wackeln.
 3. **Lager pro (Insel, Spieler)** (`World::city(island, player)`), nie global. Besitz ist 1-basiert:
    `Building::owner` / `Ship::owner` / `PlayerCommand::player`, 0 = niemand.
+   Die KI (M14, `sim/ai.h`) ist am Sim-Rand ein Spieler wie jeder andere: sie liest `const` und erzeugt
+   Commands, die durch dieselben Pruefungen laufen. Sie schreibt an der Welt **nur** ihr eigenes
+   `World::ai[]` — wer ihr eine Abkuerzung einbaut, bricht das Anti-Cheat.
 4. Balancing-Werte gehören in `assets/defs/*.json`, nicht in C++.
 5. Zoomstufen (gfx/iso.h) müssen Vielfache von 0,25 sein (DPI-Ganzzahligkeit, Test vorhanden).
 6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,

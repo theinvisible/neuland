@@ -57,6 +57,7 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
     w.tick = 0;
     // Einspieler-Default: Partei 1 ist der Mensch. Mehrspieler-Welten setzen weitere Parteien danach (M14).
     w.players = {};
+    w.ai = {};
     w.player(1).kind = PlayerKind::Human;
 
     const u32 seed = static_cast<u32>(cfg.seed ^ (cfg.seed >> 32));

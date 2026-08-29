@@ -1,5 +1,7 @@
 #include "data/defs.h"
 
+#include "sim/ai.h"
+
 #include "core/log.h"
 
 #include <nlohmann/json.hpp>
@@ -46,11 +48,47 @@ bool Defs::load(const std::string& defsDir) {
           loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json") &&
           loadShips(defsDir + "/ships.json")))
         return false;
+    loadAi(defsDir + "/ai.json"); // ohne KI-Def laeuft das Spiel ohne Gegner weiter, daher kein Abbruch
     loadAudio(defsDir + "/audio.json"); // ohne Ton laeuft das Spiel weiter, daher kein Abbruch
     return true;
 }
 
 // population.json: economy-Block + tiers[] mit needs[] (goods = Alternativliste). Raten/Steuern in Hundertsteln.
+
+// ai.json: Denkintervall, Arbeitsgrenzen und die Prioritaetsliste der Gegner-KI (M14). Fehlt die Datei,
+// bleibt aiValid_ == false und es gibt schlicht keine Gegner — die KI ist nie eine Startbedingung.
+// Muss nach loadBuildings laufen (loest Gebaeude-IDs auf).
+void Defs::loadAi(const std::string& file) {
+    json j;
+    ai_ = {};
+    aiValid_ = false;
+    if (!parseFile(file, j)) return;
+    ai_.thinkTicks = static_cast<u32>(std::max(1, j.value("thinkTicks", 40)));
+    ai_.maxPlaceTries = static_cast<u32>(std::max(1, j.value("maxPlaceTries", 400)));
+    ai_.maxCommands = static_cast<u32>(std::max(1, j.value("maxCommands", 4)));
+    ai_.reserveMoney = j.value("reserveMoney", 150ll);
+    ai_.failsBeforeGiveUp = static_cast<u16>(std::max(1, j.value("failsBeforeGiveUp", 3)));
+    ai_.buildRange = std::max(1, j.value("buildRange", 11));
+    for (const json& o : j.value("opponents", json::array())) {
+        const int id = o.is_number_integer() ? o.get<int>() : 0;
+        if (id >= 1 && id <= static_cast<int>(sim::kMaxPlayers)) ai_.opponents.push_back(static_cast<u8>(id));
+    }
+    for (const json& r : j.value("build", json::array())) {
+        const int def = buildingIndex(r.value("id", ""));
+        if (def < 0) {
+            log::warn("ai.json: unbekanntes Gebaeude '{}'", r.value("id", ""));
+            continue;
+        }
+        sim::AiRule rule;
+        rule.def = static_cast<u16>(def);
+        rule.atLeast = r.value("atLeast", 0);
+        rule.perHouses = r.value("perHouses", 0);
+        rule.atMost = r.value("atMost", 0);
+        ai_.rules.push_back(rule);
+    }
+    aiValid_ = true;
+    log::info("ai: {} Regeln, {} Gegner", ai_.rules.size(), ai_.opponents.size());
+}
 // Setzt ausserdem Tempo/Kapazitaet der Einwohner-Karren an allen residence-Defs (muss nach loadBuildings laufen).
 bool Defs::loadPopulation(const std::string& file) {
     json j;

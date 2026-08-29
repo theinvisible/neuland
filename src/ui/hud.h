@@ -43,6 +43,7 @@ constexpr u32 disabled = gfx::rgbaPremul(0, 0, 0, 120);
 constexpr u32 badge = gfx::rgbaPremul(40, 30, 20, 220);
 constexpr u32 scrollBar = gfx::rgbaPremul(255, 235, 200, 120);
 constexpr u32 toast = gfx::rgbaPremul(30, 24, 18, 220);
+constexpr u32 rival = gfx::rgba(225, 110, 95); // fremde Partei (Minimap-Kontor, Besitzer-Zeile) — M14
 } // namespace col
 
 // Sprite-Ids der UI-Grafik (assets/svg/ui/*.svg), von Game::init aufgeloest. Fehlende Ids = kInvalidSprite -> Fallback.

@@ -35,6 +35,7 @@ struct GameOptions {
     f32 uiScale = 0.f;     // HUD-Skalierung erzwingen (0 = displayScale des Fensters), z.B. 2 fuer 4K-Sichtpruefung
     f32 speed = 1.f;       // Start-Tempo (0 = Pause)
     bool noSound = false;  // --nosound: Audio gar nicht erst starten
+    bool noAi = false;     // --no-ai: keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)
 };
 
 class Game final : public IGame {

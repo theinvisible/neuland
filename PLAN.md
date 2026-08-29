@@ -442,14 +442,15 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 |---|---|---|---|
 | ✅ **M12** | **Datenmodell-Bruch, gebündelt:** Spieler-/Besitzmodell (`Player`, `owner`, `PlayerCommand`, Territorium) **+ Gebäude-Handles u16 → u32**, Save v4 | nein | **einmalig gebrochen** |
 | ✅ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
-| ⬜ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded | nein | unverändert |
+| ✅ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded; `AiState` in der `World`, dritte Insel | nein | **einmalig gebrochen** |
 | ⬜ **M15** | Sim-Thread; `playCue`/Autosave/Load entkoppelt | ja | unverändert |
 | ⬜ **M16** | KI-Threads mit festen Slots und Barriere | ja | unverändert |
 | ⬜ **M17** | Netzwerk-Lockstep über dieselben Slots | ja | unverändert |
 
 Die KI ist am Sim-Rand nicht von einem Menschen zu unterscheiden: gleiche Commands, gleiche
 Prüfungen, kein zweiter Schreibpfad. **Cheating ist damit strukturell ausgeschlossen**, nicht per
-Disziplin. M12 war der eigentliche Brocken — vorher gab es keinerlei Spieler- oder Besitzbegriff.
+Disziplin. M12 war der eigentliche Brocken — vorher gab es keinerlei Spieler- oder Besitzbegriff; seit
+M14 ist die Zusage an einem echten Gegner geprüft (Devlog 020).
 
 ### ✅ M12 — Spieler-/Besitzmodell und u32-Handles (fertig)
 
@@ -560,6 +561,56 @@ Spielerfilter, hätte also die Einwohner eines Gegners mitgezählt.
 
 ---
 
+### ✅ M14 — Gegner-KI als Command-Erzeuger (fertig)
+
+**Ist-Stand (2026-08-29, Devlog 020):** Ein Gegner spielt nach denselben Regeln wie der Mensch.
+`sim::aiCommands` (`sim/ai.h`, anno_core) liest die Welt `const`, nimmt den KI-Zustand **per Wert**
+und gibt den Folgezustand zurück — „gleicher Weltzustand + gleicher Zustand ⇒ gleiche Commands und
+gleicher Folgezustand" steht damit im Typ und ist in zwei Zeilen testbar. `sim::step` bekam eine
+KI-Phase am Tick-Anfang: der Mensch steht vorn (Slot 0), die KI-Parteien folgen aufsteigend — die
+Reihenfolge ist damit **schon** `(tick, slot, seq)`, auf der M16 die Lockstep-Ordnung aufsetzt.
+Entscheidungsleiter: Anbindung (Straße) → Effizienz (Felder, Wald) → Versorgung/Wachstum
+(Prioritätsliste aus `assets/defs/ai.json`) → Steuern. 106/106 Tests (7 neu), Debug und Release
+warnungsfrei.
+
+**Anti-Cheat ist strukturell, nicht per Disziplin** — und jetzt zum ersten Mal an einem echten
+Gegner geprüft: Mensch und KI auf *einer* Insel, der Mensch untätig und ohne Produktion (sonst hinge
+sein Geld an der Handle-Reihenfolge). Nach 600 Ticks sind seine Gebäude, sein Gold, sein Lager und
+seine Steuersätze **identisch** zum Lauf ohne Gegner, und die KI hat aus der eigenen Kasse bezahlt.
+Kein KI-Gebäude liegt im Bauradius des Menschen (`territoryCheck` greift auch für sie).
+
+**Aufbau-KI an Land, mit Ansage.** `tools`/`bricks` haben keinen Produzenten, kosten aber nur
+Bäckerei/Weberei/Brennerei — die KI hat also keine Materialdecke. Wohl aber eine Bedarfsdecke:
+Bürger brauchen Alkohol oder Tabak, und die gibt es nur über See. **Abnahme: die KI erreicht Siedler
+und hält sie versorgt** — nach 60 Spielminuten 5 Siedlerhäuser, 75 Einwohner, alle versorgt, Gold
+14 897, +270 Steuern gegen −54 Unterhalt. Das Bürger-Plateau ist der Design-Anker aus M5/M7, kein
+Mangel.
+
+**Vorarbeit erledigt** (THREADING.md §6): `findRoadRoute` liegt jetzt in `sim/layout.*`, nutzt die
+Stempel aus `visited.h` statt eines `parent(n, -1)` je Aufruf — und berechnet `roadReach` einmal je
+Suchlauf statt einmal je geprüftem Nachbarn (`canPlace` fährt seit M12 intern einen). Die Suche war
+O(Tiles × Karte). `buildSettlement` und die KI teilen sich seither `findRoadRoute`/`findBuildSpot`;
+der Umbau war verhaltensgleich (`worldHash` blieb bei diesem Schritt `d14e2f8abdfec7bd`).
+
+**Zwei Fehler, die erst die KI sichtbar machte:** Die erste Fassung setzte den Steuersatz auf
+`stayMaxTax`, sobald die Häuser voll waren — und blockierte damit ihren *eigenen* Aufstieg, denn der
+verlangt `tax <= growthMaxTax` (`population.cpp`). Und Gebäude plus Straßenweg wurden getrennt
+emittiert, sodass das Command-Budget lange Wege mitten durchschnitt; jetzt sind sie ein Paket.
+
+**Hash und Save gebrochen, gebündelt wie bei M12:** neues Feld `World::ai` *und* neue Karte (dritte
+Insel „Ostwacht", Getreide + Wolle, Heimat des Gegners). Save-Version 4 → **5**, alte Stände werden
+mit `LoadError::Version` abgelehnt. Neue Referenzwerte, je dreimal identisch:
+`sim_headless --minutes 30` ⇒ **`36801cf12a4f7d9b`**, mit `--no-ai` ⇒ **`6fda83231bdee897`**.
+
+**`--no-ai` ist kein Luxus:** der Mensch läuft mit und ohne Gegner nicht bitgleich, obwohl die KI
+seinen Besitz nicht anfasst — `setupOpponents` verschiebt alle Handles um zwei, und `produce()` läuft
+Handles aufsteigend (Same-Tick-Sichtbarkeit, `production.h`). Gold 8686 statt 8705, erster Bürger
+Tick 5723 statt 5725. Deterministisch und winzig, aber für Balancing-Regressionen will man die KI
+abschalten können.
+
+**Kosten:** 183 k Ticks/s mit KI gegen 286 k ohne (Release, 160×160) — amortisiert ~2 µs je Tick, ein
+Denkvorgang grob 80 µs gegen ein Tickbudget von 100 ms.
+
 ## Verifikation (jeder Meilenstein)
 
 1. `tools\build-win.cmd debug` → Build + `ctest` grün (Windows); Linux-Preset baut auf der Linux-Box
@@ -588,7 +639,7 @@ Spielerfilter, hätte also die Einwohner eines Gegners mitgezählt.
 - **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell): der Sim kennt *keine Preise*
   — `transferAtDock` ist reiner Tausch, `ShipDef` hat kein `cost`. Umgeschlagen wird nur am eigenen
   Anleger einer Insel, auf der die Partei ein Kontor hat. Eingeborenen-Handel braucht zuerst ein
-  Preismodell (M14).
+  Preismodell — in M14 bewusst verschoben (Rückfrage), weil es Wirtschaft und Save noch einmal anfasst.
 - **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** Gemessen (Release, Demo,
   160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
   dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
@@ -597,6 +648,10 @@ Spielerfilter, hätte also die Einwohner eines Gegners mitgezählt.
   (sie dient nur Dirty-Rect-Uploads und `F2`-Atlas-Dump) oder Atlanten unbenutzter Stufen freigeben.
   Die Kartengröße kostet dagegen wenig: 160×160 → 1024×1024 hebt die Sim-Seite nur von 6,3 auf
   52,1 MB (gemessen mit `sim_headless`), Details in [THREADING.md](THREADING.md) §14.
+- **Die KI (M14) baut nur, sie plant nicht um.** Kein Abriss, keine Korrektur einer verbauten Ecke, keine
+  Schiffe — sie bleibt auf ihrer Insel und plateaut bei Siedlern. Ihre Prioritätsliste steht in
+  `assets/defs/ai.json`; `AiRule` kennt nur `atLeast`/`perHouses`/`atMost`, also keine Bedingung auf den
+  Lagerbestand. Mehrere Gegner sind vorgesehen (`opponents` ist eine Liste), aber nur einer ist bespielt
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
 - Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.

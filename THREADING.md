@@ -1,6 +1,6 @@
 # THREADING.md — Nebenläufigkeit: Zielbild, Regeln, Stufenplan
 
-**Status:** M12 und M13 gebaut, ab M14 Entwurf. Stand: nach Devlog 019.
+**Status:** M12–M14 gebaut, ab M15 Entwurf. Stand: nach Devlog 020.
 
 Dieses Dokument beschreibt, wie `anno-poc` auf mehrere Threads gebracht wird — Sim, Rendering und
 **je Gegner-KI ein eigener Thread** — ohne den Determinismus zu verlieren. Es ist bewusst ein
@@ -251,11 +251,10 @@ Kostenmultiplikation. Ein fremdes Netz aktiviert kein eigenes Markthaus.
 
 ### Was danach noch offen ist
 
-`kMaxPlayers` steht auf 8 (1 Mensch + bis 4 KI + Neutrale). Der replay-relevante Teil eines
-späteren `AiState` (RNG-Zustand, langfristige Absichten) muss in die `World` — das ist noch nicht
-gebaut, weil es noch keine KI gibt (M14).
+`kMaxPlayers` steht auf 8 (1 Mensch + bis 4 KI + Neutrale). Der replay-relevante Teil des `AiState`
+(RNG-Zustand, laufendes Ziel) liegt seit M14 in der `World` — siehe §6.
 
-## 6. KI-Architektur
+## 6. KI-Architektur ✅ (M14, erledigt)
 
 ### Die KI ist nur eine weitere Command-Quelle
 
@@ -264,58 +263,83 @@ Am Sim-Rand sind Mensch, KI und späterer Netzwerkspieler **ununterscheidbar**. 
 `validateRoute`, `canFoundKontor`.
 
 Damit ist „die KI darf nicht cheaten" keine Disziplinfrage, sondern **strukturell erzwungen**:
-`sim::step()` ist der einzige Mutationspunkt, und die KI sieht die Welt nur als `const`-Snapshot.
-Es gibt keine Hintertür, weil es keinen zweiten Schreibpfad gibt.
+`sim::step()` ist der einzige Mutationspunkt, und `aiCommands` nimmt die Welt `const`. Es gibt keine
+Hintertür, weil es keinen zweiten Schreibpfad gibt. Seit M14 ist das an einem echten Gegner geprüft:
+Mensch und KI auf *einer* Insel, der Mensch untätig — Gebäude, Gold, Lager und Steuersätze des
+Menschen sind danach identisch zum Lauf ohne Gegner, und die KI hat aus der eigenen Kasse gezahlt.
 
 > Anmerkung zur Informationssymmetrie: Die KI sieht heute alles — aber der Mensch auch, denn
 > Fog-of-War ist im POC ausgeschlossen (PLAN.md). Sobald es Aufklärung gibt, muss der KI-Snapshot
 > gefiltert werden, sonst entsteht genau hier das erste echte Cheating.
 
-### Das Interface existiert bereits
-
-`sim::timelineCommands()` (`sim/scenario.cpp:144`) ist die Blaupause:
+### Die Form, die M14 gewählt hat
 
 ```cpp
-void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc,
-                      u64 tick, u16 ship, std::vector<Command>& out);
+// Zustand kommt per Wert herein und als Folgezustand heraus: "gleicher Weltzustand + gleicher
+// Zustand => gleiche Commands und gleicher Folgezustand" steht damit im Typ.
+AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std::vector<Command>& out);
+void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out);
 ```
 
-Reine Funktion, `const` auf der Welt, kein verborgener Zustand, tick-gebunden. Eine KI bekommt
-dieselbe Form plus einen eigenen Zustandsblock:
+Das ist bewusst genau die Form, die M16 braucht: dort liefert ein KI-Thread aus einem Snapshot ein
+Paar {Commands, Zustand}, und der Sim übernimmt beides in Slot-Reihenfolge.
 
-```cpp
-void aiCommands(const World& snapshot, const SimDefs& d, AiState& ai,
-                u8 slot, u64 targetTick, std::vector<Command>& out);
+**Der replay-relevante Teil liegt in der `World`** (`World::ai`, `std::array<AiState, kMaxPlayers>`):
+RNG-Zustand, laufendes Ziel, Fehlversuche, nächster Denk-Tick. Ohne das ließe sich ein Spielstand
+nicht deterministisch fortsetzen — ein Test speichert mitten im KI-Spiel, lädt und lässt beide
+weiterlaufen: gleicher Hash. Der Preis war ein Hash-Bruch und Save-Version 5, gebündelt mit der
+dritten Insel.
+
+### Wo im Tick
+
+`sim::step` hat eine KI-Phase am Anfang, *vor* `applyCommands`:
+
+```
+merged = [Commands des Menschen]   // Slot 0
+aiThink(w, defs, merged)           // dann je KI-Partei, aufsteigend
+applyCommands(w, defs, merged)
 ```
 
-`AiState` gehört dem KI-Thread. **Der replay-relevante Teil davon (RNG-Zustand, langfristige
-Absichten) muss in die `World`**, sonst lässt sich ein Spielstand nicht deterministisch
-fortsetzen.
+Damit ist die Reihenfolge **schon** `(tick, slot, seq)` (R4) — M16 hebt nur die Erzeugung auf
+Threads, nicht die Ordnung. Die KI liest den Zustand vom Ende des Vorticks, also genau das, was ein
+Snapshot-Leser sieht; Mensch und KI planen gegen dieselbe Welt.
 
 ### Planung in einer Sandbox
 
-`buildSettlement()` (`sim/scenario.cpp:89`) macht bereits `World scratch = w;` und führt darauf
-`placeBuilding` + `payCost` aus, damit sich Folgebauten nicht überlappen und Kosten stimmen —
-ausgegeben wird nur die Command-Liste. Genau das Muster braucht eine KI für Bauplanung, und es
-ist im Repo erprobt. Ein KI-Thread darf beliebig viele solcher Sandkästen steppen; sein
-`thread_local` Scratch gehört ihm allein (R7).
+`buildSettlement()` machte schon immer `World scratch = w;` und führte darauf `placeBuilding` +
+`payCost` aus, damit sich Folgebauten nicht überlappen und Kosten stimmen — ausgegeben wird nur die
+Command-Liste. `aiCommands` nutzt dasselbe Muster, und beide teilen sich seit M14 die Platzsuche in
+`sim/layout.h` (`findRoadRoute`, `findBuildSpot`).
 
-### Vorher zu erledigen
+### Vorher zu erledigen ✅
 
-`findRoadRoute()` (`sim/scenario.cpp:30-34`) alloziert je Aufruf ein `std::vector<i32> parent(n, -1)`
-über die **ganze Karte** — es hat den Stempel-Fix aus Devlog 017 nicht mitbekommen. Eine KI würde
-das massenhaft aufrufen; bei 1024² sind das 4 MB je Aufruf. Vor M14 auf `sim/visited.h` umstellen.
+`findRoadRoute()` allozierte je Aufruf ein `std::vector<i32> parent(n, -1)` über die **ganze Karte** —
+es hatte den Stempel-Fix aus Devlog 017 nicht mitbekommen. Erledigt: es liegt in `sim/layout.cpp` und
+nutzt `sim/visited.h`.
+
+Dabei fiel ein größerer Posten auf: `walkable()` in dieser BFS ruft `canPlace`, und `canPlace` fährt
+seit M12 intern einen kartenweiten `roadReach` — **je geprüftem Nachbarn**. Die Suche war
+O(Tiles × Karte). Jetzt wird `roadReach` einmal je Suchlauf berechnet und über die `hubActive`-Spanne
+aus M13 durchgereicht.
+
+### Abbruch nach Arbeitseinheiten, nie nach der Uhr
+
+`AiDef::maxPlaceTries` begrenzt die geprüften Tiles, `AiDef::maxCommands` die Commands je Denk-Tick.
+In `sim/ai.cpp` steht kein `chrono` — eine Zeitmessung im Abbruch bräche R5 und wäre nicht
+deterministisch. Ein Test zeigt, dass die Grenze wirkt.
 
 ### Kein Rückkanal
 
-`applyCommands` verwirft ungültige Commands still (`sim/commands.cpp:26-90`, nur `log::debug`).
-Für asynchrone Erzeugung ist das ideal — ein Plan, dessen Vorbedingung zwischen Snapshot und
-Anwendung wegbricht, ist folgenlos. Aber die KI **erfährt nichts davon** und würde blind
-wiederholen. `Transfer` hat zusätzlich Teilmengen-Semantik (`sim/commands.h:44`): die KI weiß
-nicht, wieviel ankam.
+`applyCommands` verwirft ungültige Commands still. Für asynchrone Erzeugung ist das ideal — ein Plan,
+dessen Vorbedingung zwischen Snapshot und Anwendung wegbricht, ist folgenlos. Die KI merkt sich
+deshalb nur `AiState::fails` und prüft in der nächsten Runde am Weltzustand nach, statt einen
+Rückkanal zu bekommen: der wäre Sim-Zustand und damit hash-relevant.
 
-Braucht ein Konzept — am saubersten: die KI prüft im nächsten Snapshot nach, statt einen
-Rückkanal einzubauen. Ein Rückkanal wäre Sim-Zustand und damit hash-relevant.
+### Was M14 nicht tut
+
+Die KI fährt nicht zur See (kein `FoundKontor`, kein `Transfer`, keine Route), reißt nichts ab und
+plant nicht um. Sie plateaut bei Siedlern, weil Bürger Alkohol oder Tabak brauchen — das ist der
+Design-Anker aus M5/M7, nicht ein Mangel der KI.
 
 ## 7. Zeitmodell: feste Slots, feste Latenz
 
@@ -472,7 +496,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 |---|---|---|---|
 | ✅ **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Building/Ship, `IslandCity` je (Insel, Partei), `PlayerCommand` als Absender-Hülle, Territoriumsregel, Eigentumsprüfung in `applyCommands`, u32-Handles, Save v4 | nein | **einmalig gebrochen** (`d14e2f8abdfec7bd`) |
 | ✅ **M13** | Snapshot-Layer: `sim::Snapshot` (World-Kopie + `hubActive` + Kennzahlen), Welt privat in `game::SimHost`, `Game::tick()` ohne Nebenwirkungen | nein | unverändert |
-| **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Balancing und Anti-Cheat hier validieren. `findRoadRoute` auf `visited.h` umstellen | nein | unverändert |
+| ✅ **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Anti-Cheat am echten Gegner geprüft, `findRoadRoute` auf `visited.h` umgestellt. `AiState` in der `World` + dritte Insel | nein | **einmalig gebrochen** (`36801cf12a4f7d9b`) |
 | **M15** | Sim-Thread. `playCue`/Autosave/Load entkoppeln. Eigene Uhr statt App-Akkumulator | **ja** | unverändert |
 | **M16** | KI-Threads mit Slots und Barriere. Determinismustests mit variierender Threadzahl | **ja** | unverändert |
 | **M17** | Netzwerk-Lockstep über dieselben Slots | **ja** | unverändert |

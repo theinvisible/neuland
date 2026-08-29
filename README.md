@@ -46,7 +46,7 @@ je Minute und die Bevölkerung je Stufe.
 | Verzeichnis | Inhalt |
 |---|---|
 | `src/core` | Typen, Math, Log |
-| `src/sim` | Simulation — headless, kein SDL, deterministisch; `snapshot.*` = was die Leser sehen (M13) |
+| `src/sim` | Simulation — headless, kein SDL, deterministisch; `snapshot.*` = was die Leser sehen (M13), `ai.*` = Gegner-KI, `layout.*` = Bauplatz-/Strassensuche (M14) |
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop, Fenster, Input, ImGui-Integration |
 | `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer, TTF-Font (stb_truetype) |
@@ -213,6 +213,9 @@ und Lagerkapazität, der Rest verfällt). **Kontor gründen** (`FoundKontor{ship
 ist an Bord ⇒ Kontor + Anleger entstehen, die Insel bekommt ein eigenes Lager (leer — Baumaterial kommt per Schiff).
 Insel B (Suedgold) hat die Fruchtbarkeiten Tabak/Zuckerrohr: `farm_tobacco`/`field_tobacco`, `farm_sugar`/`field_sugar`,
 `distillery` (Zuckerrohr → Alkohol) — Siedler brauchen Alkohol **oder** Tabak für den Aufstieg zum Bürger.
+Insel C (Ostwacht) hat wie Nordland Getreide/Wolle und ist seit M14 die Heimat des KI-Gegners
+(`assets/defs/ai.json`, Feld `opponents`). Ohne Schiff kommt die KI dort bis Siedler und plateaut —
+genau am selben Handelszwang wie der Mensch.
 
 **Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
@@ -292,7 +295,7 @@ Siedlungen für `--demo` und `sim_headless`.
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --nosound --novsync` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --no-ai --nosound --novsync` —
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -373,7 +376,8 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
-M8 HUD+Save ✅ · M9 Polish ✅.
+M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
+M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

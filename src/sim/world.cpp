@@ -48,6 +48,15 @@ u64 worldHash(const World& w) {
         h = fnv1a(&p.money, sizeof p.money, h);
         h = fnv1a(&p.moneyAcc, sizeof p.moneyAcc, h);
     }
+    // KI-Gedaechtnis (M14): ebenfalls alle Slots, damit der Umfang konstant bleibt.
+    for (const AiState& a : w.ai) {
+        const u8 goal = static_cast<u8>(a.goal);
+        h = fnv1a(&a.rng.state, sizeof a.rng.state, h);
+        h = fnv1a(&a.nextThink, sizeof a.nextThink, h);
+        h = fnv1a(&goal, sizeof goal, h);
+        h = fnv1a(&a.goalDef, sizeof a.goalDef, h);
+        h = fnv1a(&a.fails, sizeof a.fails, h);
+    }
     for (const Cart& c : w.carts) {
         const u8 state = static_cast<u8>(c.state);
         const u8 fromStock = c.fromStock ? 1 : 0;

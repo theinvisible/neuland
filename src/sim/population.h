@@ -44,11 +44,14 @@ struct PopulationDef {
 };
 
 // Alles, was die Sim pro Tick braucht. `population == nullptr` = keine Bevoelkerung (Haeuser inert, alte Tests).
+struct AiDef; // sim/ai.h — nur als Zeiger gebraucht
+
 struct SimDefs {
     BuildingDefs buildings;
     const PopulationDef* population = nullptr;
     ShipDefs ships;                       // leer = keine Schiffe (alte Tests)
     const NavDef* nav = nullptr;          // nullptr = Default-NavDef
+    const AiDef* ai = nullptr;            // nullptr = keine KI (M14)
     const NavDef& navDef() const;
     const PopulationDef& pop() const;
 };

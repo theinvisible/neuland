@@ -17,7 +17,7 @@
 // erhalten, damit der Hash vor und nach dem Laden identisch ist. Tile::building wird aus den Footprints rekonstruiert.
 namespace anno::data {
 
-constexpr int kSaveVersion = 4; // 4: Spieler-/Besitzmodell (World::players, Island::cities, owner) + u32-Handles (M12)
+constexpr int kSaveVersion = 5; // 5: KI-Gedaechtnis (World::ai) und dritte Insel (M14)
 constexpr const char* kSaveMagic = "anno-poc-save";
 
 // Nicht-Sim-Zustand des Spiels, der mitgespeichert wird.

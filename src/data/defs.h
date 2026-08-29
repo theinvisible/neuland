@@ -5,6 +5,7 @@
 #include "sim/mapgen.h"
 #include "sim/population.h"
 #include "data/save.h"
+#include "sim/ai.h"
 #include "sim/scenario.h"
 #include "sim/ship.h"
 
@@ -45,13 +46,19 @@ public:
 
     // Bevoelkerung (population.json): Stufen, Beduerfnisse, Wirtschaftswerte. simDefs() buendelt alles fuer sim::step.
     const sim::PopulationDef& population() const { return population_; }
-    sim::SimDefs simDefs() const { return {buildings_, &population_, ships_, &nav_}; }
+    sim::SimDefs simDefs() const { return {buildings_, &population_, ships_, &nav_, aiValid_ ? &ai_ : nullptr}; }
+    // Wie simDefs(), aber ohne Gegner (--no-ai): dieselbe Welt, nur denkt niemand.
+    sim::SimDefs simDefsNoAi() const { return {buildings_, &population_, ships_, &nav_}; }
 
     // Schiffe (ships.json): Typen + Navigationswerte. Index in ships() = Ship::def.
     const std::vector<sim::ShipDef>& ships() const { return ships_; }
     sim::ShipDefs shipDefs() const { return ships_; }
     int shipIndex(std::string_view id) const;
     const sim::NavDef& nav() const { return nav_; }
+
+    // Gegner-KI (ai.json): Denkintervall, Prioritaetsliste, Startinseln. Fehlt die Datei, gibt es keine Gegner.
+    const sim::AiDef& ai() const { return ai_; }
+    bool hasAi() const { return aiValid_; }
 
     // Ton (audio.json): Playlist, Ambiente-Layer, Lautstaerken. Fehlt die Datei, bleibt valid == false
     // und das Spiel laeuft stumm weiter - Ton ist nie eine Startbedingung.
@@ -72,6 +79,7 @@ private:
     bool loadBuildings(const std::string& file);
     bool loadPopulation(const std::string& file);
     bool loadShips(const std::string& file);
+    void loadAi(const std::string& file);
     void loadAudio(const std::string& file);
 
     std::vector<GoodDef> goods_;
@@ -81,6 +89,8 @@ private:
     sim::PopulationDef population_;
     std::vector<sim::ShipDef> ships_;
     sim::NavDef nav_;
+    sim::AiDef ai_;
+    bool aiValid_ = false;
     AudioDefs audio_;
 };
 

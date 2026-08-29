@@ -22,7 +22,8 @@ class SimHost {
 public:
     // `defs` muss den Host ueberleben (gehoert Game). `viewPlayer` = Partei, deren Kennzahlen der
     // Snapshot traegt (Gold, Steuern, Lager) — der Rest der Welt ist fuer alle gleich.
-    void init(const data::Defs* defs, u8 viewPlayer);
+    // `ai` = Gegner aus ai.json aufsetzen und denken lassen (--no-ai schaltet sie ab).
+    void init(const data::Defs* defs, u8 viewPlayer, bool ai = true);
 
     // Frische Welt: Karte, Wirtschaft, Startkontor + Anleger, Startschiff. Genau der Startzustand.
     void reset();
@@ -45,12 +46,14 @@ public:
 
 private:
     void publish();
+    sim::SimDefs simDefs() const; // mit oder ohne KI, je nach aiEnabled_
 
     const data::Defs* defs_ = nullptr;
     sim::World world_;         // die lebende Welt — privat, niemand sonst sieht sie
     sim::Snapshot snap_;       // was alle anderen lesen
     sim::RoadScratch scratch_; // Arbeitsspeicher fuer publish(); gehoert dem Host (THREADING.md R7)
     u8 viewPlayer_ = 1;
+    bool aiEnabled_ = true;
     f64 publishMs_ = 0.0;
 };
 

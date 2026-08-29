@@ -1,5 +1,6 @@
 #pragma once
 #include "core/math.h"
+#include "core/rng.h"
 #include "core/types.h"
 
 #include <array>
@@ -50,6 +51,20 @@ struct Player {
     i64 moneyAcc = 0;
     bool active() const { return kind != PlayerKind::None; }
     bool economic() const { return kind == PlayerKind::Human || kind == PlayerKind::Ai; }
+};
+
+// Gedaechtnis einer KI-Partei (M14). Liegt in der `World`, nicht im KI-Code: ohne den RNG-Zustand und das
+// laufende Ziel liesse sich ein Spielstand nicht deterministisch fortsetzen (THREADING.md §5/§6). Die KI
+// schreibt nur hier hinein — alles andere geht als Command durch dieselben Pruefungen wie beim Menschen.
+enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes };
+constexpr int kAiGoalCount = 6;
+
+struct AiState {
+    Rng rng;           // eigener Strom je Partei (THREADING.md R6)
+    u64 nextThink = 0; // World::tick, ab dem wieder geplant wird — versetzt die Parteien gegeneinander
+    AiGoal goal = AiGoal::None;
+    u16 goalDef = 0;   // Def-Index des aktuellen Bauziels (KEIN Handle)
+    u16 fails = 0;     // Fehlversuche in Folge; darueber wird das Ziel verworfen statt ewig wiederholt
 };
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
@@ -208,6 +223,9 @@ struct World {
     u64 tick = 0;
     // Parteien (M12), Index = owner - 1. Feste Groesse: kein Sizing beim Weltbau, konstanter Hash-Umfang.
     std::array<Player, kMaxPlayers> players{};
+    // Gedaechtnis der KI-Parteien (M14), Index = owner - 1. Gehoert in die Welt, damit ein Spielstand
+    // deterministisch fortsetzbar ist; wird nur in der KI-Phase von sim::step geschrieben.
+    std::array<AiState, kMaxPlayers> ai{};
 
     bool inBounds(i32 x, i32 y) const { return x >= 0 && y >= 0 && x < size.x && y < size.y; }
     Tile& at(i32 x, i32 y) { return tiles[static_cast<usize>(y) * size.x + x]; }
@@ -219,6 +237,8 @@ struct World {
     }
     // Partei (1-basiert). Vorbedingung: validPlayer(p) — Commands pruefen das am Rand.
     Player& player(u8 p) { return players[p - 1]; }
+    AiState& aiState(u8 p) { return ai[p - 1]; }
+    const AiState& aiState(u8 p) const { return ai[p - 1]; }
     const Player& player(u8 p) const { return players[p - 1]; }
     // Niederlassung einer Partei auf einer Insel (beides 1-basiert).
     IslandCity& city(u8 island, u8 p) { return islands[island - 1].cities[p - 1]; }

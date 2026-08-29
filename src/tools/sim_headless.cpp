@@ -6,6 +6,7 @@
 #include "sim/buildings.h"
 #include "sim/commands.h"
 #include "sim/economy.h"
+#include "sim/ai.h"
 #include "sim/mapgen.h"
 #include "sim/population.h"
 #include "sim/production.h"
@@ -38,6 +39,7 @@ void usage() {
               "  --sail X,Y    Schiff bei Tick 1 nach X,Y schicken (Land -> naechstes Wasser)\n"
               "  --save <file> Spielstand am Ende schreiben (data/save.h, JSON)\n"
               "  --load <file> Spielstand statt Neuaufbau laden (Szenario-Zeitleiste laeuft weiter, --ticks 0 = nur pruefen)\n"
+              "  --no-ai       keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)\n"
               "  --quiet       nur Endtabelle ausgeben");
 }
 
@@ -49,7 +51,7 @@ int main(int argc, char** argv) {
     std::string csvFile, saveFile, loadFile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
-    bool useScenario = true, quiet = false, list = false, report = false;
+    bool useScenario = true, quiet = false, list = false, report = false, useAi = true;
     IVec2 sail{-1, -1};
 
     for (int i = 1; i < argc; ++i) {
@@ -58,6 +60,7 @@ int main(int argc, char** argv) {
         if (!std::strcmp(a, "--defs")) next(defsDir);
         else if (!std::strcmp(a, "--scenario")) next(scenarioFile);
         else if (!std::strcmp(a, "--no-scenario")) useScenario = false;
+        else if (!std::strcmp(a, "--no-ai")) useAi = false;
         else if (!std::strcmp(a, "--csv")) next(csvFile);
         else if (!std::strcmp(a, "--save")) next(saveFile);
         else if (!std::strcmp(a, "--load")) next(loadFile);
@@ -75,7 +78,7 @@ int main(int argc, char** argv) {
     data::Defs defs;
     if (!defs.load(defsDir)) return 1;
     const sim::BuildingDefs bd = defs.buildingDefs();
-    const sim::SimDefs sd = defs.simDefs();
+    const sim::SimDefs sd = useAi ? defs.simDefs() : defs.simDefsNoAi();
 
     sim::World world;
     data::SaveMeta meta;
@@ -98,6 +101,8 @@ int main(int argc, char** argv) {
             log::error("kein Startkontor");
             return 1;
         }
+        // Gegner (M14): je Insel aus ai.json eine KI-Partei mit Kontor, ohne Schiff.
+        if (useAi) sim::setupOpponents(world, sd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier));
         const int shipDef = defs.ships().empty() ? -1 : 0;
         ship = shipDef < 0 ? u16{0} : sim::placeStartShip(world, bd, defs.shipDefs(), static_cast<u16>(shipDef), 1);
         if (!ship) log::warn("kein Startschiff");
@@ -189,32 +194,37 @@ int main(int argc, char** argv) {
     }
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
 
-    // Endtabelle: Geld + Bevoelkerung, dann Lager je Insel
-    {
-        const i64 taxH = sim::taxPerMinuteH(world, sd), upkeepH = sim::upkeepPerMinuteH(world, bd);
-        std::printf("\n== Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", static_cast<long long>(world.player(1).money),
-                    static_cast<f64>(taxH) / 100.0, static_cast<f64>(upkeepH) / 100.0);
+    // Endtabelle je Partei: Geld + Bevoelkerung, dann Lager je besiedelter Insel. Seit M14 spielt nicht mehr
+    // nur Partei 1 — ohne die Aufschluesselung waere nicht zu sehen, was die KI zustande bringt.
+    for (u8 p = 1; p <= sim::kMaxPlayers; ++p) {
+        if (!world.player(p).economic()) continue;
+        const char* who = world.player(p).kind == sim::PlayerKind::Human ? "Mensch" : "KI";
+        const i64 taxH = sim::taxPerMinuteH(world, sd, p), upkeepH = sim::upkeepPerMinuteH(world, bd, p);
+        std::printf("\n== Partei %u (%s): Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", p, who,
+                    static_cast<long long>(world.player(p).money), static_cast<f64>(taxH) / 100.0,
+                    static_cast<f64>(upkeepH) / 100.0);
         std::array<sim::TierStats, sim::kMaxTiers> stats;
-        sim::tierStats(world, sd, stats);
+        sim::tierStats(world, sd, stats, 0, p);
         for (usize t = 0; t < defs.population().tiers.size(); ++t)
             std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
                         stats[t].satisfied, stats[t].residents);
         for (const sim::Island& isl : world.islands) { // Steuersaetze gelten je Insel / Stadt
-            if (!isl.city(1).kontor) continue;
+            if (!isl.city(p).kontor) continue;
             std::printf("  Steuer Insel %u '%s':", isl.id, isl.name.c_str());
-            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf("  %s %u%%", defs.population().tiers[t].name.c_str(), isl.city(1).taxRate[t]);
+            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf("  %s %u%%", defs.population().tiers[t].name.c_str(), isl.city(p).taxRate[t]);
             std::printf("\n");
         }
-        if (firstCitizenTick) std::printf("  erster Buerger bei Tick %llu (%.1f Spielminuten)\n", static_cast<unsigned long long>(firstCitizenTick),
-                                          static_cast<f64>(firstCitizenTick) / sim::kTicksPerMinute);
-    }
-    for (const sim::Island& isl : world.islands) {
-        if (!isl.city(1).kontor) continue; // nur besiedelte Inseln haben ein Lager
-        const i32 cap = sim::islandCapacity(world, bd, isl.id, 1);
-        std::printf("\n== Insel %u '%s'  (Kapazitaet %d pro Ware)\n", isl.id, isl.name.c_str(), cap);
-        std::printf("  %-12s %8s\n", "Ware", "Bestand");
-        for (usize g = 0; g < defs.goods().size(); ++g)
-            if (isl.city(1).stock[g] != 0) std::printf("  %-12s %8d\n", defs.goods()[g].name.c_str(), isl.city(1).stock[g]);
+        if (p == 1 && firstCitizenTick)
+            std::printf("  erster Buerger bei Tick %llu (%.1f Spielminuten)\n", static_cast<unsigned long long>(firstCitizenTick),
+                        static_cast<f64>(firstCitizenTick) / sim::kTicksPerMinute);
+        for (const sim::Island& isl : world.islands) {
+            if (!isl.city(p).kontor) continue; // nur besiedelte Inseln haben ein Lager
+            const i32 cap = sim::islandCapacity(world, bd, isl.id, p);
+            std::printf("  -- Insel %u '%s'  (Kapazitaet %d pro Ware):", isl.id, isl.name.c_str(), cap);
+            for (usize g = 0; g < defs.goods().size(); ++g)
+                if (isl.city(p).stock[g] != 0) std::printf("  %s %d", defs.goods()[g].name.c_str(), isl.city(p).stock[g]);
+            std::printf("\n");
+        }
     }
     // Status-Histogramm pro Def
     std::printf("\n== Gebaeude (Status)\n");

@@ -1,0 +1,49 @@
+#pragma once
+#include "core/math.h"
+#include "core/types.h"
+#include "sim/buildings.h"
+#include "sim/roads.h"
+#include "sim/visited.h"
+#include "sim/world.h"
+
+#include <vector>
+
+// Bauplatz und Strassenanbindung suchen — die eine Frage, die Szenario (sim/scenario.h) und KI (sim/ai.h)
+// gleichermassen stellen: "wohin mit diesem Gebaeude, und wie kommt eine Strasse hin?".
+//
+// Beides laeuft auf einer *Kopie* der Welt (Sandkasten): der Aufrufer setzt das gefundene Gebaeude dort
+// tatsaechlich, damit sich Folgebauten nicht ueberlappen und die Kosten stimmen. Ausgegeben werden nur
+// Commands — der Sandkasten wird verworfen (THREADING.md §6).
+namespace anno::sim {
+
+// Wiederverwendbarer Arbeitsspeicher. Gehoert dem Aufrufer, nie zwischen Threads geteilt (THREADING.md R7).
+struct LayoutScratch {
+    std::vector<i32> parent; // nur gueltig, wo visited.seen() — Muster wie RoadScratch
+    Visited visited;
+    std::vector<u32> queue;
+    RoadScratch roads; // fuer die Strassen-Erreichbarkeit, die canPlace sonst je Tile neu berechnen wuerde
+};
+
+// Kuerzester Weg (BFS) von den Rand-Tiles des Footprints zu einer bestehenden *eigenen* Strasse oder zu
+// einem Tile neben einem eigenen Hub. Begehbar: freies Land, auf dem eine Strasse stehen darf, oder bereits
+// eine eigene Strasse. `newRoads` sind die Tiles, auf denen noch Strassen fehlen — in Reihenfolge vom
+// Gebaeude weg. Deterministisch: FIFO, feste Nachbarreihenfolge.
+bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
+                   LayoutScratch& s, std::vector<IVec2>& newRoads);
+
+// Naechster gueltiger Platz fuer `def` im Fenster `window` (Zeilenreihenfolge, ab `startOffset` umlaufend):
+// canPlace muss zusagen, die Insel muss stimmen, ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder
+// zaehlen nicht, Felder brauchen selbst keinen), und mit `roads` muss ein Strassenweg existieren.
+//
+// Der Scan laeuft umlaufend (modulo) weiter, bis alle Zellen geprueft sind. `maxTries` begrenzt die Zahl
+// geprueften Tiles (0 = kein Limit) und schneidet damit auch das Umlaufen ab: wer `cells - startOffset`
+// uebergibt, bekommt genau den Rest des Fensters ohne Wiederholung. Das ist eine **Arbeitseinheit**, keine
+// Zeitmessung — eine Uhr im Abbruch waere nicht deterministisch (THREADING.md R5, §7).
+bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
+                   u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
+                   std::vector<IVec2>& outRoads);
+
+// Def-Index der (ersten) Strasse in den Defs, -1 wenn keine.
+i32 roadDefIndex(BuildingDefs defs);
+
+} // namespace anno::sim

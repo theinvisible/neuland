@@ -613,13 +613,16 @@ void Game::hudMinimap() {
     hud_.image(minimap_.region(), map, gfx::kWhite, ui::Layer::Icon);
     const IVec2 size = minimap_.size();
     const sim::BuildingDefs bd = defs_.buildingDefs();
-    // Kontore (gold) und Schiffe (weiss) als kleine Quadrate
+    // Kontore als kleine Quadrate: eigene gold, fremde rot. Fog-of-War gibt es nicht, also darf man die
+    // Gegner sehen (M14) — ohne das waere ihre Stadt auf der Minimap unsichtbar.
     const f32 dot = std::max(2.f, hud_.s(3));
     for (const sim::Island& isl : world().islands)
-        if (const sim::Building* k = world().building(isl.city(localPlayer_).kontor)) {
-            const Vec2 p = ui::tileToMinimap(map, size, toVec2(k->origin) + Vec2{1.5f, 1.5f});
-            hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, ui::col::gold, ui::Layer::Text);
-        }
+        for (u8 p = 1; p <= sim::kMaxPlayers; ++p)
+            if (const sim::Building* k = world().building(isl.city(p).kontor)) {
+                const Vec2 c = ui::tileToMinimap(map, size, toVec2(k->origin) + Vec2{1.5f, 1.5f});
+                hud_.fill({c.x - dot, c.y - dot, dot * 2, dot * 2}, p == localPlayer_ ? ui::col::gold : ui::col::rival,
+                          ui::Layer::Text);
+            }
     for (usize i = 0; i < world().ships.size(); ++i) {
         const sim::Ship& sh = world().ships[i];
         const Vec2 tp = ShipRenderer::position(sh, defs_.shipDefs(), tickAlpha_);
@@ -1016,13 +1019,17 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
         }
         hud_.spacing(4);
     }
+    // Fremdes darf man nicht abreissen (M12: applyCommands verwirft es ohnehin) — der Knopf bleibt aus,
+    // statt eine Aktion anzubieten, die die Sim still ablehnt.
+    const bool mine = b.owner == localPlayer_;
     const Rect r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("b-demolish", "Abreißen", {r.x, r.y, half, bh}, !d.indestructible)) {
+    if (hud_.button("b-demolish", "Abreißen", {r.x, r.y, half, bh}, mine && !d.indestructible)) {
         commands_.push_back(sim::Demolish{b.origin});
         clearSelection();
         return;
     }
-    if (d.indestructible) hud_.tooltip({{"Kontor und Anleger sind unzerstörbar", ui::Tone::Dim}});
+    if (!mine) hud_.tooltip({{"Gehoert einer anderen Partei", ui::Tone::Dim}});
+    else if (d.indestructible) hud_.tooltip({{"Kontor und Anleger sind unzerstörbar", ui::Tone::Dim}});
     if (hud_.button("b-close", "Schließen", {r.x + half + bgap, r.y, half, bh}, true, false, hudSprites_.iconClose)) clearSelection();
 }
 

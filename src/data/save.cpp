@@ -23,6 +23,7 @@ const char* const kWorkStatusIds[sim::kWorkStatusCount] = {"none", "working", "n
 const char* const kCartStateIds[sim::kCartStateCount] = {"idle", "to_source", "to_home"};
 const char* const kShipStateIds[sim::kShipStateCount] = {"idle", "moving", "docked"};
 const char* const kPlayerKindIds[sim::kPlayerKindCount] = {"none", "human", "ai", "neutral"};
+const char* const kAiGoalIds[sim::kAiGoalCount] = {"none", "connect", "efficiency", "supply", "housing", "taxes"};
 
 template <int N> int idIndex(const char* const (&ids)[N], const std::string& s) {
     for (int i = 0; i < N; ++i)
@@ -158,6 +159,7 @@ template <int N> int toEnum(const char* const (&ids)[N], const json& j, const ch
 }
 
 sim::PlayerKind toPlayerKind(const json& j) { return static_cast<sim::PlayerKind>(toEnum(kPlayerKindIds, j, "player.kind")); }
+sim::AiGoal toAiGoal(const json& j) { return static_cast<sim::AiGoal>(toEnum(kAiGoalIds, j, "ai.goal")); }
 
 // --- Tiles (RLE) -----------------------------------------------------------------------------------------------
 
@@ -481,6 +483,18 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         pl.money = num<i64>(pj, "money", "player");
         pl.moneyAcc = num<i64>(pj, "moneyAcc", "player");
     }
+    const json& ai = field(j, "ai", "world");
+    if (!ai.is_array() || ai.size() != sim::kMaxPlayers) fail(LoadError::Corrupt, "world: ai");
+    for (usize p = 0; p < sim::kMaxPlayers; ++p) {
+        const json& aj = ai[p];
+        if (!aj.is_object()) fail(LoadError::Corrupt, "world: ai-Eintrag");
+        sim::AiState& st = w.ai[p];
+        st.rng.state = num<u64>(aj, "rng", "ai");
+        st.nextThink = num<u64>(aj, "nextThink", "ai");
+        st.goal = toAiGoal(field(aj, "goal", "ai"));
+        st.goalDef = num<u16>(aj, "goalDef", "ai");
+        st.fails = num<u16>(aj, "fails", "ai");
+    }
 }
 
 } // namespace
@@ -533,6 +547,14 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     for (const sim::Player& p : w.players)
         players.push_back(json{{"kind", kPlayerKindIds[static_cast<usize>(p.kind)]}, {"money", p.money}, {"moneyAcc", p.moneyAcc}});
     world["players"] = players;
+    json ai = json::array();
+    for (const sim::AiState& a : w.ai)
+        ai.push_back(json{{"rng", a.rng.state},
+                          {"nextThink", a.nextThink},
+                          {"goal", kAiGoalIds[static_cast<usize>(a.goal)]},
+                          {"goalDef", a.goalDef},
+                          {"fails", a.fails}});
+    world["ai"] = ai;
     j["world"] = std::move(world);
     return j;
 }

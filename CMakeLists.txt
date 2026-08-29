@@ -45,6 +45,8 @@ add_library(anno_core STATIC
     src/sim/ship.cpp
     src/sim/scenario.cpp
     src/sim/route.cpp
+    src/sim/layout.cpp
+    src/sim/ai.cpp
     src/sim/snapshot.cpp
     src/data/defs.cpp
     src/data/save.cpp

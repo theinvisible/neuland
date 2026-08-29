@@ -1,5 +1,7 @@
 #include "sim/commands.h"
 
+#include "sim/ai.h"
+
 #include "core/log.h"
 #include "sim/economy.h"
 #include "sim/logistics.h"
@@ -159,15 +161,37 @@ void stepRest(World& w, const SimDefs& defs) {
 }
 } // namespace
 
-// Tick-Reihenfolge: Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> Routen -> tick++
+// KI-Phase (M14): die Gegner planen auf dem Zustand vom Ende des Vorticks — genau der Zustand, den auch
+// ein Snapshot-Leser sieht. Ihre Commands haengen *hinter* denen des Menschen, damit die Reihenfolge
+// `(tick, slot, seq)` ist (THREADING.md R4); M16 hebt nur die Erzeugung auf Threads, nicht die Ordnung.
+// Ohne KI-Def oder ohne KI-Partei kostet das nichts.
+namespace {
+std::span<const PlayerCommand> withAi(World& w, const SimDefs& defs, std::span<const PlayerCommand> cmds,
+                                     std::vector<PlayerCommand>& merged) {
+    if (!defs.ai) return cmds;
+    merged.assign(cmds.begin(), cmds.end());
+    aiThink(w, defs, merged);
+    return merged;
+}
+} // namespace
+
+// Tick-Reihenfolge: KI -> Commands -> Produktion -> Karren/Einwohner (Logistik) -> Bevoelkerung -> Wirtschaft -> Schiffe -> Routen -> tick++
 void step(World& w, const SimDefs& defs, std::span<const PlayerCommand> cmds) {
-    applyCommands(w, defs, cmds);
+    static thread_local std::vector<PlayerCommand> merged; // nur Arbeitsspeicher (R7)
+    applyCommands(w, defs, withAi(w, defs, cmds, merged));
     stepRest(w, defs);
 }
 
 void step(World& w, BuildingDefs defs, std::span<const PlayerCommand> cmds) { step(w, SimDefs{defs, nullptr}, cmds); }
 
 void step(World& w, const SimDefs& defs, std::span<const Command> cmds, u8 player) {
+    if (defs.ai) { // KI im Spiel: ueber die Huellen-Variante, damit die Absender stimmen
+        static thread_local std::vector<PlayerCommand> tagged;
+        tagged.clear();
+        for (const Command& c : cmds) tagged.push_back(PlayerCommand{player, c});
+        step(w, defs, std::span<const PlayerCommand>{tagged});
+        return;
+    }
     applyCommands(w, defs, cmds, player);
     stepRest(w, defs);
 }

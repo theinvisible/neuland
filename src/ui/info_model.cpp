@@ -41,6 +41,17 @@ std::string productionText(const data::Defs& defs, const sim::BuildingDef& d) {
 
 const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg"};
 
+// Wem gehoert das? Erst mit Gegnern (M14) ueberhaupt eine Frage — ohne die Zeile ist im Spiel nicht zu
+// erkennen, wessen Stadt man gerade ansieht.
+std::string ownerText(const sim::World& w, u8 owner) {
+    if (!sim::validPlayer(owner)) return "niemandem";
+    switch (w.player(owner).kind) {
+    case sim::PlayerKind::Ai: return fmt("Gegner (Partei %u)", owner);
+    case sim::PlayerKind::Neutral: return fmt("Eingeborenen (Partei %u)", owner);
+    default: return fmt("Partei %u", owner);
+    }
+}
+
 } // namespace
 
 InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, const sim::Building& b, sim::BuildingHandle handle) {
@@ -50,6 +61,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     const sim::BuildingDef& d = bd[b.def];
     add(out, Tone::Title, d.name);
     add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", d.footprint.x, d.footprint.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
+    if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(snap.world, b.owner));
     if (d.hub) {
         int inReach = 0;
         for (usize i = 1; i < snap.world.buildings.size(); ++i) {

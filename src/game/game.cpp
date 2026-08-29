@@ -171,7 +171,7 @@ bool Game::init(App& app) {
     if (!minimap_.init(app.gpu().handle())) log::warn("Minimap-Atlas fehlt — keine Minimap");
 
     // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff
-    sim_.init(&defs_, localPlayer_);
+    sim_.init(&defs_, localPlayer_, !opts_.noAi);
     sim_.reset(); // Karte, Wirtschaft, Startkontor + Anleger, Startschiff
     scanScenarios(); // Liste fuer das Debug-Panel (F1)
 

@@ -1,0 +1,141 @@
+#include "sim/layout.h"
+
+#include <algorithm>
+
+namespace anno::sim {
+
+namespace {
+
+constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+bool insideFootprint(IVec2 p, IVec2 origin, IVec2 fp) {
+    return p.x >= origin.x && p.x < origin.x + fp.x && p.y >= origin.y && p.y < origin.y + fp.y;
+}
+
+// Liegt neben p ein lebender *eigener* Hub der Insel?
+bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player) {
+    for (const IVec2 n : kN4) {
+        const Building* b = w.buildingAt(p.x + n.x, p.y + n.y);
+        if (b && b->island == island && b->owner == player && b->def < defs.size() && defs[b->def].hub) return true;
+    }
+    return false;
+}
+
+// Erwartet s.roads passend zu `w`. Die Welt aendert sich waehrend einer Suche nicht, deshalb wird die
+// Strassen-Erreichbarkeit einmal am Einstieg berechnet statt einmal je geprueftem Tile: canPlace ohne
+// Spanne faehrt intern einen kartenweiten roadReach, und `walkable` fragt es fuer jeden Nachbarn.
+bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
+                   LayoutScratch& s, std::vector<IVec2>& newRoads) {
+    newRoads.clear();
+    const usize n = w.tiles.size();
+    if (n == 0) return false;
+    s.parent.resize(n);
+    s.visited.begin(n);
+    s.queue.clear();
+
+    const auto width = static_cast<u32>(w.size.x);
+    auto idx = [&](IVec2 p) { return static_cast<u32>(p.y) * width + static_cast<u32>(p.x); };
+    auto at = [&](u32 i) { return IVec2{static_cast<i32>(i % width), static_cast<i32>(i / width)}; };
+    auto walkable = [&](IVec2 p) {
+        if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
+        if (isRoadOf(w, defs, p.x, p.y, player)) return true;
+        u8 isl = 0;
+        return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
+    };
+    auto isGoal = [&](IVec2 p) { return isRoadOf(w, defs, p.x, p.y, player) || nextToHub(w, defs, p, island, player); };
+    auto push = [&](IVec2 p, u32 from) {
+        if (!walkable(p)) return;
+        const u32 i = idx(p);
+        if (s.visited.seen(i)) return;
+        s.visited.set(i);
+        s.parent[i] = static_cast<i32>(from);
+        s.queue.push_back(i);
+    };
+
+    // Start: Tiles 4-adjazent zum Footprint (Wurzel zeigt auf sich selbst) — Reihenfolge fest, sonst wackelt der Pfad
+    for (i32 dx = 0; dx < fp.x; ++dx)
+        for (const i32 y : {origin.y - 1, origin.y + fp.y}) {
+            const IVec2 p{origin.x + dx, y};
+            if (w.inBounds(p.x, p.y)) push(p, idx(p));
+        }
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (const i32 x : {origin.x - 1, origin.x + fp.x}) {
+            const IVec2 p{x, origin.y + dy};
+            if (w.inBounds(p.x, p.y)) push(p, idx(p));
+        }
+
+    for (usize head = 0; head < s.queue.size(); ++head) {
+        const u32 i = s.queue[head];
+        const IVec2 p = at(i);
+        if (isGoal(p)) {
+            for (u32 cur = i;; cur = static_cast<u32>(s.parent[cur])) {
+                const IVec2 t = at(cur);
+                if (!isRoad(w, defs, t.x, t.y)) newRoads.push_back(t);
+                if (static_cast<u32>(s.parent[cur]) == cur) break;
+            }
+            std::reverse(newRoads.begin(), newRoads.end());
+            return true;
+        }
+        for (const IVec2 d : kN4) push(p + d, i);
+    }
+    return false;
+}
+
+} // namespace
+
+i32 roadDefIndex(BuildingDefs defs) {
+    for (usize i = 0; i < defs.size(); ++i)
+        if (defs[i].road) return static_cast<i32>(i);
+    return -1;
+}
+
+bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
+                   LayoutScratch& s, std::vector<IVec2>& newRoads) {
+    if (w.tiles.empty()) {
+        newRoads.clear();
+        return false;
+    }
+    roadReach(w, defs, s.roads);
+    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads);
+}
+
+bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
+                   u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
+                   std::vector<IVec2>& outRoads) {
+    outRoads.clear();
+    if (def >= defs.size() || window.w <= 0 || window.h <= 0 || w.tiles.empty()) return false;
+    const BuildingDef& d = defs[def];
+    const IVec2 fp = d.footprint;
+    // Felder/Weiden: kein Abstand, keine Strasse — canPlace bindet sie ohnehin an ihren Hof.
+    const bool field = d.field;
+    const bool wantRoads = roads && !field && roadDef < defs.size();
+
+    roadReach(w, defs, s.roads); // einmal fuer den ganzen Suchlauf, siehe roadRouteImpl
+
+    const auto cells = static_cast<u32>(window.w) * static_cast<u32>(window.h);
+    const u32 begin = startOffset % cells;
+    u32 tried = 0;
+    for (u32 k = 0; k < cells; ++k) {
+        if (maxTries && tried >= maxTries) return false;
+        const u32 c = (begin + k) % cells;
+        const i32 x = window.x + static_cast<i32>(c % static_cast<u32>(window.w));
+        const i32 y = window.y + static_cast<i32>(c / static_cast<u32>(window.w));
+        ++tried;
+        u8 isl = 0;
+        if (canPlace(w, defs, def, {x, y}, player, s.roads.hubActive, false, &isl) != PlaceError::None || isl != island)
+            continue;
+        // Ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder zaehlen nicht)
+        bool spaced = true;
+        for (i32 dy = -1; dy <= fp.y && spaced && !field; ++dy)
+            for (i32 dx = -1; dx <= fp.x && spaced; ++dx)
+                if (const Building* b = w.buildingAt(x + dx, y + dy); b && !defs[b->def].road && !defs[b->def].field)
+                    spaced = false;
+        if (!spaced) continue;
+        if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads)) continue;
+        outOrigin = {x, y};
+        return true;
+    }
+    return false;
+}
+
+} // namespace anno::sim
