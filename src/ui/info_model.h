@@ -2,6 +2,7 @@
 #include "core/math.h"
 #include "core/types.h"
 #include "sim/buildings.h"
+#include "sim/snapshot.h"
 #include "sim/world.h"
 
 #include <array>
@@ -11,6 +12,10 @@
 // Textmodell des HUD (M8): welche Zeilen ein Gebaeude, ein Schiff, eine Insel oder ein Bauplatz beschreibt —
 // ohne Zeichnen. Das Sprite-HUD rendert die Zeilen mit dem TTF-Font (Umlaute erlaubt), das Debug-Panel per
 // asciiFold. Nur sim/data, kein SDL/ImGui -> in sim_tests pruefbar.
+//
+// Gelesen wird seit M13 der `sim::Snapshot` (nicht die lebende Welt): er bringt `hubActive` schon mit.
+// Vorher rechneten islandCapacity() und canPlace() sich das je Aufruf selbst — ein kartenweiter Strassen-BFS,
+// mehrfach je Frame, beim Strassen-Ghost sogar je gezogenem Tile.
 namespace anno {
 namespace data { class Defs; }
 
@@ -27,24 +32,24 @@ using InfoLines = std::vector<InfoLine>;
 
 // Ausgewaehltes / gehovertes Gebaeude: Name, Footprint, Hub-Radius/Lager, Produktion + Fortschritt, Puffer,
 // Wohnhaus (Stufe, Beduerfnisse, Aufstieg), Karren/Einwohner. Leer, wenn die Def ungueltig ist.
-InfoLines buildingInfoLines(const data::Defs& defs, const sim::World& world, const sim::Building& b, sim::BuildingHandle handle);
+InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, const sim::Building& b, sim::BuildingHandle handle);
 
 // Datenblatt einer Def fuer den Baumenue-Tooltip: Kosten, Unterhalt, Produktion, Radius, Rohstoffbindung, Auflagen.
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def);
 
 // Schiff: Typ, Zustand, Position/Heading, Ziel, Tempo. (Laderaum und Umladen zeichnet das HUD strukturiert.)
-InfoLines shipInfoLines(const data::Defs& defs, const sim::World& world, u16 ship);
+InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 ship);
 
 // Insel unter der Maus: Tile/Terrain, Name, Land, Fruchtbarkeit, Status, Kapazitaet, Lager. "offenes Meer" ohne Insel.
-InfoLines islandInfoLines(const data::Defs& defs, const sim::World& world, IVec2 tile, u8 player);
+InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
 
 // Platzierungs-Feedback im Baumodus (eine Zeile, Ok/Warn): Bauplatz + Effizienz, Wald pflanzen, Kontor gruenden.
-InfoLine placeLine(const data::Defs& defs, const sim::World& world, u16 def, IVec2 tile, u8 player);
-InfoLine plantLine(const data::Defs& defs, const sim::World& world, IVec2 tile, u8 player);
-InfoLine foundLine(const data::Defs& defs, const sim::World& world, u16 ship, IVec2 tile);
+InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player);
+InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
+InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, IVec2 tile);
 
 // Insel im Chebyshev-Radius um `tile`, auf der `player` noch kein Kontor hat (Kontor gruenden), 0 wenn keine.
-u8 unsettledIslandNear(const sim::World& world, IVec2 tile, i32 radius, u8 player);
+u8 unsettledIslandNear(const sim::Snapshot& snap, IVec2 tile, i32 radius, u8 player);
 
 // Lager-Tab der eigenen Stadt: relevante Waren (Bestand oder eigener Produzent/Verbraucher auf der Insel), Betriebe aktiv/wartend, Kapazitaet.
 struct StockSummary {
@@ -52,10 +57,10 @@ struct StockSummary {
     int working = 0, idle = 0;
     i32 capacity = 0;
 };
-StockSummary stockSummary(const data::Defs& defs, const sim::World& world, u8 island, u8 player);
+StockSummary stockSummary(const data::Defs& defs, const sim::Snapshot& snap, u8 island, u8 player);
 
 // Erste Insel mit eigenem Kontor, wenn `island` keine (mehr) ist; 0 wenn `player` nirgends siedelt.
-u8 settledIslandOr(const sim::World& world, u8 island, u8 player);
+u8 settledIslandOr(const sim::Snapshot& snap, u8 island, u8 player);
 
 // Anzeige der Spielzeit "mm:ss" aus Ticks.
 std::string clockText(u64 tick);

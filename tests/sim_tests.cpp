@@ -12,6 +12,7 @@
 #include "sim/production.h"
 #include "sim/roads.h"
 #include "sim/scenario.h"
+#include "sim/snapshot.h"
 #include "sim/ship.h"
 #include "sim/pathfind.h"
 #include "sim/route.h"
@@ -3030,6 +3031,12 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     sim::step(w, defs.simDefs(), cmds);
     run(w, defs.simDefs(), 400);
 
+    // Das Textmodell liest seit M13 den Snapshot — er bringt hubActive mit, statt je Aufruf einen
+    // kartenweiten Strassen-BFS zu fahren. Ab hier aendert der Test die Welt nicht mehr, ein publish genuegt.
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, defs.simDefs(), kP1, scratch, snap);
+
     // Datenblatt: jede baubare Def hat Titel = Name und eine Kostenzeile; Reihenfolge wie menuOrder-Kategorien
     for (usize i = 0; i < defs.buildings().size(); ++i) {
         const ui::InfoLines l = ui::buildingDatasheetLines(defs, static_cast<u16>(i));
@@ -3042,7 +3049,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
 
     // Kontor: Hub-Zeilen, Lager
     const sim::BuildingHandle kontor = w.islands[0].city(1).kontor;
-    const ui::InfoLines k = ui::buildingInfoLines(defs, w, *w.building(kontor), kontor);
+    const ui::InfoLines k = ui::buildingInfoLines(defs, snap, *w.building(kontor), kontor);
     REQUIRE(k.size() >= 4);
     CHECK(k[0].text == "Kontor");
     bool hasReach = false, hasStorage = false;
@@ -3054,7 +3061,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     for (usize h = 1; h < w.buildings.size() && !sawProducer; ++h) {
         const sim::Building& b = w.buildings[h];
         if (!b.alive || !bd[b.def].production.active()) continue;
-        const ui::InfoLines l = ui::buildingInfoLines(defs, w, b, static_cast<u16>(h));
+        const ui::InfoLines l = ui::buildingInfoLines(defs, snap, b, static_cast<u16>(h));
         bool bar = false, status = false;
         for (const ui::InfoLine& x : l) { if (x.progress >= 0.f) { bar = true; CHECK(x.progress <= 1.f); } status |= x.text.rfind("Status:", 0) == 0; }
         CHECK(bar);
@@ -3067,7 +3074,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     for (usize h = 1; h < w.buildings.size() && !sawHouse; ++h) {
         const sim::Building& b = w.buildings[h];
         if (!b.alive || !bd[b.def].residence) continue;
-        const ui::InfoLines l = ui::buildingInfoLines(defs, w, b, static_cast<u16>(h));
+        const ui::InfoLines l = ui::buildingInfoLines(defs, snap, b, static_cast<u16>(h));
         bool tier = false, advance = false;
         for (const ui::InfoLine& x : l) { tier |= x.text.rfind("Stufe:", 0) == 0; advance |= x.text.rfind("Aufstieg zu", 0) == 0 && x.progress >= 0.f; }
         CHECK(tier);
@@ -3077,43 +3084,43 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     CHECK(sawHouse);
 
     // Schiff, Insel, Meer
-    const ui::InfoLines s = ui::shipInfoLines(defs, w, 1);
+    const ui::InfoLines s = ui::shipInfoLines(defs, snap, 1);
     REQUIRE(s.size() >= 3);
     CHECK(s[0].text.find("Schiff 1") != std::string::npos);
     CHECK(s[1].text.find(sim::shipStateName(w.ships[0].state)) != std::string::npos);
-    CHECK(ui::shipInfoLines(defs, w, 0).empty());
+    CHECK(ui::shipInfoLines(defs, snap, 0).empty());
     const sim::Building* kb = w.building(kontor);
-    const ui::InfoLines isl = ui::islandInfoLines(defs, w, kb->origin, kP1);
+    const ui::InfoLines isl = ui::islandInfoLines(defs, snap, kb->origin, kP1);
     REQUIRE(isl.size() >= 4);
     CHECK(isl[0].text == w.islands[0].name);
     bool settled = false;
     for (const ui::InfoLine& l : isl) settled |= l.text.rfind("eigenes Kontor", 0) == 0 && l.tone == ui::Tone::Ok;
     CHECK(settled);
-    const ui::InfoLines sea = ui::islandInfoLines(defs, w, {0, 0}, kP1);
+    const ui::InfoLines sea = ui::islandInfoLines(defs, snap, {0, 0}, kP1);
     REQUIRE(sea.size() == 2);
     CHECK(sea[0].text == "Offenes Meer");
-    CHECK(ui::islandInfoLines(defs, w, {-1, -1}, kP1).empty());
+    CHECK(ui::islandInfoLines(defs, snap, {-1, -1}, kP1).empty());
 
     // Platzierung: auf dem Kontor belegt (Warn), auf Wasser Tabakfarm -> Warn, Wald pflanzen im Meer -> Warn
     const u16 fisher = static_cast<u16>(defs.buildingIndex("fisher"));
-    CHECK(ui::placeLine(defs, w, fisher, kb->origin, kP1).tone == ui::Tone::Warn);
-    CHECK(ui::placeLine(defs, w, fisher, {-1, -1}, kP1).tone == ui::Tone::Dim);
-    CHECK(ui::plantLine(defs, w, {0, 0}, kP1).tone == ui::Tone::Warn);
-    CHECK(ui::foundLine(defs, w, 1, kb->origin).tone == ui::Tone::Warn);
-    CHECK(ui::foundLine(defs, w, 1, kb->origin).text.rfind("Kontor gründen: ", 0) == 0); // Kontor-Tile: "belegt" (canPlace vor IslandSettled)
+    CHECK(ui::placeLine(defs, snap, fisher, kb->origin, kP1).tone == ui::Tone::Warn);
+    CHECK(ui::placeLine(defs, snap, fisher, {-1, -1}, kP1).tone == ui::Tone::Dim);
+    CHECK(ui::plantLine(defs, snap, {0, 0}, kP1).tone == ui::Tone::Warn);
+    CHECK(ui::foundLine(defs, snap, 1, kb->origin).tone == ui::Tone::Warn);
+    CHECK(ui::foundLine(defs, snap, 1, kb->origin).text.rfind("Kontor gründen: ", 0) == 0); // Kontor-Tile: "belegt" (canPlace vor IslandSettled)
 
     // Lager-Zusammenfassung und Inselwahl
-    const ui::StockSummary st = ui::stockSummary(defs, w, 1, kP1);
+    const ui::StockSummary st = ui::stockSummary(defs, snap, 1, kP1);
     CHECK(st.capacity == sim::islandCapacity(w, bd, 1, kP1));
     CHECK(st.working + st.idle > 0);
     CHECK(st.relevant[static_cast<usize>(defs.goodIndex("wood"))]);
-    CHECK_FALSE(ui::stockSummary(defs, w, 0, kP1).relevant[0]);
-    CHECK(ui::settledIslandOr(w, 1, kP1) == 1);
-    CHECK(ui::settledIslandOr(w, 2, kP1) == 1); // Suedgold unbesiedelt -> Nordland
-    CHECK(ui::settledIslandOr(w, 0, kP1) == 1);
-    CHECK(ui::unsettledIslandNear(w, kb->origin, 3, kP1) == 0);
+    CHECK_FALSE(ui::stockSummary(defs, snap, 0, kP1).relevant[0]);
+    CHECK(ui::settledIslandOr(snap, 1, kP1) == 1);
+    CHECK(ui::settledIslandOr(snap, 2, kP1) == 1); // Suedgold unbesiedelt -> Nordland
+    CHECK(ui::settledIslandOr(snap, 0, kP1) == 1);
+    CHECK(ui::unsettledIslandNear(snap, kb->origin, 3, kP1) == 0);
     const IRect& bb = w.islands[1].bbox;
-    CHECK(ui::unsettledIslandNear(w, {bb.x + bb.w / 2, bb.y + bb.h / 2}, 1, kP1) == 2);
+    CHECK(ui::unsettledIslandNear(snap, {bb.x + bb.w / 2, bb.y + bb.h / 2}, 1, kP1) == 2);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -4071,4 +4078,212 @@ TEST_CASE("mapgen: generateWorld liefert eine frische welt, auch auf einer benut
     CHECK(w.freeHead == 0);
     CHECK(w.tick == 0);
     CHECK(sim::worldHash(w) == fresh);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// M13: Snapshot-Layer
+// ---------------------------------------------------------------------------------------------------
+
+namespace {
+// Zwei Parteien auf *einer* Insel, jede mit Kontor und einem bewohnten Haus. Beide Kontore liegen in der
+// linken Haelfte (= Insel 1) von makeFlatWorld. Gesetzt wird direkt, ohne canPlace — die Baugebiete
+// ueberlappen bei radius 12 absichtlich, geprueft wird hier die Trennung der *Kennzahlen*.
+sim::World makeTwoPartyIsland(sim::BuildingDefs defs, const sim::PopulationDef& pop) {
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    w.player(1).kind = sim::PlayerKind::Human;
+    w.player(2).kind = sim::PlayerKind::Ai;
+    for (u8 p = 1; p <= 2; ++p) {
+        const i32 x = p == 1 ? 1 : 12;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {x, 1}, 1, p) != 0);
+        const sim::BuildingHandle house = sim::placeBuilding(w, defs, kHouse, {x, 5}, 1, p);
+        REQUIRE(house != 0);
+        w.buildings[house].residents = 8;
+        w.buildings[house].inStock[0] = 4;
+        w.city(1, p).stock[gFood] = 100;
+    }
+    return w;
+}
+} // namespace
+
+TEST_CASE("m13: snapshot ist eine treue kopie — und ein vergessenes publish faellt auf") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    const sim::BuildingHandle house = place1(w, defs, kHouse, {5, 5}, 1);
+    REQUIRE(house != 0);
+    placeRoad(w, defs, {5, 4});
+    w.buildings[house].residents = 8;
+    w.city(1, kP1).stock[gFood] = 100;
+    run(w, sd, 30); // erzeugt Karren, laesst Produktion/Wirtschaft laufen
+
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, sd, kP1, scratch, snap);
+
+    // Treue: derselbe Zustand, bis aufs Bit.
+    CHECK(sim::worldHash(snap.world) == sim::worldHash(w));
+    CHECK(snap.tick() == w.tick);
+    CHECK(snap.viewPlayer == kP1);
+    CHECK(snap.world.carts.size() == w.carts.size());
+
+    // Abgeleitetes: identisch zur direkten Berechnung.
+    sim::RoadScratch ref;
+    sim::roadReach(w, defs, ref);
+    CHECK(snap.hubActive == ref.hubActive);
+    std::array<sim::TierStats, sim::kMaxTiers> tiers{};
+    sim::tierStats(w, sd, tiers, 0, kP1);
+    CHECK(snap.tiers[0].houses == tiers[0].houses);
+    CHECK(snap.tiers[0].residents == tiers[0].residents);
+    CHECK(snap.taxH == sim::taxPerMinuteH(w, sd, kP1));
+    CHECK(snap.upkeepH == sim::upkeepPerMinuteH(w, defs, kP1));
+    REQUIRE(snap.capacity.size() == w.islands.size() + 1);
+    CHECK(snap.islandCapacity(1) == sim::islandCapacity(w, defs, 1, kP1));
+
+    // Gegentest: ohne ihn beweist der Treue-Test nichts — er zeigt nur, dass der Test einen Unterschied
+    // ueberhaupt bemerken *wuerde*. Also die Welt aendern und *nicht* veroeffentlichen.
+    const u64 before = sim::worldHash(snap.world);
+    REQUIRE(place1(w, defs, kRoad, {5, 3}, 1) != 0);
+    CHECK(sim::worldHash(snap.world) != sim::worldHash(w)); // Snapshot ist eine Kopie, kein Alias
+    CHECK(sim::worldHash(snap.world) == before);            // und er steht still
+    CHECK(w.buildingAt(5, 3) != nullptr);
+    CHECK(snap.world.buildingAt(5, 3) == nullptr);
+
+    // Nach dem Veroeffentlichen sind sie wieder gleich.
+    sim::publish(w, sd, kP1, scratch, snap);
+    CHECK(sim::worldHash(snap.world) == sim::worldHash(w));
+    CHECK(snap.world.buildingAt(5, 3) != nullptr);
+
+    // Auch ein Abriss (Tiles *und* Free-List) kommt an.
+    REQUIRE(sim::demolish(w, defs, house));
+    sim::publish(w, sd, kP1, scratch, snap);
+    CHECK(sim::worldHash(snap.world) == sim::worldHash(w));
+    CHECK(snap.world.buildingAt(5, 5) == nullptr);
+    CHECK(snap.world.freeHead == w.freeHead);
+}
+
+TEST_CASE("m13: publish recycelt seine puffer (kein realloc im tick)") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, sd, kP1, scratch, snap);
+    const sim::Tile* tiles = snap.world.tiles.data();
+    const sim::Building* buildings = snap.world.buildings.data();
+    const u8* hubs = snap.hubActive.data();
+    const i32* cap = snap.capacity.data();
+
+    // Zweimal in denselben Snapshot: bei gleichen Groessen darf keine Zuweisung neu allozieren. Das ist der
+    // Vertrag aus snapshot.h — publish laeuft im Tick und soll dort allokationsfrei sein.
+    run(w, sd, 5);
+    sim::publish(w, sd, kP1, scratch, snap);
+    CHECK(snap.world.tiles.data() == tiles);
+    CHECK(snap.world.buildings.data() == buildings);
+    CHECK(snap.hubActive.data() == hubs);
+    CHECK(snap.capacity.data() == cap);
+}
+
+TEST_CASE("m13: snapshot trennt die parteien (viewPlayer)") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeTwoPartyIsland(defs, pop);
+
+    sim::RoadScratch scratch;
+    sim::Snapshot a, b;
+    sim::publish(w, sd, 1, scratch, a);
+    sim::publish(w, sd, 2, scratch, b);
+
+    // Dieselbe Welt in beiden Snapshots — nur die Kennzahlen unterscheiden sich.
+    CHECK(sim::worldHash(a.world) == sim::worldHash(b.world));
+    CHECK(a.hubActive == b.hubActive);
+
+    // Jede Partei sieht nur ihr eigenes Haus, obwohl beide auf derselben Insel stehen.
+    std::array<sim::TierStats, sim::kMaxTiers> all{};
+    sim::tierStats(w, sd, all);
+    CHECK(all[0].houses == 2);
+    CHECK(a.tiers[0].houses == 1);
+    CHECK(b.tiers[0].houses == 1);
+    CHECK(a.tiers[0].residents == 8);
+    CHECK(all[0].residents == 16);
+
+    // Lager und Steuern ebenso: je (Insel, Partei), nie global.
+    CHECK(a.islandCapacity(1) == defs[kKontor].storage);
+    CHECK(b.islandCapacity(1) == defs[kKontor].storage);
+    CHECK(a.taxH == sim::taxPerMinuteH(w, sd, 1));
+    CHECK(b.taxH == sim::taxPerMinuteH(w, sd, 2));
+    CHECK(a.taxH > 0);
+    CHECK(a.taxH + b.taxH == sim::taxPerMinuteH(w, sd));
+
+    // Eine Partei ohne Besitz sieht nichts.
+    sim::Snapshot c;
+    sim::publish(w, sd, 3, scratch, c);
+    CHECK(c.tiers[0].houses == 0);
+    CHECK(c.islandCapacity(1) == 0);
+    CHECK(c.taxH == 0);
+}
+
+TEST_CASE("m13: hubActive-ueberladungen liefern dasselbe wie der eigene BFS") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    // Ein Markthaus *ohne* Strasse zum Kontor bleibt inaktiv — der interessante Fall fuer hubActive.
+    REQUIRE(place1(w, defs, kMarkthaus, {16, 8}, 1) != 0);
+    w.city(1, kP1).stock[gWood] = 500;
+    w.city(1, kP1).stock[gTools] = 500;
+
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, sd, kP1, scratch, snap);
+
+    // Kontor aktiv, unverbundenes Markthaus nicht.
+    CHECK(snap.hubIsActive(w.city(1, kP1).kontor));
+    CHECK_FALSE(snap.hubIsActive(w.at(16, 8).building));
+
+    // Die Ueberladung mit fertiger Spanne muss ueberall dasselbe sagen wie die, die selbst rechnet.
+    int checked = 0;
+    for (i32 y = 0; y < 12; ++y)
+        for (i32 x = 0; x < 20; ++x) {
+            CHECK(sim::canPlace(w, defs, kRoad, {x, y}, kP1) == sim::canPlace(w, defs, kRoad, {x, y}, kP1, snap.hubActive));
+            ++checked;
+        }
+    CHECK(checked == 240);
+    CHECK(sim::canPlace(w, defs, kHouse, {5, 5}, kP1, snap.hubActive) == sim::canPlace(w, defs, kHouse, {5, 5}, kP1));
+    CHECK(sim::islandCapacity(w, defs, 1, kP1, snap.hubActive) == sim::islandCapacity(w, defs, 1, kP1));
+    CHECK(snap.islandCapacity(1) == sim::islandCapacity(w, defs, 1, kP1));
+}
+
+TEST_CASE("m13: publish auf leerer und unbesiedelter welt") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+
+    sim::World empty; // keine Tiles, keine Inseln
+    sim::publish(empty, sd, kP1, scratch, snap);
+    CHECK(snap.world.islands.empty());
+    CHECK(snap.capacity.size() == 1); // Index 0 bleibt unbenutzt
+    CHECK(snap.islandCapacity(1) == 0);
+    CHECK(snap.tiers[0].houses == 0);
+    CHECK(snap.taxH == 0);
+    CHECK_FALSE(snap.hubIsActive(0));
+
+    sim::World bare = makeFlatWorld(20, 10); // Inseln, aber niemand siedelt
+    sim::publish(bare, sd, kP1, scratch, snap);
+    CHECK(snap.capacity.size() == 3);
+    CHECK(snap.islandCapacity(1) == 0);
+    CHECK(snap.islandCapacity(2) == 0);
+    CHECK(sim::worldHash(snap.world) == sim::worldHash(bare));
 }

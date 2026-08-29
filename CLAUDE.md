@@ -4,7 +4,7 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M12 (fertig) und M13–M17 (geplant) mit Status (✅/⬜),
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M13 (fertig) und M14–M17 (geplant) mit Status (✅/⬜),
   Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
   Ist-Stand eintragen.
 - **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
@@ -27,8 +27,11 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
    Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
    JSON-Defs ebenfalls.
 7. Nebenläufigkeit **nur nach [THREADING.md](THREADING.md)**: keine Threading-Primitive
-   (`<thread>`/`<mutex>`/`<atomic>`) in `anno_core`, genau ein schreibender Welt-Besitzer,
-   Command-Reihenfolge `(tick, slot, seq)` — nie nach Ankunftszeit. `thread_local` bleibt erlaubt.
+   (`<thread>`/`<mutex>`/`<atomic>`) in `anno_core`, Command-Reihenfolge `(tick, slot, seq)` — nie
+   nach Ankunftszeit. `thread_local` bleibt erlaubt.
+   Genau **ein** schreibender Welt-Besitzer: seit M13 ist das `game::SimHost` (die `sim::World` liegt
+   dort privat). Alle anderen lesen `const sim::Snapshot&` — Renderer, HUD, Panels, Textmodell, Ton.
+   Wer die lebende Welt braucht, baut eine Methode am `SimHost`, die mit `publish()` endet.
 8. Commits nur, wenn der User es sagt.
 
 ## Build & Test (Windows)

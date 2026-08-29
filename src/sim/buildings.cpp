@@ -128,6 +128,14 @@ PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8
     return canPlaceDef(w, defs, d, origin, player, rs.hubActive, islandOut);
 }
 
+PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, std::span<const u8> hubActive,
+                    bool allowUnbuildable, u8* islandOut) {
+    if (def >= defs.size()) return PlaceError::BadDef;
+    const BuildingDef& d = defs[def];
+    if (!allowUnbuildable && !d.buildable) return PlaceError::NotBuildable;
+    return canPlaceDef(w, defs, d, origin, player, hubActive, islandOut);
+}
+
 i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
     const i32 gapX = std::max({0, bOrigin.x - (aOrigin.x + aSize.x - 1), aOrigin.x - (bOrigin.x + bSize.x - 1)});
     const i32 gapY = std::max({0, bOrigin.y - (aOrigin.y + aSize.y - 1), aOrigin.y - (bOrigin.y + bSize.y - 1)});

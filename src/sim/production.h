@@ -4,6 +4,7 @@
 #include "sim/roads.h"
 #include "sim/world.h"
 
+#include <span>
 #include <vector>
 
 // Produktion gegen das Insel-Lager. Ein Durchlauf pro Tick ueber alle lebenden Gebaeude, Handles
@@ -37,6 +38,9 @@ namespace anno::sim {
 // Lagerkapazitaet pro Ware einer *Stadt* = Summe `storage` aller lebenden *aktiven* Hubs dieser Partei auf
 // der Insel (roads.h). Seit M12 hat jede Partei auf einer Insel ihr eigenes Lager (world.h: IslandCity).
 i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player);
+// Wie oben, aber mit bereits berechnetem hubActive (roadReach). Die Variante ohne Spanne rechnet je Aufruf
+// einen kartenweiten BFS — HUD und Textmodell fragen pro Frame mehrfach und reichen deshalb den Snapshot durch.
+i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player, std::span<const u8> hubActive);
 
 // Liegt ein aktiver Hub *derselben Partei* in Reichweite (buildings.h: inHubReach)? Fuer Hubs selbst: ist der Hub aktiv
 // (Kontor immer, Markthaus nur mit Strasse zum Kontor)? Ohne Strassen-Pruefung des Gebaeudes selbst.

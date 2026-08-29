@@ -4,12 +4,9 @@
 #include "gfx/footprint_draw.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
-#include "sim/mapgen.h"
 #include "sim/population.h"
-#include "sim/production.h"
 #include "sim/route.h"
 #include "sim/scenario.h"
-#include "sim/economy.h"
 #include "ui/debug_panel.h"
 #include "ui/info_model.h"
 
@@ -174,24 +171,26 @@ bool Game::init(App& app) {
     if (!minimap_.init(app.gpu().handle())) log::warn("Minimap-Atlas fehlt — keine Minimap");
 
     // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff
-    resetWorld();
+    sim_.init(&defs_, localPlayer_);
+    sim_.reset(); // Karte, Wirtschaft, Startkontor + Anleger, Startschiff
     scanScenarios(); // Liste fuer das Debug-Panel (F1)
 
     // Start ueber dem Kontor / der ersten Insel (oder Kartenmitte bei --overview), zentriert im freien Viewport
     cam_.zoomLevel = std::clamp(opts_.zoomLevel, 0, gfx::kZoomLevels - 1);
     cam_.dpiScale = app.stats().displayScale;
-    if (opts_.overview || world_.islands.empty()) {
-        centerOn(gfx::tileToWorld(static_cast<f32>(world_.size.x) * 0.5f, static_cast<f32>(world_.size.y) * 0.5f));
-    } else if (const sim::Building* k = world_.building(world_.city(1, localPlayer_).kontor)) {
+    if (opts_.overview || world().islands.empty()) {
+        centerOn(gfx::tileToWorld(static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f));
+    } else if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor)) {
         centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
     } else {
-        const IRect& b = world_.islands[0].bbox;
+        const IRect& b = world().islands[0].bbox;
         centerOn(gfx::tileToWorld(static_cast<f32>(b.x) + static_cast<f32>(b.w) * 0.5f, static_cast<f32>(b.y) + static_cast<f32>(b.h) * 0.5f));
     }
     setTimeScale(opts_.speed);
     if (opts_.demo) queueDemoSettlement();
     for (int i = 0; i < opts_.skipTicks; ++i) tick(sim::kTickSeconds); // vorspulen (deterministisch, inkl. Zeitleiste)
-    if (opts_.skipTicks > 0) log::info("{} Ticks vorgespult", opts_.skipTicks);
+    // worldHash mitloggen: macht `anno --demo --skip N` direkt mit `sim_headless --minutes N/600` vergleichbar.
+    if (opts_.skipTicks > 0) log::info("{} Ticks vorgespult, worldHash {:016x}", opts_.skipTicks, sim::worldHash(world()));
     if (!opts_.loadFile.empty() && !loadFrom(opts_.loadFile)) log::warn("--load {} fehlgeschlagen, Spiel startet neu", opts_.loadFile);
     return true;
 }
@@ -207,8 +206,8 @@ bool Game::saveTo(const std::string& p) {
     m.zoomLevel = cam_.zoomLevel;
     m.timeScale = app_->stats().timeScale;
     const std::string name = p.substr(p.find_last_of('/') + 1);
-    const bool ok = data::saveGame(p, world_, defs_.saveDefs(), m);
-    if (ok) toast("Gespeichert: " + name + " (Tick " + std::to_string(world_.tick) + ")");
+    const bool ok = sim_.save(p, m);
+    if (ok) toast("Gespeichert: " + name + " (Tick " + std::to_string(world().tick) + ")");
     else toast("Speichern fehlgeschlagen: " + p, true);
     slotInfoNext_ = 0.0; // Slot-Liste neu lesen
     return ok;
@@ -216,14 +215,14 @@ bool Game::saveTo(const std::string& p) {
 
 bool Game::loadFrom(const std::string& path) {
     data::SaveMeta m;
-    const data::LoadError e = data::loadGame(path, defs_.saveDefs(), world_, m);
+    const data::LoadError e = sim_.load(path, m);
     if (e != data::LoadError::None) {
         toast(std::string("Laden fehlgeschlagen: ") + data::loadErrorName(e), true);
         return false;
     }
-    // UI-Zustand zuruecksetzen; noch nicht angewendete Commands gehoeren zur alten Welt
+    // UI-Zustand zuruecksetzen; noch nicht angewendete Commands und offene Tick-Ereignisse gehoeren zur alten Welt
     commands_.clear();
-    statsTick_ = ~0ull; // stats_/roads_ gehoeren zur alten Welt (auch die Groesse von hubActive)
+    pending_ = {};
     clearSelection();
     buildMode_.cancel();
     // Die geladene Welt hat ihre eigenen Stufen — sonst haelt der Vergleich unten den
@@ -232,35 +231,20 @@ bool Game::loadFrom(const std::string& path) {
     levelUpMute_ = realTime_ + kLevelUpCooldown;
     if (app_) setTimeScale(m.timeScale);
     if (m.demoActive && demo_.timeline.empty()) defs_.loadScenario(paths::asset("scenarios/demo.json"), demo_);
-    demoActive_ = m.demoActive && !demo_.timeline.empty() && !world_.ships.empty();
-    stockIsland_ = (m.stockIsland >= 1 && m.stockIsland <= world_.islands.size()) ? m.stockIsland : u8{1};
+    demoActive_ = m.demoActive && !demo_.timeline.empty() && !world().ships.empty();
+    stockIsland_ = (m.stockIsland >= 1 && m.stockIsland <= world().islands.size()) ? m.stockIsland : u8{1};
     if (m.zoomLevel >= 0) {
         cam_.center = {m.camX, m.camY};
         cam_.zoomLevel = std::clamp(m.zoomLevel, 0, gfx::kZoomLevels - 1);
     }
-    toast("Geladen: Tick " + std::to_string(world_.tick));
+    toast("Geladen: Tick " + std::to_string(world().tick));
     return true;
-}
-
-// Frische Welt: Karte, Wirtschaft, Startkontor + Anleger, Startschiff. Genau der Zustand, den der
-// Programmstart herstellt — deshalb nutzen init() und startScenario() dieselbe Funktion.
-void Game::resetWorld() {
-    sim::generateWorld(world_, defs_.mapgen());
-    sim::initEconomy(world_, defs_.population());
-    const int kontorDef = defs_.buildingIndex("kontor");
-    const int pierDef = defs_.buildingIndex("pier");
-    if (kontorDef >= 0 && !world_.islands.empty())
-        sim::placeStartKontor(world_, defs_.buildingDefs(), static_cast<u16>(kontorDef),
-                              pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, localPlayer_);
-    if (!defs_.ships().empty() && !world_.islands.empty() &&
-        !sim::placeStartShip(world_, defs_.buildingDefs(), defs_.shipDefs(), 0, 1, localPlayer_))
-        log::warn("kein Startschiff (kein Wasser am Kontor?)");
 }
 
 void Game::queueScenario(const sim::Scenario& sc) {
     demo_ = sc;
-    commands_ = sim::buildSettlement(world_, defs_.buildingDefs(), demo_);
-    demoActive_ = !demo_.timeline.empty() && !world_.ships.empty();
+    commands_ = sim::buildSettlement(world(), defs_.buildingDefs(), demo_);
+    demoActive_ = !demo_.timeline.empty() && !world().ships.empty();
 }
 
 // --demo: Szenario aus assets/scenarios/demo.json als Commands einreihen (laeuft im ersten Tick).
@@ -300,7 +284,7 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
 
     // Alles verwerfen, was zur alten Welt gehoerte (wie loadFrom)
     commands_.clear();
-    statsTick_ = ~0ull; // stats_/roads_ gehoeren zur alten Welt (auch die Groesse von hubActive)
+    pending_ = {};
     clearSelection();
     selectedShip_ = 0;
     buildMode_.cancel();
@@ -309,26 +293,28 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
     stockIsland_ = cityIsland_ = 1;
     cityIslandAuto_ = 0;
 
-    resetWorld();
+    sim_.reset();
     queueScenario(sc);
     for (int i = 0; i < skipTicks; ++i) tick(sim::kTickSeconds); // deterministisch, inkl. Zeitleiste
 
     // Aufraeumen nach dem Vorspulen: Bau-Blitze und ein evtl. angestossener Autosave gehoeren zu
     // Zwischenzustaenden, die es nie zu sehen gab.
     effects_.clear();
+    pending_ = {}; // waehrend des Vorspulens gesammelte Ereignisse gehoeren zu Zwischenzustaenden
     pendingSavePath_.clear();
     minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
-    if (const sim::Building* k = world_.building(world_.city(1, localPlayer_).kontor))
+    if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor))
         centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
 
     const std::string name = std::filesystem::path(file).stem().string();
-    log::info("szenario '{}' geladen, {} Ticks vorgespult, {} Gebaeude", name, skipTicks, world_.buildings.size() - 1);
+    log::info("szenario '{}' geladen, {} Ticks vorgespult, {} Gebaeude, worldHash {:016x}", name, skipTicks,
+              world().buildings.size() - 1, sim::worldHash(world()));
     toast("Szenario '" + name + "' geladen (" + std::to_string(skipTicks / static_cast<int>(sim::kTicksPerMinute)) + " Spielminuten)");
     return true;
 }
 
 void Game::shutdown() {
-    log::info("Game shutdown after {} ticks", world_.tick);
+    log::info("Game shutdown after {} ticks", world().tick);
     if (settingsDirty_) settings::save(settings_);
     audio_.shutdown();
     minimap_.shutdown();
@@ -339,31 +325,26 @@ void Game::shutdown() {
 
 void Game::tick(f64 /*dt*/) {
     const ScopeMs tmr{timings_.tick};
-    if (demoActive_) sim::timelineCommands(world_, defs_.simDefs(), demo_, world_.tick, 1, commands_); // Schiff 1
-    sim::step(world_, defs_.simDefs(), commands_, localPlayer_); // alle Commands dieses Spiels kommen von localPlayer_
+    if (demoActive_) sim::timelineCommands(world(), defs_.simDefs(), demo_, world().tick, 1, commands_); // Schiff 1
+    sim_.step(commands_, localPlayer_); // alle Commands dieses Spiels kommen von localPlayer_
+    timings_.publish = timings_.publish * 0.9 + sim_.lastPublishMs() * 0.1; // im Tick enthalten, hier aufgeschluesselt
     commands_.clear();
-    // Autosave im eingestellten Intervall (Einstellungen -> Allgemein; 0 = aus). Nicht waehrend
-    // --skip: app_ laeuft dann zwar, aber realTime_ ist noch 0.
+    // Autosave im eingestellten Intervall (Einstellungen -> Allgemein; 0 = aus). Nur *merken* — geschrieben
+    // wird in frame(): Dateisystem gehoert nicht in den Sim-Tick (THREADING.md §10). Nicht waehrend --skip:
+    // app_ laeuft dann zwar, aber realTime_ ist noch 0.
     const u64 autosaveTicks = static_cast<u64>(std::max(0, settings_.gameplay.autosaveMinutes)) * sim::kTicksPerMinute;
-    if (autosaveTicks > 0 && world_.tick % autosaveTicks == 0 && realTime_ > 0.0 && pendingSavePath_.empty())
-        requestSave(paths::save("autosave.sav"));
+    if (autosaveTicks > 0 && world().tick % autosaveTicks == 0 && realTime_ > 0.0) pending_.autosave = true;
 
     // Aufstieg hoerbar machen: die Sim meldet keine Ereignisse, also vergleichen wir mit dem
     // Vortick. Gezaehlt werden **Haeuser** je Stufe, nicht Einwohner — Einwohner wachsen auch
     // durch normalen Zuzug, das feuerte den Jingle im Sekundentakt. Ein neu gebautes Haus startet
     // immer auf Stufe 0, mehr Haeuser auf einer hoeheren Stufe heisst also: da ist eines aufgestiegen.
-    // Reine Leserei — die Sim bleibt unberuehrt und der worldHash aendert sich nicht.
-    updateStats(); // zaehlt die Stufen fuer diesen Tick; HUD und Panels leben vom selben Ergebnis
-    const std::array<sim::TierStats, sim::kMaxTiers>& ts = stats_.tiers;
-    if (realTime_ > 0.0 && realTime_ >= levelUpMute_) {
-        for (usize t = 1; t < sim::kMaxTiers; ++t) {
-            if (static_cast<u32>(ts[t].houses) > tierSeen_[t]) {
-                playCue(audio::Cue::LevelUp);
-                levelUpMute_ = realTime_ + kLevelUpCooldown; // Sperre: steigen mehrere auf einmal auf, klingt es einmal
-                break;
-            }
-        }
-    }
+    // Reine Leserei aus dem Snapshot, den sim_.step() gerade veroeffentlicht hat — die Sim bleibt
+    // unberuehrt und der worldHash aendert sich nicht. Geklungen wird in frame(), nicht hier.
+    const std::array<sim::TierStats, sim::kMaxTiers>& ts = snap().tiers;
+    if (realTime_ > 0.0)
+        for (usize t = 1; t < sim::kMaxTiers; ++t)
+            if (static_cast<u32>(ts[t].houses) > tierSeen_[t]) { pending_.levelUp = true; break; }
     for (usize t = 0; t < sim::kMaxTiers; ++t) tierSeen_[t] = static_cast<u32>(ts[t].houses);
 }
 
@@ -376,11 +357,22 @@ IVec2 Game::hoveredTile() const {
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
     const Vec2 t = gfx::worldToTile(cam_.screenToWorld(mousePx_, org));
     const i32 tx = static_cast<i32>(std::floor(t.x)), ty = static_cast<i32>(std::floor(t.y));
-    return world_.inBounds(tx, ty) ? IVec2{tx, ty} : IVec2{-1, -1};
+    return world().inBounds(tx, ty) ? IVec2{tx, ty} : IVec2{-1, -1};
 }
 
 void Game::frame(f64 dt, f32 alpha) {
-    updateStats(); // bei Pause (timeScale 0) laeuft kein tick() — hier sicherstellen, dass stats_ existieren
+    // Die Nebenwirkungen der Ticks dieses Frames — Ton und Dateisystem laufen hier, nicht im Sim-Tick.
+    if (pending_.levelUp) {
+        if (realTime_ >= levelUpMute_) {
+            playCue(audio::Cue::LevelUp);
+            levelUpMute_ = realTime_ + kLevelUpCooldown; // steigen mehrere auf einmal auf, klingt es einmal
+        }
+        pending_.levelUp = false;
+    }
+    if (pending_.autosave) {
+        pending_.autosave = false;
+        if (pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
+    }
     if (!pendingSavePath_.empty()) { // Tick-Grenze: die Ticks dieses Frames sind durch, commands_ ist leer
         const std::string p = pendingSavePath_;
         pendingSavePath_.clear();
@@ -398,7 +390,7 @@ void Game::frame(f64 dt, f32 alpha) {
     buildMode_.hover(mouseOnUi() ? IVec2{-1, -1} : hoveredTile());
     if (const IVec2 h = hoveredTile(); h.x >= 0 && !mouseOnUi()) { // Insel unter der Maus merken (Info-Tab, sticky)
         stickyTile_ = h;
-        if (const sim::Island* isl = world_.islandAt(h.x, h.y)) stickyIsland_ = isl->id;
+        if (const sim::Island* isl = world().islandAt(h.x, h.y)) stickyIsland_ = isl->id;
     }
 
     if (!(showDebug_ && ImGui::GetIO().WantCaptureKeyboard)) {
@@ -428,8 +420,8 @@ void Game::frame(f64 dt, f32 alpha) {
         }
     }
     // Fahrbefehl ohne Weg: einmal melden
-    if (selectedShip_ != 0 && selectedShip_ <= world_.ships.size()) {
-        const bool noPath = world_.ships[selectedShip_ - 1].noPath;
+    if (selectedShip_ != 0 && selectedShip_ <= world().ships.size()) {
+        const bool noPath = world().ships[selectedShip_ - 1].noPath;
         if (noPath && !noPathToasted_) toast("Kein Seeweg zum Ziel", true);
         noPathToasted_ = noPath;
     } else {
@@ -438,7 +430,7 @@ void Game::frame(f64 dt, f32 alpha) {
 }
 
 const sim::Building* Game::selectedBuilding() {
-    const sim::Building* b = world_.building(selected_);
+    const sim::Building* b = world().building(selected_);
     if (b && b->origin == selectedOrigin_) return b;
     selected_ = 0;
     return nullptr;
@@ -446,9 +438,9 @@ const sim::Building* Game::selectedBuilding() {
 
 void Game::selectTile(IVec2 t) {
     selected_ = 0;
-    if (!world_.inBounds(t.x, t.y)) return;
-    const sim::BuildingHandle h = world_.at(t.x, t.y).building;
-    const sim::Building* b = world_.building(h);
+    if (!world().inBounds(t.x, t.y)) return;
+    const sim::BuildingHandle h = world().at(t.x, t.y).building;
+    const sim::Building* b = world().building(h);
     if (!b || b->def >= defs_.buildings().size() || defs_.buildings()[b->def].road) return; // Strassen nicht waehlbar
     selected_ = h;
     selectedOrigin_ = b->origin;
@@ -456,28 +448,6 @@ void Game::selectTile(IVec2 t) {
 
 // Radius-Flaechen: Auswahl (Hub -> Bauradius, Betrieb -> Rohstoff-Radius + gezaehlte Tiles) und im Baumodus der
 // Bauradius aller Hubs plus der Radius des Ghosts. Nur Anzeige, wird jeden Frame neu berechnet.
-// Kennzahlen fuer HUD/Panels einmal je Sim-Tick. Frueher lief jede davon mehrfach pro Frame — bei 240 fps also
-// 24x haeufiger, als sich das Ergebnis ueberhaupt aendern kann (die Welt bewegt sich nur im 10-Hz-Tick).
-void Game::updateStats() {
-    if (statsTick_ == world_.tick) return;
-    const sim::SimDefs sd = defs_.simDefs();
-    const sim::BuildingDefs bd = sd.buildings;
-    sim::roadReach(world_, bd, roads_);
-    sim::tierStats(world_, sd, stats_.tiers);
-    stats_.taxH = sim::taxPerMinuteH(world_, sd, localPlayer_);
-    stats_.upkeepH = sim::upkeepPerMinuteH(world_, bd, localPlayer_);
-    // Lagerkapazitaet je Insel: Summe der storage aller *aktiven eigenen* Hubs — Regel wie in sim::produce().
-    stats_.capacity.assign(world_.islands.size() + 1, 0);
-    for (usize i = 1; i < world_.buildings.size(); ++i) {
-        const sim::Building& b = world_.buildings[i];
-        if (!b.alive || b.owner != localPlayer_ || b.def >= bd.size() || !bd[b.def].hub || i >= roads_.hubActive.size() ||
-            !roads_.hubActive[i])
-            continue;
-        if (b.island < stats_.capacity.size()) stats_.capacity[b.island] += bd[b.def].storage;
-    }
-    statsTick_ = world_.tick;
-}
-
 void Game::buildOverlayMask() {
     // Overlays kosten das Loeschen der ganzen Karte plus den Strassen-BFS. Beides lohnt nur, wenn ueberhaupt
     // etwas zu markieren ist (Auswahl mit Radius, Bau- oder Pflanzmodus) — sonst waere das bei 1024x1024 rund
@@ -489,50 +459,50 @@ void Game::buildOverlayMask() {
     const bool selMarks = selB && selB->def < bd.size() && (bd[selB->def].hub || bd[selB->def].resource.active());
     overlayActive_ = selMarks || mode == BuildMode::Mode::Place || mode == BuildMode::Mode::Plant;
     if (!overlayActive_) return;
-    overlay_.assign(world_.tiles.size(), 0);
+    overlay_.assign(world().tiles.size(), 0);
     auto forRect = [&](IRect r, auto&& fn) {
-        const i32 x0 = std::max(0, r.x), x1 = std::min(world_.size.x, r.right());
-        const i32 y0 = std::max(0, r.y), y1 = std::min(world_.size.y, r.bottom());
+        const i32 x0 = std::max(0, r.x), x1 = std::min(world().size.x, r.right());
+        const i32 y0 = std::max(0, r.y), y1 = std::min(world().size.y, r.bottom());
         for (i32 y = y0; y < y1; ++y)
-            for (i32 x = x0; x < x1; ++x) fn(x, y, overlay_[static_cast<usize>(y) * world_.size.x + x]);
+            for (i32 x = x0; x < x1; ++x) fn(x, y, overlay_[static_cast<usize>(y) * world().size.x + x]);
     };
     auto markReach = [&](IVec2 origin, IVec2 fp, i32 radius, u8 island) {
         if (island == 0) return;
         forRect(sim::reachRect(origin, fp, radius), [&](i32 x, i32 y, u8& o) {
-            if (world_.at(x, y).island == island) o |= kOvReach;
+            if (world().at(x, y).island == island) o |= kOvReach;
         });
     };
     auto markResource = [&](IVec2 origin, IVec2 fp, const sim::BuildingDef::Resource& res) {
         forRect(sim::reachRect(origin, fp, res.radius), [&](i32 x, i32 y, u8& o) {
             if (x >= origin.x && x < origin.x + fp.x && y >= origin.y && y < origin.y + fp.y) return;
             o |= kOvArea;
-            const sim::Tile& t = world_.at(x, y);
+            const sim::Tile& t = world().at(x, y);
             if (res.terrainMask & sim::terrainBit(t.terrain)) o |= kOvHit;
-            if (const sim::Building* fb = world_.building(t.building); fb && !res.buildingDefs.empty() &&
+            if (const sim::Building* fb = world().building(t.building); fb && !res.buildingDefs.empty() &&
                 std::find(res.buildingDefs.begin(), res.buildingDefs.end(), fb->def) != res.buildingDefs.end())
                 o |= kOvHit;
         });
     };
     // Alle Betriebe, die `pred` erfuellen, mit ihrem Rohstoff-Radius markieren (Felder/Wald: wo darf ich hin?)
     auto markOwners = [&](auto&& pred) {
-        for (usize i = 1; i < world_.buildings.size(); ++i) {
-            const sim::Building& h = world_.buildings[i];
+        for (usize i = 1; i < world().buildings.size(); ++i) {
+            const sim::Building& h = world().buildings[i];
             if (h.alive && h.def < bd.size() && bd[h.def].resource.active() && pred(bd[h.def], h.def))
                 markResource(h.origin, bd[h.def].footprint, bd[h.def].resource);
         }
     };
 
-    // roads_ kommt aus updateStats() und gilt fuer den laufenden Tick — nur aktive Hubs (Markthaus mit Strasse
-    // zum Kontor) haben einen Bauradius.
+    // snap().hubActive gilt fuer den veroeffentlichten Tick — nur aktive Hubs (Markthaus mit Strasse zum
+    // eigenen Kontor) haben einen Bauradius.
     if (selMarks) {
         const sim::BuildingDef& d = bd[selB->def];
-        if (d.hub && roads_.hubActive[selected_]) markReach(selB->origin, d.footprint, d.radius, selB->island);
+        if (d.hub && snap().hubIsActive(selected_)) markReach(selB->origin, d.footprint, d.radius, selB->island);
         if (d.resource.active()) markResource(selB->origin, d.footprint, d.resource);
     }
     if (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() < bd.size()) {
-        for (usize i = 1; i < world_.buildings.size(); ++i) {
-            const sim::Building& h = world_.buildings[i];
-            if (h.alive && h.def < bd.size() && bd[h.def].hub && roads_.hubActive[i])
+        for (usize i = 1; i < world().buildings.size(); ++i) {
+            const sim::Building& h = world().buildings[i];
+            if (h.alive && h.def < bd.size() && bd[h.def].hub && snap().hubIsActive(static_cast<sim::BuildingHandle>(i)))
                 markReach(h.origin, bd[h.def].footprint, bd[h.def].radius, h.island);
         }
         const sim::BuildingDef& sel = bd[buildMode_.selectedDef()];
@@ -540,7 +510,7 @@ void Game::buildOverlayMask() {
             markOwners([&](const sim::BuildingDef&, u16 def) { return static_cast<i32>(def) == sel.fieldFor; });
         const IVec2 hv = mouseOnUi() ? IVec2{-1, -1} : hoveredTile();
         if (hv.x >= 0) {
-            if (sel.hub) markReach(hv, sel.footprint, sel.radius, world_.at(hv.x, hv.y).island);
+            if (sel.hub) markReach(hv, sel.footprint, sel.radius, world().at(hv.x, hv.y).island);
             if (sel.resource.active()) markResource(hv, sel.footprint, sel.resource);
         }
     }
@@ -571,16 +541,16 @@ void Game::prepare(gfx::Frame& f) {
         ty0 = std::min(ty0, t.y); ty1 = std::max(ty1, t.y);
     }
     const i32 x0 = std::max(0, static_cast<i32>(std::floor(tx0)) - 2);
-    const i32 x1 = std::min(world_.size.x - 1, static_cast<i32>(std::ceil(tx1)) + 2);
+    const i32 x1 = std::min(world().size.x - 1, static_cast<i32>(std::ceil(tx1)) + 2);
     const i32 y0 = std::max(0, static_cast<i32>(std::floor(ty0)) - 2);
-    const i32 y1 = std::min(world_.size.y - 1, static_cast<i32>(std::ceil(ty1)) + 2);
+    const i32 y1 = std::min(world().size.y - 1, static_cast<i32>(std::ceil(ty1)) + 2);
 
     // Welt zeichnen: Kacheln, Gebaeude, Karren, Schiffe — der Loewenanteil von prepare()
     const auto tTiles0 = std::chrono::steady_clock::now();
     visibleTiles_ = 0;
     for (i32 ty = y0; ty <= y1; ++ty) {
         for (i32 tx = x0; tx <= x1; ++tx) {
-            const auto t = static_cast<usize>(world_.at(tx, ty).terrain);
+            const auto t = static_cast<usize>(world().at(tx, ty).terrain);
             const gfx::SpriteRegion& r = sprites_.get(tileSprite_[t], s);
             const Vec2 top = cam_.worldToScreen(gfx::tileToWorld(static_cast<f32>(tx), static_cast<f32>(ty)), org);
             const f32 x = top.x - halfW;
@@ -589,9 +559,9 @@ void Game::prepare(gfx::Frame& f) {
             // Flache Kacheln (64x32) in den Boden-Layer, nur hohe (Wald/Berg) nehmen am Tiefensort teil;
             // Wasser in ein eigenes Band mit der Wasser-Pipeline (ein Run, animiert im Shader)
             const bool flat = static_cast<f32>(r.h) == tileH;
-            const bool water = sim::isWater(world_.at(tx, ty).terrain);
+            const bool water = sim::isWater(world().at(tx, ty).terrain);
             const f32 depth = !flat ? static_cast<f32>(tx + ty) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
-            const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * world_.size.x + tx] : 0;
+            const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * world().size.x + tx] : 0;
             batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
             if (water && foamSprite_[0] != gfx::kInvalidSprite) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
@@ -600,7 +570,7 @@ void Game::prepare(gfx::Frame& f) {
                 const u8 alpha = static_cast<u8>(std::clamp(90.f + 70.f * pulse, 0.f, 255.f));
                 for (int k = 0; k < 4; ++k) {
                     const i32 nx = tx + n4[k].x, ny = ty + n4[k].y;
-                    if (!world_.inBounds(nx, ny) || !sim::isLand(world_.at(nx, ny).terrain)) continue;
+                    if (!world().inBounds(nx, ny) || !sim::isLand(world().at(nx, ny).terrain)) continue;
                     const gfx::SpriteRegion& fr = sprites_.get(foamSprite_[k], s);
                     batch_.draw(fr, x, top.y + tileH - static_cast<f32>(fr.h), gfx::rgbaPremul(255, 255, 255, alpha), gfx::kFoamDepth);
                 }
@@ -616,9 +586,9 @@ void Game::prepare(gfx::Frame& f) {
     }
 
     prepareBuildings(f, org);
-    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_,
+    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world(), defs_.buildingDefs(), tickAlpha_,
                 IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1});
-    ships_.draw(batch_, sprites_, shipSprites_, cam_, org, world_, defs_.shipDefs(), tickAlpha_, selectedShip_);
+    ships_.draw(batch_, sprites_, shipSprites_, cam_, org, world(), defs_.shipDefs(), tickAlpha_, selectedShip_);
     addMs(timings_.tiles, tTiles0);
 
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
@@ -634,7 +604,7 @@ void Game::prepare(gfx::Frame& f) {
         BuildMode::Sprites bs;
         bs.buildings = &buildingSprite_;
         bs.cursor = cursorSprite_;
-        buildMode_.drawGhost(batch_, sprites_, cam_, org, world_, defs_.simDefs(), bs, localPlayer_);
+        buildMode_.drawGhost(batch_, sprites_, cam_, org, snap(), defs_.simDefs(), bs, localPlayer_);
     }
 
     // Bau-/Abriss-Blitze (M9): Footprint-Tiles kurz aufleuchten lassen
@@ -653,7 +623,7 @@ void Game::prepare(gfx::Frame& f) {
 
     // Minimap-Basisbild alle 2 s neu (Terrain aendert sich nur durch Wald pflanzen, Gebaeude kommen dazu)
     if (realTime_ >= minimapNext_) {
-        minimap_.rebuild(world_, defs_.buildingDefs());
+        minimap_.rebuild(world(), defs_.buildingDefs());
         minimapNext_ = realTime_ + 2.0;
     }
 
@@ -690,7 +660,7 @@ void Game::updateAudio(IRect visible, f32 dt) {
     // Halbe Viewport-Breite in Welt-px, umgerechnet auf die Iso-Achse (tx - ty): x = (tx - ty) * kTileW/2.
     const f32 halfPx = std::max(1.f, hud_.layout().viewport.w * 0.5f);
     view.halfWidthIso = std::max(1.f, halfPx / cam_.scale() / (gfx::kTileW * 0.5f));
-    audio_.update(world_, defs_.buildingDefs(), view, dt);
+    audio_.update(world(), defs_.buildingDefs(), view, dt);
 }
 
 // Alle lebenden Gebaeude: Strassen als Basis + Arme (Nachbarschaft zur Render-Zeit), sonst Streifen-Sprite.
@@ -700,8 +670,8 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
     const sim::BuildingDefs bd = defs_.buildingDefs();
     visibleBuildings_ = 0;
 
-    for (usize i = 1; i < world_.buildings.size(); ++i) {
-        const sim::Building& b = world_.buildings[i];
+    for (usize i = 1; i < world().buildings.size(); ++i) {
+        const sim::Building& b = world().buildings[i];
         if (!b.alive || b.def >= bd.size()) continue;
         const sim::BuildingDef& d = bd[b.def];
         // Wohnhaeuser: Sprite der Bevoelkerungsstufe
@@ -716,12 +686,12 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
             gfx::drawTileSprite(batch_, r, cam_, org, b.origin, gfx::kWhite, depth);
             const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             for (int k = 0; k < 4; ++k)
-                if (sim::isRoad(world_, bd, b.origin.x + n4[k].x, b.origin.y + n4[k].y))
+                if (sim::isRoad(world(), bd, b.origin.x + n4[k].x, b.origin.y + n4[k].y))
                     gfx::drawTileSprite(batch_, sprites_.get(roadArm_[k], s), cam_, org, b.origin, gfx::kWhite, depth);
             continue;
         }
         // Felder/Weiden, die fuer den markierten Hof zaehlen, gruen toenen (wie Wald/Wasser-Tiles)
-        const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * world_.size.x + b.origin.x] & kOvHit);
+        const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * world().size.x + b.origin.x] & kOvHit);
         gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint, hit ? kHitTint : gfx::kWhite);
 
         // Status-Icon ueber der Gebaeudemitte
@@ -753,11 +723,11 @@ void Game::render(gfx::Frame& f) {
 // Rechtsklick-Ziel: Anleger -> dorthin; Kontor/Gebaeude einer besiedelten Insel -> deren Anleger; sonst das Tile selbst
 // (Land -> naechstes Wasser, eigenes Tile = Stopp; sim/ship.h orderMove).
 void Game::orderShip(IVec2 target) {
-    if (selectedShip_ == 0 || selectedShip_ > world_.ships.size()) return;
+    if (selectedShip_ == 0 || selectedShip_ > world().ships.size()) return;
     const sim::BuildingDefs bd = defs_.buildingDefs();
-    if (const sim::Building* b = world_.buildingAt(target.x, target.y); b && b->def < bd.size()) {
+    if (const sim::Building* b = world().buildingAt(target.x, target.y); b && b->def < bd.size()) {
         if (bd[b->def].pier) target = b->origin;
-        else if (const sim::BuildingHandle pier = sim::islandPier(world_, bd, b->island, localPlayer_)) target = world_.buildings[pier].origin;
+        else if (const sim::BuildingHandle pier = sim::islandPier(world(), bd, b->island, localPlayer_)) target = world().buildings[pier].origin;
     }
     commands_.push_back(sim::MoveShip{selectedShip_, target});
 }

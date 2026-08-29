@@ -1,6 +1,6 @@
 # THREADING.md — Nebenläufigkeit: Zielbild, Regeln, Stufenplan
 
-**Status:** Entwurf, noch nichts davon gebaut. Stand: Commit `a4b39c2` (nach Devlog 017).
+**Status:** M12 und M13 gebaut, ab M14 Entwurf. Stand: nach Devlog 019.
 
 Dieses Dokument beschreibt, wie `anno-poc` auf mehrere Threads gebracht wird — Sim, Rendering und
 **je Gegner-KI ein eigener Thread** — ohne den Determinismus zu verlieren. Es ist bewusst ein
@@ -39,8 +39,8 @@ gebracht, ohne dass das je das Ziel war.
 | Thread-lokaler Arbeitsspeicher | ✅ `static thread_local` Scratch, `sim/commands.cpp:107` |
 | Interpolation zwischen Ticks | ✅ `alpha` aus `app.cpp:147`, genutzt von Karren und Schiffen |
 | Keine Float-Reihenfolge-Abhängigkeit | ✅ der ganze Tick ist Ganzzahl-Arithmetik (siehe §6) |
-| Spieler-/Besitzbegriff | ❌ **existiert nicht** (siehe §5) |
-| Snapshot zwischen Sim und Render | ❌ Render liest die lebende Welt (siehe §4) |
+| Spieler-/Besitzbegriff | ✅ M12 — `Player`, `owner`, `PlayerCommand`, Territorium (siehe §5) |
+| Snapshot zwischen Sim und Render | ✅ M13 — `sim::Snapshot`, Welt privat in `game::SimHost` (siehe §4) |
 
 ## 2. Zielbild
 
@@ -115,45 +115,81 @@ Datenfluss ist Einbahn: Sim → Snapshot → Leser, Leser → Command-Queue → 
 zu parallelisieren würde den Wert ändern und **alle** Referenz-Hashes in `docs/devlog/*`
 entwerten. Falls Hashing je zum Engpass wird, ist das eine eigene, bewusste Entscheidung.
 
-## 4. Snapshot-Design
+## 4. Snapshot-Design ✅ (M13, erledigt)
 
-### Warum das der einfachste Teil ist
+### Warum das der einfachste Teil war
 
-`sim::World world_` existiert an **genau einer Stelle**: `src/game/game.h:128`. Direkter
-Namenszugriff gibt es nur in `game.cpp` (74×) und `game_hud.cpp` (82×). **Alles andere nimmt die
-Welt bereits als `const sim::World&`-Parameter entgegen** — `ui/info_model.*`,
-`audio/soundscape.*`, `game/minimap.*`, `game/build_mode.*`, `game/carts.*`, `game/ships.*`,
-`data/save.*`. Es gibt also eine einzige Injektionsstelle.
+`sim::World` stand an **genau einer Stelle** in `Game`. Direkten Namenszugriff gab es nur in
+`game.cpp` (71×) und `game_hud.cpp` (73×) — und `game_hud.cpp` enthielt **keinen einzigen
+Schreibzugriff**. Alles andere nahm die Welt bereits als `const sim::World&`-Parameter entgegen:
+`ui/info_model.*`, `audio/soundscape.*`, `game/minimap.*`, `game/build_mode.*`, `game/carts.*`,
+`game/ships.*`, `data/save.*`. Es gab also eine einzige Injektionsstelle und genau **drei**
+Mutationsstellen (`resetWorld`, `loadFrom`, `tick`).
 
-Und: **es existiert kein einziger über Frame-Grenzen gehaltener Zeiger in die Welt.** Alle
+Und: **es existierte kein einziger über Frame-Grenzen gehaltener Zeiger in die Welt.** Alle
 `const Building*`/`Island*`/`Cart*`/`Ship*` sind lokale Variablen oder `if`-Init-Statements.
-Persistenter Zustand ist ausnahmslos Handle oder Wert. Das ist die Vorbedingung für Snapshots,
-und sie ist bereits erfüllt.
+Persistenter Zustand ist ausnahmslos Handle oder Wert (R8). Das war die Vorbedingung, und sie war
+bereits erfüllt.
 
-### Empfehlung
+### Was M13 gebaut hat
 
-**Stufe 1: volle World-Kopie, dreifach gepuffert.** Einfach, offensichtlich korrekt, messbar.
-Die Tests kopieren Welten ohnehin routinemäßig (`sim::World a = base, b = base;`), und
-`buildSettlement` (`sim/scenario.cpp:89`) macht `World scratch = w;` bereits im Produktivcode.
+```cpp
+struct Snapshot {                              // sim/snapshot.h, anno_core (headless testbar)
+    World world;                               // volle Kopie, Stufe 1 wie unten begruendet
+    std::vector<u8> hubActive;                 // Index = Handle, aus roadReach
+    std::array<TierStats, kMaxTiers> tiers{};  // Kennzahlen der Sicht-Partei (frueher Game::stats_)
+    i64 taxH = 0, upkeepH = 0;
+    std::vector<i32> capacity;                 // je Insel (Index = Island::id)
+    u8 viewPlayer = 1;
+};
+void publish(const World&, const SimDefs&, u8 viewPlayer, RoadScratch&, Snapshot& out);
+```
 
-Erst verschlanken, wenn die Messung es fordert. Dann ist der Ansatzpunkt aber schon klar:
+Die lebende Welt liegt **privat** in `game::SimHost` (`src/game/sim_host.h`), nach außen gibt es nur
+`const Snapshot&`. R2 ist damit vom Compiler durchgesetzt und nicht per Disziplin. Jede Methode, die
+die Welt ändert, endet mit `publish()` — ein Snapshot kann nicht veralten, und `Game::statsTick_`
+(die frühere Gültigkeitsmarke) ist ersatzlos entfallen.
 
-- `tiles` dominiert die Größe (4 MB bei 1024²), ändert sich aber **nur** über `placeBuilding`,
+Der `RoadScratch` gehört dem Aufrufer (R7), nicht dem Snapshot: sonst schleppte jeder Puffer 9 B/Tile
+Arbeitsspeicher mit, den kein Leser anfasst.
+
+**Puffer-Wiederverwendung ist Vertrag.** `out.world = w` recycelt die Kapazität der Vektoren (auch
+der verschachtelten `Cart::path`/`Ship::path`); nach dem Aufwärmen ist publish reines memcpy ohne
+Allokation. Der Snapshot darf deshalb nie als Ganzes neu angelegt oder per Wert herumgereicht
+werden. Ein Test hält das über `snap.world.tiles.data()` fest.
+
+**`hubActive` war der eigentliche Gewinn.** `sim::canPlace` fährt intern einen kartenweiten
+`roadReach`, und der Ghost rief es je *gezogenem Tile* auf — ein Straßen-Drag über 20 Tiles waren 20
+kartenweite BFS pro Frame. Dasselbe bei `sim::islandCapacity` aus `info_model` und dem Schiffs-Panel.
+Beide haben jetzt eine Überladung mit `std::span<const u8> hubActive` (Muster wie `inHubReach`).
+Gemessen am selben Drag: `prepare()` 0,38 → 0,25 ms. Der Posten skaliert mit der Kartenfläche.
+
+### Warum die volle Kopie (Stufe 1) bleibt
+
+Gemessen bei 160×160: **0,01 ms je publish**, im F1-Panel getrennt ausgewiesen. Gegen ein
+Tickbudget von 100 ms ist das nichts. Bei 1024² wären allein die Tiles 8,4 MB, also grob 0,4 ms —
+auch das trägt noch.
+
+Verschlankt wird, wenn die Messung es fordert. Der Ansatzpunkt ist dann klar:
+
+- `tiles` dominiert die Größe (8,4 MB bei 1024²), ändert sich aber **nur** über `placeBuilding`,
   `demolish` und `PlantForest` — also eine Handvoll Tiles pro Tick. Copy-on-write oder ein
-  Delta-Log liegt nahe.
-- Teuer sind die verschachtelten Allokationen: `Cart::path`, `Ship::path`,
-  `TradeRoute::stops[].goods`, `Island::name`. Bei vielen Karren sind das viele kleine
-  Allokationen je Tick — der Punkt, an dem ein schlankerer `RenderView` sich lohnt.
+  Delta-Log liegt nahe; ein `tileEpoch` in `World` (aus `worldHash` ausgenommen, von den drei
+  Schreibern erhöht) würde reichen, um die Kopie zu überspringen.
+- Teuer sind sonst die verschachtelten Allokationen: `Cart::path`, `Ship::path`,
+  `TradeRoute::stops[].goods`, `Island::name`. Solange der Snapshot wiederverwendet wird, fallen sie
+  nach dem Aufwärmen weg — beim Übergang auf mehrere Puffer (M15) kommen sie zurück.
 
-`Game::stats_` und `Game::roads_` (aus Devlog 017) sind bereits tick-gekoppelter abgeleiteter
-Zustand mit `statsTick_` als Gültigkeitsmarke. Sie gehören mit in den Snapshot — dann fällt die
-Gültigkeitsprüfung ganz weg.
+`Game::stats_` und `Game::roads_` (aus Devlog 017) sind im Snapshot aufgegangen; die
+Gültigkeitsprüfung ist damit weg, wie hier vorhergesagt.
 
 ### Was der Renderer zwischen zwei Ticks tut
 
-Nichts Neues: `alpha` existiert und wird bereits von `CartRenderer::position()` und
-`ShipRenderer::position()` benutzt. Beide lesen dabei `path` und `progress` — die liegen dann im
-Snapshot statt in der lebenden Welt. Kein konzeptioneller Unterschied.
+Nichts Neues: `alpha` existiert und wird von `CartRenderer::position()` und
+`ShipRenderer::position()` benutzt. Beide lesen `path` und `progress` — die liegen jetzt im
+Snapshot statt in der lebenden Welt. Weil publish unmittelbar nach `sim::step()` läuft, ist der
+Zustand zwischen zwei Ticks derselbe wie vorher; die Abnahme (`anno --demo --skip 9000` ⇒
+`1a928393a056b0cd`, bitgleich mit `sim_headless --minutes 15`) belegt das.
 
 ## 5. Spieler- und Besitzmodell — die eigentliche Voraussetzung ✅ (M12, erledigt)
 
@@ -370,40 +406,45 @@ bleibt uninstrumentiert und braucht Suppressions.
 
 ### Einschränkung, die man kennen muss
 
-`sim_tests` kompiliert `ui/info_model.cpp` und `audio/soundscape.cpp` direkt mit — diese beiden
-World-Leser sind also headless testbar. `game/carts.cpp`, `ships.cpp`, `minimap.cpp` und
+`sim::Snapshot` und `publish()` liegen in `anno_core` und sind damit voll headless testbar (M13).
+`sim_tests` kompiliert zusätzlich `ui/info_model.cpp` und `audio/soundscape.cpp` direkt mit — auch
+diese beiden Leser sind also abgedeckt. `game/carts.cpp`, `ships.cpp`, `minimap.cpp` und
 `build_mode.cpp` hängen dagegen an `gfx/` und damit an SDL; sie kommen so nicht in `sim_tests`.
-Wer den Snapshot-Layer testbar haben will, muss diese Leser entweder SDL-frei schneiden oder mit
-einem eigenen Testpfad abdecken.
+Dasselbe gilt für `game/sim_host.cpp` — es ist zwar SDL-frei, liegt aber im `anno`-Target. Die
+interessante Hälfte (publish) ist getestet, der Rest sind drei Methoden, die je mit `publish()`
+enden. Wer mehr will, muss diese Leser SDL-frei schneiden oder einen eigenen Testpfad bauen.
 
 ## 10. Projektspezifische Fallstricke
 
-**`Game::tick()` ruft heute Main-Thread-Dinge.** Alle drei müssen zu Queue-Einträgen werden,
-bevor der Sim-Thread startet:
-- `playCue(audio::Cue::LevelUp)` (`game.cpp:290`) — SDL-Audio aus dem Sim-Tick.
-- `requestSave(paths::save("autosave.sav"))` (`game.cpp:278`) — Dateisystem.
-- `updateStats()` (`game.cpp:285`) — schreibt `stats_`/`roads_`, die das HUD liest.
+**`Game::tick()` ruft keine Main-Thread-Dinge mehr** ✅ (M13). Alle drei sind erledigt:
+- `playCue(audio::Cue::LevelUp)` und `requestSave(autosave)` setzen nur noch eine Flagge
+  (`Game::TickEvents`); ausgeführt wird in `frame()`. In M13 vorgezogen, weil M13 diese Funktion
+  ohnehin umgeschrieben hat.
+- `updateStats()` ist im Snapshot aufgegangen (§4). Der Aufstiegs-Vergleich bleibt im Tick — er ist
+  reine Leserei aus dem Snapshot, den `SimHost::step()` gerade veröffentlicht hat.
 
-**`loadFrom` ersetzt die ganze Welt und kann mitten im Event-Handling laufen** (F9 →
-`game_hud.cpp:119` → `game.cpp:225`). Muss ein Request an den Sim-Thread werden. `saveTo` liegt
-dagegen bereits korrekt an der Tick-Grenze (`game.h:78-79`).
+**`loadFrom` ersetzt die ganze Welt und kann mitten im Event-Handling laufen** (F9 → `game_hud.cpp`
+→ `Game::loadFrom`). Muss ein Request an den Sim-Thread werden. Immerhin geht es seit M13 durch
+`SimHost::load()`, also durch dieselbe Stelle, aus der der Request wird. `saveTo` liegt bereits
+korrekt an der Tick-Grenze und liest seit M13 den **Snapshot**, nicht die Welt.
 
-**Die fünf Schreibstellen außerhalb von `step()`** sind alle in `game.cpp` und alle im Aufbau:
-`generateWorld` (:58), `initEconomy` (:59), `placeStartKontor` (:181), `placeStartShip` (:183),
-`loadGame` (:225). Der Sim-Thread startet nach dem Aufbau — insbesondere nach `--skip`, das
-`tick()` in einer Schleife aufruft (`game.cpp:199`).
+**Die Schreibstellen außerhalb von `step()`** sind seit M13 alle in `game::SimHost` gekapselt und
+laufen dort über zwei Methoden: `reset()` (`generateWorld`, `initEconomy`, `placeStartKontor`,
+`placeStartShip`) und `load()`. Der Sim-Thread startet nach dem Aufbau — insbesondere nach `--skip`,
+das `Game::tick()` in einer Schleife aufruft.
 
-**Die riskanteste Leserstelle ist `carts.cpp:58`** — Range-for über `w.carts`, während
-`logistics.cpp:195` in *jedem* Tick `std::erase_if` darauf ausführt. Doppelte Invalidierung:
-der Container *und* der verschachtelte `Cart::path`. Ebenso `ships.cpp:14`, das
-`s.path[s.pathIdx]` als zwei getrennte Reads liest — das kann auch ohne Reallokation
-out-of-bounds gehen. Diese Stellen sind der Grund, warum ein Snapshot **vor** dem Sim-Thread
-kommen muss und nicht danach.
+**Die riskanteste Leserstelle war `carts.cpp:58`** — Range-for über `w.carts`, während
+`logistics.cpp:195` in *jedem* Tick `std::erase_if` darauf ausführt. Doppelte Invalidierung: der
+Container *und* der verschachtelte `Cart::path`. Ebenso `ships.cpp:14`, das `s.path[s.pathIdx]` als
+zwei getrennte Reads liest — das kann auch ohne Reallokation out-of-bounds gehen. Genau deshalb kam
+der Snapshot **vor** dem Sim-Thread (M13 vor M15) und nicht danach: beide Stellen lesen jetzt eine
+Kopie, unter der sich nichts mehr bewegt.
 
 **`thread_local` Scratch ist pro Thread, nicht pro Welt.** Ein KI-Thread, der Sandbox-Welten
 steppt, teilt seinen Scratch mit niemandem. Das ist bewusst unbedenklich — der Run-Zähler in
 `sim/visited.h` lebt im Scratch, nicht in der World, genau damit Weltkopien ihn nicht entwerten
-(siehe Devlog 006 und 017).
+(siehe Devlog 006 und 017). Der Scratch für `publish()` gehört dagegen bewusst dem `SimHost` und ist
+*nicht* `thread_local`: in M15 besitzt ihn der Sim-Thread zusammen mit der Welt.
 
 **Die u16-Handle-Grenze ist weg** (M12): Handles sind `sim::BuildingHandle = u32`. Sie wurde
 gebündelt mit dem Spielermodell verbreitert, weil beide `worldHash` und das Save-Format brechen und
@@ -430,7 +471,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | | Inhalt | Threads? | `worldHash` |
 |---|---|---|---|
 | ✅ **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Building/Ship, `IslandCity` je (Insel, Partei), `PlayerCommand` als Absender-Hülle, Territoriumsregel, Eigentumsprüfung in `applyCommands`, u32-Handles, Save v4 | nein | **einmalig gebrochen** (`d14e2f8abdfec7bd`) |
-| **M13** | Snapshot-Layer: Renderer, HUD, Panels und Ton lesen einen Snapshot statt `world_`. Eine Injektionsstelle (`game.h:128`) | nein | unverändert |
+| ✅ **M13** | Snapshot-Layer: `sim::Snapshot` (World-Kopie + `hubActive` + Kennzahlen), Welt privat in `game::SimHost`, `Game::tick()` ohne Nebenwirkungen | nein | unverändert |
 | **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Balancing und Anti-Cheat hier validieren. `findRoadRoute` auf `visited.h` umstellen | nein | unverändert |
 | **M15** | Sim-Thread. `playCue`/Autosave/Load entkoppeln. Eigene Uhr statt App-Akkumulator | **ja** | unverändert |
 | **M16** | KI-Threads mit Slots und Barriere. Determinismustests mit variierender Threadzahl | **ja** | unverändert |
@@ -474,6 +515,9 @@ großen spürbar.
 | `RoadScratch` in `buildings.cpp` | 9,4 MB |
 | **Summe je Thread** | **~62 MB** |
 
+Dazu seit M13 der `RoadScratch` in `game::SimHost` für `publish()` — nicht `thread_local`, sondern
+einer je Host, also 9,4 MB für den Sim-Thread und keiner für die KI-Threads.
+
 Gemessen mit `sim_headless --minutes 3000`: Peak Working Set **6,3 MB** bei 160×160 gegen
 **52,1 MB** bei 1024×1024 — also ~48 MB tatsächlich angefasster Scratch plus 4,2 MB `tiles`. Nicht
 alle fünf Instanzen werden in jedem Lauf voll berührt; 62 MB ist die Obergrenze.
@@ -502,9 +546,11 @@ allein kostet nur ~+10 %** — die Threads kosten mehr als die Karte.
   Entscheidung gehört in den KI-Entwurf, nicht in die Optimierung danach.
 - **Sandbox-Weltkopien nicht dauerhaft halten.** Eine `World`-Kopie bei 1024² sind ~5 MB, davon
   4,2 MB `tiles`. Wer je Variante eine Kopie hält, ist schnell im dreistelligen MB-Bereich.
-- **Snapshots teilen sich die Tiles.** Beim Snapshot-Layer (M13) sollten die Tiles zwischen den
-  Puffern geteilt werden (copy-on-write), statt 4,2 MB je Puffer zu kopieren — der Grund ist
-  derselbe wie in §4: Tiles ändern sich nur über Commands, wenige je Tick.
+- **Snapshots teilen sich die Tiles — sobald es mehrere gibt.** M13 hat *einen* Puffer (ein Leser,
+  ein Schreiber) und kopiert voll: gemessen 0,01 ms je publish bei 160×160, bei 1024² grob 0,4 ms.
+  Erst die Mehrfachpufferung in M15 macht das teuer; dann sollten die Tiles zwischen den Puffern
+  geteilt werden (copy-on-write), statt 8,4 MB je Puffer zu kopieren — der Grund ist derselbe wie
+  in §4: Tiles ändern sich nur über Commands, wenige je Tick.
 - **Falls es eng wird:** `u16`-Stempel mit periodischem Reset halbieren die Stempel-Arrays
   (`RoadScratch` 9 → 7 B/Tile, `NavScratch` 16 → 12 B/Tile). Kostet einen Reset-Lauf alle 65 535
   Suchen — bei 10 Hz praktisch nie.

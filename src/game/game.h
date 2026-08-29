@@ -5,6 +5,7 @@
 #include "game/build_mode.h"
 #include "game/carts.h"
 #include "game/minimap.h"
+#include "game/sim_host.h"
 #include "game/ships.h"
 #include "gfx/font.h"
 #include "gfx/iso.h"
@@ -14,7 +15,6 @@
 #include "platform/app.h"
 #include "platform/settings.h"
 #include "sim/commands.h"
-#include "sim/roads.h"
 #include "sim/scenario.h"
 #include "sim/world.h"
 #include "ui/hud.h"
@@ -61,8 +61,6 @@ private:
     bool mouseOnUi() const;    // Maus ueber HUD (oder Debug-Panel): Welt-Hover/-Klicks aus
     void prepareBuildings(const gfx::Frame& f, Vec2 org);
     void queueDemoSettlement();
-    // Frische Karte + Startkontor + Startschiff (wie beim Programmstart) — gemeinsam von init() und startScenario().
-    void resetWorld();
     // Szenario als Command-Liste einreihen und die Zeitleiste scharf schalten (gemeinsame Haelfte von --demo und F1).
     void queueScenario(const sim::Scenario& sc);
     // Debug (F1): Welt neu aufbauen, Szenario einreihen, `skipTicks` vorspulen. Spart beim manuellen Testen das
@@ -133,7 +131,12 @@ private:
     App* app_ = nullptr;
 
     data::Defs defs_;
-    sim::World world_;
+    SimHost sim_;               // einziger Besitzer der Welt (game/sim_host.h)
+
+    // Alles, was Game liest, kommt aus dem Snapshot — die lebende Welt ist privat in SimHost.
+    const sim::Snapshot& snap() const { return sim_.snapshot(); }
+    const sim::World& world() const { return sim_.snapshot().world; }
+
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     sim::Scenario demo_;                 // --demo / F1: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     bool demoActive_ = false;
@@ -192,31 +195,24 @@ private:
 
     std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), nur gefuellt wenn overlayActive_
     bool overlayActive_ = false; // false: nichts zu markieren, overlay_ ist ungueltig und wird nicht gelesen
-    sim::RoadScratch roads_;     // Strassen-Erreichbarkeit / aktive Hubs, aus updateStats() — gilt fuer statsTick_
 
-    // Kennzahlen, die HUD, Panels und Ton pro Frame mehrfach brauchen. Jede fuer sich ist ein voller Lauf ueber
-    // world_.buildings (islandCapacity zusaetzlich ein Strassen-BFS ueber die ganze Karte) — deshalb einmal je
-    // Sim-Tick statt einmal je Aufrufstelle und Frame. Reine Ableitung aus der Welt, kein Sim-Zustand.
-    struct Stats {
-        std::array<sim::TierStats, sim::kMaxTiers> tiers{}; // ueber alle Inseln
-        i64 taxH = 0, upkeepH = 0;                          // Hundertstel Gold je Spielminute
-        // Lagerkapazitaet je Ware der *eigenen* Stadt, Index = Island::id (M12: je Partei ein eigenes Lager)
-        std::vector<i32> capacity;
-    };
-    Stats stats_;
-    u64 statsTick_ = ~0ull; // Sim-Tick, fuer den stats_ und roads_ gelten (~0 = noch nie berechnet)
     // worldHash fuers Debug-Panel: laeuft ueber alle Tiles und waere je Frame zu teuer (bei 1024^2 rund
     // 1 Mio. Tiles). Hoechstens einmal je Sim-Tick, und nur solange das Panel offen ist.
     u64 debugHash_ = 0;
     u64 debugHashTick_ = ~0ull;
-    void updateStats();     // fuellt stats_ + roads_, wenn sie nicht mehr zum aktuellen Tick passen
-    i32 islandCapacity(u8 island) const {
-        return island < stats_.capacity.size() ? stats_.capacity[island] : 0;
-    }
     // Partei, die dieses Spiel steuert (M12). Kein Sim-Zustand — geht in SaveMeta, nicht in den worldHash.
     u8 localPlayer_ = 1;
     sim::BuildingHandle selected_ = 0; // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
+
+    // Nebenwirkungen, die frueher mitten im Sim-Tick liefen (Ton, Dateisystem) — THREADING.md §10.
+    // tick() setzt nur noch Flaggen, ausgefuehrt werden sie in frame(). Damit ruft der Tick nichts mehr
+    // ausserhalb der Sim; in M15 laeuft er auf einem eigenen Thread, auf dem beides verboten ist.
+    struct TickEvents {
+        bool levelUp = false;  // mindestens ein Haus ist aufgestiegen
+        bool autosave = false; // Autosave-Intervall erreicht
+    };
+    TickEvents pending_;
 
     f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus App::frame), fuer die Karren-Interpolation
 
@@ -239,7 +235,7 @@ private:
     // Aufschluesselung der CPU-Zeit fuer das F1-Panel, exponentiell gemittelt (ScopeMs in game.cpp).
     // Reine Messung: nichts davon beeinflusst die Sim.
     struct Timings {
-        f64 tick = 0, overlay = 0, tiles = 0, hud = 0, audio = 0;
+        f64 tick = 0, publish = 0, overlay = 0, tiles = 0, hud = 0, audio = 0;
     };
     Timings timings_;
 

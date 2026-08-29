@@ -6,6 +6,7 @@
 #include "gfx/sprite_library.h"
 #include "sim/buildings.h"
 #include "sim/commands.h"
+#include "sim/snapshot.h"
 #include "sim/world.h"
 
 #include <optional>
@@ -39,10 +40,10 @@ public:
 
     void hover(IVec2 tile); // (-1,-1) = ausserhalb der Karte
     void leftDown(IVec2 tile, sim::BuildingDefs defs);
-    void leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, std::vector<sim::Command>& out);
+    void leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out);
 
     // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
-    void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::World& w,
+    void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::Snapshot& snap,
                    const sim::SimDefs& sd, const Sprites& sprites, u8 player) const;
 
 

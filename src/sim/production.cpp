@@ -14,15 +14,19 @@ RoadScratch& localRoads(const World& w, BuildingDefs defs) {
 
 } // namespace
 
-i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player) {
-    const RoadScratch& rs = localRoads(w, defs);
+i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player, std::span<const u8> hubActive) {
     i32 cap = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size() || !rs.hubActive[i]) continue;
+        if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size()) continue;
+        if (i >= hubActive.size() || !hubActive[i]) continue;
         if (defs[b.def].hub) cap += defs[b.def].storage;
     }
     return cap;
+}
+
+i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player) {
+    return islandCapacity(w, defs, island, player, localRoads(w, defs).hubActive);
 }
 
 bool isConnected(const World& w, BuildingDefs defs, const Building& b) {

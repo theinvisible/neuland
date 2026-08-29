@@ -64,8 +64,9 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s);
 struct TierStats {
     i32 houses = 0, residents = 0, satisfied = 0; // satisfied = Haeuser mit erfuellten Grundbeduerfnissen
 };
-// island = 0: alle Inseln, sonst nur die Haeuser dieser Insel / Stadt.
-void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out, u8 island = 0);
+// island = 0: alle Inseln, sonst nur die Haeuser dieser Insel / Stadt. player = 0: alle Parteien, sonst nur
+// die Haeuser dieser Partei (Signatur wie taxPerMinuteH) — die obere Leiste zaehlt sonst fremde Einwohner mit.
+void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out, u8 island = 0, u8 player = 0);
 
 // Ist Bedarf k des Hauses erfuellt (Vorrat > 0 oder keine Einwohner)?
 bool needMet(const Building& b, usize slot);

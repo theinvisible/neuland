@@ -101,6 +101,10 @@ enum class Territory : u8 { Ok, NoOwnHub, Foreign };
 // Anleger, die vom positiven Radius ausgenommen sind (buildable=false).
 PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, bool allowUnbuildable = false,
                     u8* islandOut = nullptr);
+// Wie oben, aber mit bereits berechneter Strassen-Erreichbarkeit (roadReach -> hubActive). Der Ghost prueft
+// je gezogenem Tile — ohne diese Ueberladung liefe je Tile ein kartenweiter BFS.
+PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, std::span<const u8> hubActive,
+                    bool allowUnbuildable = false, u8* islandOut = nullptr);
 
 // Chebyshev-Abstand zweier Footprint-Rechtecke (0 = beruehren/ueberlappen).
 i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize);

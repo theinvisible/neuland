@@ -43,14 +43,16 @@ Entwurf in [THREADING.md](THREADING.md).)*
 ```
 src/core      Typen, Math (Vec2/IVec2/Rect), Log, Hash (FNV-1a), RNG        — keine Abhängigkeiten
 src/sim       World, Tile, Island, MapGen, ab M3: Buildings, Production,
-              Population, Economy, Ship, Pathfind, Commands, Tick           — nur core
+              Population, Economy, Ship, Pathfind, Commands, Tick,
+              ab M13: Snapshot (was die Leser sehen)                        — nur core
 src/data      JSON-Defs → Structs (goods, islands, buildings, ...), Save/Load — core + nlohmann
 src/platform  App-Loop (10-Hz-Accumulator + freies Rendering), Fenster,
               Input, Pfade, ImGui-Integration                               — SDL
 src/gfx       GpuDevice, Shader-Loader, SvgRasterizer (Interface+plutosvg),
               Atlas (Shelf-Packer), SpriteLibrary, SpriteBatch, Iso/Camera  — SDL_GPU
 src/game      Game (IGame-Impl), BuildMode, Picking, Karren-/Schiff-Renderer,
-              HUD-Aufbau (game_hud.cpp), Quick-Save/-Load                  — alles darüber
+              HUD-Aufbau (game_hud.cpp), Quick-Save/-Load, SimHost (einziger
+              Besitzer der Welt, ab M13)                                    — alles darüber
 src/ui        Sprite-HUD (hud, ui_layout, info_model), ein ImGui-Debug-Panel (F1)
 src/audio     Device/Voices (SDL_AudioStream), OGG (stb_vorbis), Musik-Playlist,
               Soundscape (Blick -> Layer-Pegel, SDL-frei und getestet)      — SDL_Audio
@@ -439,7 +441,7 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 | | Inhalt | Threads? | `worldHash` |
 |---|---|---|---|
 | ✅ **M12** | **Datenmodell-Bruch, gebündelt:** Spieler-/Besitzmodell (`Player`, `owner`, `PlayerCommand`, Territorium) **+ Gebäude-Handles u16 → u32**, Save v4 | nein | **einmalig gebrochen** |
-| ⬜ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
+| ✅ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
 | ⬜ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded | nein | unverändert |
 | ⬜ **M15** | Sim-Thread; `playCue`/Autosave/Load entkoppelt | ja | unverändert |
 | ⬜ **M16** | KI-Threads mit festen Slots und Barriere | ja | unverändert |
@@ -515,6 +517,47 @@ also die riskantere Hälfte, und es wäre ein **weiterer** Save-/Hash-Bruch. Bew
 mitgenommen (Rückfrage): die u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage
 nicht dringlich. Bleibt als möglicher **M12b**.
 
+### ✅ M13 — Snapshot-Layer (fertig)
+
+**Ist-Stand (2026-08-29, Devlog 019):** `Game` hält keine veränderliche Welt mehr. Die lebende
+`sim::World` liegt **privat** in `game::SimHost`; nach außen gibt es nur `const sim::Snapshot&`
+(`sim/snapshot.h`, anno_core, headless testbar). „Ein Leser greift auf die lebende Welt zu" ist damit
+ein **Compilerfehler** statt einer Disziplinfrage. Die drei früheren Mutationsstellen aus `game.cpp`
+sind drei Methoden (`reset`/`load`/`step`), jede endet mit `publish()` — der Snapshot ist per
+Konstruktion gültig, `Game::statsTick_` entfällt ersatzlos. `saveTo` schreibt aus dem Snapshot
+(M15-korrekt: das Schreiben läuft dort nebenläufig zum Sim-Thread). 99/99 Tests (5 neu), Debug und
+Release warnungsfrei.
+
+Der Snapshot trägt neben der World-Kopie das, was vorher `Game::stats_` hielt (Häuser/Einwohner je
+Stufe, Steuern, Unterhalt, Lagerkapazität je Insel — alles für die Sicht-Partei) **und** `hubActive`
+aus `roadReach`. Puffer-Wiederverwendung ist Teil des Vertrags: `out.world = w` recycelt die
+Kapazitäten, nach dem Aufwärmen ist publish reines memcpy ohne Allokation (Test hält
+`tiles.data()` fest).
+
+**Der eigentliche Gewinn — die pro-Frame-BFS sind weg.** `sim::canPlace` fährt intern einen
+kartenweiten `roadReach`, und der Ghost rief es **je gezogenem Tile** auf: ein Straßen-Drag über 20
+Tiles waren 20 kartenweite BFS *pro Frame*. Dasselbe bei `sim::islandCapacity` aus `info_model` und
+dem Schiffs-Panel. Neue Überladungen nehmen die fertige `hubActive`-Spanne (Muster wie `inHubReach`
+seit M12). Gemessen am selben Drag: `prepare()` **0,38 → 0,25 ms**, 234 → 240 fps. Der Posten
+skaliert mit der Kartenfläche — bei 1024² hätte der Ghost alles andere erdrückt.
+
+**Kosten:** eine volle World-Kopie je Tick, im F1-Panel getrennt ausgewiesen
+(`CPU ms: Tick 0.03 (Publish 0.01)`). Bei 1024² wären es ~0,4 ms; dann greift der Hebel aus
+THREADING.md §14 (Tiles nur bei Änderung kopieren). Erst messen, dann bauen.
+
+**`Game::tick()` hat keine Nebenwirkungen mehr** (THREADING.md §10, in M13 vorgezogen): Aufstiegs-
+Jingle und Autosave setzen nur noch eine Flagge (`TickEvents`), ausgeführt wird in `frame()`.
+
+**Hash unverändert, wie zugesagt:** `sim_headless --minutes 30` ⇒ `d14e2f8abdfec7bd`. Abnahme ist
+der Weg durch die komplette Spielschleife: `anno --demo --skip 9000` ⇒ `1a928393a056b0cd`, bitgleich
+mit `sim_headless --minutes 15` (der Startlauf loggt den Wert jetzt selbst). F5 → F9 liefert
+denselben Hash.
+
+**Nebenbei behoben:** `game_hud.cpp` reichte `cityIsland_` in den **Spieler**-Parameter von
+`taxPerMinuteH` (Folgeschaden der M12-Signaturänderung) — mit Einwohnern auf zwei Inseln zeigte der
+Stadt-Tab die Gesamtsumme für Insel 1 und 0 für Insel 2. Und `sim::tierStats` hatte gar keinen
+Spielerfilter, hätte also die Einwohner eines Gegners mitgezählt.
+
 ---
 
 ## Verifikation (jeder Meilenstein)
@@ -538,6 +581,10 @@ nicht dringlich. Bleibt als möglicher **M12b**.
   setzt, friert das Nachbargebiet ein. Das ist die wörtliche Umsetzung der Vorgabe „man kann nicht im
   Baugebiet des anderen bauen". Die Alternative „nächster Hub gewinnt" (keine tote Zone, Grenze in der
   Mitte) wäre ein Einzeiler in `sim/buildings.cpp: territoryCheck` — offene Balancing-Entscheidung.
+- **Snapshot kopiert die Tiles voll** (M13): gemessen 0,01 ms je publish bei 160×160, bei 1024² grob
+  0,4 ms — trägt beides. Sobald M15 mehrere Puffer braucht, lohnt „Tiles nur bei Änderung kopieren"
+  (`tileEpoch` in `World`, aus `worldHash` ausgenommen, von `placeBuilding`/`demolish`/`PlantForest`
+  erhöht). Bewusst noch nicht gebaut: erst messen, dann verschlanken ([THREADING.md](THREADING.md) §4).
 - **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell): der Sim kennt *keine Preise*
   — `transferAtDock` ist reiner Tausch, `ShipDef` hat kein `cost`. Umgeschlagen wird nur am eigenen
   Anleger einer Insel, auf der die Partei ein Kontor hat. Eingeborenen-Handel braucht zuerst ein

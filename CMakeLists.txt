@@ -45,6 +45,7 @@ add_library(anno_core STATIC
     src/sim/ship.cpp
     src/sim/scenario.cpp
     src/sim/route.cpp
+    src/sim/snapshot.cpp
     src/data/defs.cpp
     src/data/save.cpp
 )
@@ -77,6 +78,7 @@ add_executable(anno
     src/audio/audio.cpp
     src/platform/settings.cpp
     src/game/game.cpp
+    src/game/sim_host.cpp
     src/game/build_mode.cpp
     src/game/carts.cpp
     src/game/ships.cpp

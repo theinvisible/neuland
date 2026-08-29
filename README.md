@@ -46,12 +46,12 @@ je Minute und die Bevölkerung je Stufe.
 | Verzeichnis | Inhalt |
 |---|---|
 | `src/core` | Typen, Math, Log |
-| `src/sim` | Simulation — headless, kein SDL, deterministisch |
+| `src/sim` | Simulation — headless, kein SDL, deterministisch; `snapshot.*` = was die Leser sehen (M13) |
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop, Fenster, Input, ImGui-Integration |
 | `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer, TTF-Font (stb_truetype) |
 | `src/audio` | Ton — SDL-Audio-Stimmen, OGG-Dekoder (stb_vorbis), Musik-Playlist, `soundscape.*` (SDL-frei, getestet) |
-| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load) |
+| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load); `sim_host.*` besitzt als **einziger** die lebende Welt, alle anderen lesen einen `sim::Snapshot` |
 | `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
 | `src/data` | JSON-Defs → Structs, `save.*` Spielstand (binärer Container + CBOR) |
 | `src/tools` | `sim_headless` (Balancing-CLI) |
@@ -320,7 +320,8 @@ Tick/Tempo, `worldHash`, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierung
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `1a928393a056b0cd` in beiden). Über Gebäuden mit Problem erscheint ein
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `1a928393a056b0cd` in beiden; `anno --demo --skip N`
+loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 

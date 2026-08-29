@@ -98,13 +98,14 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
     }
 }
 
-void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out, u8 island) {
+void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out, u8 island, u8 player) {
     out.fill({});
     const BuildingDefs bd = defs.buildings;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive || b.def >= bd.size() || !bd[b.def].residence || b.tier >= kMaxTiers) continue;
         if (island != 0 && b.island != island) continue;
+        if (player != 0 && b.owner != player) continue;
         TierStats& ts = out[b.tier];
         ++ts.houses;
         ts.residents += b.residents;

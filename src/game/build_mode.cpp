@@ -77,7 +77,7 @@ void BuildMode::leftDown(IVec2 tile, sim::BuildingDefs defs) {
     dragTiles_.assign(1, tile);
 }
 
-void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, std::vector<sim::Command>& out) {
+void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out) {
     switch (mode_) {
     case Mode::None: break;
     case Mode::Place:
@@ -90,7 +90,7 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
         }
         break;
     case Mode::Demolish:
-        if (tile.x >= 0 && w.buildingAt(tile.x, tile.y)) out.push_back(sim::Demolish{tile});
+        if (tile.x >= 0 && snap.world.buildingAt(tile.x, tile.y)) out.push_back(sim::Demolish{tile});
         break;
     case Mode::Plant:
         if (dragStart_) {
@@ -113,7 +113,7 @@ void BuildMode::leftUp(IVec2 tile, const sim::World& w, sim::BuildingDefs defs, 
 }
 
 void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org,
-                          const sim::World& w, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
+                          const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
     if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
     const f32 s = cam.scale();
     const sim::BuildingDefs defs = sd.buildings;
@@ -121,13 +121,13 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
     if (mode_ == Mode::Found) {
         if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
         const sim::BuildingDef& d = defs[def_];
-        const bool ok = sim::canFoundKontor(w, defs, sd.ships, sd.navDef(), ship_, hover_) == sim::PlaceError::None;
+        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_) == sim::PlaceError::None;
         gfx::drawFootprint(batch, lib.get((*sprites.buildings)[def_], s), cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         return;
     }
 
     if (mode_ == Mode::Demolish) {
-        const sim::Building* b = w.buildingAt(hover_.x, hover_.y);
+        const sim::Building* b = snap.world.buildingAt(hover_.x, hover_.y);
         if (!b || sprites.cursor == gfx::kInvalidSprite) return;
         const sim::BuildingDef& d = defs[b->def];
         const u32 color = d.indestructible ? gfx::rgbaPremul(200, 200, 200, 120) : gfx::kGhostBad;
@@ -142,7 +142,7 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         if (sprites.cursor == gfx::kInvalidSprite) return;
         const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
         auto drawAt = [&](IVec2 t) {
-            const bool ok = sim::canPlantForest(w, defs, t, player) == sim::PlaceError::None;
+            const bool ok = sim::canPlantForest(snap.world, defs, t, player) == sim::PlaceError::None;
             gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
@@ -155,14 +155,14 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
     const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_], s);
     if (d.road || d.field) {
         auto drawAt = [&](IVec2 t) {
-            const bool ok = sim::canPlace(w, defs, def_, t, player) == sim::PlaceError::None;
+            const bool ok = sim::canPlace(snap.world, defs, def_, t, player, snap.hubActive) == sim::PlaceError::None;
             gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
         else drawAt(hover_);
         return;
     }
-    const bool ok = sim::canPlace(w, defs, def_, hover_, player) == sim::PlaceError::None;
+    const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive) == sim::PlaceError::None;
     gfx::drawFootprint(batch, r, cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
 }
 
