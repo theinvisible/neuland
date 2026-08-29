@@ -36,7 +36,13 @@ constexpr f32 kToastSeconds = 3.0f;
 
 // --- Hilfen -----------------------------------------------------------------------------------------------------
 
-f32 Game::uiScale() const { return opts_.uiScale > 0.f ? opts_.uiScale : app_->stats().displayScale; }
+// HUD-Groesse: --uiscale gewinnt (Sichtpruefungen), sonst die Einstellung, sonst die Anzeige-Skalierung.
+// Betrifft nur das HUD — die Iso-/Zoom-Ganzzahligkeit haengt an cam_.dpiScale und bleibt unberuehrt.
+f32 Game::uiScale() const {
+    if (opts_.uiScale > 0.f) return opts_.uiScale;
+    if (settings_.gameplay.uiScalePct > 0) return static_cast<f32>(settings_.gameplay.uiScalePct) / 100.f;
+    return app_->stats().displayScale;
+}
 
 bool Game::mouseOnUi() const { return hud_.wantsMouse() || (showDebug_ && ImGui::GetIO().WantCaptureMouse); }
 
@@ -118,12 +124,24 @@ void Game::event(const SDL_Event& e) {
             break;
         }
         case SDLK_ESCAPE:
-            if (showHelp_) showHelp_ = false;
+            // Erst die schwebenden Fenster, dann Baumodus, dann Auswahl, dann beenden.
+            if (showHelp_ || showSaves_ || showSettings_) closeOverlays();
             else if (buildMode_.active()) buildMode_.cancel();
             else if (selected_ != 0 || selectedShip_ != 0) clearSelection();
             else app_->requestQuit();
             break;
-        case SDLK_H: showHelp_ = !showHelp_; break;
+        case SDLK_H: {
+            const bool open = !showHelp_;
+            closeOverlays();
+            showHelp_ = open;
+            break;
+        }
+        case SDLK_O: {
+            const bool open = !showSettings_;
+            closeOverlays();
+            showSettings_ = open;
+            break;
+        }
         case SDLK_TAB: selectNextShip(); break;
         case SDLK_N: focusNextIsland(); break;
         case SDLK_X: buildMode_.demolishMode(); tab_ = Tab::Build; break;
@@ -285,6 +303,7 @@ void Game::buildHud(const gfx::Frame& f) {
     hud_.beginFrame(f.width, f.height, uiScale(), uiScale());
     hudTopBar();
     hudSidebar();
+    if (showSettings_) hudSettingsPanel();
     if (showSaves_) hudSavePanel();
     if (showHelp_) hudHelp();
     hud_.endFrame();
@@ -298,8 +317,8 @@ void Game::hudSavePanel() {
     const ui::HudLayout& L = hud_.layout();
     const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
     const f32 rowH = hud_.s(30);
-    // Spielstaende (Titel + 5 Slots) + Ton (Titel + 4 Regler) + Schliessen
-    const f32 h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(14) + hud_.s(26) + rowH * 4 + hud_.s(8) + hud_.s(28);
+    // Titel + 5 Slots + Schliessen. Der Ton sitzt seit dem Einstellungen-Fenster nicht mehr hier.
+    const f32 h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(8) + hud_.s(28);
     const Rect box{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h};
     hud_.beginOverlay();
     hud_.panel(box);
@@ -316,7 +335,13 @@ void Game::hudSavePanel() {
         else if (info.error != data::LoadError::None) state = data::loadErrorName(info.error);
         else state = fmt("Tick %llu · %s", static_cast<unsigned long long>(info.tick), ui::clockText(info.tick).c_str());
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
-        hud_.text(kSaveSlots[i].label, r.x, ty, hud_.bodyPx(), ui::col::text);
+        // Der Autosave-Slot zeigt sein eingestelltes Intervall an.
+        std::string label = kSaveSlots[i].label;
+        if (i == kAutosaveSlot) {
+            const int iv = settings_.gameplay.autosaveMinutes;
+            label = iv > 0 ? fmt("Autosave (alle %d min)", iv) : "Autosave (aus)";
+        }
+        hud_.text(label, r.x, ty, hud_.bodyPx(), ui::col::text);
         hud_.text(state, r.x + hud_.s(170), ty, hud_.smallPx(), info.exists && info.error == data::LoadError::None ? ui::col::textDim : ui::col::textWarn);
         char id[32];
         std::snprintf(id, sizeof id, "slot-save#%zu", i);
@@ -327,13 +352,115 @@ void Game::hudSavePanel() {
             if (loadFrom(paths::save(kSaveSlots[i].file))) showSaves_ = false;
         }
     }
-    hud_.spacing(14);
-    hudAudioPanel();
-
     hud_.spacing(8);
     r = hud_.row(28);
     if (hud_.button("saves-close", "Schließen", {r.x + std::round((r.w - hud_.s(140)) * 0.5f), r.y, hud_.s(140), hud_.s(28)})) showSaves_ = false;
     hud_.endOverlay();
+}
+
+// Schliesst alle schwebenden Fenster; `keep` (Zeiger auf eines der Flags) bleibt stehen.
+void Game::closeOverlays(bool* keep) {
+    for (bool* f : {&showSettings_, &showSaves_, &showHelp_})
+        if (f != keep) *f = false;
+}
+
+// Einstellungen-Fenster (O): zentriert im freien Viewport, links die Gruppen, rechts deren Werte.
+// Feste Groesse statt aufsummierter Hoehe — der rechte Inhalt wechselt je Gruppe.
+void Game::hudSettingsPanel() {
+    const ui::HudLayout& L = hud_.layout();
+    const f32 pad = hud_.s(12);
+    const f32 w = std::min(L.viewport.w - hud_.s(40), hud_.s(620));
+    const f32 h = std::min(L.viewport.h - hud_.s(40), hud_.s(380));
+    if (w <= hud_.s(200) || h <= hud_.s(160)) return; // Fenster zu klein zum Anzeigen
+    const Rect box{std::round(L.viewport.x + (L.viewport.w - w) * 0.5f), std::round(L.viewport.y + (L.viewport.h - h) * 0.5f), w, h};
+    hud_.beginOverlay();
+    hud_.panel(box);
+    hud_.blockMouse(box);
+
+    const f32 btnH = hud_.s(28);
+    hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
+    Rect r = hud_.row(28);
+    hud_.text("Einstellungen", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+
+    // Zwei Spalten zwischen Titel und Schliessen-Zeile
+    const f32 top = hud_.cursorY() + hud_.s(6);
+    const f32 bottom = box.bottom() - pad - btnH - hud_.s(8);
+    const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(150), hud_.s(12));
+
+    // Links: Gruppenliste
+    static const char* const kGroups[] = {"Allgemein", "Sound"};
+    hud_.inset(p.left);
+    hud_.beginContent({p.left.x + hud_.s(6), p.left.y + hud_.s(6), p.left.w - hud_.s(12), p.left.h - hud_.s(12)});
+    for (int g = 0; g < static_cast<int>(SettingsGroup::Count); ++g) {
+        char id[24];
+        std::snprintf(id, sizeof id, "set-grp#%d", g);
+        if (hud_.selectableRow(id, hud_.row(26), kGroups[g], static_cast<int>(settingsGroup_) == g))
+            settingsGroup_ = static_cast<SettingsGroup>(g);
+    }
+
+    // Rechts: Werte der gewaehlten Gruppe
+    hud_.inset(p.right);
+    hud_.beginContent({p.right.x + hud_.s(10), p.right.y + hud_.s(8), p.right.w - hud_.s(20), p.right.h - hud_.s(16)});
+    switch (settingsGroup_) {
+    case SettingsGroup::General: hudSettingsGeneral(); break;
+    case SettingsGroup::Sound: hudAudioPanel(); break;
+    default: break;
+    }
+
+    hud_.beginContent({box.x + pad, bottom + hud_.s(8), w - 2 * pad, btnH});
+    r = hud_.row(28);
+    if (hud_.button("set-close", "Schließen", {r.x + std::round((r.w - hud_.s(140)) * 0.5f), r.y, hud_.s(140), btnH})) showSettings_ = false;
+    hud_.endOverlay();
+}
+
+// Gruppe "Allgemein". Werte wirken sofort; settings.json wird erst im naechsten frame()
+// geschrieben (settingsDirty_), damit ein Zug am Regler nicht jede Bewegung auf die Platte legt.
+void Game::hudSettingsGeneral() {
+    settings::Gameplay& g = settings_.gameplay;
+    const u32 body = hud_.bodyPx(), small = hud_.smallPx();
+    const f32 labelW = hud_.s(120), valueW = hud_.s(90);
+    bool changed = false;
+
+    // Eine Zeile: Label links, Regler in der Mitte, Wert rechts.
+    auto sliderRow = [&](const char* id, const char* label, int& value, int min, int max, int step, const std::string& text) {
+        const Rect r = hud_.row(30);
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f);
+        hud_.text(label, r.x, ty, body, ui::col::text);
+        const f32 sx = r.x + labelW, sw = std::max(hud_.s(40), r.w - labelW - valueW);
+        if (hud_.sliderInt(id, {sx, r.y, sw, r.h}, value, min, max, step)) changed = true;
+        hud_.text(text, sx + sw + hud_.s(10), ty, small, ui::col::textDim);
+    };
+
+    // Autosave laeuft ueber den Stufen-Index, damit der Regler nur sinnvolle Werte trifft.
+    int idx = settings::autosaveIndex(g.autosaveMinutes);
+    const int shown = settings::autosaveMinutes(idx);
+    sliderRow("set-autosave", "Autosave", idx, 0, settings::kAutosaveStepCount - 1, 1,
+              shown > 0 ? fmt("alle %d min", shown) : std::string("aus"));
+    g.autosaveMinutes = settings::autosaveMinutes(idx);
+
+    {
+        const Rect r = hud_.row(30);
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f);
+        hud_.text("Rand-Scrollen", r.x, ty, body, ui::col::text);
+        const f32 bh = hud_.s(24), by = r.y + std::round((r.h - bh) * 0.5f);
+        if (hud_.button("set-edge", g.edgeScroll ? "An" : "Aus", {r.x + labelW, by, hud_.s(70), bh}, true, g.edgeScroll)) {
+            g.edgeScroll = !g.edgeScroll;
+            changed = true;
+        }
+        hud_.text("Maus am Bildrand bewegt die Kamera", r.x + labelW + hud_.s(80), ty, small, ui::col::textDim);
+    }
+
+    sliderRow("set-speed", "Scrolltempo", g.scrollSpeed, settings::kScrollSpeedMin, settings::kScrollSpeedMax,
+              settings::kScrollSpeedStep, fmt("%d px/s", g.scrollSpeed));
+
+    // 0 = der Anzeige folgen; der Regler beginnt eine Stufe unter dem Minimum.
+    int uiPct = g.uiScalePct == 0 ? settings::kUiScaleMin - settings::kUiScaleStep : g.uiScalePct;
+    sliderRow("set-uiscale", "HUD-Größe", uiPct, settings::kUiScaleMin - settings::kUiScaleStep, settings::kUiScaleMax,
+              settings::kUiScaleStep, uiPct < settings::kUiScaleMin ? std::string("Automatik") : fmt("%d %%", uiPct));
+    g.uiScalePct = uiPct < settings::kUiScaleMin ? 0 : uiPct;
+    if (opts_.uiScale > 0.f) hud_.text("(--uiscale gesetzt, überschreibt dies)", hud_.content().x, hud_.row(18).y, small, ui::col::textWarn);
+
+    if (changed) settingsDirty_ = true;
 }
 
 // Ton-Regler im Spielstand-Panel. Muss innerhalb eines beginContent-Blocks laufen.
@@ -341,10 +468,9 @@ void Game::hudSavePanel() {
 // frame() (settingsDirty_), damit ein Zug am Regler nicht jede Bewegung auf die Platte legt.
 void Game::hudAudioPanel() {
     const bool on = audio_.ready();
-    Rect r = hud_.row(26);
-    hud_.text("Ton", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
-    // Kein Geraet: Hinweis in die Titelzeile, damit das Panel nicht um eine Zeile waechst.
-    if (!on) hud_.text("kein Ausgabegerät", r.x + hud_.s(60), r.y + hud_.s(4), hud_.smallPx(), ui::col::textWarn);
+    Rect r{};
+    // Die Gruppe heisst schon "Sound", darum keine eigene Ueberschrift — nur der Hinweis, falls stumm.
+    if (!on) hud_.text("kein Ausgabegerät oder --nosound", hud_.content().x, hud_.row(22).y, hud_.smallPx(), ui::col::textWarn);
 
     struct Row {
         const char* id;
@@ -362,7 +488,8 @@ void Game::hudAudioPanel() {
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
         hud_.text(row.label, r.x, ty, hud_.bodyPx(), on ? ui::col::text : ui::col::textDim);
         int pct = static_cast<int>(std::lround(*row.value * 100.f));
-        const f32 sx = r.x + hud_.s(100), sw = r.w - hud_.s(150);
+        // Gleiche Spaltenmasse wie in hudSettingsGeneral, damit beide Gruppen fluchten.
+        const f32 sx = r.x + hud_.s(120), sw = std::max(hud_.s(40), r.w - hud_.s(120) - hud_.s(90));
         if (on && hud_.sliderInt(row.id, {sx, r.y, sw, r.h}, pct, 0, 100, 5)) changed = true;
         *row.value = static_cast<f32>(pct) / 100.f;
         hud_.text(fmt("%d%%", pct), sx + sw + hud_.s(10), ty, hud_.smallPx(), ui::col::textDim);
@@ -429,6 +556,7 @@ void Game::hudHelp() {
         {"Tab  nächstes Schiff · N  nächste Insel", ui::Tone::Normal},
         {"Space  Pause · ,  langsamer · .  schneller (1×/2×/4×)", ui::Tone::Normal},
         {"F5 / F9  Quick-Save / Quick-Load · Speichern-/Laden-Buttons: Spielstände", ui::Tone::Normal},
+        {"O  Einstellungen (Allgemein, Sound)", ui::Tone::Normal},
         {"H  diese Übersicht · F1  Debug-Panel · F2  Atlas-Dump", ui::Tone::Normal},
         {"Minimap: Klick oder Ziehen springt zur Stelle", ui::Tone::Dim},
     };
@@ -516,6 +644,9 @@ void Game::hudTopBar() {
     const f32 ty = bar.y + std::round((bar.h - hud_.lineHeight(body)) * 0.5f);
     const f32 tySmall = bar.y + std::round((bar.h - hud_.lineHeight(small)) * 0.5f);
     f32 x = bar.x + pad;
+    // Platz, den die Knopfleiste rechts belegt (8 Knoepfe + 3 Gruppenluecken). Bei grosser
+    // HUD-Skalierung auf schmalem Fenster wird links sonst ueber die Knoepfe gezeichnet.
+    const f32 rightLimit = bar.right() - pad - (8.f * (hud_.s(30) + hud_.s(3)) + 3.f * gap);
 
     // Gold + Bilanz
     const sim::SimDefs sd = defs_.simDefs();
@@ -534,8 +665,12 @@ void Game::hudTopBar() {
     hud_.icon(hudSprites_.iconPeople, {x, iy, ih, ih});
     x += ih + hud_.s(4);
     x = hud_.text(fmt("%d", total), x, ty, body, ui::col::text) + gap;
+    // Aufschluesselung je Stufe ist der erste Posten, der bei Platzmangel entfaellt — Uhr und
+    // Gesamtzahl bleiben. Der Bedarf der Uhr wird dabei schon mitgerechnet.
+    const f32 clockW = ih + hud_.s(4) + hud_.textWidth("00:00", body) + gap;
     for (usize t = 0; t < defs_.population().tiers.size() && t < sim::kMaxTiers; ++t) {
         if (stats[t].residents == 0 && stats[t].houses == 0) continue;
+        if (x + ih + hud_.s(2) + hud_.textWidth("000", small) + gap + clockW > rightLimit) break;
         if (t < tierSprite_.size()) hud_.icon(tierSprite_[t], {x, iy, ih, ih});
         x += ih + hud_.s(2);
         x = hud_.text(fmt("%d", stats[t].residents), x, tySmall, small, ui::col::textDim) + gap;
@@ -544,10 +679,12 @@ void Game::hudTopBar() {
 
     // Uhr + Pause-Hinweis
     const f32 ts = app_->stats().timeScale;
-    hud_.icon(hudSprites_.iconClock, {x, iy, ih, ih});
-    x += ih + hud_.s(4);
-    x = hud_.text(ui::clockText(world_.tick), x, ty, body, ui::col::text) + gap;
-    if (ts == 0.f) x = hud_.text("Pause", x, ty, body, ui::col::textWarn) + gap;
+    if (x + clockW <= rightLimit) {
+        hud_.icon(hudSprites_.iconClock, {x, iy, ih, ih});
+        x += ih + hud_.s(4);
+        x = hud_.text(ui::clockText(world_.tick), x, ty, body, ui::col::text) + gap;
+        if (ts == 0.f && x + hud_.textWidth("Pause", body) <= rightLimit) x = hud_.text("Pause", x, ty, body, ui::col::textWarn) + gap;
+    }
 
     // Rechts: Laden/Speichern, Tempo, Pause/Play
     const f32 bw = hud_.s(30), bh = bar.h - hud_.s(8), by = bar.y + hud_.s(4);
@@ -558,12 +695,31 @@ void Game::hudTopBar() {
         rx -= hud_.s(3);
         return icon != gfx::kInvalidSprite ? hud_.iconButton(id, icon, r, enabled, toggled) : hud_.button(id, label, r, enabled, toggled);
     };
-    if (rightButton("tb-help", gfx::kInvalidSprite, "?", true, showHelp_)) showHelp_ = !showHelp_;
+    if (rightButton("tb-help", gfx::kInvalidSprite, "?", true, showHelp_)) {
+        const bool open = !showHelp_;
+        closeOverlays();
+        showHelp_ = open;
+    }
     hud_.tooltip({{"Tastenübersicht (H)", ui::Tone::Normal}});
     rx -= gap;
-    if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, showSaves_)) showSaves_ = !showSaves_;
+    if (rightButton("tb-settings", hudSprites_.iconSettings, "O", true, showSettings_)) {
+        const bool open = !showSettings_;
+        closeOverlays();
+        showSettings_ = open;
+    }
+    hud_.tooltip({{"Einstellungen (O)", ui::Tone::Normal}, {"Allgemein und Sound", ui::Tone::Dim}});
+    rx -= gap;
+    if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, showSaves_)) {
+        const bool open = !showSaves_;
+        closeOverlays();
+        showSaves_ = open;
+    }
     hud_.tooltip({{"Spielstände laden", ui::Tone::Normal}, {"F9 = Quick-Load", ui::Tone::Dim}});
-    if (rightButton("tb-save", hudSprites_.iconSave, "S", true, showSaves_)) showSaves_ = !showSaves_;
+    if (rightButton("tb-save", hudSprites_.iconSave, "S", true, showSaves_)) {
+        const bool open = !showSaves_;
+        closeOverlays();
+        showSaves_ = open;
+    }
     hud_.tooltip({{"Spielstände speichern", ui::Tone::Normal}, {"F5 = Quick-Save", ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-x4", gfx::kInvalidSprite, "4×", true, ts == 4.f)) setTimeScale(4.f);

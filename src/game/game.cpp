@@ -148,6 +148,7 @@ bool Game::init(App& app) {
         hudSprites_.iconSave = ui("ui/icon_save");
         hudSprites_.iconLoad = ui("ui/icon_load");
         hudSprites_.iconClose = ui("ui/icon_close");
+        hudSprites_.iconSettings = ui("ui/icon_settings");
         hudSprites_.tabIcon[0] = ui("ui/icon_tab_build");
         hudSprites_.tabIcon[1] = ui("ui/icon_tab_stock");
         hudSprites_.tabIcon[2] = ui("ui/icon_tab_city");
@@ -253,8 +254,11 @@ void Game::tick(f64 /*dt*/) {
     if (demoActive_) sim::timelineCommands(world_, defs_.simDefs(), demo_, world_.tick, 1, commands_); // Schiff 1
     sim::step(world_, defs_.simDefs(), commands_);
     commands_.clear();
-    // Autosave alle 5 Spielminuten (nicht waehrend --skip: app_ laeuft, aber realTime_ ist noch 0)
-    if (world_.tick % (5 * sim::kTicksPerMinute) == 0 && realTime_ > 0.0 && pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
+    // Autosave im eingestellten Intervall (Einstellungen -> Allgemein; 0 = aus). Nicht waehrend
+    // --skip: app_ laeuft dann zwar, aber realTime_ ist noch 0.
+    const u64 autosaveTicks = static_cast<u64>(std::max(0, settings_.gameplay.autosaveMinutes)) * sim::kTicksPerMinute;
+    if (autosaveTicks > 0 && world_.tick % autosaveTicks == 0 && realTime_ > 0.0 && pendingSavePath_.empty())
+        requestSave(paths::save("autosave.sav"));
 
     // Aufstieg hoerbar machen: die Sim meldet keine Ereignisse, also vergleichen wir mit dem
     // Vortick. Gezaehlt werden **Haeuser** je Stufe, nicht Einwohner — Einwohner wachsen auch
@@ -315,8 +319,10 @@ void Game::frame(f64 dt, f32 alpha) {
         if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) dir.y += 1;
         if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) dir.x -= 1;
         if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) dir.x += 1;
-        // Edge-Scroll (M9): Maus am Rand des freien Viewports, nicht waehrend eines Drags, Fenster hat den Mausfokus
-        if (!dragging_ && !mouseOnUi() && !showHelp_ && (SDL_GetWindowFlags(app_->window()) & SDL_WINDOW_MOUSE_FOCUS)) {
+        // Edge-Scroll (M9, abschaltbar in den Einstellungen): Maus am Rand des freien Viewports,
+        // nicht waehrend eines Drags, kein schwebendes Fenster offen, Fenster hat den Mausfokus
+        if (settings_.gameplay.edgeScroll && !dragging_ && !mouseOnUi() && !showHelp_ && !showSettings_ && !showSaves_ &&
+            (SDL_GetWindowFlags(app_->window()) & SDL_WINDOW_MOUSE_FOCUS)) {
             const Rect v = hud_.layout().viewport;
             const f32 m = hud_.s(24);
             if (v.contains(mousePx_)) {
@@ -327,7 +333,8 @@ void Game::frame(f64 dt, f32 alpha) {
             }
         }
         if (dir.x != 0 || dir.y != 0) {
-            const f32 speedPx = (keys[SDL_SCANCODE_LSHIFT] ? 1600.f : 800.f) * cam_.dpiScale;
+            const f32 base = static_cast<f32>(settings_.gameplay.scrollSpeed);
+            const f32 speedPx = (keys[SDL_SCANCODE_LSHIFT] ? base * 2.f : base) * cam_.dpiScale;
             cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
         }
     }

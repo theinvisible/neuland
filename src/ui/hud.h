@@ -55,6 +55,7 @@ struct HudSprites {
     gfx::SpriteId iconCoin = gfx::kInvalidSprite, iconPeople = gfx::kInvalidSprite, iconClock = gfx::kInvalidSprite;
     gfx::SpriteId iconPause = gfx::kInvalidSprite, iconPlay = gfx::kInvalidSprite;
     gfx::SpriteId iconSave = gfx::kInvalidSprite, iconLoad = gfx::kInvalidSprite, iconClose = gfx::kInvalidSprite;
+    gfx::SpriteId iconSettings = gfx::kInvalidSprite;
     gfx::SpriteId tabIcon[4] = {gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite};
 };
 

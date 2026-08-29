@@ -53,6 +53,8 @@ public:
 private:
     // Seitenleisten-Tabs (ui::Hud). Info zeigt Auswahl (Gebaeude/Schiff) oder die Insel unter der Maus.
     enum class Tab : int { Build = 0, Stock = 1, City = 2, Info = 3 };
+    // Gruppen im Einstellungen-Fenster (linke Spalte). Reihenfolge = Anzeigereihenfolge.
+    enum class SettingsGroup : int { General = 0, Sound = 1, Count = 2 };
 
     Vec2 mouseToPixels(f32 x, f32 y) const;
     IVec2 hoveredTile() const; // (-1,-1) wenn ausserhalb der Karte
@@ -73,7 +75,7 @@ private:
     void setTimeScale(f32 s);
     void toast(std::string text, bool warn = false);
     // Save/Load (data/save.h): Speichern laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Laden sofort.
-    // Slots: quick.sav (F5/F9), slot1..3.sav (Spielstand-Panel), autosave.sav (alle 5 Spielminuten).
+    // Slots: quick.sav (F5/F9), slot1..3.sav (Spielstand-Panel), autosave.sav (Intervall: Einstellungen).
     void requestSave(const std::string& path) { pendingSavePath_ = path; }
     void quickSave() { requestSave(quickSavePath()); }
     void quickLoad() { loadFrom(quickSavePath()); }
@@ -86,8 +88,11 @@ private:
         const char* file;
         bool writable;
     };
+    // Der Autosave-Slot (Index kAutosaveSlot) traegt seine Beschriftung nicht hier, sondern wird beim
+    // Zeichnen aus dem eingestellten Intervall gebaut.
+    static constexpr usize kAutosaveSlot = 4;
     static constexpr SaveSlot kSaveSlots[5] = {{"Quick (F5/F9)", "quick.sav", true}, {"Slot 1", "slot1.sav", true}, {"Slot 2", "slot2.sav", true},
-                                              {"Slot 3", "slot3.sav", true}, {"Autosave (alle 5 min)", "autosave.sav", false}};
+                                              {"Slot 3", "slot3.sav", true}, {"Autosave", "autosave.sav", false}};
 
     // HUD (game_hud.cpp): einmal pro Frame in prepare(), Aktionen wirken direkt (Commands, BuildMode, Auswahl).
     void buildHud(const gfx::Frame& f);
@@ -100,7 +105,12 @@ private:
     void hudBuildingInfo(const sim::Building& b, u16 handle);
     void hudShipInfo();
     void hudIslandInfo();
-    void hudAudioPanel();  // Ton-Regler im Spielstand-Panel
+    // Einstellungen (Taste O): zentriertes Fenster, links die Gruppen, rechts deren Werte.
+    void hudSettingsPanel();
+    void hudSettingsGeneral(); // Gruppe "Allgemein" — Autosave, Rand-Scrollen, Tempo, HUD-Groesse
+    void hudAudioPanel();      // Gruppe "Sound" — Lautstaerkeregler
+    // Nur eins der schwebenden Fenster (Einstellungen/Spielstaende/Hilfe) ist offen.
+    void closeOverlays(bool* keep = nullptr);
     void hudMinimap();   // unten in der Seitenleiste: Basisbild + Kontore/Schiffe/Kamera-Rahmen/Route, Klick = hinspringen
     void hudHelp();      // Hotkey-Uebersicht (H)
     void buildFeedback(usize firstNewCommand); // nach BuildMode::leftUp: Toast bei Fehler, Blitz bei Erfolg
@@ -176,6 +186,8 @@ private:
     bool showDebug_ = false;   // F1
     std::string pendingSavePath_; // nicht leer: speichern im naechsten frame() (nach den Ticks, Commands leer)
     bool showSaves_ = false;      // Spielstand-Panel offen
+    bool showSettings_ = false;   // Einstellungen-Fenster offen (O)
+    SettingsGroup settingsGroup_ = SettingsGroup::General;
     data::SaveInfo slotInfo_[5];
     f64 slotInfoNext_ = 0.0;      // Slot-Infos hoechstens 1x je Sekunde lesen, solange das Panel offen ist
     // Routen-Editor (Info-Tab, Schiff): Entwurf je ausgewaehltem Schiff

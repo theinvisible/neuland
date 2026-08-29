@@ -82,6 +82,17 @@ inline NineSlice nineSliceRects(Rect dst, u32 spriteW, u32 spriteH, u32 border) 
     return n;
 }
 
+// Zwei Spalten nebeneinander (Einstellungen: links die Gruppen, rechts deren Werte).
+// Die linke Breite wird so geklemmt, dass Luecke und rechte Spalte nie negativ werden.
+struct Panes {
+    Rect left, right;
+};
+inline Panes splitPanes(Rect area, f32 leftW, f32 gap) {
+    const f32 g = std::clamp(gap, 0.f, std::max(0.f, area.w));
+    const f32 lw = std::round(std::clamp(leftW, 0.f, std::max(0.f, area.w - g)));
+    return {{area.x, area.y, lw, area.h}, {area.x + lw + g, area.y, std::max(0.f, area.w - lw - g), area.h}};
+}
+
 // Zelle `index` in einem Raster mit `cols` Spalten (zeilenweise), Zellgroesse und Abstand in px.
 inline Rect gridCellRect(Rect area, int index, int cols, f32 cellW, f32 cellH, f32 gap) {
     const int c = index % std::max(1, cols), r = index / std::max(1, cols);

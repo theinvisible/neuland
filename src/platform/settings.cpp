@@ -35,6 +35,16 @@ void load(Settings& s) {
         s.volumes.ambience = vol(v, "ambience", s.volumes.ambience);
         s.volumes.sfx = vol(v, "sfx", s.volumes.sfx);
     }
+    // Unbekannte/fehlende Schluessel lassen die Vorgabe stehen, alte Dateien bleiben gueltig.
+    if (j.contains("gameplay") && j["gameplay"].is_object()) {
+        const json& g = j["gameplay"];
+        Gameplay& p = s.gameplay;
+        p.autosaveMinutes = autosaveMinutes(autosaveIndex(g.value("autosaveMinutes", p.autosaveMinutes)));
+        p.edgeScroll = g.value("edgeScroll", p.edgeScroll);
+        p.scrollSpeed = std::clamp(g.value("scrollSpeed", p.scrollSpeed), kScrollSpeedMin, kScrollSpeedMax);
+        const int ui = g.value("uiScalePct", p.uiScalePct);
+        p.uiScalePct = ui <= 0 ? 0 : std::clamp(ui, kUiScaleMin, kUiScaleMax);
+    }
 }
 
 void save(const Settings& s) {
@@ -42,7 +52,12 @@ void save(const Settings& s) {
                      {{"master", s.volumes.master},
                       {"music", s.volumes.music},
                       {"ambience", s.volumes.ambience},
-                      {"sfx", s.volumes.sfx}}}};
+                      {"sfx", s.volumes.sfx}}},
+                    {"gameplay",
+                     {{"autosaveMinutes", s.gameplay.autosaveMinutes},
+                      {"edgeScroll", s.gameplay.edgeScroll},
+                      {"scrollSpeed", s.gameplay.scrollSpeed},
+                      {"uiScalePct", s.gameplay.uiScalePct}}}};
     const std::string path = paths::cache(kFile);
     std::ofstream f(path);
     if (!f) {

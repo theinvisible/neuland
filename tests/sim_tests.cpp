@@ -20,6 +20,7 @@
 #include "core/utf8.h"
 #include "audio/soundscape.h"
 #include "ui/info_model.h"
+#include "platform/settings.h"
 #include "ui/ui_layout.h"
 
 #include <chrono>
@@ -2918,9 +2919,48 @@ TEST_CASE("hud: 9-slice, raster, slider, clamp") {
     CHECK(c.x == 1080.f);
     CHECK(c.y == 620.f);
     CHECK(ui::clampToScreen({-5.f, -5.f, 10.f, 10.f}, 100.f, 100.f).x == 0.f);
+    // Zwei Spalten (Einstellungen-Fenster): Breiten + Luecke ergeben die Gesamtbreite
+    const ui::Panes p = ui::splitPanes({10.f, 20.f, 300.f, 80.f}, 100.f, 12.f);
+    CHECK(p.left.x == 10.f);
+    CHECK(p.left.w == 100.f);
+    CHECK(p.right.x == 122.f);
+    CHECK(p.right.w == 188.f);
+    CHECK(p.left.w + 12.f + p.right.w == 300.f);
+    CHECK(p.left.y == 20.f);
+    CHECK(p.right.y == 20.f);
+    CHECK(p.left.h == 80.f);
+    CHECK(p.right.h == 80.f);
+    CHECK(p.right.right() == 310.f);
+    // Entartete Faelle: nichts wird negativ
+    const ui::Panes wide = ui::splitPanes({0.f, 0.f, 50.f, 10.f}, 400.f, 12.f);
+    CHECK(wide.left.w == 38.f);
+    CHECK(wide.right.w == 0.f);
+    const ui::Panes noRoom = ui::splitPanes({0.f, 0.f, 8.f, 10.f}, 100.f, 12.f);
+    CHECK(noRoom.left.w == 0.f);
+    CHECK(noRoom.right.w == 0.f);
+    CHECK(ui::splitPanes({0.f, 0.f, 0.f, 0.f}, 100.f, 12.f).right.w == 0.f);
+
     CHECK(ui::clockText(0) == "00:00");
     CHECK(ui::clockText(5845) == "09:44");
     CHECK(ui::clockText(36000) == "60:00");
+}
+
+TEST_CASE("settings: autosave-stufen runden und klemmen") {
+    using namespace anno::settings;
+    // Die Stufen sind aufsteigend und beginnen mit "aus"
+    CHECK(kAutosaveSteps[0] == 0);
+    for (int i = 1; i < kAutosaveStepCount; ++i) CHECK(kAutosaveSteps[i] > kAutosaveSteps[i - 1]);
+    // Round-Trip: jede Stufe findet ihren eigenen Index
+    for (int i = 0; i < kAutosaveStepCount; ++i) CHECK(autosaveIndex(autosaveMinutes(i)) == i);
+    // Zwischenwerte (z.B. von Hand editierte settings.json) landen auf der naechsten Stufe
+    CHECK(autosaveMinutes(autosaveIndex(7)) == 5);
+    CHECK(autosaveMinutes(autosaveIndex(8)) == 10);
+    CHECK(autosaveMinutes(autosaveIndex(3)) == 2);
+    // Ausserhalb des Bereichs wird geklemmt, nicht gelesen
+    CHECK(autosaveMinutes(autosaveIndex(-5)) == 0);
+    CHECK(autosaveMinutes(autosaveIndex(9999)) == 30);
+    CHECK(autosaveMinutes(-3) == kAutosaveSteps[0]);
+    CHECK(autosaveMinutes(99) == kAutosaveSteps[kAutosaveStepCount - 1]);
 }
 
 TEST_CASE("hud: textmodell aus den echten defs") {

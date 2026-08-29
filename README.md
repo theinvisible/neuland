@@ -59,6 +59,7 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/svg` | Sprites (SVG) |
 | `assets/defs` | Gebäude, Waren, Bevölkerung (JSON) |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
+| `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit AudioCraft Plus (Pinokio) |
 | `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs |
 | `tests` | doctest Sim-Tests |
@@ -272,12 +273,13 @@ Siedlungen für `--demo` und `sim_headless`.
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel |
 | `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
-| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave alle 5 Spielminuten) |
+| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave) |
+| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein" und „Sound" |
 | `H` / `?` | Tastenübersicht ein/aus |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
 | Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
-| Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags |
-| `Esc` | Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
+| Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags; abschaltbar in den Einstellungen |
+| `Esc` | Offenes Fenster schließen → sonst Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
@@ -285,7 +287,8 @@ Siedlungen für `--demo` und `sim_headless`.
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
-einem 1080p-Monitor), sonst gilt die Display-Skalierung des Fensters.
+einem 1080p-Monitor) und geht damit der Einstellung „HUD-Größe" vor, sonst gilt diese bzw. die
+Display-Skalierung des Fensters.
 
 **HUD** (M8, eigenes Sprite-UI, kein ImGui): oben eine Leiste mit Gold (±Gold/min), Einwohnern gesamt und je Stufe,
 Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
@@ -304,10 +307,17 @@ Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der Inhalt jedes Tabs sc
 Platzierungstext). Über Gebäuden mit Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff,
 gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 
-**Ton** (M10): Das Panel hinter „Speichern"/„Laden" trägt unter den Spielständen vier Regler — Gesamt, Musik,
-Ambiente, Effekte (0–100 %, wirken sofort). Sie landen in `%APPDATA%\anno-poc\settings.json`, gehören also zum
-Rechner und nicht zum Spielstand. `--nosound` startet ohne Ausgabegerät; fehlt eines, läuft das Spiel stumm weiter
-und sagt das im Panel. Das Debug-Panel (`F1`) zeigt unter „Ton" die Pegel aller Ambiente-Layer samt Panorama —
+**Einstellungen** (`O` oder der Schraubenschlüssel oben rechts): zentriertes Fenster mit zwei Spalten — links die
+Gruppen, rechts deren Werte. **Allgemein**: Autosave-Intervall (feste Stufen aus / 1 / 2 / 5 / 10 / 15 / 30
+Spielminuten; die Beschriftung des Autosave-Slots im Spielstand-Panel folgt), Rand-Scrollen an/aus, Scrolltempo
+(400–1600 px/s, Shift verdoppelt weiterhin), HUD-Größe (Automatik = Display-Skalierung, sonst 100–200 %, wirkt
+sofort). **Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\anno-poc\settings.json` (gehört zum
+Rechner, nicht zum Spielstand) und wird erst beim Loslassen des Reglers geschrieben. `--uiscale` auf der
+Kommandozeile überschreibt die eingestellte HUD-Größe — dafür gibt es einen Hinweis im Fenster.
+
+**Ton** (M10): Die Lautstärken stehen in den Einstellungen unter „Sound" — Gesamt, Musik, Ambiente, Effekte
+(0–100 %, wirken sofort). `--nosound` startet ohne Ausgabegerät; fehlt eines, läuft das Spiel stumm weiter
+und sagt das in der Gruppe. Das Debug-Panel (`F1`) zeigt unter „Ton" die Pegel aller Ambiente-Layer samt Panorama —
 damit lassen sich die Kurven in `audio.json` abstimmen. Musik läuft als Playlist mit Überblendung und Pausen
 dazwischen, das Ambiente folgt der Kamera (Meer, Küste, Wald, Wiese, Stadt, Hafen) und arbeitende Betriebe sind
 als Punktquellen zu hören.

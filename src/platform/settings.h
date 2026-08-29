@@ -1,17 +1,50 @@
 #pragma once
 #include "audio/audio.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <iterator>
+
 // Spielereinstellungen, die einen Neustart ueberleben sollen. Liegt als kleines JSON
-// im Pref-Pfad (%APPDATA%\anno-poc\settings.json), NICHT im Savegame — die
-// Lautstaerke gehoert zum Rechner, nicht zum Spielstand.
+// im Pref-Pfad (%APPDATA%\anno-poc\settings.json), NICHT im Savegame — Lautstaerke und
+// Bedienung gehoeren zum Rechner, nicht zum Spielstand. Bearbeitet wird alles im
+// Einstellungen-Fenster (Game::hudSettingsPanel, Taste O).
 namespace anno::settings {
+
+// Feste Stufen fuer das Autosave-Intervall in Spielminuten; 0 = aus. Feste Stufen statt eines
+// freien Reglers, damit man die sinnvollen Werte immer genau trifft.
+inline constexpr int kAutosaveSteps[] = {0, 1, 2, 5, 10, 15, 30};
+inline constexpr int kAutosaveStepCount = static_cast<int>(std::size(kAutosaveSteps));
+
+// Minuten -> Stufenindex (naechstliegende Stufe, damit auch ein von Hand editierter
+// settings.json-Wert wie 7 im Regler landet).
+inline int autosaveIndex(int minutes) {
+    int best = 0;
+    for (int i = 1; i < kAutosaveStepCount; ++i)
+        if (std::abs(kAutosaveSteps[i] - minutes) < std::abs(kAutosaveSteps[best] - minutes)) best = i;
+    return best;
+}
+// Stufenindex -> Minuten (geklemmt).
+inline int autosaveMinutes(int index) { return kAutosaveSteps[std::clamp(index, 0, kAutosaveStepCount - 1)]; }
+
+inline constexpr int kScrollSpeedMin = 400, kScrollSpeedMax = 1600, kScrollSpeedStep = 100;
+inline constexpr int kUiScaleMin = 100, kUiScaleMax = 200, kUiScaleStep = 25;
+
+// Gruppe "Allgemein" im Einstellungen-Fenster.
+struct Gameplay {
+    int autosaveMinutes = 5; // 0 = aus, sonst eine Stufe aus kAutosaveSteps
+    bool edgeScroll = true;  // Kamera scrollt, wenn die Maus an den Rand des Viewports faehrt
+    int scrollSpeed = 800;   // Kamera-Tempo in px/s (Shift verdoppelt weiterhin)
+    int uiScalePct = 0;      // HUD-Groesse: 0 = der Anzeige folgen, sonst kUiScaleMin..kUiScaleMax
+};
 
 struct Settings {
     audio::Volumes volumes;
+    Gameplay gameplay;
 };
 
 // Liest settings.json. Fehlt sie oder ist sie kaputt, bleiben die uebergebenen
-// Vorgabewerte (aus audio.json) stehen.
+// Vorgabewerte (aus audio.json bzw. den Feld-Vorgaben oben) stehen.
 void load(Settings& s);
 
 // Schreibt settings.json. Fehler werden nur geloggt — sie duerfen das Spiel nicht stoeren.

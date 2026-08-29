@@ -379,6 +379,36 @@ Datei, läuft das Spiel stumm weiter — Ton ist nie eine Startbedingung.
 - **Abnahme:** Über dem Meer rauschen Wellen, über der Stadt gemurmelt es, ein arbeitender Holzfäller ist zu hören
   und verstummt, wenn ihm der Wald fehlt. 80/80 Tests (8 neu).
 
+## M11 — Einstellungen-Fenster ✅ fertig
+
+**Ist-Stand:** Eigener Knopf in der Top-Bar (Schraubenschlüssel, `ui/icon_settings`) und Taste `O` öffnen ein
+zentriertes Fenster mit **zwei Spalten**: links die Gruppen, rechts deren Werte. Damit haben Optionen endlich
+einen eigenen Ort — die M10-Lautstärkeregler saßen mangels Alternative im Spielstand-Panel.
+
+**Allgemein**: Autosave-Intervall (feste Stufen aus/1/2/5/10/15/30 Spielminuten statt der hart verdrahteten 5;
+die Beschriftung des Autosave-Slots folgt), Rand-Scrollen an/aus (vorher gar nicht abschaltbar), Scrolltempo
+400–1600 px/s, HUD-Größe (Automatik oder 100–200 %, wirkt sofort — vorher nur `--uiscale` beim Start).
+**Sound**: die vier Lautstärkeregler, aus dem Spielstand-Panel hierher gezogen; das Panel ist wieder
+ausschließlich Spielstände.
+
+**Kein neues Widget nötig.** `selectableRow` trägt die Gruppenspalte, `button(..., toggled)` den An/Aus-Schalter
+(die Haussprache des HUD: Tabs, Tempo und Pause nutzen dasselbe), `sliderInt` alle Werte — der Autosave-Regler
+läuft über den Stufen**index**, damit man nur sinnvolle Werte trifft. Zwei Spalten entstehen dadurch, dass
+`beginContent` mehrfach je Panel aufgerufen werden darf; die Aufteilung selbst ist der neue, SDL-freie und
+getestete Helfer `ui::splitPanes` in `ui_layout.h`.
+
+`settings::Gameplay` kommt als `"gameplay"`-Block in `settings.json` dazu; `load()` merged weiterhin in die
+Vorgaben hinein, alte Dateien bleiben also gültig.
+
+**Nebenbei behoben:** `Esc` schloss bisher nur die Hilfe — jetzt jedes offene Fenster, und die drei Fenster
+(Einstellungen/Spielstände/Hilfe) schließen sich gegenseitig. Die Top-Bar lässt bei großer HUD-Skalierung auf
+schmalem Fenster die Aufschlüsselung je Bevölkerungsstufe und notfalls die Uhr weg, statt über die Knöpfe zu
+zeichnen — vorher nur über `--uiscale` erreichbar, jetzt einen Klick entfernt.
+
+- `src/ui/ui_layout.h` (`splitPanes`), `src/platform/settings.*`, `src/game/game_hud.cpp` (Fenster),
+  `assets/svg/ui/icon_settings.svg`
+- **Abnahme:** Optionen sind an einem Ort, überleben den Neustart und wirken sofort. 81/81 Tests (2 neu).
+
 ---
 
 ## Verifikation (jeder Meilenstein)
@@ -404,6 +434,9 @@ Datei, läuft das Spiel stumm weiter — Ton ist nie eine Startbedingung.
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
 - Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das
   ImGui-Debug-Panel faltet per `asciiFold`, die Konsole steht auf UTF-8
+- Einstellungen (M11): nur zwei Gruppen; Tastenbelegung, Fenstergröße/VSync und Sprache sind nicht einstellbar.
+  Kein Checkbox-Widget — An/Aus ist ein Knopf mit Zustand. Die Gruppenspalte scrollt nicht (passt bei zwei
+  Einträgen); ab ~10 Gruppen bräuchte sie ein `beginScroll`
 - HUD-Feinheiten: Slider nur per Maus (keine Tastatur), Scrollbereiche ohne ziehbaren Balken (Rad), kein
   Texteingabe-Widget (Spielstände sind feste Slots quick/1–3/autosave, keine freien Namen), Routen-Editor mit festen
   Mengenstufen 10/25/50
