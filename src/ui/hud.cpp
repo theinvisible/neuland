@@ -74,7 +74,12 @@ bool Hud::onWheel(f32 dy, Vec2 px) {
     return true;
 }
 
-bool Hud::contains(Vec2 px) const { return lay_.topBar.contains(px) || lay_.sidebar.contains(px); }
+bool Hud::contains(Vec2 px) const {
+    if (lay_.topBar.contains(px) || lay_.sidebar.contains(px)) return true;
+    for (const Rect& r : blockersPrev_) // Overlay-Panels (Spielstand/Ton, Hotkey-Uebersicht)
+        if (r.contains(px)) return true;
+    return false;
+}
 bool Hud::wantsMouse() const { return contains(in_.pos) || active_ != 0 || capture_[0] || capture_[1] || capture_[2]; }
 
 // --- Frame -------------------------------------------------------------------------------------------------------
@@ -82,6 +87,8 @@ bool Hud::wantsMouse() const { return contains(in_.pos) || active_ != 0 || captu
 void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale) {
     setViewport(fbW, fbH, uiScale);
     spriteScale_ = spriteScale;
+    blockersPrev_.swap(blockers_);
+    blockers_.clear();
     in_.pos = pending_.pos;
     for (int b = 0; b < 3; ++b) {
         in_.down[b] = pending_.down[b];

@@ -78,6 +78,10 @@ public:
     // Overlay (schwebende Panels wie Hilfe/Spielstaende): hebt alle Baender um 10 an, damit Panel + Widgets ueber der
     // Seitenleiste liegen; Tooltips liegen nochmal darueber (+20).
     void beginOverlay() { layerBase_ = 10.f; }
+    // Overlay-Panel: Flaeche fuer die Maus sperren, damit Klicks und Mausrad nicht in die Welt
+    // durchschlagen. Wirkt ab dem naechsten Frame (contains() fragt die Rechtecke des Vorframes
+    // ab, weil Game::event vor dem HUD-Aufbau laeuft) — Panels bewegen sich nicht, das faellt nicht auf.
+    void blockMouse(Rect r) { blockers_.push_back(r); }
     void endOverlay() { layerBase_ = 0.f; }
     f32 s(f32 lp) const { return ui::lp(lp, lay_.uiScale); } // logische px -> Framebuffer-px
     u32 px(u32 lp) const { return static_cast<u32>(std::lround(static_cast<f32>(lp) * lay_.uiScale)); }
@@ -136,6 +140,8 @@ private:
     WidgetId makeId(const char* id) const;
     f32 depth(Layer l) const { return layerDepth(l) + layerBase_; }
     f32 layerBase_ = 0.f;
+    std::vector<Rect> blockers_;     // in diesem Frame angemeldete Overlay-Flaechen
+    std::vector<Rect> blockersPrev_; // die des Vorframes, danach fragt contains()
     // IM-Kern: hover/held/click fuer ein Rechteck. Setzt lastHovered_/tooltipAnchor_.
     bool behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held);
     void nineSlice(gfx::SpriteId id, u32 borderLp, Rect dst, u32 tint, Layer l);

@@ -31,6 +31,7 @@ include(cmake/Deps.cmake)
 # ---------------------------------------------------------------------------
 add_library(anno_core STATIC
     src/core/log.cpp
+    src/data/audio_defs.cpp
     src/sim/world.cpp
     src/sim/mapgen.cpp
     src/sim/buildings.cpp
@@ -69,6 +70,12 @@ add_executable(anno
     src/gfx/sprite_batch.cpp
     src/gfx/stb_impl.cpp
     src/gfx/font.cpp
+    src/audio/vorbis_impl.c
+    src/audio/sound.cpp
+    src/audio/device.cpp
+    src/audio/soundscape.cpp
+    src/audio/audio.cpp
+    src/platform/settings.cpp
     src/game/game.cpp
     src/game/build_mode.cpp
     src/game/carts.cpp
@@ -83,6 +90,13 @@ target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::p
 set_target_properties(anno PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 anno_set_warnings(anno)
+# stb_vorbis ist Fremdcode und soll keine Warnungen in unseren Build tragen. Das pragma
+# in vorbis_impl.c allein reicht bei MSVC nicht: C4701 entsteht erst bei der Codeerzeugung.
+if(MSVC)
+    set_source_files_properties(src/audio/vorbis_impl.c PROPERTIES COMPILE_OPTIONS "/W0")
+else()
+    set_source_files_properties(src/audio/vorbis_impl.c PROPERTIES COMPILE_OPTIONS "-w")
+endif()
 if(TARGET shaders)
     add_dependencies(anno shaders)
 endif()
@@ -103,7 +117,7 @@ endif()
 # ---------------------------------------------------------------------------
 if(ANNO_BUILD_TESTS)
     enable_testing()
-    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp)
+    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/audio/soundscape.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest)
     anno_set_warnings(sim_tests)
     add_test(NAME sim_tests COMMAND sim_tests)

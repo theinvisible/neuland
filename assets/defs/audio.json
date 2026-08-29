@@ -1,0 +1,104 @@
+{
+  "_comment": [
+    "Alle Tuning-Werte fuer Musik und Ambiente. Die Dateien selbst liegen in assets/audio",
+    "und werden mit tools/gen-audio erzeugt (siehe README).",
+    "layers: jeder Eintrag wird zu genau einer Loop-Stimme im Mixer.",
+    "  source terrain   -> Anteil der sichtbaren Kacheln mit diesem Terrain",
+    "  source residents -> Summe der Einwohner sichtbarer Wohnhaeuser",
+    "  source buildings -> sichtbare Gebaeude der genannten Typen (Punktquelle, mit Panning)",
+    "  source ships     -> sichtbare fahrende Schiffe (Punktquelle)",
+    "curve: min = ab hier hoerbar, max = ab hier voll, exp < 1 laesst den Layer frueher aufgehen.",
+    "gain: zugleich der Hoechstpegel des Layers. Flaechenbetten (sea/coast/forest/grass/town/harbor)",
+    "  liegen bewusst unter den Arbeitsgeraeuschen und deutlich unter der Musik - sie sollen tragen,",
+    "  nicht auffallen. Feinschliff sonst ueber volumes.ambience bzw. die Regler im Spiel.",
+    "radius: Abstandsabfall in Kacheln um die Kameramitte (nur Punktquellen)."
+  ],
+  "volumes": {
+    "master": 0.85,
+    "music": 0.6,
+    "ambience": 0.45,
+    "sfx": 0.8
+  },
+  "music": {
+    "tracks": [
+      "music/kammer.ogg",
+      "music/pastorale.ogg",
+      "music/ballade.ogg",
+      "music/adagio.ogg"
+    ],
+    "crossfadeSeconds": 6.0,
+    "gapMinSeconds": 25.0,
+    "gapMaxSeconds": 70.0,
+    "startDelaySeconds": 5.0
+  },
+  "ambience": {
+    "slewPerSecond": 1.4,
+    "buildingMinZoom": 1.0,
+    "sampleStride": 2,
+    "layers": [
+      { "id": "sea", "file": "amb/sea.ogg", "source": "terrain",
+        "terrain": ["deep_water", "water"], "gain": 0.55,
+        "curve": { "min": 0.06, "max": 0.65, "exp": 0.8 } },
+
+      { "id": "coast", "file": "amb/coast.ogg", "source": "terrain",
+        "terrain": ["beach"], "gain": 0.5,
+        "curve": { "min": 0.01, "max": 0.14, "exp": 0.7 } },
+
+      { "id": "forest", "file": "amb/forest.ogg", "source": "terrain",
+        "terrain": ["forest"], "gain": 0.5,
+        "curve": { "min": 0.02, "max": 0.32, "exp": 0.8 } },
+
+      { "id": "grass", "file": "amb/grass.ogg", "source": "terrain",
+        "terrain": ["grass"], "gain": 0.4,
+        "curve": { "min": 0.05, "max": 0.45, "exp": 0.9 } },
+
+      { "id": "town", "file": "amb/town.ogg", "source": "residents", "gain": 0.6,
+        "curve": { "min": 2, "max": 90, "exp": 0.7 } },
+
+      { "id": "harbor", "file": "amb/harbor.ogg", "source": "buildings",
+        "buildings": ["kontor"], "requireWorking": false, "gain": 0.55, "radius": 22,
+        "curve": { "min": 0.0, "max": 1.0, "exp": 1.0 } },
+
+      { "id": "ship", "file": "amb/ship.ogg", "source": "ships", "gain": 0.7, "radius": 20,
+        "curve": { "min": 0.0, "max": 1.0, "exp": 1.0 } },
+
+      { "id": "woodcutter", "file": "amb/woodcutter.ogg", "source": "buildings",
+        "buildings": ["woodcutter"], "gain": 1.0, "radius": 16,
+        "curve": { "min": 0.0, "max": 1.4, "exp": 0.8 } },
+
+      { "id": "mill", "file": "amb/mill.ogg", "source": "buildings",
+        "buildings": ["mill"], "gain": 0.95, "radius": 16,
+        "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
+
+      { "id": "weaver", "file": "amb/weaver.ogg", "source": "buildings",
+        "buildings": ["weaver"], "gain": 0.9, "radius": 14,
+        "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
+
+      { "id": "distillery", "file": "amb/distillery.ogg", "source": "buildings",
+        "buildings": ["distillery"], "gain": 0.9, "radius": 14,
+        "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
+
+      { "id": "bakery", "file": "amb/bakery.ogg", "source": "buildings",
+        "buildings": ["bakery"], "gain": 0.9, "radius": 14,
+        "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
+
+      { "id": "sheep", "file": "amb/sheep.ogg", "source": "buildings",
+        "buildings": ["farm_sheep"], "gain": 0.95, "radius": 16,
+        "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
+
+      { "id": "field", "file": "amb/field.ogg", "source": "buildings",
+        "buildings": ["farm_grain", "farm_tobacco", "farm_sugar"], "gain": 0.85, "radius": 16,
+        "curve": { "min": 0.0, "max": 1.6, "exp": 0.8 } },
+
+      { "id": "fisher", "file": "amb/fisher.ogg", "source": "buildings",
+        "buildings": ["fisher"], "gain": 0.9, "radius": 16,
+        "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } }
+    ]
+  },
+  "sfx": {
+    "build": "sfx/build.ogg",
+    "demolish": "sfx/demolish.ogg",
+    "error": "sfx/error.ogg",
+    "levelup": "sfx/levelup.ogg"
+  }
+}

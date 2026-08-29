@@ -4,6 +4,7 @@
 #include "ui/info_model.h"
 
 #include <string>
+#include <vector>
 
 // Das eine ImGui-Debug-Fenster hinter F1 (M8): Frametime, Render-/Atlas-Statistik, Sim-Tick/Tempo, Kamera,
 // Zusammenfassung von Tile/Insel/Gebaeude unter der Maus, Platzierungstext. ASCII-only (ImGui-Default-Font) —
@@ -28,6 +29,15 @@ struct DebugInfo {
     InfoLines hoverLines;    // Insel + Gebaeude unter der Maus
     std::string placeText;   // Platzierungs-Feedback im Baumodus (leer = keins)
     std::string modeText;    // aktueller Baumodus
+    // Ton (M10): Pegel der Ambiente-Layer, zum Abstimmen der Kurven in audio.json.
+    // Layer-IDs sind ASCII, laufen also nicht durch asciiFold.
+    struct AudioLayer {
+        const char* id = "";
+        f32 gain = 0.f;
+        f32 pan = 0.f;
+    };
+    std::vector<AudioLayer> audioLayers;
+    bool audioReady = false;
 };
 
 void drawDebugPanel(const DebugInfo& info);

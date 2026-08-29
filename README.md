@@ -50,6 +50,7 @@ je Minute und die Bevölkerung je Stufe.
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop, Fenster, Input, ImGui-Integration |
 | `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer, TTF-Font (stb_truetype) |
+| `src/audio` | Ton — SDL-Audio-Stimmen, OGG-Dekoder (stb_vorbis), Musik-Playlist, `soundscape.*` (SDL-frei, getestet) |
 | `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load) |
 | `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
 | `src/data` | JSON-Defs → Structs, `save.*` Spielstand (binärer Container + CBOR) |
@@ -57,6 +58,8 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | Sprites (SVG) |
 | `assets/defs` | Gebäude, Waren, Bevölkerung (JSON) |
+| `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
+| `tools/gen-audio` | Erzeugt `assets/audio` mit AudioCraft Plus (Pinokio) |
 | `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs |
 | `tests` | doctest Sim-Tests |
 
@@ -79,7 +82,7 @@ Entwicklung muss SAC aus sein (Windows-Sicherheit → App- & Browsersteuerung �
 
 Alle Sprites liegen als SVG unter `assets/svg/<kategorie>/<name>.svg` und werden zur Laufzeit mit plutosvg
 in der exakt benötigten Pixelgröße (Zoomstufe × Display-Skalierung) gerastert und in 4096²-Atlanten gepackt.
-Rasterisierte Sprites landen im Disk-Cache (`%APPDATA%\iteas\anno-poc\atlas\`, Key = Hash(SVG) + Scale).
+Rasterisierte Sprites landen im Disk-Cache (`%APPDATA%\anno-poc\atlas\`, Key = Hash(SVG) + Scale).
 
 Konvention: Basis-Tile `viewBox="0 0 64 32"`, höhere Sprites erweitern nach oben (Anker = Rauten-Unterkante).
 Keine Filter, keine Masken, kein Text — Pfade, Formen, Gradienten, Clip-Paths, Opacity.
@@ -101,6 +104,71 @@ faltet sie per `asciiFold`).
 ist das Waren-Icon (fehlt es, steht nur der Name). UI-SVGs sind in logischen Pixeln gezeichnet und werden mit der
 HUD-Skalierung gerastert. Schrift: `assets/fonts/Inter-Regular.ttf` (SIL Open Font License, `OFL-Inter.txt`), per
 stb_truetype in einen eigenen 1024²-Glyph-Atlas gerastert (12/14/18 logische px × Skalierung).
+
+### Ton (`assets/audio`, `assets/defs/audio.json`)
+
+Alle Klänge sind **OGG Vorbis**, dekodiert mit `stb_vorbis` (kommt mit dem `stb`-Target, keine neue Dependency).
+Gemischt wird nicht selbst: jede Stimme ist ein eigener `SDL_AudioStream` an einem Logical Device — SDL mischt,
+rechnet die Samplerate um und regelt den Pegel je Stimme. Nachgefüllt wird einmal pro Frame aus dem Main-Thread,
+kein Callback, kein Thread.
+
+| Ordner | Inhalt | Format |
+|---|---|---|
+| `music/` | Titel der Playlist, **gestreamt** (voll dekodiert wären es ~35 MB je Titel) | 32 kHz stereo |
+| `amb/` | Ambiente-Schleifen (Terrain-Betten und Gebäude-Punktquellen) | 16 kHz, Betten stereo, Punktquellen mono |
+| `sfx/` | One-Shots (Bauen, Abriss, Fehler, Aufstieg), komplett im Speicher | 16/32 kHz |
+
+**Schleifen müssen nahtlos sein.** `tools/gen-audio/post.py` erledigt das per *Loop-Fold*: aus einem Clip der Länge
+`T` mit Crossfade `X` wird `concat(acrossfade(tail[T-X..T], head[0..X]), body[X..T-X])` — das Ergebnis ist `T-X` lang
+und blendet sein Ende in seinen eigenen Anfang. Punktquellen bleiben **mono**, weil sie zur Laufzeit geschwenkt
+werden (Stereo-Dateien lassen sich nicht mehr panoramieren).
+
+`assets/defs/audio.json` hält alles Einstellbare: Playlist mit Überblendzeit und Pausenlänge, Vorgabe-Lautstärken
+und die Ambiente-Layer. Jeder Layer wird zu genau einer Schleifen-Stimme und zieht seinen Pegel aus einer von vier
+Quellen:
+
+| `source` | Rohwert | Beispiel |
+|---|---|---|
+| `terrain` | Anteil der sichtbaren Kacheln mit den genannten Terrains | `sea`, `coast`, `forest`, `grass` |
+| `residents` | Summe der Einwohner sichtbarer Wohnhäuser | `town` |
+| `buildings` | sichtbare Gebäude der genannten Typen, nach Abstand gewichtet | `woodcutter`, `mill`, `weaver` … |
+| `ships` | sichtbare **fahrende** Schiffe | `ship` |
+
+Der Rohwert läuft durch `curve` (`min` = ab hier hörbar, `max` = ab hier voll, `exp` < 1 lässt den Layer früher
+aufgehen) und wird mit `gain` skaliert — `gain` ist damit auch der Höchstpegel des Layers. Die Flächenbetten
+(`sea`, `coast`, `forest`, `grass`, `town`, `harbor`) liegen bewusst unter den Arbeitsgeräuschen und deutlich
+unter der Musik: sie sollen tragen, nicht auffallen. Punktquellen bekommen
+zusätzlich `radius` (Abstandsabfall in Kacheln) und werden entlang der Iso-Achse `(tx − ty)` geschwenkt.
+`requireWorking: false` schaltet die Bedingung „das Gebäude produziert gerade" ab (nötig fürs Kontor, das keine
+Produktion hat).
+
+Ein Gebäude klingt nur, wenn es tatsächlich arbeitet (`sim::WorkStatus::Working`) — ein Holzfäller ohne Wald oder
+ohne Straßenanschluss verstummt, das ist gratis akustisches Feedback. Unterhalb `buildingMinZoom` schweigen alle
+Gebäude-Layer, die Terrain-Betten bleiben. Alle Pegel gleiten mit `slewPerSecond` auf ihr Ziel zu, damit Scrollen
+überblendet statt zu knacken.
+
+`src/audio/soundscape.*` (Blick → Ziel-Pegel) enthält **kein SDL** und wird wie `src/ui/info_model.cpp` zusätzlich in
+`sim_tests` mitkompiliert und headless geprüft. Die Sim wird dabei nur gelesen — der `worldHash` ändert sich nicht.
+
+#### Assets erzeugen (`tools/gen-audio`)
+
+Die Klänge entstehen lokal mit **AudioCraft Plus** unter Pinokio (MusicGen `large` für Musik, AudioGen `medium` für
+Ambiente und Effekte). Die beiden Skripte brauchen nur die Python-Standardbibliothek plus `ffmpeg` mit `libvorbis`;
+unter Windows liegt beides bei Pinokio (`H:\pinokio\bin\miniforge\python.exe`,
+`H:\pinokio\bin\miniforge\Library\bin\ffmpeg.exe`).
+
+```
+# AudioCraft Plus muss laufen (Pinokio, http://127.0.0.1:7860)
+python tools\gen-audio\gen.py                    # fehlende Roh-WAVs nach tools/gen-audio/raw/
+python tools\gen-audio\post.py                   # -> assets/audio/**/*.ogg (Loop-Fold, loudnorm, OGG)
+
+python tools\gen-audio\gen.py --only wrk_mill --seed 4711   # einen Clip neu würfeln
+python tools\gen-audio\post.py --only wrk_mill --force
+```
+
+`tools/gen-audio/clips.json` beschreibt jeden Clip (Prompt, Dauer, fester Seed, Modell, Samplerate, Kanäle,
+Crossfade, OGG-Qualität) — damit ist die ganze Tonspur reproduzierbar. `raw/` ist gitignoriert, nur die fertigen
+OGGs liegen im Repo.
 
 ### Gebäude-Definitionen (`assets/defs/buildings.json`)
 
@@ -204,7 +272,7 @@ Siedlungen für `--demo` und `sim_headless`.
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel |
 | `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
-| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\iteas\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave alle 5 Spielminuten) |
+| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave alle 5 Spielminuten) |
 | `H` / `?` | Tastenübersicht ein/aus |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
 | Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
@@ -213,7 +281,7 @@ Siedlungen für `--demo` und `sim_headless`.
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --novsync` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --nosound --novsync` —
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -235,6 +303,14 @@ Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der Inhalt jedes Tabs sc
 (FPS/Frametime, Render-/Atlas-/Font-Statistik, Tick/Tempo, Kamera, Tile/Insel/Gebäude unter der Maus,
 Platzierungstext). Über Gebäuden mit Problem erscheint ein Icon: rot = nicht verbunden / keine Straße / kein Rohstoff,
 gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
+
+**Ton** (M10): Das Panel hinter „Speichern"/„Laden" trägt unter den Spielständen vier Regler — Gesamt, Musik,
+Ambiente, Effekte (0–100 %, wirken sofort). Sie landen in `%APPDATA%\anno-poc\settings.json`, gehören also zum
+Rechner und nicht zum Spielstand. `--nosound` startet ohne Ausgabegerät; fehlt eines, läuft das Spiel stumm weiter
+und sagt das im Panel. Das Debug-Panel (`F1`) zeigt unter „Ton" die Pegel aller Ambiente-Layer samt Panorama —
+damit lassen sich die Kurven in `audio.json` abstimmen. Musik läuft als Playlist mit Überblendung und Pausen
+dazwischen, das Ambiente folgt der Kamera (Meer, Küste, Wald, Wiese, Stadt, Hafen) und arbeitende Betriebe sind
+als Punktquellen zu hören.
 
 **Spielstand** (`data/save.*`): Datei = Header `ANNOSAVE` + Version + Größe + FNV-1a-Prüfsumme, dahinter der komplette
 `sim::World`-Zustand als CBOR (kein Klartext). Def-Verweise als String-IDs (Gebäude/Waren/Schiffe/Stufen), Terrain als

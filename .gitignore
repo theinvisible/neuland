@@ -6,3 +6,4 @@ out/
 *.user
 *.log
 tools/dxc/
+tools/gen-audio/raw/

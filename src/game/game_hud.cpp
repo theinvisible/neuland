@@ -247,6 +247,12 @@ void Game::gui() {
     d.atlasPages = sprites_.pageCount(cam_.scale());
     d.fontGlyphs = font_.glyphCount();
     d.fontPages = font_.pageCount();
+    d.audioReady = audio_.ready();
+    if (const data::AudioDefs* ad = audio_.defs()) {
+        const audio::Mix& m = audio_.mix();
+        for (u32 i = 0; i < m.count && i < ad->layers.size(); ++i)
+            d.audioLayers.push_back({ad->layers[i].id.c_str(), m.gain[i], m.pan[i]});
+    }
     d.hoverTile = mouseOnUi() ? IVec2{-1, -1} : hoveredTile();
     if (d.hoverTile.x >= 0) {
         d.hoverLines = ui::islandInfoLines(defs_, world_, d.hoverTile);
@@ -291,11 +297,13 @@ void Game::hudSavePanel() {
     }
     const ui::HudLayout& L = hud_.layout();
     const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
-    const f32 rowH = hud_.s(30), h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(8) + hud_.s(28);
+    const f32 rowH = hud_.s(30);
+    // Spielstaende (Titel + 5 Slots) + Ton (Titel + 4 Regler) + Schliessen
+    const f32 h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(14) + hud_.s(26) + rowH * 4 + hud_.s(8) + hud_.s(28);
     const Rect box{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h};
     hud_.beginOverlay();
     hud_.panel(box);
-    hud_.hotspot("saves-bg", box);
+    hud_.blockMouse(box);
     hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
     Rect r = hud_.row(28);
     hud_.text("Spielstände", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
@@ -319,10 +327,51 @@ void Game::hudSavePanel() {
             if (loadFrom(paths::save(kSaveSlots[i].file))) showSaves_ = false;
         }
     }
+    hud_.spacing(14);
+    hudAudioPanel();
+
     hud_.spacing(8);
     r = hud_.row(28);
     if (hud_.button("saves-close", "Schließen", {r.x + std::round((r.w - hud_.s(140)) * 0.5f), r.y, hud_.s(140), hud_.s(28)})) showSaves_ = false;
     hud_.endOverlay();
+}
+
+// Ton-Regler im Spielstand-Panel. Muss innerhalb eines beginContent-Blocks laufen.
+// Die Werte gehen sofort an den Mixer; geschrieben wird settings.json erst im naechsten
+// frame() (settingsDirty_), damit ein Zug am Regler nicht jede Bewegung auf die Platte legt.
+void Game::hudAudioPanel() {
+    const bool on = audio_.ready();
+    Rect r = hud_.row(26);
+    hud_.text("Ton", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+    // Kein Geraet: Hinweis in die Titelzeile, damit das Panel nicht um eine Zeile waechst.
+    if (!on) hud_.text("kein Ausgabegerät", r.x + hud_.s(60), r.y + hud_.s(4), hud_.smallPx(), ui::col::textWarn);
+
+    struct Row {
+        const char* id;
+        const char* label;
+        f32* value;
+    };
+    audio::Volumes v = audio_.volumes();
+    const Row rows[4] = {{"vol-master", "Gesamt", &v.master},
+                         {"vol-music", "Musik", &v.music},
+                         {"vol-amb", "Ambiente", &v.ambience},
+                         {"vol-sfx", "Effekte", &v.sfx}};
+    bool changed = false;
+    for (const Row& row : rows) {
+        r = hud_.row(30);
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
+        hud_.text(row.label, r.x, ty, hud_.bodyPx(), on ? ui::col::text : ui::col::textDim);
+        int pct = static_cast<int>(std::lround(*row.value * 100.f));
+        const f32 sx = r.x + hud_.s(100), sw = r.w - hud_.s(150);
+        if (on && hud_.sliderInt(row.id, {sx, r.y, sw, r.h}, pct, 0, 100, 5)) changed = true;
+        *row.value = static_cast<f32>(pct) / 100.f;
+        hud_.text(fmt("%d%%", pct), sx + sw + hud_.s(10), ty, hud_.smallPx(), ui::col::textDim);
+    }
+    if (!on) return;
+    // Waehrend des Ziehens sofort hoerbar, gespeichert wird beim Loslassen.
+    audio_.setVolumes(v);
+    settings_.volumes = v;
+    if (changed) settingsDirty_ = true;
 }
 
 // Nach einem Klick im Baumodus: neu eingereihte Commands gegen die Welt pruefen. Fehler -> Toast (einmal je Klick),
@@ -339,6 +388,7 @@ void Game::buildFeedback(usize firstNewCommand) {
             for (i32 dx = 0; dx < fp.x; ++dx) e.tiles.push_back({origin.x + dx, origin.y + dy});
         effects_.push_back(std::move(e));
         ++okCount;
+        playCue(ok ? audio::Cue::Build : audio::Cue::Demolish);
     };
     for (usize i = firstNewCommand; i < commands_.size(); ++i) {
         const sim::Command& c = commands_[i];
@@ -362,7 +412,10 @@ void Game::buildFeedback(usize firstNewCommand) {
             else if (error.empty()) error = std::string("Kontor gründen: ") + sim::placeErrorName(err);
         }
     }
-    if (okCount == 0 && !error.empty()) toast(error, true);
+    if (okCount == 0 && !error.empty()) {
+        toast(error, true);
+        playCue(audio::Cue::Error);
+    }
 }
 
 void Game::hudHelp() {
@@ -399,7 +452,7 @@ void Game::hudHelp() {
     const Rect r = hud_.row(28);
     if (hud_.button("help-close", "Schließen (H)", {r.x + std::round((r.w - hud_.s(160)) * 0.5f), r.y, hud_.s(160), hud_.s(28)})) showHelp_ = false;
     // Klick auf den Rest des Panels schliesst nicht — der Viewport darunter reagiert nicht, solange die Hilfe offen ist
-    hud_.hotspot("help-bg", box);
+    hud_.blockMouse(box);
     hud_.endOverlay();
 }
 

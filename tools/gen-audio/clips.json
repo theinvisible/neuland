@@ -1,0 +1,134 @@
+{
+  "_comment": [
+    "Clip-Liste fuer die Audio-Erzeugung mit AudioCraft Plus (Pinokio, lokal).",
+    "gen.py erzeugt raw/<id>.wav, post.py macht daraus assets/audio/<out>.",
+    "kind: music = gestreamter Track (kein Loop-Fold, nur Fades)",
+    "      loop  = nahtlose Schleife (Loop-Fold ueber 'crossfade' Sekunden)",
+    "      shot  = One-Shot (Stille getrimmt, kurze Ausblendung)",
+    "model: MusicGen 'large' (fn_index 8) fuer Musik, AudioGen 'medium' (fn_index 14) sonst.",
+    "sr: nativ ist MusicGen 32000, AudioGen 16000 - hoeher rechnen bringt keine Information.",
+    "seed: fest, damit jeder Clip reproduzierbar bleibt (gen.py --only <id> --seed N zum Neuwuerfeln)."
+  ],
+  "defaults": {
+    "url": "http://127.0.0.1:7860",
+    "topk": 250,
+    "topp": 0,
+    "temperature": 1.0
+  },
+  "clips": [
+    { "id": "music_kammer", "kind": "music", "model": "large", "duration": 150, "seed": 110001,
+      "cfg": 3.0, "overlap": 12, "sr": 32000, "channels": "stereo", "out": "music/kammer.ogg",
+      "quality": 2, "fade": 4.0,
+      "prompt": "calm renaissance chamber music, solo lute and recorder, gentle harpsichord, soft warm strings, slow tempo, peaceful, no drums, no percussion" },
+
+    { "id": "music_pastorale", "kind": "music", "model": "large", "duration": 150, "seed": 110002,
+      "cfg": 3.0, "overlap": 12, "sr": 32000, "channels": "stereo", "out": "music/pastorale.ogg",
+      "quality": 2, "fade": 4.0,
+      "prompt": "baroque pastorale, soft strings and oboe, gentle harpsichord continuo, tranquil sunny harbour town, slow, flowing, no percussion" },
+
+    { "id": "music_ballade", "kind": "music", "model": "large", "duration": 150, "seed": 110003,
+      "cfg": 3.0, "overlap": 12, "sr": 32000, "channels": "stereo", "out": "music/ballade.ogg",
+      "quality": 2, "fade": 4.0,
+      "prompt": "medieval folk ballad, acoustic lute and wooden flute, soft tambourine, wistful, relaxed, gentle, sparse arrangement" },
+
+    { "id": "music_adagio", "kind": "music", "model": "large", "duration": 150, "seed": 110004,
+      "cfg": 3.0, "overlap": 12, "sr": 32000, "channels": "stereo", "out": "music/adagio.ogg",
+      "quality": 2, "fade": 4.0,
+      "prompt": "gentle baroque adagio, viola da gamba and recorder, warm sustained strings, contemplative, very slow, quiet, no percussion" },
+
+    { "id": "amb_sea", "kind": "loop", "model": "medium", "duration": 24, "seed": 120001,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "stereo effect", "out": "amb/sea.ogg",
+      "quality": 1, "crossfade": 4.0,
+      "prompt": "gentle ocean waves lapping on a sandy shore, calm open sea, distant seagulls, soft wind" },
+
+    { "id": "amb_coast", "kind": "loop", "model": "medium", "duration": 24, "seed": 120002,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "stereo effect", "out": "amb/coast.ogg",
+      "quality": 1, "crossfade": 4.0,
+      "prompt": "waves breaking softly on rocks at the shoreline, sea breeze, pebbles, seagulls" },
+
+    { "id": "amb_forest", "kind": "loop", "model": "medium", "duration": 24, "seed": 120003,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "stereo effect", "out": "amb/forest.ogg",
+      "quality": 1, "crossfade": 4.0,
+      "prompt": "quiet forest, small birds chirping, wind rustling through leaves, peaceful woodland" },
+
+    { "id": "amb_grass", "kind": "loop", "model": "medium", "duration": 24, "seed": 120004,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "stereo effect", "out": "amb/grass.ogg",
+      "quality": 1, "crossfade": 4.0,
+      "prompt": "calm open meadow, wind in tall grass, distant birds, crickets, warm summer day" },
+
+    { "id": "amb_town", "kind": "loop", "model": "medium", "duration": 24, "seed": 120005,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "stereo effect", "out": "amb/town.ogg",
+      "quality": 1, "crossfade": 4.0,
+      "prompt": "distant medieval village crowd murmur, market chatter, footsteps on cobblestone, calm, no music" },
+
+    { "id": "amb_harbor", "kind": "loop", "model": "medium", "duration": 24, "seed": 120006,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "stereo effect", "out": "amb/harbor.ogg",
+      "quality": 1, "crossfade": 4.0,
+      "prompt": "harbour dock, creaking wooden ship hull, ropes and rigging, seagulls, water against pier" },
+
+    { "id": "wrk_woodcutter", "kind": "loop", "model": "medium", "duration": 16, "seed": 130001,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/woodcutter.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "axe chopping wood with steady strokes, tree cracking and falling in a forest" },
+
+    { "id": "wrk_mill", "kind": "loop", "model": "medium", "duration": 16, "seed": 130002,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/mill.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "wooden windmill creaking and turning, heavy millstone grinding grain, slow rhythmic" },
+
+    { "id": "wrk_weaver", "kind": "loop", "model": "medium", "duration": 16, "seed": 130003,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/weaver.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "rhythmic wooden loom clacking, hand weaving, shuttle and treadle, workshop" },
+
+    { "id": "wrk_distillery", "kind": "loop", "model": "medium", "duration": 16, "seed": 130004,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/distillery.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "bubbling copper still, steam hissing softly, liquid dripping into wooden barrels" },
+
+    { "id": "wrk_bakery", "kind": "loop", "model": "medium", "duration": 16, "seed": 130005,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/bakery.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "crackling wood fire in a stone bread oven, embers, wooden peel scraping" },
+
+    { "id": "wrk_sheep", "kind": "loop", "model": "medium", "duration": 16, "seed": 130006,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/sheep.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "sheep bleating in a meadow, small flock, distant bells, pasture" },
+
+    { "id": "wrk_field", "kind": "loop", "model": "medium", "duration": 16, "seed": 130007,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/field.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "wheat field rustling in the wind, scythe cutting grain, farm work, sacks" },
+
+    { "id": "wrk_fisher", "kind": "loop", "model": "medium", "duration": 16, "seed": 130008,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/fisher.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "small wooden fishing boat, oars and water splashing, wet fishing nets hauled in" },
+
+    { "id": "wrk_ship", "kind": "loop", "model": "medium", "duration": 16, "seed": 130009,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "amb/ship.ogg",
+      "quality": 1, "crossfade": 3.0,
+      "prompt": "sailing ship at sea, wind in canvas sails, water rushing against wooden hull, creaking rope" },
+
+    { "id": "sfx_build", "kind": "shot", "model": "medium", "duration": 4, "seed": 140001,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "sfx/build.ogg",
+      "quality": 2, "trim": 1.6,
+      "prompt": "hammer hitting wooden beam once, hand saw stroke, construction site" },
+
+    { "id": "sfx_demolish", "kind": "shot", "model": "medium", "duration": 4, "seed": 140002,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "sfx/demolish.ogg",
+      "quality": 2, "trim": 1.8,
+      "prompt": "wooden structure collapsing, planks breaking, rubble and dust falling" },
+
+    { "id": "sfx_error", "kind": "shot", "model": "medium", "duration": 3, "seed": 140003,
+      "cfg": 4.0, "overlap": 2, "sr": 16000, "channels": "mono", "out": "sfx/error.ogg",
+      "quality": 2, "trim": 0.7,
+      "prompt": "short low dull wooden thud, single muffled knock" },
+
+    { "id": "sfx_levelup", "kind": "shot", "model": "large", "duration": 6, "seed": 140004,
+      "cfg": 3.0, "overlap": 2, "sr": 32000, "channels": "stereo", "out": "sfx/levelup.ogg",
+      "quality": 3, "trim": 3.0,
+      "prompt": "short warm renaissance fanfare, recorder and lute, bright uplifting cadence, no drums" }
+  ]
+}

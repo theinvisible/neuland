@@ -15,7 +15,7 @@
 namespace anno {
 
 bool App::init(const AppConfig& cfg) {
-    SDL_SetAppMetadata(cfg.title, "0.1.0", "at.iteas.anno-poc");
+    SDL_SetAppMetadata(cfg.title, "0.1.0", "anno-poc");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;

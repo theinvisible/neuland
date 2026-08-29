@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/audio.h"
 #include "core/math.h"
 #include "data/defs.h"
 #include "game/build_mode.h"
@@ -11,12 +12,14 @@
 #include "gfx/sprite_library.h"
 #include "gfx/svg_raster.h"
 #include "platform/app.h"
+#include "platform/settings.h"
 #include "sim/commands.h"
 #include "sim/roads.h"
 #include "sim/scenario.h"
 #include "sim/world.h"
 #include "ui/hud.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +34,7 @@ struct GameOptions {
     std::string loadFile;  // Spielstand beim Start laden (data/save.h)
     f32 uiScale = 0.f;     // HUD-Skalierung erzwingen (0 = displayScale des Fensters), z.B. 2 fuer 4K-Sichtpruefung
     f32 speed = 1.f;       // Start-Tempo (0 = Pause)
+    bool noSound = false;  // --nosound: Audio gar nicht erst starten
 };
 
 class Game final : public IGame {
@@ -96,10 +100,15 @@ private:
     void hudBuildingInfo(const sim::Building& b, u16 handle);
     void hudShipInfo();
     void hudIslandInfo();
+    void hudAudioPanel();  // Ton-Regler im Spielstand-Panel
     void hudMinimap();   // unten in der Seitenleiste: Basisbild + Kontore/Schiffe/Kamera-Rahmen/Route, Klick = hinspringen
     void hudHelp();      // Hotkey-Uebersicht (H)
     void buildFeedback(usize firstNewCommand); // nach BuildMode::leftUp: Toast bei Fehler, Blitz bei Erfolg
     f32 uiScale() const;
+    // Ambiente: was der Spieler gerade sieht (aus dem sichtbaren Kachelbereich in prepare()).
+    void updateAudio(IRect visible, f32 dt);
+    void playCue(audio::Cue cue) { audio_.play(cue); }
+
 
     GameOptions opts_;
     App* app_ = nullptr;
@@ -178,6 +187,15 @@ private:
     u32 visibleBuildings_ = 0;
     u32 visibleTiles_ = 0;
     f64 prepareMs_ = 0;
+
+    // Ton (M10): Musik + kamera-getriebenes Ambiente. Ohne Geraet/Assets bleibt alles stumm.
+    audio::AudioSystem audio_;
+    settings::Settings settings_;
+    bool settingsDirty_ = false;   // Regler bewegt: beim naechsten frame() schreiben
+    f64 frameDt_ = 0.0;            // Echtzeit-dt aus frame(), in prepare() fuer den Ton gebraucht
+    std::array<u32, sim::kMaxTiers> tierSeen_{}; // Haeuser je Stufe im Vortick (Aufstiegs-Jingle)
+    f64 levelUpMute_ = 0.0;                      // vor dieser Echtzeit kein weiterer Aufstiegs-Jingle
+    static constexpr f64 kLevelUpCooldown = 6.0;
 };
 
 } // namespace anno

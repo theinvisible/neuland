@@ -6,8 +6,9 @@ alle Sprites als SVG (Laufzeit-Rasterisierung), Windows + Linux, Single Binary.
 Ziel-Spielschleife des POC: Insel besiedeln → Produktionsketten → Bevölkerungsaufstieg →
 **zweite Insel mit Handelszwang** → manueller Seehandel per Schiff → Kontor auf Insel B gründen.
 
-**Bewusst nicht im POC:** automatische Handelsrouten, fremde Händler/Piraten, Kampf, Feuer/Seuche,
-Diplomatie, Fog-of-War, stufenloser Zoom, KI-Gegner, Multiplayer, Audio-Inhalte, Packaging.
+**Bewusst nicht im POC:** fremde Händler/Piraten, Kampf, Feuer/Seuche, Diplomatie, Fog-of-War,
+stufenloser Zoom, KI-Gegner, Multiplayer, Packaging.
+*(Nachgezogen: automatische Handelsrouten kamen in M9 dazu, Ton in M10.)*
 
 ---
 
@@ -43,6 +44,8 @@ src/gfx       GpuDevice, Shader-Loader, SvgRasterizer (Interface+plutosvg),
 src/game      Game (IGame-Impl), BuildMode, Picking, Karren-/Schiff-Renderer,
               HUD-Aufbau (game_hud.cpp), Quick-Save/-Load                  — alles darüber
 src/ui        Sprite-HUD (hud, ui_layout, info_model), ein ImGui-Debug-Panel (F1)
+src/audio     Device/Voices (SDL_AudioStream), OGG (stb_vorbis), Musik-Playlist,
+              Soundscape (Blick -> Layer-Pegel, SDL-frei und getestet)      — SDL_Audio
 ```
 
 Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · `sim_headless` (Balancing-CLI, ab M4).
@@ -339,6 +342,43 @@ Linux-ASan offen (keine Box), keine UV-Verschiebung im Wasser-Shader (Nähte). 7
 - Zusatz (Rückfrage): Handelsroute, Save-Slots + Autosave, Rechtsklick auf Kontor/Anleger, Umlaut-Namen
 - **Abnahme:** POC komplett über HUD spielbar, stabil, fühlt sich nach Anno an.
 
+## M10 — Sound & Ambiente ✅ fertig
+
+**Ist-Stand:** Musik und ein kamera-getriebenes Ambiente, alle Klänge lokal mit AudioCraft Plus erzeugt
+(MusicGen `large` für die vier Titel, AudioGen `medium` für Schleifen und One-Shots), reproduzierbar über
+`tools/gen-audio/clips.json` (Prompt + fester Seed je Clip). **Keine neue Dependency:** SDL3 bringt das
+Audio-Subsystem mit, `stb_vorbis` liegt im bereits gefetchten `stb`-Target. **Kein eigener Mixer** — jede Stimme
+ist ein `SDL_AudioStream` an einem Logical Device, SDL mischt, resampled und regelt den Pegel; nachgefüllt wird
+einmal pro Frame aus dem Main-Thread (kein Callback, kein Thread, kein Lock).
+
+**Soundscape** (`src/audio/soundscape.*`, SDL-frei wie `ui/info_model.cpp` und in `sim_tests` mitkompiliert):
+aus dem in `Game::prepare` ohnehin berechneten sichtbaren Kachelbereich werden je Layer Zielpegel bestimmt —
+Terrain-Anteile (Meer, Küste, Wald, Wiese), Einwohner sichtbarer Häuser (Stadt), sichtbare Gebäude als
+Punktquellen (nur bei `WorkStatus::Working`, Abstandsabfall über `radius`, Panorama entlang der Iso-Achse
+`tx − ty`) und fahrende Schiffe. Unter `buildingMinZoom` schweigen die Gebäude-Layer. Alle Pegel gleiten mit
+`slewPerSecond` auf ihr Ziel, deshalb blendet Scrollen über statt zu knacken. Ein Holzfäller ohne Wald verstummt —
+gratis akustisches Feedback.
+
+**Assets** (`assets/audio`, OGG Vorbis): 4 Musiktitel à 2:30 (32 kHz stereo, gestreamt), 15 Ambiente-Schleifen
+(16 kHz; Betten stereo, Punktquellen mono zum Schwenken), 4 One-Shots. Schleifen sind per *Loop-Fold*
+(`tools/gen-audio/post.py`, ffmpeg `acrossfade`) nahtlos: aus `T` mit Crossfade `X` wird
+`concat(acrossfade(tail, head), body)` der Länge `T − X`.
+
+**Bedienung:** vier Regler (Gesamt/Musik/Ambiente/Effekte) im Spielstand-Panel, gesichert in
+`%APPDATA%\anno-poc\settings.json` (gehört zum Rechner, nicht zum Spielstand); `--nosound`; Pegel aller Layer
+im Debug-Panel (F1) zum Abstimmen der Kurven. One-Shots hängen an `Game::buildFeedback` (Bauen/Abriss/Fehler),
+der Aufstiegs-Jingle vergleicht `sim::tierStats` mit dem Vortick — **ohne Eingriff in die Sim**.
+
+**Determinismus:** Audio liest die Welt nur und benutzt einen eigenen RNG (nie `core/rng.h`).
+`sim_headless --minutes 30` liefert unverändert `worldHash 32ee50c23f28b79a`. Fehlt ein Ausgabegerät oder eine
+Datei, läuft das Spiel stumm weiter — Ton ist nie eine Startbedingung.
+
+- `assets/defs/audio.json`: Playlist, Ambiente-Layer mit Quelle/Kurve/Radius, Lautstärken (Regel 4: kein Balancing in C++)
+- `src/audio/{soundscape,sound,device,audio}.*` + `vorbis_impl.c`, `src/platform/settings.*`
+- `tools/gen-audio/{clips.json,gen.py,post.py}` — erstes Python im Repo, nur stdlib + ffmpeg
+- **Abnahme:** Über dem Meer rauschen Wellen, über der Stadt gemurmelt es, ein arbeitender Holzfäller ist zu hören
+  und verstummt, wenn ihm der Wald fehlt. 80/80 Tests (8 neu).
+
 ---
 
 ## Verifikation (jeder Meilenstein)
@@ -384,4 +424,8 @@ Linux-ASan offen (keine Box), keine UV-Verschiebung im Wasser-Shader (Nähte). 7
   Pufferinhalt geht beim Abriss verloren. Alles bewusst einfach — bei Bedarf in M9 verfeinern
 - Schrift im HUD: Inter Regular (SIL OFL, `assets/fonts/OFL-Inter.txt`), ungehintet bei 12–14 px — falls zu weich,
   `stbtt_MakeCodepointBitmapSubpixel` mit 2× x-Oversampling (API bleibt); SemiBold liegt bei, wird noch nicht genutzt
-- Sound bleibt außen vor (nur Hooks), Assets-Stil-Pass nach dem POC
+- Ton (M10): keine Sprachausgabe, keine Ereignis-Jingles über den Aufstieg hinaus, kein Ducking der Musik unter
+  lauten Effekten. Die Ambiente-Schleifen sind KI-erzeugt (AudioCraft) und tragen deren Grenzen — 16 kHz
+  Bandbreite und gelegentlich hörbare Wiederholung; ein Stil-Pass mit echten Aufnahmen bliebe nach dem POC.
+  Panorama folgt der Iso-Achse, eine echte Entfernungsdämpfung (Tiefpass) gibt es nicht
+- Assets-Stil-Pass (Grafik) nach dem POC

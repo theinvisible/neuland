@@ -42,8 +42,12 @@ int terrainByName(std::string_view name) {
 }
 
 bool Defs::load(const std::string& defsDir) {
-    return loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
-           loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json") && loadShips(defsDir + "/ships.json");
+    if (!(loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
+          loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json") &&
+          loadShips(defsDir + "/ships.json")))
+        return false;
+    loadAudio(defsDir + "/audio.json"); // ohne Ton laeuft das Spiel weiter, daher kein Abbruch
+    return true;
 }
 
 // population.json: economy-Block + tiers[] mit needs[] (goods = Alternativliste). Raten/Steuern in Hundertsteln.
@@ -494,6 +498,111 @@ bool Defs::loadShips(const std::string& file) {
     }
     log::info("defs: {} Schiffstypen, Kuesten-Penalty {}", ships_.size(), nav_.coastPenalty);
     return true;
+}
+
+// audio.json: Lautstaerken, Musik-Playlist, Ambiente-Layer, One-Shots. Muss nach loadBuildings laufen,
+// weil die Layer Gebaeude-IDs auf Def-Indizes aufloesen. Fehlt oder klemmt etwas, bleibt audio_.valid false
+// und das Spiel startet stumm — Ton ist nie eine Startbedingung.
+void Defs::loadAudio(const std::string& file) {
+    audio_ = {};
+    json j;
+    if (!parseFile(file, j)) return;
+
+    if (j.contains("volumes") && j["volumes"].is_object()) {
+        const json& v = j["volumes"];
+        audio_.volMaster = std::clamp(v.value("master", 0.85f), 0.f, 1.f);
+        audio_.volMusic = std::clamp(v.value("music", 0.5f), 0.f, 1.f);
+        audio_.volAmbience = std::clamp(v.value("ambience", 0.75f), 0.f, 1.f);
+        audio_.volSfx = std::clamp(v.value("sfx", 0.8f), 0.f, 1.f);
+    }
+
+    if (j.contains("music") && j["music"].is_object()) {
+        const json& m = j["music"];
+        for (const json& t : m.value("tracks", json::array()))
+            if (t.is_string()) audio_.tracks.push_back(t.get<std::string>());
+        audio_.musicCrossfade = std::max(0.f, m.value("crossfadeSeconds", 6.f));
+        audio_.musicGapMin = std::max(0.f, m.value("gapMinSeconds", 25.f));
+        audio_.musicGapMax = std::max(audio_.musicGapMin, m.value("gapMaxSeconds", 70.f));
+        audio_.musicStartDelay = std::max(0.f, m.value("startDelaySeconds", 5.f));
+    }
+
+    if (j.contains("ambience") && j["ambience"].is_object()) {
+        const json& a = j["ambience"];
+        audio_.slewPerSecond = std::max(0.01f, a.value("slewPerSecond", 1.4f));
+        audio_.buildingMinZoom = a.value("buildingMinZoom", 1.f);
+        audio_.sampleStride = std::clamp(a.value("sampleStride", 2), 1, 8);
+        for (const json& l : a.value("layers", json::array())) {
+            AudioLayerDef def;
+            def.id = l.value("id", "");
+            def.file = l.value("file", "");
+            if (def.id.empty() || def.file.empty()) {
+                log::warn("audio: Layer ohne id/file in {}", file);
+                continue;
+            }
+            const std::string src = l.value("source", "terrain");
+            if (src == "terrain") def.source = AudioSource::Terrain;
+            else if (src == "residents") def.source = AudioSource::Residents;
+            else if (src == "buildings") def.source = AudioSource::Buildings;
+            else if (src == "ships") def.source = AudioSource::Ships;
+            else {
+                log::warn("audio: Layer {} hat unbekanntes source '{}'", def.id, src);
+                continue;
+            }
+            bool ok = true;
+            for (const json& t : l.value("terrain", json::array())) {
+                const int ti = terrainByName(t.get<std::string>());
+                if (ti < 0) {
+                    log::warn("audio: Layer {} nennt unbekanntes Terrain '{}'", def.id, t.get<std::string>());
+                    ok = false;
+                    break;
+                }
+                def.terrainMask |= 1u << ti;
+            }
+            for (const json& b : l.value("buildings", json::array())) {
+                const int bi = buildingIndex(b.get<std::string>());
+                if (bi < 0) {
+                    log::warn("audio: Layer {} nennt unbekanntes Gebaeude '{}'", def.id, b.get<std::string>());
+                    ok = false;
+                    break;
+                }
+                def.buildings.push_back(static_cast<u16>(bi));
+            }
+            if (!ok) continue;
+            if (def.source == AudioSource::Terrain && def.terrainMask == 0) {
+                log::warn("audio: Terrain-Layer {} ohne terrain[]", def.id);
+                continue;
+            }
+            if (def.source == AudioSource::Buildings && def.buildings.empty()) {
+                log::warn("audio: Gebaeude-Layer {} ohne buildings[]", def.id);
+                continue;
+            }
+            def.requireWorking = l.value("requireWorking", true);
+            def.gain = std::max(0.f, l.value("gain", 1.f));
+            def.radius = std::max(1.f, l.value("radius", 16.f));
+            if (l.contains("curve") && l["curve"].is_object()) {
+                const json& c = l["curve"];
+                def.curve.min = c.value("min", 0.f);
+                def.curve.max = c.value("max", 1.f);
+                def.curve.exp = std::max(0.05f, c.value("exp", 1.f));
+            }
+            if (audio_.layerIndex(def.id) >= 0) {
+                log::warn("audio: doppelte Layer-id {}", def.id);
+                continue;
+            }
+            audio_.layers.push_back(std::move(def));
+        }
+    }
+
+    if (j.contains("sfx") && j["sfx"].is_object()) {
+        const json& s = j["sfx"];
+        audio_.sfxBuild = s.value("build", "");
+        audio_.sfxDemolish = s.value("demolish", "");
+        audio_.sfxError = s.value("error", "");
+        audio_.sfxLevelUp = s.value("levelup", "");
+    }
+
+    audio_.valid = !audio_.layers.empty() || !audio_.tracks.empty();
+    log::info("audio: {} Tracks, {} Ambiente-Layer", audio_.tracks.size(), audio_.layers.size());
 }
 
 } // namespace anno::data

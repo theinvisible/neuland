@@ -26,7 +26,7 @@ editieren kann.
   Serialisierung fiel keine an (der Round-Trip-Test lief auf Anhieb).
 - **Datei-Ebene binär** (`encodeSave`/`decodeSave`): `ANNOSAVE` (8 Byte) + Version u32 + Payload-Größe u64 + FNV-1a-
   Prüfsumme u64 + **CBOR** (`nlohmann::json::to_cbor`). Kein Klartext; ein gekipptes Byte ⇒ `Checksum`, falsches
-  Magic/Version ⇒ eigene Fehler. Endung `.sav`, Pfad `paths::save("quick.sav")` (`%APPDATA%\iteas\anno-poc\saves\`).
+  Magic/Version ⇒ eigene Fehler. Endung `.sav`, Pfad `paths::save("quick.sav")` (`%APPDATA%\anno-poc\saves\`).
 - `LoadError { None, FileNotFound, Parse, BadMagic, Version, UnknownId, Corrupt, Checksum, HashMismatch }` mit
   Klartext-Namen fürs HUD.
 - `Game`: F5 setzt `pendingSave_`, gespeichert wird in `frame()` **nach** dem Tick-Block (Commands leer); F9 lädt

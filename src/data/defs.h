@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "data/audio_defs.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
 #include "sim/population.h"
@@ -52,6 +53,10 @@ public:
     int shipIndex(std::string_view id) const;
     const sim::NavDef& nav() const { return nav_; }
 
+    // Ton (audio.json): Playlist, Ambiente-Layer, Lautstaerken. Fehlt die Datei, bleibt valid == false
+    // und das Spiel laeuft stumm weiter - Ton ist nie eine Startbedingung.
+    const AudioDefs& audio() const { return audio_; }
+
     // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
     bool loadScenario(const std::string& file, sim::Scenario& out) const;
 
@@ -67,6 +72,7 @@ private:
     bool loadBuildings(const std::string& file);
     bool loadPopulation(const std::string& file);
     bool loadShips(const std::string& file);
+    void loadAudio(const std::string& file);
 
     std::vector<GoodDef> goods_;
     sim::MapGenConfig mapgen_;
@@ -75,6 +81,7 @@ private:
     sim::PopulationDef population_;
     std::vector<sim::ShipDef> ships_;
     sim::NavDef nav_;
+    AudioDefs audio_;
 };
 
 } // namespace anno::data

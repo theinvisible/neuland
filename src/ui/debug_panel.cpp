@@ -55,6 +55,21 @@ void drawDebugPanel(const DebugInfo& info) {
         }
         if (!info.modeText.empty()) ImGui::Text("Modus: %s", asciiFold(info.modeText).c_str());
         if (!info.placeText.empty()) ImGui::Text("%s", asciiFold(info.placeText).c_str());
+
+        // Ton (M10): Pegel der Ambiente-Layer, zum Abstimmen der Kurven in audio.json.
+        ImGui::SeparatorText("Ton");
+        if (!info.audioReady) {
+            ImGui::TextDisabled("kein Ausgabegeraet oder --nosound");
+        } else if (info.audioLayers.empty()) {
+            ImGui::TextDisabled("keine Ambiente-Layer");
+        } else {
+            for (const DebugInfo::AudioLayer& l : info.audioLayers) {
+                ImGui::Text("%-11s %4.2f pan %+.2f", l.id, static_cast<double>(l.gain), static_cast<double>(l.pan));
+                ImGui::SameLine();
+                ImGui::ProgressBar(l.gain, ImVec2(110.f, 0.f), "");
+            }
+        }
+
         ImGui::Separator();
         ImGui::TextDisabled("WASD/Pfeile Pan  Rad/+/- Zoom  MMB/RMB Drag  Space Pause  , . Tempo  F5/F9 Save/Load  F2 Atlas-Dump");
         ImGui::TextDisabled("LMB bauen/waehlen  1-9 Gebaeude  X Abriss  Esc abbrechen  Tab Schiff  N Insel");

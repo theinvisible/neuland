@@ -18,6 +18,7 @@
 #include "sim/world.h"
 #include "core/rng.h"
 #include "core/utf8.h"
+#include "audio/soundscape.h"
 #include "ui/info_model.h"
 #include "ui/ui_layout.h"
 
@@ -3242,4 +3243,325 @@ TEST_CASE("route: kein weg -> retry, laeuft weiter, sobald der kanal frei ist") 
     REQUIRE(rw.runUntilDocked(2) >= 0);
     sim::step(w, rw.sd, {});
     CHECK(w.islands[1].stock[gWood] == 50);
+}
+
+
+// ---------------------------------------------------------------------------
+// M10: Ambiente. Die Soundscape ist SDL-frei und wird hier headless geprueft —
+// sie liest die Welt nur, deshalb darf kein Test den worldHash veraendern.
+// ---------------------------------------------------------------------------
+namespace {
+
+// Blick auf die ganze Karte, Hoerer in der Mitte. zoom hoch genug fuer Gebaeude-Layer.
+audio::ListenerView viewAll(const sim::World& w, f32 zoom = 1.f) {
+    audio::ListenerView v;
+    v.tiles = {0, 0, w.size.x, w.size.y};
+    v.center = {static_cast<f32>(w.size.x) * 0.5f, static_cast<f32>(w.size.y) * 0.5f};
+    v.zoom = zoom;
+    v.halfWidthIso = 40.f;
+    return v;
+}
+
+// Blick auf ein Kachelfenster um (cx, cy).
+audio::ListenerView viewAt(i32 cx, i32 cy, i32 half, f32 zoom = 1.f) {
+    audio::ListenerView v;
+    v.tiles = {cx - half, cy - half, half * 2 + 1, half * 2 + 1};
+    v.center = {static_cast<f32>(cx) + 0.5f, static_cast<f32>(cy) + 0.5f};
+    v.zoom = zoom;
+    v.halfWidthIso = static_cast<f32>(half) * 2.f;
+    return v;
+}
+
+f32 layerGain(const data::AudioDefs& ad, const audio::Mix& m, const char* id) {
+    const int i = ad.layerIndex(id);
+    return i < 0 || static_cast<u32>(i) >= m.count ? -1.f : m.gain[static_cast<usize>(i)];
+}
+
+// Hoechstpegel, den ein Layer erreichen kann: die Kurve laeuft auf 1, wird aber noch
+// mit dem gain-Faktor aus audio.json multipliziert (Wald 0.85, Stadt 0.9 ...).
+f32 layerCeiling(const data::AudioDefs& ad, const char* id) {
+    const int i = ad.layerIndex(id);
+    return i < 0 ? -1.f : ad.layers[static_cast<usize>(i)].gain;
+}
+
+// Layer steht am Anschlag?
+bool atCeiling(const data::AudioDefs& ad, const audio::Mix& m, const char* id) {
+    return layerGain(ad, m, id) >= layerCeiling(ad, id) - 0.001f;
+}
+
+} // namespace
+
+TEST_CASE("audio: audio.json laedt — layer, kurven, gebaeude-mapping") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::AudioDefs& ad = defs.audio();
+    REQUIRE(ad.valid);
+    CHECK(ad.tracks.size() >= 1);
+    CHECK(ad.layers.size() >= 8);
+    CHECK(ad.slewPerSecond > 0.f);
+    CHECK(ad.sampleStride >= 1);
+    CHECK_FALSE(ad.sfxBuild.empty());
+
+    // Die Terrain-Betten und die Punktquellen, auf denen die Tests unten aufbauen.
+    REQUIRE(ad.layerIndex("sea") >= 0);
+    REQUIRE(ad.layerIndex("town") >= 0);
+    REQUIRE(ad.layerIndex("woodcutter") >= 0);
+    CHECK(ad.layerIndex("gibtsnicht") == -1);
+
+    const data::AudioLayerDef& sea = ad.layers[static_cast<usize>(ad.layerIndex("sea"))];
+    CHECK(sea.source == data::AudioSource::Terrain);
+    CHECK((sea.terrainMask & (1u << static_cast<int>(sim::Terrain::Water))) != 0);
+    CHECK((sea.terrainMask & (1u << static_cast<int>(sim::Terrain::Forest))) == 0);
+
+    // Gebaeude-IDs muessen auf gueltige Def-Indizes zeigen.
+    const data::AudioLayerDef& wc = ad.layers[static_cast<usize>(ad.layerIndex("woodcutter"))];
+    REQUIRE(wc.source == data::AudioSource::Buildings);
+    REQUIRE(wc.buildings.size() == 1);
+    CHECK(static_cast<int>(wc.buildings[0]) == defs.buildingIndex("woodcutter"));
+    for (const data::AudioLayerDef& l : ad.layers)
+        for (u16 b : l.buildings) CHECK(b < defs.buildings().size());
+}
+
+TEST_CASE("audio: kurve klemmt und steigt monoton") {
+    data::AudioCurve c{0.2f, 0.8f, 1.f};
+    CHECK(c.eval(0.f) == doctest::Approx(0.f));
+    CHECK(c.eval(0.2f) == doctest::Approx(0.f));
+    CHECK(c.eval(0.5f) == doctest::Approx(0.5f));
+    CHECK(c.eval(0.8f) == doctest::Approx(1.f));
+    CHECK(c.eval(5.f) == doctest::Approx(1.f));
+    CHECK(c.eval(-5.f) == doctest::Approx(0.f));
+    f32 prev = -1.f;
+    for (int i = 0; i <= 20; ++i) {
+        const f32 v = c.eval(static_cast<f32>(i) / 20.f);
+        CHECK(v >= prev);
+        prev = v;
+    }
+    // min == max ist ein harter Schwellwert, kein Absturz
+    data::AudioCurve step{0.5f, 0.5f, 1.f};
+    CHECK(step.eval(0.4f) == doctest::Approx(0.f));
+    CHECK(step.eval(0.6f) == doctest::Approx(1.f));
+}
+
+TEST_CASE("audio: offenes meer -> nur see, siedlung -> stadt") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::AudioDefs& ad = defs.audio();
+    REQUIRE(ad.valid);
+
+    // Reines Wasser
+    sim::World sea = makeFlatWorld(40, 40, sim::Terrain::Water);
+    audio::Mix m;
+    audio::evaluate(sea, defs.buildingDefs(), ad, viewAll(sea), m);
+    CHECK(atCeiling(ad, m, "sea"));
+    CHECK(layerGain(ad, m, "forest") == doctest::Approx(0.f));
+    CHECK(layerGain(ad, m, "grass") == doctest::Approx(0.f));
+    CHECK(layerGain(ad, m, "town") == doctest::Approx(0.f));
+
+    // Reiner Wald
+    sim::World forest = makeFlatWorld(40, 40, sim::Terrain::Forest);
+    audio::evaluate(forest, defs.buildingDefs(), ad, viewAll(forest), m);
+    CHECK(atCeiling(ad, m, "forest"));
+    CHECK(layerGain(ad, m, "sea") == doctest::Approx(0.f));
+
+    // Wiese mit bewohntem Haus: Stadt-Bett kommt aus den Einwohnern, nicht aus dem Terrain
+    sim::World town = makeFlatWorld(40, 40, sim::Terrain::Grass);
+    const int houseDef = defs.buildingIndex("house");
+    REQUIRE(houseDef >= 0);
+    sim::Building h;
+    h.def = static_cast<u16>(houseDef);
+    h.island = 1;
+    h.origin = {20, 20};
+    h.alive = true;
+    h.residents = 100;
+    town.buildings.push_back(h);
+    audio::evaluate(town, defs.buildingDefs(), ad, viewAll(town), m);
+    CHECK(atCeiling(ad, m, "town"));
+    CHECK(atCeiling(ad, m, "grass"));
+    CHECK(layerGain(ad, m, "sea") == doctest::Approx(0.f));
+
+    // Ohne Einwohner bleibt die Stadt stumm, das Gras aber nicht
+    town.buildings.back().residents = 0;
+    audio::evaluate(town, defs.buildingDefs(), ad, viewAll(town), m);
+    CHECK(layerGain(ad, m, "town") == doctest::Approx(0.f));
+    CHECK(atCeiling(ad, m, "grass"));
+}
+
+TEST_CASE("audio: nur arbeitende gebaeude klingen, zoom schaltet sie ab") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::AudioDefs& ad = defs.audio();
+    REQUIRE(ad.valid);
+    const int wcDef = defs.buildingIndex("woodcutter");
+    REQUIRE(wcDef >= 0);
+
+    sim::World w = makeFlatWorld(40, 40, sim::Terrain::Forest);
+    sim::Building b;
+    b.def = static_cast<u16>(wcDef);
+    b.island = 1;
+    b.origin = {19, 19};
+    b.alive = true;
+    b.status = sim::WorkStatus::Working;
+    w.buildings.push_back(b);
+
+    audio::Mix m;
+    audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12), m);
+    const f32 working = layerGain(ad, m, "woodcutter");
+    CHECK(working > 0.f);
+
+    // Kein Wald mehr im Radius: die Sim setzt NoResource, der Holzfaeller verstummt.
+    w.buildings.back().status = sim::WorkStatus::NoResource;
+    audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12), m);
+    CHECK(layerGain(ad, m, "woodcutter") == doctest::Approx(0.f));
+
+    // Auch NotConnected und StorageFull schweigen.
+    for (const sim::WorkStatus st : {sim::WorkStatus::NotConnected, sim::WorkStatus::NoRoad, sim::WorkStatus::StorageFull}) {
+        w.buildings.back().status = st;
+        audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12), m);
+        CHECK(layerGain(ad, m, "woodcutter") == doctest::Approx(0.f));
+    }
+
+    // Weit herausgezoomt schweigen alle Gebaeude-Layer, die Terrain-Betten bleiben.
+    w.buildings.back().status = sim::WorkStatus::Working;
+    audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, ad.buildingMinZoom - 0.25f), m);
+    CHECK(layerGain(ad, m, "woodcutter") == doctest::Approx(0.f));
+    CHECK(atCeiling(ad, m, "forest"));
+
+    // Ausserhalb des Blicks ebenfalls stumm.
+    audio::evaluate(w, defs.buildingDefs(), ad, viewAt(38, 38, 1), m);
+    CHECK(layerGain(ad, m, "woodcutter") == doctest::Approx(0.f));
+}
+
+TEST_CASE("audio: entfernung daempft, panorama folgt der iso-achse") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::AudioDefs& ad = defs.audio();
+    const int wcDef = defs.buildingIndex("woodcutter");
+    const int li = ad.layerIndex("woodcutter");
+    REQUIRE(wcDef >= 0);
+    REQUIRE(li >= 0);
+
+    auto place = [&](sim::World& w, IVec2 at) {
+        sim::Building b;
+        b.def = static_cast<u16>(wcDef);
+        b.island = 1;
+        b.origin = at;
+        b.alive = true;
+        b.status = sim::WorkStatus::Working;
+        w.buildings.push_back(b);
+    };
+
+    sim::World near_ = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    place(near_, {29, 29});
+    sim::World far_ = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    place(far_, {29 + 10, 29 + 10});
+
+    audio::Mix mn, mf;
+    audio::evaluate(near_, defs.buildingDefs(), ad, viewAt(30, 30, 20), mn);
+    audio::evaluate(far_, defs.buildingDefs(), ad, viewAt(30, 30, 20), mf);
+    CHECK(mn.gain[static_cast<usize>(li)] > mf.gain[static_cast<usize>(li)]);
+
+    // Auf dem Bildschirm ist x = (tx - ty) * kTileW/2: groesseres tx schwenkt nach rechts,
+    // groesseres ty nach links. Gleicher Versatz in beiden Achsen bleibt mittig.
+    sim::World right = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    place(right, {38, 29});
+    sim::World left = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    place(left, {29, 38});
+    sim::World mid = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    place(mid, {35, 35});
+
+    audio::Mix mr, ml, mm;
+    audio::evaluate(right, defs.buildingDefs(), ad, viewAt(30, 30, 20), mr);
+    audio::evaluate(left, defs.buildingDefs(), ad, viewAt(30, 30, 20), ml);
+    audio::evaluate(mid, defs.buildingDefs(), ad, viewAt(30, 30, 20), mm);
+    CHECK(mr.pan[static_cast<usize>(li)] > 0.1f);
+    CHECK(ml.pan[static_cast<usize>(li)] < -0.1f);
+    CHECK(mm.pan[static_cast<usize>(li)] == doctest::Approx(0.f).epsilon(0.05));
+
+    // Alle Pegel und Panoramawerte bleiben im gueltigen Bereich.
+    for (const audio::Mix* m : {&mn, &mf, &mr, &ml, &mm})
+        for (u32 i = 0; i < m->count; ++i) {
+            CHECK(m->gain[i] >= 0.f);
+            CHECK(m->gain[i] <= 1.f);
+            CHECK(m->pan[i] >= -1.f);
+            CHECK(m->pan[i] <= 1.f);
+        }
+}
+
+TEST_CASE("audio: slew erreicht das ziel monoton und in endlicher zeit") {
+    audio::Mix target{};
+    target.count = 3;
+    target.gain[0] = 1.f;
+    target.gain[1] = 0.f;
+    target.gain[2] = 0.5f;
+    target.pan[2] = -1.f;
+
+    audio::Mix cur{};
+    cur.count = 3;
+    cur.gain[1] = 1.f; // soll herunterblenden
+    cur.pan[2] = 1.f;
+
+    const f32 rate = 1.4f, dt = 1.f / 60.f;
+    f32 prev0 = cur.gain[0], prev1 = cur.gain[1];
+    int steps = 0;
+    for (; steps < 1000; ++steps) {
+        audio::slew(cur, target, rate, dt);
+        CHECK(cur.gain[0] >= prev0); // steigt monoton
+        CHECK(cur.gain[1] <= prev1); // faellt monoton
+        prev0 = cur.gain[0];
+        prev1 = cur.gain[1];
+        if (cur.gain[0] == target.gain[0] && cur.gain[1] == target.gain[1] && cur.gain[2] == target.gain[2] &&
+            cur.pan[2] == target.pan[2])
+            break;
+    }
+    CHECK(steps < 1000);
+    // 1.4 pro Sekunde: eine volle Blende dauert rund 0.71 s, nicht laenger als eine Sekunde.
+    CHECK(static_cast<f32>(steps) * dt < 1.f);
+    CHECK(cur.gain[0] == doctest::Approx(1.f));
+    CHECK(cur.gain[1] == doctest::Approx(0.f));
+    CHECK(cur.pan[2] == doctest::Approx(-1.f));
+
+    // Kein Ziel, keine Bewegung: erneutes Slewen aendert nichts mehr.
+    const audio::Mix stable = cur;
+    audio::slew(cur, target, rate, dt);
+    for (u32 i = 0; i < cur.count; ++i) CHECK(cur.gain[i] == doctest::Approx(stable.gain[i]));
+}
+
+TEST_CASE("audio: leere defs und entartete blicke stuerzen nicht ab") {
+    data::AudioDefs empty;
+    sim::World w = makeFlatWorld(20, 20, sim::Terrain::Grass);
+    audio::Mix m;
+    audio::evaluate(w, sim::BuildingDefs{}, empty, viewAll(w), m);
+    CHECK(m.count == 0);
+
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    // Blick komplett ausserhalb der Karte
+    audio::ListenerView out;
+    out.tiles = {100, 100, 10, 10};
+    out.center = {105.f, 105.f};
+    out.zoom = 1.f;
+    out.halfWidthIso = 10.f;
+    audio::evaluate(w, defs.buildingDefs(), defs.audio(), out, m);
+    for (u32 i = 0; i < m.count; ++i) CHECK(m.gain[i] == doctest::Approx(0.f));
+
+    // Rechteck ohne Flaeche
+    audio::ListenerView degenerate = viewAll(w);
+    degenerate.tiles.w = 0;
+    audio::evaluate(w, defs.buildingDefs(), defs.audio(), degenerate, m);
+    for (u32 i = 0; i < m.count; ++i) CHECK(m.gain[i] == doctest::Approx(0.f));
+}
+
+TEST_CASE("audio: ambiente laesst die sim unberuehrt (worldHash)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    const u64 before = sim::worldHash(w);
+    audio::Mix m;
+    for (int i = 0; i < 50; ++i) {
+        audio::evaluate(w, defs.buildingDefs(), defs.audio(), viewAt(20 + i, 30, 15), m);
+        audio::Mix cur{};
+        audio::slew(cur, m, defs.audio().slewPerSecond, 1.f / 60.f);
+    }
+    CHECK(sim::worldHash(w) == before);
 }

@@ -27,7 +27,7 @@ void init() {
         g_root = ANNO_SOURCE_DIR;
     }
 
-    if (char* pref = SDL_GetPrefPath("iteas", "anno-poc")) {
+    if (char* pref = SDL_GetPrefPath("", "anno-poc")) {
         g_cache = pref;
         SDL_free(pref);
     } else {

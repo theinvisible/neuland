@@ -5,6 +5,7 @@
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
+#include "sim/population.h"
 #include "sim/production.h"
 #include "sim/route.h"
 #include "sim/scenario.h"
@@ -114,6 +115,15 @@ bool Game::init(App& app) {
         goodIcon_.push_back(id);
     }
 
+    // Ton (M10): audio.json liefert die Vorgaben, settings.json ueberschreibt sie.
+    // Fehlt ein Geraet oder eine Datei, bleibt alles stumm — nie ein Startfehler.
+    if (!opts_.noSound) {
+        settings_.volumes = {defs_.audio().volMaster, defs_.audio().volMusic, defs_.audio().volAmbience,
+                             defs_.audio().volSfx};
+        settings::load(settings_);
+        audio_.init(paths::asset("audio"), defs_.audio(), settings_.volumes);
+    }
+
     // HUD: Font + UI-Sprites (M8)
     if (!font_.init(app.gpu().handle(), paths::asset("fonts/Inter-Regular.ttf"))) log::warn("HUD-Font fehlt — HUD ohne Text");
     {
@@ -205,6 +215,10 @@ bool Game::loadFrom(const std::string& path) {
     commands_.clear();
     clearSelection();
     buildMode_.cancel();
+    // Die geladene Welt hat ihre eigenen Stufen — sonst haelt der Vergleich unten den
+    // Unterschied zur alten Welt faelschlich fuer einen Aufstieg.
+    tierSeen_ = {};
+    levelUpMute_ = realTime_ + kLevelUpCooldown;
     if (app_) setTimeScale(m.timeScale);
     if (m.demoActive && demo_.timeline.empty()) defs_.loadScenario(paths::asset("scenarios/demo.json"), demo_);
     demoActive_ = m.demoActive && !demo_.timeline.empty() && !world_.ships.empty();
@@ -227,6 +241,8 @@ void Game::queueDemoSettlement() {
 
 void Game::shutdown() {
     log::info("Game shutdown after {} ticks", world_.tick);
+    if (settingsDirty_) settings::save(settings_);
+    audio_.shutdown();
     minimap_.shutdown();
     font_.shutdown();
     batch_.shutdown();
@@ -239,6 +255,24 @@ void Game::tick(f64 /*dt*/) {
     commands_.clear();
     // Autosave alle 5 Spielminuten (nicht waehrend --skip: app_ laeuft, aber realTime_ ist noch 0)
     if (world_.tick % (5 * sim::kTicksPerMinute) == 0 && realTime_ > 0.0 && pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
+
+    // Aufstieg hoerbar machen: die Sim meldet keine Ereignisse, also vergleichen wir mit dem
+    // Vortick. Gezaehlt werden **Haeuser** je Stufe, nicht Einwohner — Einwohner wachsen auch
+    // durch normalen Zuzug, das feuerte den Jingle im Sekundentakt. Ein neu gebautes Haus startet
+    // immer auf Stufe 0, mehr Haeuser auf einer hoeheren Stufe heisst also: da ist eines aufgestiegen.
+    // Reine Leserei — die Sim bleibt unberuehrt und der worldHash aendert sich nicht.
+    std::array<sim::TierStats, sim::kMaxTiers> ts{};
+    sim::tierStats(world_, defs_.simDefs(), ts);
+    if (realTime_ > 0.0 && realTime_ >= levelUpMute_) {
+        for (usize t = 1; t < sim::kMaxTiers; ++t) {
+            if (static_cast<u32>(ts[t].houses) > tierSeen_[t]) {
+                playCue(audio::Cue::LevelUp);
+                levelUpMute_ = realTime_ + kLevelUpCooldown; // Sperre: steigen mehrere auf einmal auf, klingt es einmal
+                break;
+            }
+        }
+    }
+    for (usize t = 0; t < sim::kMaxTiers; ++t) tierSeen_[t] = static_cast<u32>(ts[t].houses);
 }
 
 Vec2 Game::mouseToPixels(f32 x, f32 y) const {
@@ -259,8 +293,13 @@ void Game::frame(f64 dt, f32 alpha) {
         pendingSavePath_.clear();
         saveTo(p);
     }
+    if (settingsDirty_) { // Regler losgelassen: einmal schreiben, nicht jeden Frame
+        settings::save(settings_);
+        settingsDirty_ = false;
+    }
     cam_.dpiScale = app_->stats().displayScale;
     tickAlpha_ = alpha;
+    frameDt_ = dt;
     realTime_ += dt;
     hud_.setViewport(app_->stats().pixelWidth, app_->stats().pixelHeight, uiScale());
     buildMode_.hover(mouseOnUi() ? IVec2{-1, -1} : hoveredTile());
@@ -490,6 +529,10 @@ void Game::prepare(gfx::Frame& f) {
         minimapNext_ = realTime_ + 2.0;
     }
 
+    // Ton (M10): x0..y1 sind der sichtbare Kachelbereich von oben — genau die Region,
+    // aus der sich das Ambiente speist.
+    updateAudio(IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1}, static_cast<f32>(frameDt_));
+
     buildHud(f); // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
 
     // Atlas-Prewarm (M9): pro Frame hoechstens einen Sprite der Nachbar-Zoomstufen rastern
@@ -504,6 +547,21 @@ void Game::prepare(gfx::Frame& f) {
     minimap_.flush(f.cmd);
     batch_.upload(f.cmd);
     prepareMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// Was der Spieler sieht, an das Ambiente weiterreichen. Der Hoerer sitzt in der Mitte des
+// freien Viewports (ohne HUD), damit die Seitenleiste das Panorama nicht verzieht.
+void Game::updateAudio(IRect visible, f32 dt) {
+    if (!audio_.ready()) return;
+    audio::ListenerView view;
+    view.tiles = visible;
+    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+    view.center = gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org));
+    view.zoom = cam_.zoom();
+    // Halbe Viewport-Breite in Welt-px, umgerechnet auf die Iso-Achse (tx - ty): x = (tx - ty) * kTileW/2.
+    const f32 halfPx = std::max(1.f, hud_.layout().viewport.w * 0.5f);
+    view.halfWidthIso = std::max(1.f, halfPx / cam_.scale() / (gfx::kTileW * 0.5f));
+    audio_.update(world_, defs_.buildingDefs(), view, dt);
 }
 
 // Alle lebenden Gebaeude: Strassen als Basis + Arme (Nachbarschaft zur Render-Zeit), sonst Streifen-Sprite.
