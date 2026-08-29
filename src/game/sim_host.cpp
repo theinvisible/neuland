@@ -10,20 +10,26 @@
 #include <chrono>
 
 namespace anno {
+namespace {
+f64 msSince(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+} // namespace
 
 sim::SimDefs SimHost::simDefs() const {
     if (!defs_) return {};
     return aiEnabled_ ? defs_->simDefs() : defs_->simDefsNoAi();
 }
 
-void SimHost::init(const data::Defs* defs, u8 viewPlayer, bool ai) {
+void SimHost::init(const data::Defs* defs, u8 viewPlayer, bool ai, sim::Snapshot& out) {
     defs_ = defs;
     viewPlayer_ = viewPlayer;
     aiEnabled_ = ai;
-    publish();
+    publish(out);
+    rebaseTiers(out);
 }
 
-void SimHost::reset() {
+void SimHost::reset(sim::Snapshot& out) {
     if (!defs_) return;
     sim::generateWorld(world_, defs_->mapgen());
     sim::initEconomy(world_, defs_->population());
@@ -41,31 +47,95 @@ void SimHost::reset() {
                                           pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF});
         if (n > 0) log::info("{} Gegner aufgesetzt", n);
     }
-    publish();
+    queued_.clear();
+    clearScenario();
+    publish(out);
+    rebaseTiers(out);
 }
 
-data::LoadError SimHost::load(const std::string& path, data::SaveMeta& meta) {
+data::LoadError SimHost::load(const std::string& path, data::SaveMeta& meta, sim::Snapshot& out) {
     if (!defs_) return data::LoadError::FileNotFound;
     const data::LoadError e = data::loadGame(path, defs_->saveDefs(), world_, meta);
-    if (e == data::LoadError::None) publish(); // bei Fehler bleibt die alte Welt stehen, der Snapshot auch
+    if (e != data::LoadError::None) return e; // bei Fehler bleibt die alte Welt stehen, der Snapshot auch
+    queued_.clear();
+    publish(out);
+    rebaseTiers(out);
     return e;
 }
 
-bool SimHost::save(const std::string& path, const data::SaveMeta& meta) const {
-    return defs_ && data::saveGame(path, snap_.world, defs_->saveDefs(), meta);
-}
-
-void SimHost::step(std::span<const sim::Command> cmds, u8 player) {
+void SimHost::adoptWorld(const sim::World& w, sim::Snapshot& out) {
     if (!defs_) return;
-    sim::step(world_, simDefs(), cmds, player);
-    publish();
+    world_ = w;
+    queued_.clear();
+    publish(out);
+    rebaseTiers(out);
 }
 
-void SimHost::publish() {
+bool SimHost::save(const std::string& path, const data::SaveMeta& meta, const sim::Snapshot& snap) const {
+    return defs_ && data::saveGame(path, snap.world, defs_->saveDefs(), meta);
+}
+
+void SimHost::setScenario(const sim::Scenario& sc, bool active, bool queueSettlement) {
+    if (!defs_) return;
+    scenario_ = sc;
+    // Die Startsiedlung wird auf einer Kopie der Welt vorgeprueft und als Command-Liste eingereiht; sie
+    // laeuft im naechsten Tick, genau wie vor M15 (Game::queueScenario). Nach einem Spielstand-Laden wird
+    // sie **nicht** eingereiht — dort laeuft nur die Zeitleiste weiter.
+    if (queueSettlement) queued_ = sim::buildSettlement(world_, defs_->buildingDefs(), scenario_);
+    scenarioActive_ = active && !scenario_.timeline.empty() && !world_.ships.empty();
+}
+
+void SimHost::clearScenario() {
+    scenario_ = {};
+    scenarioActive_ = false;
+}
+
+void SimHost::step(std::span<const sim::Command> cmds, u8 player, sim::Snapshot& out) {
     if (!defs_) return;
     const auto t0 = std::chrono::steady_clock::now();
-    sim::publish(world_, simDefs(), viewPlayer_, scratch_, snap_);
-    publishMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+    // Reihenfolge exakt wie vor M15 (Game::tick): erst die eingereihte Startsiedlung bzw. die Commands des
+    // Spielers, dann die Zeitleiste dieses Ticks. Sie ist Teil der Determinismus-Zusage — `--demo --skip N`
+    // muss bitgleich zu `sim_headless` bleiben.
+    work_.clear();
+    if (!queued_.empty()) {
+        work_.insert(work_.end(), queued_.begin(), queued_.end());
+        queued_.clear();
+    }
+    work_.insert(work_.end(), cmds.begin(), cmds.end());
+    if (scenarioActive_) sim::timelineCommands(world_, simDefs(), scenario_, world_.tick, 1, work_);
+
+    sim::step(world_, simDefs(), std::span<const sim::Command>{work_}, player);
+    publish(out);
+    stepMs_ = msSince(t0);
+
+    if (!eventsOn_) {
+        rebaseTiers(out); // Vorspulen: kein Ereignis, aber das Vortick-Bild muss mitlaufen
+        return;
+    }
+    // Aufstieg meldbar machen: die Sim kennt keine Ereignisse, also vergleichen wir mit dem Vortick.
+    // Gezaehlt werden **Haeuser** je Stufe, nicht Einwohner — Einwohner wachsen auch durch normalen Zuzug,
+    // das feuerte den Jingle im Sekundentakt. Ein neu gebautes Haus startet immer auf Stufe 0, mehr Haeuser
+    // auf einer hoeheren Stufe heisst also: da ist eines aufgestiegen.
+    for (usize t = 1; t < sim::kMaxTiers; ++t)
+        if (static_cast<u32>(out.tiers[t].houses) > tierSeen_[t]) {
+            events_.push_back({TickEvent::Kind::LevelUp, world_.tick});
+            break;
+        }
+    rebaseTiers(out);
+    if (autosaveTicks_ > 0 && world_.tick % autosaveTicks_ == 0)
+        events_.push_back({TickEvent::Kind::Autosave, world_.tick});
+}
+
+void SimHost::publish(sim::Snapshot& out) {
+    if (!defs_) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    sim::publish(world_, simDefs(), viewPlayer_, scratch_, out);
+    publishMs_ = msSince(t0);
+}
+
+void SimHost::rebaseTiers(const sim::Snapshot& out) {
+    for (usize t = 0; t < sim::kMaxTiers; ++t) tierSeen_[t] = static_cast<u32>(out.tiers[t].houses);
 }
 
 } // namespace anno

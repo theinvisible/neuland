@@ -39,6 +39,18 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
                     info.hudWidgets, info.prepareMs);
         ImGui::Text("CPU ms: Tick %.2f (Publish %.2f)  Overlay %.2f  Tiles %.2f  HUD %.2f  Ton %.2f  Sort %.2f", info.tickMs,
                     info.publishMs, info.overlayMs, info.tilesMs, info.hudMs, info.audioMs, info.sortMs);
+        // M15: Tick und Publish laufen auf dem Sim-Thread, alles andere im Main-Thread.
+        ImGui::Text("Sim: %s  |  Uhr-Rueckstand %.1f ms  |  Publish uebersprungen %llu  |  Journal %llu Ticks / %llu Commands",
+                    info.simThreaded ? "eigener Thread" : "inline (--sync-sim)", info.simLagMs,
+                    static_cast<unsigned long long>(info.simSkippedPublishes), static_cast<unsigned long long>(info.journalTicks),
+                    static_cast<unsigned long long>(info.journalCommands));
+        // Der Beweis, dass der Thread nichts veraendert hat: dieselben Commands zu denselben Ticks in eine
+        // frische Welt, Hashes vergleichen. Gilt auch fuer eine von Hand gespielte Sitzung.
+        if (ImGui::Button("Replay pruefen")) act.verifyReplay = true;
+        if (!info.replayText.empty()) {
+            ImGui::SameLine();
+            ImGui::TextUnformatted(asciiFold(info.replayText).c_str());
+        }
         ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits, %u Atlas-Seiten  |  Font: %u Glyphen, %u Seiten", info.libSprites,
                     info.libLevels, info.libRasterized, info.libCacheHits, info.atlasPages, info.fontGlyphs, info.fontPages);
         ImGui::Separator();

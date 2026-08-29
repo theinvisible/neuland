@@ -4,8 +4,6 @@
 
 #include <SDL3/SDL_events.h>
 
-#include <algorithm>
-
 struct SDL_Window;
 
 namespace anno {
@@ -25,8 +23,11 @@ public:
     virtual ~IGame() = default;
     virtual bool init(App& app) = 0;
     virtual void shutdown() = 0;
-    virtual void tick(f64 dt) = 0;                  // fixed 10 Hz Sim-Tick
-    virtual void frame(f64 dt, f32 alpha) = 0;      // einmal pro Render-Frame, vor dem Zeichnen
+    // Anfang des Frames, vor den Events: das Spiel schickt seine Commands ab und pachtet den Snapshot,
+    // den alle Callbacks dieses Frames sehen. Seit M15 tickt die Sim auf ihrem eigenen Thread mit eigener
+    // Uhr — der Loop hier hat keinen Akkumulator mehr (THREADING.md §12).
+    virtual void beginFrame(f64 dt) { (void)dt; }
+    virtual void frame(f64 dt) = 0;                 // einmal pro Render-Frame, vor dem Zeichnen
     virtual void prepare(gfx::Frame& f) { (void)f; } // Command-Buffer da, noch kein Render-Pass: Uploads/Copy-Passes
     virtual void render(gfx::Frame& f) = 0;         // innerhalb des Haupt-Render-Pass
     virtual void gui() = 0;                         // ImGui-Aufbau
@@ -39,12 +40,10 @@ public:
         f64 fps = 0;
         f64 frameMs = 0;
         u64 frames = 0;
-        u64 ticks = 0;
         f32 displayScale = 1.f;     // OS-DPI-Skalierung (1.0, 1.25, 1.5, 2.0 ...)
         f32 pixelDensity = 1.f;     // Pixel pro Fenster-Koordinate (Wayland/macOS)
         u32 pixelWidth = 0;
         u32 pixelHeight = 0;
-        f32 timeScale = 1.f;        // Spieltempo: 0 = Pause, 1/2/4 (M8 HUD)
     };
 
     bool init(const AppConfig& cfg);
@@ -52,8 +51,6 @@ public:
     void shutdown();
 
     void requestQuit() { running_ = false; }
-    // Sim-Tempo: der Akkumulator zaehlt dt * timeScale; 0 haelt die Sim an, Rendering/Kamera laufen weiter.
-    void setTimeScale(f32 s) { stats_.timeScale = std::max(0.f, s); }
 
     gfx::GpuDevice& gpu() { return gpu_; }
     const gfx::GpuDevice& gpu() const { return gpu_; }

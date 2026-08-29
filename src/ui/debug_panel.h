@@ -28,6 +28,15 @@ struct DebugInfo {
     // und separat ausgewiesen), overlay = buildOverlayMask, tiles = Kachel-/Gebaeude-Schleife, hud = buildHud,
     // audio = Soundscape, sort = SpriteBatch.
     f64 tickMs = 0, publishMs = 0, overlayMs = 0, tilesMs = 0, hudMs = 0, audioMs = 0, sortMs = 0;
+    // Sim-Thread (M15): laeuft die Sim nebenlaeufig, wie weit haengt ihre Uhr zurueck, und wie oft fand
+    // sie keinen freien Snapshot-Puffer (dann tickt die Welt weiter, der Leser sieht sie einen Tick spaeter).
+    bool simThreaded = false;
+    f64 simLagMs = 0;
+    u64 simSkippedPublishes = 0;
+    // Command-Journal: damit laesst sich auch eine live gespielte Sitzung nachfahren und gegen den
+    // laufenden Stand pruefen.
+    u64 journalTicks = 0, journalCommands = 0;
+    std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
     IVec2 hoverTile{-1, -1};
     InfoLines hoverLines;    // Insel + Gebaeude unter der Maus
@@ -51,8 +60,9 @@ struct DebugInfo {
 
 // Rueckgabe des Panels. Es aendert selbst nichts am Spiel — Game wertet die Aktion aus.
 struct DebugAction {
-    int scenario = -1;   // Index in DebugInfo::scenarios, -1 = nichts angeklickt
-    int skipMinutes = 0; // Spielminuten, die nach dem Laden vorgespult werden
+    int scenario = -1;    // Index in DebugInfo::scenarios, -1 = nichts angeklickt
+    int skipMinutes = 0;  // Spielminuten, die nach dem Laden vorgespult werden
+    bool verifyReplay = false; // Journal nachfahren und die Hashes vergleichen (M15)
 };
 
 DebugAction drawDebugPanel(const DebugInfo& info);

@@ -4,7 +4,7 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M14 (fertig) und M15–M17 (geplant) mit Status (✅/⬜),
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M15 (fertig) und M16–M17 (geplant) mit Status (✅/⬜),
   Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
   Ist-Stand eintragen.
 - **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
@@ -32,9 +32,15 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 7. Nebenläufigkeit **nur nach [THREADING.md](THREADING.md)**: keine Threading-Primitive
    (`<thread>`/`<mutex>`/`<atomic>`) in `anno_core`, Command-Reihenfolge `(tick, slot, seq)` — nie
    nach Ankunftszeit. `thread_local` bleibt erlaubt.
-   Genau **ein** schreibender Welt-Besitzer: seit M13 ist das `game::SimHost` (die `sim::World` liegt
-   dort privat). Alle anderen lesen `const sim::Snapshot&` — Renderer, HUD, Panels, Textmodell, Ton.
-   Wer die lebende Welt braucht, baut eine Methode am `SimHost`, die mit `publish()` endet.
+   Genau **ein** schreibender Welt-Besitzer: `game::SimHost` (die `sim::World` liegt dort privat).
+   Seit M15 läuft er auf dem **Sim-Thread**, den `game::SimRunner` besitzt — der Host beantwortet,
+   *was* ein Tick ist (und bleibt dafür frei von Threading-Code), der Runner *wann* und *auf welchem
+   Thread*. Alle anderen lesen `const sim::Snapshot&` aus einem `SnapshotLease` — Renderer, HUD,
+   Panels, Textmodell, Ton; `Game` pachtet genau eines je Frame.
+   Wer die lebende Welt braucht, baut eine Methode am `SimHost` und eine Anfrage am `SimRunner`; alles,
+   was pro Tick passieren muss (Zeitleiste, Ereignisse, Schwellen), gehört sim-seitig — sonst
+   entscheidet der Main-Thread mit und der Determinismus ist weg.
+   `--sync-sim` schaltet den Thread ab: die A/B-Referenz für jeden Determinismusverdacht.
 8. Commits nur, wenn der User es sagt.
 
 ## Build & Test (Windows)

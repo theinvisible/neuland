@@ -443,7 +443,7 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 | ✅ **M12** | **Datenmodell-Bruch, gebündelt:** Spieler-/Besitzmodell (`Player`, `owner`, `PlayerCommand`, Territorium) **+ Gebäude-Handles u16 → u32**, Save v4 | nein | **einmalig gebrochen** |
 | ✅ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
 | ✅ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded; `AiState` in der `World`, dritte Insel | nein | **einmalig gebrochen** |
-| ⬜ **M15** | Sim-Thread; `playCue`/Autosave/Load entkoppelt | ja | unverändert |
+| ✅ **M15** | Sim-Thread mit eigener Uhr; Puffer-Ring + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
 | ⬜ **M16** | KI-Threads mit festen Slots und Barriere | ja | unverändert |
 | ⬜ **M17** | Netzwerk-Lockstep über dieselben Slots | ja | unverändert |
 
@@ -611,6 +611,64 @@ abschalten können.
 **Kosten:** 183 k Ticks/s mit KI gegen 286 k ohne (Release, 160×160) — amortisiert ~2 µs je Tick, ein
 Denkvorgang grob 80 µs gegen ein Tickbudget von 100 ms.
 
+
+---
+
+### ✅ M15 — Sim-Thread mit eigener Uhr (fertig)
+
+**Ist-Stand (2026-08-29, Devlog 021):** Die Sim läuft auf einem eigenen Thread und taktet sich selbst.
+Akkumulator und `IGame::tick` sind aus `platform/app.*` verschwunden; `alpha` kommt aus dem Alter des
+gehaltenen Snapshots. Die Naht ist zweigeteilt: `game::SimHost` beantwortet, *was* ein Tick ist —
+weiterhin **ohne eine einzige Threading-Primitive** und synchron testbar —, `game::SimRunner`
+entscheidet, *wann* und *auf welchem Thread*. Der Host hat dabei seinen Snapshot-Puffer abgegeben:
+er veröffentlicht in einen Puffer, den der Aufrufer stellt, und der Ring aus drei Puffern lebt
+vollständig im Runner. 114/114 Tests (8 neu), Debug und Release warnungsfrei.
+
+**`worldHash` unverändert, wie zugesagt:** `sim_headless --minutes 30` ⇒ **`36801cf12a4f7d9b`**
+(dreimal identisch), mit `--no-ai` ⇒ **`6fda83231bdee897`**. Abnahme ist wieder der Weg durch die
+komplette Spielschleife: `anno --demo --skip 9000` ⇒ **`bed6175456f51221`**, bitgleich mit
+`sim_headless --minutes 15` — **mit und ohne Thread**. Save-Version bleibt 5.
+
+**Ein Lease je Frame.** `Game` pachtet in `beginFrame()` genau einen Snapshot, den `event()`,
+`frame()`, `gui()` und `prepare()` gemeinsam sehen. Das ist Pflicht: `prepare()` eicht mit `overlay_`
+einen kartengroßen Cache darauf, und das HUD hält Referenzen hinein über ganze Funktionen. Ein Test
+hält ein Lease über 50 Ticks fest — Tick, Hash und `tiles.data()` stehen still, während die Sim
+weiterläuft. Die M13-Zusage „publish alloziert nicht" gilt weiter, jetzt **je Slot**.
+
+**Drei Dinge mussten sim-seitig werden, sonst wäre die Tick-Treue weg:** die Szenario-Zeitleiste
+(sonst hinge die Zuordnung Command → Tick am Main-Thread und `--demo --skip` verlöre die
+Bitgleichheit), die Aufstiegserkennung (ein Vortick-Delta braucht **lückenlose** Tick-Sicht, der
+Main-Thread sieht künftig nur den neuesten Snapshot) und die Autosave-Schwelle (`tick % n == 0`
+bricht bei übersprungenen Ticks). Nebeneffekt: nach dem Laden eicht der Host das Vortick-Bild neu —
+der Schein-Aufstieg direkt nach F9 ist weg, bisher hielt ihn nur ein Cooldown zurück.
+
+**Drei synchrone Weltwechsel wurden Anfragen** — THREADING.md §10 nannte nur einen davon. Dazu kamen
+`loadFrom` aus dem Spielstand-Panel (lief **mitten in `prepare()`**) und `startScenario` aus dem
+F1-Panel (`reset()` plus synchrone Tick-Schleife, aufgerufen aus `gui()`). Alle drei laufen jetzt an
+einer Tick-Grenze; die Antwort kommt in `frame()` an. `--load` und `--skip` beim Start bleiben
+synchron, weil der Thread erst am Ende von `Game::init` startet.
+
+**Command-Journal (im Speicher).** Der Runner hält beim letzten Weltwechsel eine Ursprungskopie und
+danach je Tick die Spieler-Commands; Zeitleiste und KI stehen nicht darin, beide sind aus Ursprung
+und Szenario reproduzierbar. `verifyReplay()` setzt einen zweiten Host auf den Ursprung und fährt
+nach — damit ist „der Thread hat nichts verändert" auch für eine **von Hand gespielte Sitzung**
+belegbar, nicht nur für Skript-Läufe. Knopf „Replay pruefen" im F1-Panel.
+
+**Determinismus mit Gegentest** (R10): threaded gegen `--sync-sim`, 1200 Ticks, fünf Wiederholungen,
+zusätzlich mit Jitter-Injektion ⇒ jedes Mal derselbe Hash. Der Gegentest: derselbe Command **einen
+Tick später** ⇒ **anderer** Hash. Ohne ihn zeigten die Wiederholungen nur, dass der Test nichts
+bemerkt hat. Alle Fälle steuern den Takt von Hand (`timeScale 0` + `runTicks`) — keine Zusicherung
+hängt an einer Wanduhr.
+
+**Kosten: keine, wie vorhergesagt.** 4× Tempo, `--novsync`, gleiche Kamera: 240 fps / 4,13 ms mit
+Thread gegen 240 fps / 4,24 ms inline, Tick 0,03 ms und Publish 0,01 ms in beiden Fällen — der
+Unterschied ist Rauschen. Speicher +0,7 MB für die zwei zusätzlichen Snapshot-Puffer bei 160×160
+(295,5 gegen 294,8 MB Working Set). Bei 1024² wären es ~+17 MB; dann lohnt der Copy-on-Write-Hebel
+aus [THREADING.md](THREADING.md) §14, heute nicht.
+
+**`--sync-sim` ist die A/B-Referenz**, nicht Zierde: liefert es denselben Hash und der Thread-Lauf
+nicht, liegt es an der Nebenläufigkeit und nirgends sonst. Dazu ein neuer Preset `linux-gcc-tsan` —
+ThreadSanitizer gibt es unter MSVC nicht, gefahren wird er, sobald es eine Linux-Box oder WSL2 gibt.
 ## Verifikation (jeder Meilenstein)
 
 1. `tools\build-win.cmd debug` → Build + `ctest` grün (Windows); Linux-Preset baut auf der Linux-Box
@@ -632,10 +690,11 @@ Denkvorgang grob 80 µs gegen ein Tickbudget von 100 ms.
   setzt, friert das Nachbargebiet ein. Das ist die wörtliche Umsetzung der Vorgabe „man kann nicht im
   Baugebiet des anderen bauen". Die Alternative „nächster Hub gewinnt" (keine tote Zone, Grenze in der
   Mitte) wäre ein Einzeiler in `sim/buildings.cpp: territoryCheck` — offene Balancing-Entscheidung.
-- **Snapshot kopiert die Tiles voll** (M13): gemessen 0,01 ms je publish bei 160×160, bei 1024² grob
-  0,4 ms — trägt beides. Sobald M15 mehrere Puffer braucht, lohnt „Tiles nur bei Änderung kopieren"
-  (`tileEpoch` in `World`, aus `worldHash` ausgenommen, von `placeBuilding`/`demolish`/`PlantForest`
-  erhöht). Bewusst noch nicht gebaut: erst messen, dann verschlanken ([THREADING.md](THREADING.md) §4).
+- **Snapshot kopiert die Tiles voll** (M13/M15): gemessen 0,01 ms je publish bei 160×160, bei 1024² grob
+  0,4 ms. Seit M15 sind es **drei** Puffer im Ring — gemessen +0,7 MB bei 160×160, hochgerechnet ~+17 MB
+  bei 1024². Dann lohnt „Tiles nur bei Änderung kopieren" (`tileEpoch` in `World`, aus `worldHash`
+  ausgenommen, von `placeBuilding`/`demolish`/`PlantForest` erhöht). Bewusst noch nicht gebaut: erst
+  messen, dann verschlanken ([THREADING.md](THREADING.md) §4/§14).
 - **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell): der Sim kennt *keine Preise*
   — `transferAtDock` ist reiner Tausch, `ShipDef` hat kein `cost`. Umgeschlagen wird nur am eigenen
   Anleger einer Insel, auf der die Partei ein Kontor hat. Eingeborenen-Handel braucht zuerst ein
@@ -648,6 +707,14 @@ Denkvorgang grob 80 µs gegen ein Tickbudget von 100 ms.
   (sie dient nur Dirty-Rect-Uploads und `F2`-Atlas-Dump) oder Atlanten unbenutzter Stufen freigeben.
   Die Kartengröße kostet dagegen wenig: 160×160 → 1024×1024 hebt die Sim-Seite nur von 6,3 auf
   52,1 MB (gemessen mit `sim_headless`), Details in [THREADING.md](THREADING.md) §14.
+- **ThreadSanitizer ist vorbereitet, aber nie gelaufen** (M15): der Preset `linux-gcc-tsan` liegt bereit;
+  unter MSVC gibt es TSan nicht (THREADING.md §9). Die Race-Absicherung ruht damit auf Entwurf plus
+  Determinismustests mit Jitter — ein Race, das den Hash zufaellig nicht aendert, bliebe unentdeckt.
+  Gefahren wird er, sobald es eine Linux-Box oder WSL2 gibt.
+- **`buildFeedback` sagt voraus, statt zu berichten** (seit jeher, mit M15 spuerbarer): Toast und Blitz
+  pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
+  im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
+  aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
 - **Die KI (M14) baut nur, sie plant nicht um.** Kein Abriss, keine Korrektur einer verbauten Ecke, keine
   Schiffe — sie bleibt auf ihrer Insel und plateaut bei Siedlern. Ihre Prioritätsliste steht in
   `assets/defs/ai.json`; `AiRule` kennt nur `atLeast`/`perHouses`/`atMost`, also keine Bedingung auf den
@@ -681,7 +748,8 @@ Denkvorgang grob 80 µs gegen ein Tickbudget von 100 ms.
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist
-  damit kein Engpass — ein eigener Sim-Thread lohnt erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,
+  damit kein Engpass — der Sim-Thread aus M15 bringt gemessen **null** Performance (240 fps mit wie ohne) und ist
+  Vorsorge für M16/M17, kein Fix; lohnen würde er sich erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,
   Threading-Bewertung und die harten Grenzen (u16-Handles = 65 534 Gebäude inkl. Straßen) siehe
   [docs/devlog/017-skalierbarkeit.md](docs/devlog/017-skalierbarkeit.md). Offen als nächster Schritt dort:
   Spatial Index für Gebäude — `dispatch()` ist heute O(B²·T) (`sim/logistics.cpp`)

@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     anno::GameOptions opts;
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
-    // --speed X  --pause  --no-ai  --nosound  --novsync
+    // --speed X  --pause  --no-ai  --sync-sim  --nosound  --novsync
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -38,6 +38,8 @@ int main(int argc, char** argv) {
             opts.speed = 0.f;
         } else if (std::strcmp(a, "--no-ai") == 0) {
             opts.noAi = true;
+        } else if (std::strcmp(a, "--sync-sim") == 0) {
+            opts.syncSim = true; // Sim inline statt auf eigenem Thread: A/B-Referenz fuer Determinismus (M15)
         } else if (std::strcmp(a, "--nosound") == 0) {
             opts.noSound = true; // Ton gar nicht erst starten (Tests, stille Sichtpruefung)
         } else if (std::strcmp(a, "--novsync") == 0) {

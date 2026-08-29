@@ -1,6 +1,6 @@
 # THREADING.md — Nebenläufigkeit: Zielbild, Regeln, Stufenplan
 
-**Status:** M12–M14 gebaut, ab M15 Entwurf. Stand: nach Devlog 020.
+**Status:** M12–M15 gebaut, ab M16 Entwurf. Stand: nach Devlog 021.
 
 Dieses Dokument beschreibt, wie `anno-poc` auf mehrere Threads gebracht wird — Sim, Rendering und
 **je Gegner-KI ein eigener Thread** — ohne den Determinismus zu verlieren. Es ist bewusst ein
@@ -18,8 +18,9 @@ Devlog 017 hat gemessen (Release, Demo-Szenario):
 | `prepare()` CPU | 0,16–0,30 ms | ~4 ms @240 fps | ~6 % |
 
 **Ein Sim-Thread bringt heute exakt null Performance.** Er lohnt erst, wenn der Tick ~30 ms
-überschreitet — davon sind wir Faktor 10 000 entfernt. Gebaut wird das hier aus zwei anderen
-Gründen:
+überschreitet — davon sind wir Faktor 10 000 entfernt. M15 hat das nachgemessen und bestätigt: mit
+Thread 240 fps / 4,13 ms, ohne (`--sync-sim`) 240 fps / 4,24 ms, der Unterschied ist Rauschen.
+Gebaut wird das hier aus zwei anderen Gründen:
 
 1. **Gegner-KI.** 3–4 KIs, jede mit eigenem Thread, jede mit einem eigenen Zeitbudget zum Denken.
    Das ist ein Nebenläufigkeits-*Feature*, kein Performance-Fix.
@@ -41,6 +42,7 @@ gebracht, ohne dass das je das Ziel war.
 | Keine Float-Reihenfolge-Abhängigkeit | ✅ der ganze Tick ist Ganzzahl-Arithmetik (siehe §6) |
 | Spieler-/Besitzbegriff | ✅ M12 — `Player`, `owner`, `PlayerCommand`, Territorium (siehe §5) |
 | Snapshot zwischen Sim und Render | ✅ M13 — `sim::Snapshot`, Welt privat in `game::SimHost` (siehe §4) |
+| Sim auf eigenem Thread, eigene Uhr | ✅ M15 — `game::SimRunner`, Puffer-Ring + Lease (siehe §4, §10) |
 
 ## 2. Zielbild
 
@@ -61,9 +63,10 @@ gebracht, ohne dass das je das Ziel war.
 └───────────────┘ └───────────────┘ └───────────────┘
 ```
 
-Der Sim-Thread hat schon ein fertiges Zeitfenster: Die einzige echte Blockade im Loop ist
-`SDL_WaitAndAcquireGPUSwapchainTexture` (`gfx/gpu_device.cpp:58`), und `tick()` läuft heute
-*davor* (`platform/app.cpp:138-146`). Die gesamte VSync-Wartezeit liegt brach.
+Der Sim-Thread hat ein fertiges Zeitfenster vorgefunden: Die einzige echte Blockade im Loop ist
+`SDL_WaitAndAcquireGPUSwapchainTexture` (`gfx/gpu_device.cpp:58`), und der Tick lief davor. Diese
+VSync-Wartezeit lag brach und wird seit M15 mitgenutzt — der Loop in `App::run` hat keinen
+Akkumulator mehr, die Sim taktet sich selbst (`game/sim_runner.cpp`).
 
 ## 3. Eiserne Regeln der Nebenläufigkeit
 
@@ -178,18 +181,58 @@ Verschlankt wird, wenn die Messung es fordert. Der Ansatzpunkt ist dann klar:
   Schreibern erhöht) würde reichen, um die Kopie zu überspringen.
 - Teuer sind sonst die verschachtelten Allokationen: `Cart::path`, `Ship::path`,
   `TradeRoute::stops[].goods`, `Island::name`. Solange der Snapshot wiederverwendet wird, fallen sie
-  nach dem Aufwärmen weg — beim Übergang auf mehrere Puffer (M15) kommen sie zurück.
+  nach dem Aufwärmen weg — und bleiben es auch bei mehreren Puffern, weil jeder Slot recycelt wird
+  (siehe unten).
+
+### Mehrfachpufferung ✅ (M15)
+
+Ein Puffer trägt nur, solange Schreiber und Leser derselbe Thread sind. Seit M15 hält `game::SimRunner`
+einen **Ring aus drei Snapshots**; `SimHost` hat seinen Puffer dafür abgegeben und veröffentlicht in
+einen, den der Aufrufer stellt.
+
+```cpp
+struct Slot { sim::Snapshot snap; f64 stamp; int refs; };   // stamp = Echtzeit der Veroeffentlichung
+std::array<Slot, 3> pool_;   int published_ = -1;
+SnapshotLease acquire();     // ++refs auf published_; solange das Lease lebt, bleibt der Puffer stehen
+```
+
+**Der Mutex schützt die Übergabe-Buchhaltung, nicht die Welt** (R11): welcher Slot ist veröffentlicht,
+wer hält ihn. Er wird für Nanosekunden gehalten; `sim::publish` läuft außerhalb, in einen Slot, den
+außer dem Sim-Thread niemand sehen kann. Der Sim-Thread wählt einen Slot mit `refs == 0`, der nicht
+der veröffentlichte ist — `acquire()` gibt nur den veröffentlichten heraus, ein Puffer kann also nie
+unter einem Leser wegbrechen. Findet er keinen (bei einem Leser praktisch nie), tickt die Welt in
+einen Notpuffer weiter, der nicht veröffentlicht wird; das F1-Panel zählt solche Fälle.
+
+**Ein Lease je Frame.** `Game` pachtet in `beginFrame()` genau einen Snapshot, den `event()`,
+`frame()`, `gui()` und `prepare()` gemeinsam sehen. Pflicht, nicht Kosmetik: `prepare()` eicht mit
+`overlay_` einen kartengroßen Cache darauf, und HUD-Funktionen halten Referenzen hinein über hunderte
+Zeilen.
+
+**Die Zusage „publish alloziert nicht" gilt weiter — je Slot.** Jeder Slot wird recycelt, also greift
+`out.world = w` dort genauso. Die verschachtelten Allokationen (`Cart::path`, `Ship::path`,
+`TradeRoute::stops[].goods`, `Island::name`) kommen deshalb **nicht** zurück; nur die *Anzahl* der
+Puffer steigt. Gemessen: **+0,7 MB** bei 160×160 (295,5 gegen 294,8 MB Working Set). Bei 1024²
+wären es ~+17 MB — dann lohnt der `tileEpoch`-Hebel oben, heute nicht.
 
 `Game::stats_` und `Game::roads_` (aus Devlog 017) sind im Snapshot aufgegangen; die
 Gültigkeitsprüfung ist damit weg, wie hier vorhergesagt.
 
 ### Was der Renderer zwischen zwei Ticks tut
 
-Nichts Neues: `alpha` existiert und wird von `CartRenderer::position()` und
-`ShipRenderer::position()` benutzt. Beide lesen `path` und `progress` — die liegen jetzt im
-Snapshot statt in der lebenden Welt. Weil publish unmittelbar nach `sim::step()` läuft, ist der
-Zustand zwischen zwei Ticks derselbe wie vorher; die Abnahme (`anno --demo --skip 9000` ⇒
-`1a928393a056b0cd`, bitgleich mit `sim_headless --minutes 15`) belegt das.
+`alpha` wird von `CartRenderer::position()` und `ShipRenderer::position()` benutzt; beide lesen `path`
+und `progress` aus dem Snapshot statt aus der lebenden Welt. **Woher `alpha` kommt, hat M15 geändert:**
+statt aus dem Akkumulator im Render-Loop (den es nicht mehr gibt) aus dem **Alter des gehaltenen
+Snapshots**:
+
+```cpp
+alpha = clamp((jetzt - lease.stamp()) * timeScale / kTickSeconds, 0, 1);
+```
+
+Bei Pause liefert der Runner −1 und `Game` hält den letzten Wert — zöge man `alpha` auf 0, sprängen
+Karren und Schiffe im Moment des Pausierens zurück. Die Abnahme ist unverändert der Weg durch die
+komplette Spielschleife: `anno --demo --skip 9000` ⇒ `bed6175456f51221`, bitgleich mit
+`sim_headless --minutes 15`, mit *und* ohne Thread.
+
 
 ## 5. Spieler- und Besitzmodell — die eigentliche Voraussetzung ✅ (M12, erledigt)
 
@@ -398,18 +441,27 @@ Partitionierung kontrolliert.
 identische Command-/Tick-Sequenz, `worldHash` vergleichen (z. B. `:471-548`, `:878-906`,
 `:2555-2601`).
 
-### Was für Threads dazukommen muss
+### Was für Threads dazukommt ✅ (M15 umgesetzt)
 
-1. **Referenzlauf** single-threaded → `hRef = worldHash(w)`.
-2. **Derselbe Lauf mit 1 / 2 / 4 / 8 Threads**, je mehrfach wiederholt → jedes Mal `hRef`.
-   Mehrfach ist Pflicht: ein Race kann zweimal hintereinander gleich ausgehen.
-3. **Der Gegentest.** Eine absichtlich *nach Ankunftszeit* sortierte Merge-Variante muss einen
-   **anderen** Hash liefern. Ohne ihn beweist Punkt 2 nichts — er zeigt nur, dass der Test die
-   Reihenfolge überhaupt bemerken *würde*. Vorbild: `tests/sim_tests.cpp:538-545`, wo zwei
-   überlappende Häuser in vertauschter Reihenfolge nachweislich verschiedene Hashes ergeben.
-4. **Jitter-Injektion** in die KI-Threads (künstliche, variable Verzögerungen) — der Hash muss
-   stabil bleiben.
-5. **Zeitbudget** wie bisher (`CHECK(sec < …)`), damit die Barriere nicht unbemerkt zum Bremsklotz wird.
+1. **Referenzlauf** ohne Thread (`--sync-sim`) → `hRef`.
+2. **Derselbe Lauf auf dem Sim-Thread**, mehrfach wiederholt → jedes Mal `hRef`. Mehrfach ist
+   Pflicht: ein Race kann zweimal hintereinander gleich ausgehen. M15 fährt fünf Wiederholungen
+   über 1200 Ticks.
+3. **Der Gegentest.** Ohne ihn beweist Punkt 2 nichts — er zeigt nur, dass der Test einen
+   Unterschied überhaupt bemerken *würde*. M15 speist denselben Command **einen Tick später** ein
+   und verlangt einen **anderen** Hash. Vorbild war `tests/sim_tests.cpp`, wo zwei überlappende
+   Häuser in vertauschter Reihenfolge nachweislich verschiedene Hashes ergeben.
+4. **Jitter-Injektion** (`SimRunner::setJitter`, künstliche variable Verzögerungen aus einem eigenen
+   Zufallsstrom, nie `core/rng.h`) — der Hash muss stabil bleiben. Für M16 dasselbe je KI-Thread.
+5. **Kein Test hängt an einer Wanduhr.** Alle Fälle steuern den Takt von Hand (`timeScale 0` +
+   `runTicks`), sonst täten sie genau das, was R5 der Sim verbietet. Die einzige Ausnahme prüft die
+   freilaufende Uhr selbst — und dort wird keine exakte Tickzahl zugesichert, nur dass sie läuft,
+   nicht davonläuft und der Lauf reproduzierbar bleibt.
+6. **Journal-Replay** (M15): eine live gespielte Sitzung wird aus dem Ursprung nachgefahren und
+   gegen den laufenden Stand geprüft. Auch hier mit Gegentest — derselbe Ursprung *ohne* die
+   Commands muss abweichen, sonst wäre das Journal wirkungslos.
+7. **Zeitbudget** wie bisher (`CHECK(sec < …)`), damit die Barriere in M16 nicht unbemerkt zum
+   Bremsklotz wird.
 
 ### Sanitizer
 
@@ -424,51 +476,75 @@ Muster von `linux-clang-asan` in `CMakePresets.json`, mit `-fsanitize=thread
 -fno-omit-frame-pointer -g` in Compiler- **und** Linker-Flags. ASan und TSan schließen sich
 gegenseitig aus, also ein eigener Preset. Unter Windows ist WSL2 der praktische Weg.
 
+**Der Preset existiert seit M15** (`linux-gcc-tsan`, Build-Target `sim_tests`), **gelaufen ist er
+noch nie** — es gibt keine Linux-Box. Bis dahin ruht die Absicherung auf dem Entwurf plus den
+Determinismustests mit Jitter; ein Race, das den Hash zufällig nicht ändert, bliebe unentdeckt. Das
+ist eine bewusst offene Flanke und steht so auch in PLAN.md.
+
 Für das volle Spiel unter TSan: alle Abhängigkeiten kommen per FetchContent aus den Quellen
 (`cmake/Deps.cmake`), sind also mit-instrumentierbar. Kosten ~5–15× Laufzeit; der GPU-Treiber
 bleibt uninstrumentiert und braucht Suppressions.
 
-### Einschränkung, die man kennen muss
+### Was in sim_tests liegt — und was nicht
 
 `sim::Snapshot` und `publish()` liegen in `anno_core` und sind damit voll headless testbar (M13).
-`sim_tests` kompiliert zusätzlich `ui/info_model.cpp` und `audio/soundscape.cpp` direkt mit — auch
-diese beiden Leser sind also abgedeckt. `game/carts.cpp`, `ships.cpp`, `minimap.cpp` und
-`build_mode.cpp` hängen dagegen an `gfx/` und damit an SDL; sie kommen so nicht in `sim_tests`.
-Dasselbe gilt für `game/sim_host.cpp` — es ist zwar SDL-frei, liegt aber im `anno`-Target. Die
-interessante Hälfte (publish) ist getestet, der Rest sind drei Methoden, die je mit `publish()`
-enden. Wer mehr will, muss diese Leser SDL-frei schneiden oder einen eigenen Testpfad bauen.
+`sim_tests` kompiliert zusätzlich `ui/info_model.cpp` und `audio/soundscape.cpp` direkt mit — und
+seit M15 auch `game/sim_host.cpp` und `game/sim_runner.cpp`. Beide sind SDL-frei; sie im
+`anno`-Target zu lassen hätte den Sim-Thread **per Konstruktion untestbar** gemacht, und R10 verlangt
+Determinismustests mit variierender Nebenläufigkeit. `sim_tests` linkt dafür `Threads::Threads` —
+`anno_core` ausdrücklich **nicht** (R1).
 
-## 10. Projektspezifische Fallstricke
+Außen vor bleiben `game/carts.cpp`, `ships.cpp`, `minimap.cpp` und `build_mode.cpp`: sie hängen an
+`gfx/` und damit an SDL. Wer sie abdecken will, muss sie SDL-frei schneiden oder einen eigenen
+Testpfad bauen.
 
-**`Game::tick()` ruft keine Main-Thread-Dinge mehr** ✅ (M13). Alle drei sind erledigt:
-- `playCue(audio::Cue::LevelUp)` und `requestSave(autosave)` setzen nur noch eine Flagge
-  (`Game::TickEvents`); ausgeführt wird in `frame()`. In M13 vorgezogen, weil M13 diese Funktion
-  ohnehin umgeschrieben hat.
-- `updateStats()` ist im Snapshot aufgegangen (§4). Der Aufstiegs-Vergleich bleibt im Tick — er ist
-  reine Leserei aus dem Snapshot, den `SimHost::step()` gerade veröffentlicht hat.
+## 10. Projektspezifische Fallstricke ✅ (M13/M15, erledigt)
 
-**`loadFrom` ersetzt die ganze Welt und kann mitten im Event-Handling laufen** (F9 → `game_hud.cpp`
-→ `Game::loadFrom`). Muss ein Request an den Sim-Thread werden. Immerhin geht es seit M13 durch
-`SimHost::load()`, also durch dieselbe Stelle, aus der der Request wird. `saveTo` liegt bereits
-korrekt an der Tick-Grenze und liest seit M13 den **Snapshot**, nicht die Welt.
+**`Game::tick()` gibt es nicht mehr** ✅ (M15). Was M13 als Flaggen entkoppelt hatte, ist jetzt ein
+Ereigniskanal vom Sim- zum Main-Thread (`TickEvent`), und die Funktion selbst ist entfallen:
+`IGame::tick` ist aus dem Interface verschwunden, der Akkumulator aus `App::run`.
 
-**Die Schreibstellen außerhalb von `step()`** sind seit M13 alle in `game::SimHost` gekapselt und
-laufen dort über zwei Methoden: `reset()` (`generateWorld`, `initEconomy`, `placeStartKontor`,
-`placeStartShip`) und `load()`. Der Sim-Thread startet nach dem Aufbau — insbesondere nach `--skip`,
-das `Game::tick()` in einer Schleife aufruft.
+Drei Dinge daraus mussten **sim-seitig** werden, sonst wäre die Tick-Treue weg:
+
+- **Die Szenario-Zeitleiste.** `timelineCommands` lief im Main-Thread. Wäre sie dort geblieben, hinge
+  die Zuordnung Command → Tick an der Render-Schleife, und `anno --demo --skip 9000` wäre nicht mehr
+  bitgleich zu `sim_headless`. Sie läuft jetzt in `SimHost::step`, in derselben Reihenfolge wie vorher
+  (eingereihte Siedlung → Spieler-Commands → Zeitleiste); ein Test baut die alte Schleife von Hand nach.
+- **Die Aufstiegserkennung** (`tierSeen_`) ist ein Vortick-Delta und verlangt **lückenlose**
+  Tick-Sicht. Der Main-Thread sieht nur noch den jeweils neuesten Snapshot — bei 4× und einem
+  Frame-Einbruch überspringt er Ticks.
+- **Die Autosave-Schwelle** (`tick % intervall == 0`) bricht, sobald ein Tick übersprungen wird.
+
+**Alle Weltwechsel sind Anfragen** ✅ (M15). §10 nannte ursprünglich nur `loadFrom` aus dem F9-Event.
+Beim Umbau kamen zwei weitere heraus:
+
+- `loadFrom` aus dem **Spielstand-Panel**, das mitten in `prepare()` läuft — nach Kacheln, Karren,
+  Minimap und Ton, aber vor dem HUD. Die Welt wechselte dort mitten im Frame.
+- `startScenario` aus dem **F1-Panel**, aufgerufen aus `gui()`: `reset()` plus eine synchrone
+  Tick-Schleife. Kam mit dem Szenario-Panel dazu und stand in keiner Liste.
+
+Alle drei laufen jetzt über die Anfrage-Queue des `SimRunner` und werden an einer **Tick-Grenze**
+ausgeführt; die Antwort (`LoadError` + `SaveMeta`) kommt in `frame()` an und tauscht dort das Lease.
+`saveTo` lag schon seit M13 richtig — es liest den **Snapshot**, nicht die Welt, und läuft damit
+nebenläufig zum Sim-Thread.
+
+**Der Sim-Thread startet nach dem Aufbau.** `Game::init` baut die Welt, spult `--skip` vor und lädt
+`--load` — alles synchron, weil `SimRunner::start()` erst am Ende steht. Anfragen vor `start()`
+führen sich selbst inline aus, dieselbe Codebahn wie `--sync-sim`.
 
 **Die riskanteste Leserstelle war `carts.cpp:58`** — Range-for über `w.carts`, während
-`logistics.cpp:195` in *jedem* Tick `std::erase_if` darauf ausführt. Doppelte Invalidierung: der
+`logistics.cpp` in *jedem* Tick `std::erase_if` darauf ausführt. Doppelte Invalidierung: der
 Container *und* der verschachtelte `Cart::path`. Ebenso `ships.cpp:14`, das `s.path[s.pathIdx]` als
-zwei getrennte Reads liest — das kann auch ohne Reallokation out-of-bounds gehen. Genau deshalb kam
-der Snapshot **vor** dem Sim-Thread (M13 vor M15) und nicht danach: beide Stellen lesen jetzt eine
-Kopie, unter der sich nichts mehr bewegt.
+zwei getrennte Reads liest. Genau deshalb kam der Snapshot **vor** dem Sim-Thread (M13 vor M15):
+beide Stellen lesen eine Kopie, und seit M15 hält das Lease sie auch dann still, wenn die Sim
+nebenher tickt. Ein Test hält ein Lease über 50 Ticks und prüft, dass Tick, Hash und `tiles.data()`
+stehen bleiben.
 
 **`thread_local` Scratch ist pro Thread, nicht pro Welt.** Ein KI-Thread, der Sandbox-Welten
 steppt, teilt seinen Scratch mit niemandem. Das ist bewusst unbedenklich — der Run-Zähler in
 `sim/visited.h` lebt im Scratch, nicht in der World, genau damit Weltkopien ihn nicht entwerten
-(siehe Devlog 006 und 017). Der Scratch für `publish()` gehört dagegen bewusst dem `SimHost` und ist
-*nicht* `thread_local`: in M15 besitzt ihn der Sim-Thread zusammen mit der Welt.
+(siehe Devlog 006 und 017). Der Scratch für `publish()` gehört dem `SimHost` und ist *nicht*
+`thread_local`: seit M15 besitzt ihn der Sim-Thread zusammen mit der Welt, wie hier vorhergesagt.
 
 **Die u16-Handle-Grenze ist weg** (M12): Handles sind `sim::BuildingHandle = u32`. Sie wurde
 gebündelt mit dem Spielermodell verbreitert, weil beide `worldHash` und das Save-Format brechen und
@@ -479,8 +555,11 @@ herauszunehmen wäre der größere Hebel und bleibt als möglicher M12b offen, s
 
 ## 11. Was ausdrücklich nicht getan wird
 
-- Den Sim-Thread bauen, bevor der Snapshot-Layer single-threaded steht und grün ist.
-- Einen Mutex um die Welt legen.
+- Den Sim-Thread bauen, bevor der Snapshot-Layer single-threaded steht und grün ist (eingehalten:
+  M13 kam vor M15).
+- Einen Mutex um die Welt legen. Der eine Mutex in `sim_runner.cpp` schützt die
+  Übergabe-Buchhaltung des Puffer-Rings — welcher Slot ist veröffentlicht, wer hält ihn — und wird
+  für Nanosekunden gehalten. `sim::publish` läuft außerhalb davon.
 - Die KI nach der Uhr abbrechen lassen.
 - Commands nach Ankunftszeit sortieren.
 - Threading-Primitive in `anno_core` einbauen.
@@ -497,14 +576,17 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Building/Ship, `IslandCity` je (Insel, Partei), `PlayerCommand` als Absender-Hülle, Territoriumsregel, Eigentumsprüfung in `applyCommands`, u32-Handles, Save v4 | nein | **einmalig gebrochen** (`d14e2f8abdfec7bd`) |
 | ✅ **M13** | Snapshot-Layer: `sim::Snapshot` (World-Kopie + `hubActive` + Kennzahlen), Welt privat in `game::SimHost`, `Game::tick()` ohne Nebenwirkungen | nein | unverändert |
 | ✅ **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Anti-Cheat am echten Gegner geprüft, `findRoadRoute` auf `visited.h` umgestellt. `AiState` in der `World` + dritte Insel | nein | **einmalig gebrochen** (`36801cf12a4f7d9b`) |
-| **M15** | Sim-Thread. `playCue`/Autosave/Load entkoppeln. Eigene Uhr statt App-Akkumulator | **ja** | unverändert |
+| ✅ **M15** | Sim-Thread mit eigener Uhr statt App-Akkumulator. Puffer-Ring aus 3 Snapshots + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
 | **M16** | KI-Threads mit Slots und Barriere. Determinismustests mit variierender Threadzahl | **ja** | unverändert |
 | **M17** | Netzwerk-Lockstep über dieselben Slots | **ja** | unverändert |
 
-M13 und M14 sind bewusst ohne Nebenläufigkeit. Nach M14 gibt es eine spielbare KI, die
-nachweislich nicht cheatet und den Hash nicht wackeln lässt — und erst danach wird sie auf einen
-Thread gehoben. Wenn dann ein Determinismusbruch auftritt, kann er nur aus der Nebenläufigkeit
-kommen.
+M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich
+nicht cheatet und den Hash nicht wackeln lässt — und erst danach kam mit M15 der erste Thread. Diese
+Reihenfolge ist der eigentliche Gewinn: tritt ab hier ein Determinismusbruch auf, kann er **nur** aus
+der Nebenläufigkeit kommen, und `--sync-sim` beweist das in einem Lauf.
+
+M16 hebt danach nur noch die *Erzeugung* der KI-Commands auf eigene Threads — die Ordnung
+`(tick, slot, seq)` steht seit M14, die Uhr und die Barriere-Aufhängung seit M15.
 
 Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) ist von dieser Kette unabhängig und
 jederzeit einschiebbar — er berührt die Sim nicht.
@@ -542,6 +624,10 @@ großen spürbar.
 Dazu seit M13 der `RoadScratch` in `game::SimHost` für `publish()` — nicht `thread_local`, sondern
 einer je Host, also 9,4 MB für den Sim-Thread und keiner für die KI-Threads.
 
+**Gemessen für den Sim-Thread (M15):** der Ring aus drei Snapshots kostet bei 160×160 **+0,7 MB**
+(295,5 gegen 294,8 MB Working Set, Release, Demo). Bei 1024² wären es ~+17 MB — dann lohnt das Teilen
+der Tiles zwischen den Puffern, siehe unten.
+
 Gemessen mit `sim_headless --minutes 3000`: Peak Working Set **6,3 MB** bei 160×160 gegen
 **52,1 MB** bei 1024×1024 — also ~48 MB tatsächlich angefasster Scratch plus 4,2 MB `tiles`. Nicht
 alle fünf Instanzen werden in jedem Lauf voll berührt; 62 MB ist die Obergrenze.
@@ -570,11 +656,11 @@ allein kostet nur ~+10 %** — die Threads kosten mehr als die Karte.
   Entscheidung gehört in den KI-Entwurf, nicht in die Optimierung danach.
 - **Sandbox-Weltkopien nicht dauerhaft halten.** Eine `World`-Kopie bei 1024² sind ~5 MB, davon
   4,2 MB `tiles`. Wer je Variante eine Kopie hält, ist schnell im dreistelligen MB-Bereich.
-- **Snapshots teilen sich die Tiles — sobald es mehrere gibt.** M13 hat *einen* Puffer (ein Leser,
-  ein Schreiber) und kopiert voll: gemessen 0,01 ms je publish bei 160×160, bei 1024² grob 0,4 ms.
-  Erst die Mehrfachpufferung in M15 macht das teuer; dann sollten die Tiles zwischen den Puffern
-  geteilt werden (copy-on-write), statt 8,4 MB je Puffer zu kopieren — der Grund ist derselbe wie
-  in §4: Tiles ändern sich nur über Commands, wenige je Tick.
+- **Snapshots teilen sich die Tiles — sobald die Karte groß wird.** M15 hat drei Puffer und kopiert
+  weiter voll: gemessen 0,01 ms je publish und +0,7 MB bei 160×160, also nichts. Bei 1024² wären es
+  ~0,4 ms und ~+17 MB; dann sollten die Tiles zwischen den Puffern geteilt werden (copy-on-write),
+  statt 8,4 MB je Puffer zu kopieren — der Grund ist derselbe wie in §4: Tiles ändern sich nur über
+  Commands, wenige je Tick. Bewusst noch nicht gebaut: erst messen, dann verschlanken.
 - **Falls es eng wird:** `u16`-Stempel mit periodischem Reset halbieren die Stempel-Arrays
   (`RoadScratch` 9 → 7 B/Tile, `NavScratch` 16 → 12 B/Tile). Kostet einen Reset-Lauf alle 65 535
   Suchen — bei 10 Hz praktisch nie.

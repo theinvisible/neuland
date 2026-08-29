@@ -24,6 +24,11 @@ function(anno_set_warnings target)
     endif()
 endfunction()
 
+# Threads: nur fuer die Orchestrierung oberhalb der Sim (game/sim_runner.cpp) und die Tests dazu.
+# **Nicht** fuer anno_core — dort sind Threading-Primitive verboten (THREADING.md R1).
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+
 include(cmake/Deps.cmake)
 
 # ---------------------------------------------------------------------------
@@ -81,6 +86,7 @@ add_executable(anno
     src/platform/settings.cpp
     src/game/game.cpp
     src/game/sim_host.cpp
+    src/game/sim_runner.cpp
     src/game/build_mode.cpp
     src/game/carts.cpp
     src/game/ships.cpp
@@ -90,7 +96,7 @@ add_executable(anno
     src/ui/hud.cpp
     src/ui/info_model.cpp
 )
-target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb)
+target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb Threads::Threads)
 set_target_properties(anno PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 anno_set_warnings(anno)
@@ -121,8 +127,12 @@ endif()
 # ---------------------------------------------------------------------------
 if(ANNO_BUILD_TESTS)
     enable_testing()
-    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/audio/soundscape.cpp)
-    target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest)
+    # sim_host/sim_runner sind SDL-frei und werden deshalb direkt mitkompiliert — sonst waere der
+    # Sim-Thread per Konstruktion untestbar (THREADING.md §9), und R10 verlangt Determinismustests
+    # mit variierender Nebenlaeufigkeit. Muster wie bei ui/info_model.cpp und audio/soundscape.cpp.
+    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/audio/soundscape.cpp
+                             src/game/sim_host.cpp src/game/sim_runner.cpp)
+    target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)
     anno_set_warnings(sim_tests)
     add_test(NAME sim_tests COMMAND sim_tests)
 endif()

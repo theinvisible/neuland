@@ -22,11 +22,13 @@
 #include "core/utf8.h"
 #include "audio/soundscape.h"
 #include "ui/info_model.h"
+#include "game/sim_runner.h"
 #include "platform/settings.h"
 #include "ui/ui_layout.h"
 
 #include <chrono>
 #include <cstdio>
+#include <thread>
 #include <fstream>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -4584,4 +4586,312 @@ TEST_CASE("m14: setupOpponents setzt partei, geld, kontor und uebergibt das star
     // Zweiter Aufruf: die Insel ist besiedelt, es kommt kein weiterer Gegner dazu.
     CHECK(sim::setupOpponents(w, sd, static_cast<u16>(kontor), static_cast<u16>(pier)) == 0);
     CHECK(w.player(3).kind == sim::PlayerKind::None);
+}
+
+// ===================================================================================================
+// M15 — Sim-Thread
+//
+// Die Zusage ist: der Thread aendert nichts. Bewiesen wird sie nach dem Muster aus THREADING.md §9 —
+// gleicher Lauf mehrfach, mit und ohne Thread, mit kuenstlichem Jitter, **und** mit einem Gegentest,
+// der zeigt, dass die Tests einen Unterschied ueberhaupt bemerken wuerden.
+//
+// Alle Faelle steuern den Takt von Hand (`timeScale 0` + `runTicks`): keine Zusicherung haengt an einer
+// Wanduhr, sonst waeren die Tests genau das, was R5 der Sim verbietet.
+// ===================================================================================================
+namespace {
+
+struct RunnerRun {
+    u64 hash = 0;
+    u64 tick = 0;
+};
+
+// Ein Lauf ueber den Runner: Welt neu, Demo-Szenario, `ticks` Ticks. `cmdTick` >= 0 schiebt eine
+// Command-Liste genau vor dem angegebenen Tick ein.
+RunnerRun runViaRunner(const data::Defs& defs, const sim::Scenario& sc, bool threaded, u32 jitter, u64 ticks,
+                       i64 cmdTick = -1, std::span<const sim::Command> cmds = sim::kNoCommands) {
+    SimRunner r;
+    r.init(&defs, 1, true, threaded);
+    r.setTimeScale(0.f); // die eigene Uhr steht still: nur runTicks bewegt die Sim, also exakt `ticks` Ticks
+    r.setJitter(jitter);
+    r.start();
+    r.requestReset();
+    r.requestScenario(sc, true, true);
+    if (cmdTick >= 0 && static_cast<u64>(cmdTick) < ticks) {
+        r.runTicks(static_cast<u64>(cmdTick));
+        r.post(cmds);
+        r.runTicks(ticks - static_cast<u64>(cmdTick));
+    } else {
+        r.runTicks(ticks);
+    }
+    r.waitIdle();
+    RunnerRun out;
+    {
+        const SnapshotLease l = r.acquire();
+        REQUIRE(l.valid());
+        out.hash = sim::worldHash(l->world);
+        out.tick = l->world.tick;
+    }
+    r.stop();
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("m15: der sim-thread aendert den lauf nicht (mehrfach, mit jitter)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    constexpr u64 kTicks = 1200;
+
+    // Referenz: alles inline im Aufrufer-Thread (--sync-sim).
+    const RunnerRun ref = runViaRunner(defs, sc, false, 0, kTicks);
+    CHECK(ref.tick == kTicks);
+
+    // Derselbe Lauf auf dem Sim-Thread, fuenfmal. Mehrfach ist Pflicht: ein Race kann zweimal
+    // hintereinander gleich ausgehen (THREADING.md §9, Punkt 2).
+    for (int i = 0; i < 5; ++i) {
+        const RunnerRun t = runViaRunner(defs, sc, true, 0, kTicks);
+        CHECK(t.hash == ref.hash);
+        CHECK(t.tick == ref.tick);
+    }
+
+    // Mit Jitter-Injektion: kuenstliche, variable Verzoegerungen im Sim-Thread (eigener Zufallsstrom,
+    // nie core/rng.h). Der Hash darf sich davon nicht bewegen.
+    for (int i = 0; i < 3; ++i) CHECK(runViaRunner(defs, sc, true, 300, kTicks).hash == ref.hash);
+}
+
+TEST_CASE("m15: gegentest — derselbe command einen tick spaeter ergibt einen anderen hash") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    const int road = defs.buildingIndex("road");
+    REQUIRE(road >= 0);
+    // Irgendein wirksamer Eingriff auf der Startinsel — er muss nur den Weltzustand beruehren.
+    const sim::Command cmds[3] = {sim::PlaceBuilding{static_cast<u16>(road), {66, 36}},
+                                  sim::PlaceBuilding{static_cast<u16>(road), {66, 37}},
+                                  sim::SetTax{1, 0, 40}};
+    constexpr u64 kTicks = 900;
+
+    const RunnerRun early = runViaRunner(defs, sc, true, 0, kTicks, 300, cmds);
+    const RunnerRun late = runViaRunner(defs, sc, true, 0, kTicks, 301, cmds);
+    CHECK(early.tick == late.tick);
+    // Ohne diesen Fall beweist der Test darueber nichts: er zeigt nur, dass die Zuordnung
+    // Command -> Tick ueberhaupt sichtbar ist. Waere sie es nicht, koennte ein Thread sie unbemerkt
+    // verschieben, ohne dass ein Hash-Vergleich anschlaegt.
+    CHECK(early.hash != late.hash);
+    // Und beide sind fuer sich reproduzierbar, auch unter Jitter.
+    CHECK(runViaRunner(defs, sc, true, 200, kTicks, 300, cmds).hash == early.hash);
+}
+
+TEST_CASE("m15: der host tickt wie die alte hand-gefuehrte schleife (zeitleiste sim-seitig)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    constexpr u64 kTicks = 900;
+
+    // Vor M15 rief Game::tick timelineCommands selbst und haengte die Commands an die Liste. Genau das
+    // wird hier von Hand nachgebaut — kommt derselbe Hash heraus, war der Umzug in den SimHost
+    // verhaltensgleich, und `anno --demo --skip N` bleibt bitgleich zu `sim_headless`.
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
+    REQUIRE(sim::placeStartKontor(w, defs.buildingDefs(), static_cast<u16>(kontor), static_cast<u16>(pier), 1, 1));
+    REQUIRE(sim::placeStartShip(w, defs.buildingDefs(), defs.shipDefs(), 0, 1, 1));
+    REQUIRE(sim::setupOpponents(w, defs.simDefs(), static_cast<u16>(kontor), static_cast<u16>(pier)) > 0);
+    std::vector<sim::Command> cmds = sim::buildSettlement(w, defs.buildingDefs(), sc);
+    for (u64 i = 0; i < kTicks; ++i) {
+        sim::timelineCommands(w, defs.simDefs(), sc, w.tick, 1, cmds);
+        sim::step(w, defs.simDefs(), std::span<const sim::Command>{cmds}, 1);
+        cmds.clear();
+    }
+
+    CHECK(runViaRunner(defs, sc, false, 0, kTicks).hash == sim::worldHash(w));
+    CHECK(runViaRunner(defs, sc, true, 0, kTicks).hash == sim::worldHash(w));
+}
+
+TEST_CASE("m15: ein gehaltenes lease steht still, waehrend die sim weiterlaeuft") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    SimRunner r;
+    r.init(&defs, 1, true, true);
+    r.setTimeScale(0.f);
+    r.start();
+    r.requestReset();
+    r.runTicks(20);
+    r.waitIdle();
+
+    const SnapshotLease held = r.acquire();
+    REQUIRE(held.valid());
+    const u64 tick = held->world.tick;
+    const u64 hash = sim::worldHash(held->world);
+    const sim::Tile* tiles = held->world.tiles.data();
+
+    r.runTicks(50);
+    r.waitIdle();
+    // Das ist der ganze Sinn des Leases: der Leser sieht einen stehenden Zustand, auch waehrend die
+    // Sim 50 Ticks weiterlaeuft. Ohne ihn haette der Renderer eine Welt unter sich, die sich bewegt —
+    // genau die Stelle, die THREADING.md §10 als riskanteste Leserstelle nennt (carts.cpp).
+    CHECK(held->world.tick == tick);
+    CHECK(sim::worldHash(held->world) == hash);
+    CHECK(held->world.tiles.data() == tiles);
+
+    const SnapshotLease fresh = r.acquire();
+    REQUIRE(fresh.valid());
+    CHECK(fresh->world.tick == tick + 50);
+    CHECK(fresh->world.tiles.data() != tiles); // ein anderer Slot des Rings
+    r.stop();
+}
+
+TEST_CASE("m15: der puffer-ring recycelt seine slots (kein realloc im tick)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    SimRunner r;
+    r.init(&defs, 1, true, false); // inline: der Ring ist derselbe, der Test bleibt ohne Wanduhr
+    r.setTimeScale(0.f);
+    r.requestReset();
+    r.runTicks(30); // aufwaermen: jeder Slot war dran, die Vektoren haben ihre Kapazitaet
+
+    std::vector<const sim::Tile*> seen;
+    for (int i = 0; i < 40; ++i) {
+        r.runTicks(1);
+        const SnapshotLease l = r.acquire();
+        REQUIRE(l.valid());
+        const sim::Tile* p = l->world.tiles.data();
+        if (std::find(seen.begin(), seen.end(), p) == seen.end()) seen.push_back(p);
+    }
+    // Die M13-Zusage "publish alloziert nicht", neu formuliert fuer den Ring: es rotieren genau die
+    // Slots des Pools, es kommt kein neuer Puffer dazu.
+    CHECK(seen.size() <= 3);
+    CHECK(seen.size() >= 2); // und es rotiert wirklich, statt immer denselben zu ueberschreiben
+}
+
+TEST_CASE("m15: journal-replay faehrt eine gespielte sitzung nach") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    const int road = defs.buildingIndex("road");
+    REQUIRE(road >= 0);
+    const sim::Command cmds[2] = {sim::PlaceBuilding{static_cast<u16>(road), {66, 36}}, sim::SetTax{1, 0, 40}};
+
+    SimRunner r;
+    r.init(&defs, 1, true, true);
+    r.setTimeScale(0.f);
+    r.start();
+    r.requestReset();
+    r.requestScenario(sc, true, true);
+    r.runTicks(200);
+    r.post(cmds);
+    r.runTicks(300);
+    r.waitIdle();
+
+    u64 live = 0, replay = 0, tick = 0;
+    REQUIRE(r.verifyReplay(live, replay, tick));
+    CHECK(tick == 500);
+    CHECK(live == replay); // dieselben Commands zu denselben Ticks ergeben dieselbe Welt
+    CHECK(r.stats().journalCommands == 2);
+    r.stop();
+
+    // Gegentest: derselbe Ursprung ohne die Commands muss einen **anderen** Hash liefern. Sonst waere
+    // das Journal wirkungslos und der Vergleich darueber nichtssagend.
+    CHECK(runViaRunner(defs, sc, true, 0, 500).hash != live);
+}
+
+TEST_CASE("m15: laden ist eine anfrage und landet an einer tick-grenze") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m15.sav";
+
+    SimRunner r;
+    r.init(&defs, 1, true, true);
+    r.setTimeScale(0.f);
+    r.start();
+    r.requestReset();
+    r.requestScenario(sc, true, true);
+    r.runTicks(400);
+    r.waitIdle();
+
+    u64 savedTick = 0, savedHash = 0;
+    {
+        const SnapshotLease l = r.acquire();
+        REQUIRE(l.valid());
+        savedTick = l->world.tick;
+        savedHash = sim::worldHash(l->world);
+        data::SaveMeta m;
+        m.demoActive = true;
+        REQUIRE(r.save(path, m, *l)); // geschrieben wird aus dem Snapshot, nebenlaeufig zum Sim-Thread
+    }
+
+    r.runTicks(200); // weiterlaufen lassen, damit das Laden wirklich etwas zurueckdreht
+    r.waitIdle();
+    {
+        const SnapshotLease l = r.acquire();
+        CHECK(l->world.tick == savedTick + 200);
+    }
+
+    r.requestLoad(path, sc);
+    r.waitIdle();
+    SimRunner::LoadResult res;
+    REQUIRE(r.pollLoadResult(res));
+    CHECK(res.error == data::LoadError::None);
+    {
+        const SnapshotLease l = r.acquire();
+        REQUIRE(l.valid());
+        CHECK(l->world.tick == savedTick);
+        CHECK(sim::worldHash(l->world) == savedHash); // kein zerrissener Zustand
+    }
+
+    // Und der geladene Stand laeuft identisch weiter — das Journal beginnt beim Laden neu.
+    r.runTicks(200);
+    r.waitIdle();
+    u64 live = 0, replay = 0, tick = 0;
+    REQUIRE(r.verifyReplay(live, replay, tick));
+    CHECK(tick == savedTick + 200);
+    CHECK(live == replay);
+    r.stop();
+    std::remove(path.c_str());
+}
+
+TEST_CASE("m15: die freilaufende sim-uhr tickt selbst und bleibt reproduzierbar") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+
+    SimRunner r;
+    r.init(&defs, 1, true, true);
+    r.setTimeScale(0.f);
+    r.start();
+    r.requestReset();
+    r.requestScenario(sc, true, true);
+    r.runTicks(100);
+    r.waitIdle();
+    const u64 before = r.acquire()->world.tick;
+
+    // Ab hier taktet der Sim-Thread selbst. Der Test prueft **nicht** eine exakte Tickzahl — die haengt
+    // an der Wanduhr und waere flaky —, sondern dass die Uhr laeuft und der Lauf trotzdem reproduzierbar
+    // bleibt: das Journal muss ihn Tick fuer Tick nachfahren koennen.
+    r.setTimeScale(8.f); // 80 Ticks/s: ~30 Ticks in 400 ms, mit reichlich Luft nach unten
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    r.setTimeScale(0.f);
+    r.waitIdle();
+
+    const u64 after = r.acquire()->world.tick;
+    CHECK(after > before);      // die Uhr laeuft ohne Zutun des Aufrufers
+    CHECK(after < before + 400); // und laeuft nicht davon (Nachhol-Bremse)
+
+    u64 live = 0, replay = 0, tick = 0;
+    REQUIRE(r.verifyReplay(live, replay, tick));
+    CHECK(tick == after);
+    CHECK(live == replay);
+    // Pause haelt die Welt wirklich an, statt nur nicht zu veroeffentlichen.
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    CHECK(r.acquire()->world.tick == after);
+    r.stop();
 }

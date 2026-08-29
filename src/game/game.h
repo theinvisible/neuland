@@ -5,7 +5,7 @@
 #include "game/build_mode.h"
 #include "game/carts.h"
 #include "game/minimap.h"
-#include "game/sim_host.h"
+#include "game/sim_runner.h"
 #include "game/ships.h"
 #include "gfx/font.h"
 #include "gfx/iso.h"
@@ -36,6 +36,7 @@ struct GameOptions {
     f32 speed = 1.f;       // Start-Tempo (0 = Pause)
     bool noSound = false;  // --nosound: Audio gar nicht erst starten
     bool noAi = false;     // --no-ai: keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)
+    bool syncSim = false;  // --sync-sim: Sim inline im Main-Thread statt auf eigenem Thread (A/B-Referenz, M15)
 };
 
 class Game final : public IGame {
@@ -44,8 +45,8 @@ public:
 
     bool init(App& app) override;
     void shutdown() override;
-    void tick(f64 dt) override;
-    void frame(f64 dt, f32 alpha) override;
+    void beginFrame(f64 dt) override;
+    void frame(f64 dt) override;
     void prepare(gfx::Frame& f) override;
     void render(gfx::Frame& f) override;
     void gui() override;
@@ -62,7 +63,8 @@ private:
     bool mouseOnUi() const;    // Maus ueber HUD (oder Debug-Panel): Welt-Hover/-Klicks aus
     void prepareBuildings(const gfx::Frame& f, Vec2 org);
     void queueDemoSettlement();
-    // Szenario als Command-Liste einreihen und die Zeitleiste scharf schalten (gemeinsame Haelfte von --demo und F1).
+    // Szenario an die Sim uebergeben: sie reiht die Startsiedlung ein und laesst die Zeitleiste im Tick
+    // mitlaufen. Seit M15 sim-seitig — sonst haengt die Zuordnung Command->Tick am Main-Thread.
     void queueScenario(const sim::Scenario& sc);
     // Debug (F1): Welt neu aufbauen, Szenario einreihen, `skipTicks` vorspulen. Spart beim manuellen Testen das
     // Nachbauen einer Siedlung von Hand; deterministisch, derselbe Weg wie `--demo --skip`.
@@ -87,6 +89,8 @@ private:
     void requestSave(const std::string& path) { pendingSavePath_ = path; }
     void quickSave() { requestSave(quickSavePath()); }
     void quickLoad() { loadFrom(quickSavePath()); }
+    // Antwort auf eine Ladeanfrage (laeuft seit M15 auf dem Sim-Thread): UI-Zustand nachziehen.
+    void applyLoadResult(const SimRunner::LoadResult& r);
     bool saveTo(const std::string& path);
     bool loadFrom(const std::string& path);
     std::string quickSavePath() const;
@@ -132,11 +136,17 @@ private:
     App* app_ = nullptr;
 
     data::Defs defs_;
-    SimHost sim_;               // einziger Besitzer der Welt (game/sim_host.h)
+    SimRunner sim_;             // Sim-Thread + Puffer-Ring; die Welt liegt privat im SimHost darin
+
+    // Genau ein Lease je Frame, geholt in beginFrame(): event(), frame(), gui() und prepare() sehen
+    // damit dieselbe Welt — noetig, weil prepare() kartengrosse Caches (overlay_) darauf eicht und das
+    // HUD Referenzen in den Snapshot ueber ganze Funktionen haelt.
+    SnapshotLease lease_;
+    static const sim::Snapshot kEmptySnapshot; // bevor das erste Lease steht (init)
 
     // Alles, was Game liest, kommt aus dem Snapshot — die lebende Welt ist privat in SimHost.
-    const sim::Snapshot& snap() const { return sim_.snapshot(); }
-    const sim::World& world() const { return sim_.snapshot().world; }
+    const sim::Snapshot& snap() const { return lease_.valid() ? *lease_ : kEmptySnapshot; }
+    const sim::World& world() const { return snap().world; }
 
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     sim::Scenario demo_;                 // --demo / F1: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
@@ -206,16 +216,10 @@ private:
     sim::BuildingHandle selected_ = 0; // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
 
-    // Nebenwirkungen, die frueher mitten im Sim-Tick liefen (Ton, Dateisystem) — THREADING.md §10.
-    // tick() setzt nur noch Flaggen, ausgefuehrt werden sie in frame(). Damit ruft der Tick nichts mehr
-    // ausserhalb der Sim; in M15 laeuft er auf einem eigenen Thread, auf dem beides verboten ist.
-    struct TickEvents {
-        bool levelUp = false;  // mindestens ein Haus ist aufgestiegen
-        bool autosave = false; // Autosave-Intervall erreicht
-    };
-    TickEvents pending_;
-
-    f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus App::frame), fuer die Karren-Interpolation
+    // Ton und Dateisystem gehoeren nicht in den Sim-Tick (THREADING.md §10) — er laeuft seit M15 auf
+    // einem eigenen Thread, wo beides verboten ist. Der Tick meldet nur Ereignisse (SimHost::TickEvent),
+    // abgeholt und ausgefuehrt wird hier, im Main-Thread.
+    f32 tickAlpha_ = 0.f; // Anteil des laufenden Sim-Ticks (aus dem Alter des Leases), fuer die Interpolation
 
     bool showDebug_ = false;   // F1
     std::string pendingSavePath_; // nicht leer: speichern im naechsten frame() (nach den Ticks, Commands leer)
@@ -224,6 +228,7 @@ private:
     SettingsGroup settingsGroup_ = SettingsGroup::General;
     data::SaveInfo slotInfo_[5];
     f64 slotInfoNext_ = 0.0;      // Slot-Infos hoechstens 1x je Sekunde lesen, solange das Panel offen ist
+    std::string replayText_;      // Ergebnis der letzten Replay-Pruefung im F1-Panel (M15)
     // Routen-Editor (Info-Tab, Schiff): Entwurf je ausgewaehltem Schiff
     sim::TradeRoute routeDraft_;
     u16 routeDraftShip_ = 0;
@@ -233,10 +238,12 @@ private:
     u32 visibleBuildings_ = 0;
     u32 visibleTiles_ = 0;
     f64 prepareMs_ = 0;
-    // Aufschluesselung der CPU-Zeit fuer das F1-Panel, exponentiell gemittelt (ScopeMs in game.cpp).
+    // Aufschluesselung der CPU-Zeit des **Main-Threads** fuer das F1-Panel, exponentiell gemittelt
+    // (ScopeMs in game.cpp). Tick und Publish laufen seit M15 auf dem Sim-Thread und kommen aus
+    // SimRunner::stats().
     // Reine Messung: nichts davon beeinflusst die Sim.
     struct Timings {
-        f64 tick = 0, publish = 0, overlay = 0, tiles = 0, hud = 0, audio = 0;
+        f64 overlay = 0, tiles = 0, hud = 0, audio = 0; // Tick und Publish misst seit M15 der SimRunner
     };
     Timings timings_;
 
@@ -245,7 +252,6 @@ private:
     settings::Settings settings_;
     bool settingsDirty_ = false;   // Regler bewegt: beim naechsten frame() schreiben
     f64 frameDt_ = 0.0;            // Echtzeit-dt aus frame(), in prepare() fuer den Ton gebraucht
-    std::array<u32, sim::kMaxTiers> tierSeen_{}; // Haeuser je Stufe im Vortick (Aufstiegs-Jingle)
     f64 levelUpMute_ = 0.0;                      // vor dieser Echtzeit kein weiterer Aufstiegs-Jingle
     static constexpr f64 kLevelUpCooldown = 6.0;
 };

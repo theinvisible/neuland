@@ -119,7 +119,6 @@ int App::run(IGame& game) {
     running_ = true;
     const f64 freq = static_cast<f64>(SDL_GetPerformanceFrequency());
     u64 prev = SDL_GetPerformanceCounter();
-    f64 accumulator = 0.0;
     f64 fpsTimer = 0.0;
     u64 fpsFrames = 0;
 
@@ -130,22 +129,13 @@ int App::run(IGame& game) {
         dt = std::min(dt, 0.25); // Nach Breakpoint/Fensterverschieben nicht aufholen
         stats_.frameMs = dt * 1000.0;
 
+        // Kein Sim-Akkumulator mehr (M15): die Sim besitzt seit dem Sim-Thread ihre eigene Uhr, samt
+        // Tempo, Pause und Nachhol-Bremse (game/sim_runner.cpp). Der Loop hier ist reines Rendering.
+        game.beginFrame(dt);
         pollEvents(game);
         if (!running_) break;
 
-        accumulator += dt * static_cast<f64>(stats_.timeScale); // 0 = Pause
-        int ticksThisFrame = 0;
-        while (accumulator >= sim::kTickSeconds) {
-            game.tick(sim::kTickSeconds);
-            accumulator -= sim::kTickSeconds;
-            ++stats_.ticks;
-            if (++ticksThisFrame >= 8) { // Nachhol-Spirale vermeiden (4x bei 10 Hz = 4 Ticks je 100 ms)
-                accumulator = std::fmod(accumulator, sim::kTickSeconds);
-                break;
-            }
-        }
-        const f32 alpha = static_cast<f32>(accumulator / sim::kTickSeconds);
-        game.frame(dt, alpha);
+        game.frame(dt);
 
         // FPS-Mittel ueber 0.5 s
         fpsTimer += dt;

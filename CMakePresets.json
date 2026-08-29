@@ -50,6 +50,15 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
+    },
+    {
+      "name": "linux-gcc-tsan",
+      "inherits": "linux-gcc-debug",
+      "displayName": "Linux GCC TSan (Sim-Thread, M15)",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
+      }
     }
   ],
   "buildPresets": [
@@ -58,11 +67,13 @@
     { "name": "windows-msvc-asan",    "configurePreset": "windows-msvc-asan", "targets": ["sim_tests", "sim_headless"] },
     { "name": "linux-gcc-debug",      "configurePreset": "linux-gcc-debug" },
     { "name": "linux-gcc-release",    "configurePreset": "linux-gcc-release" },
-    { "name": "linux-clang-asan",     "configurePreset": "linux-clang-asan" }
+    { "name": "linux-clang-asan",     "configurePreset": "linux-clang-asan" },
+    { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests"] }
   ],
   "testPresets": [
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug", "output": { "outputOnFailure": true } },
     { "name": "windows-msvc-asan",  "configurePreset": "windows-msvc-asan",  "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-debug",    "configurePreset": "linux-gcc-debug",    "output": { "outputOnFailure": true } }
+    { "name": "linux-gcc-debug",    "configurePreset": "linux-gcc-debug",    "output": { "outputOnFailure": true } },
+    { "name": "linux-gcc-tsan",     "configurePreset": "linux-gcc-tsan",     "output": { "outputOnFailure": true } }
   ]
 }

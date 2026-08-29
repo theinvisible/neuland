@@ -58,7 +58,8 @@ void Game::centerOn(Vec2 world) {
     cam_.center = world + (fbMid - viewCenterPx()) / cam_.scale();
 }
 
-void Game::setTimeScale(f32 s) { app_->setTimeScale(s); }
+// Das Tempo gehoert seit M15 der Sim-Uhr, nicht mehr dem Akkumulator im Render-Loop.
+void Game::setTimeScale(f32 s) { sim_.setTimeScale(s); }
 
 void Game::toast(std::string text, bool warn) {
     if (warn) log::warn("{}", text);
@@ -113,7 +114,7 @@ void Game::event(const SDL_Event& e) {
         if (e.key.key == SDLK_F1) { showDebug_ = !showDebug_; break; }
         if (showDebug_ && io.WantCaptureKeyboard) break; // Debug-Panel hat ein Textfeld o.ae. im Fokus
         const std::vector<u16> order = BuildMode::menuOrder(defs_);
-        const f32 ts = app_->stats().timeScale;
+        const f32 ts = sim_.timeScale();
         switch (e.key.key) {
         case SDLK_F5: quickSave(); break;
         case SDLK_F9: quickLoad(); break;
@@ -242,7 +243,7 @@ void Game::gui() {
     ui::DebugInfo d;
     d.app = app_;
     d.tick = world().tick;
-    d.timeScale = app_->stats().timeScale;
+    d.timeScale = sim_.timeScale();
     d.zoomLevel = cam_.zoomLevel;
     d.zoomLevels = gfx::kZoomLevels;
     d.zoom = cam_.zoom();
@@ -258,8 +259,14 @@ void Game::gui() {
     d.dropped = batch_.dropped();
     d.hudWidgets = hud_.widgets();
     d.prepareMs = prepareMs_;
-    d.tickMs = timings_.tick;
-    d.publishMs = timings_.publish;
+    const SimRunner::Stats simStats = sim_.stats();
+    d.tickMs = simStats.stepMs;
+    d.publishMs = simStats.publishMs;
+    d.simThreaded = sim_.threaded();
+    d.simLagMs = simStats.lagSeconds * 1000.0;
+    d.simSkippedPublishes = simStats.skippedPublishes;
+    d.journalTicks = simStats.journalTicks;
+    d.journalCommands = simStats.journalCommands;
     d.overlayMs = timings_.overlay;
     d.tilesMs = timings_.tiles;
     d.hudMs = timings_.hud;
@@ -309,12 +316,20 @@ void Game::gui() {
     }
     d.worldHash = debugHash_;
     d.scenarios = scenarioNames_;
+    d.replayText = replayText_;
 
     const ui::DebugAction act = ui::drawDebugPanel(d);
     // Erst nach dem Zeichnen anwenden: startScenario ersetzt die Welt, auf die `d` noch zeigt.
     if (act.scenario >= 0 && static_cast<usize>(act.scenario) < scenarioPaths_.size())
         startScenario(scenarioPaths_[static_cast<usize>(act.scenario)],
                       act.skipMinutes * static_cast<int>(sim::kTicksPerMinute));
+    if (act.verifyReplay) {
+        u64 live = 0, replay = 0, tick = 0;
+        if (!sim_.verifyReplay(live, replay, tick)) replayText_ = "Journal nicht auswertbar";
+        else replayText_ = fmt("Tick %llu: live %016llx / replay %016llx  %s", static_cast<unsigned long long>(tick),
+                               static_cast<unsigned long long>(live), static_cast<unsigned long long>(replay),
+                               live == replay ? "OK" : "ABWEICHUNG");
+    }
 }
 
 // --- HUD --------------------------------------------------------------------------------------------------------
@@ -457,6 +472,9 @@ void Game::hudSettingsGeneral() {
     sliderRow("set-autosave", "Autosave", idx, 0, settings::kAutosaveStepCount - 1, 1,
               shown > 0 ? fmt("alle %d min", shown) : std::string("aus"));
     g.autosaveMinutes = settings::autosaveMinutes(idx);
+    // Die Schwelle prueft die Sim (der Main-Thread sieht nicht mehr jeden Tick, `tick % n == 0` waere
+    // sonst ueberspringbar).
+    sim_.setAutosaveTicks(static_cast<u64>(std::max(0, g.autosaveMinutes)) * sim::kTicksPerMinute);
 
     {
         const Rect r = hud_.row(30);
@@ -697,7 +715,7 @@ void Game::hudTopBar() {
     x += gap;
 
     // Uhr + Pause-Hinweis
-    const f32 ts = app_->stats().timeScale;
+    const f32 ts = sim_.timeScale();
     if (x + clockW <= rightLimit) {
         hud_.icon(hudSprites_.iconClock, {x, iy, ih, ih});
         x += ih + hud_.s(4);

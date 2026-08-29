@@ -170,9 +170,12 @@ bool Game::init(App& app) {
     }
     if (!minimap_.init(app.gpu().handle())) log::warn("Minimap-Atlas fehlt — keine Minimap");
 
-    // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff
-    sim_.init(&defs_, localPlayer_, !opts_.noAi);
-    sim_.reset(); // Karte, Wirtschaft, Startkontor + Anleger, Startschiff
+    // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff. Der Sim-Thread startet erst am Ende
+    // dieser Funktion — der ganze Aufbau inklusive --skip laeuft synchron (THREADING.md §10).
+    sim_.init(&defs_, localPlayer_, !opts_.noAi, !opts_.syncSim);
+    sim_.requestReset(); // Karte, Wirtschaft, Startkontor + Anleger, Startschiff
+    lease_ = sim_.acquire();
+    sim_.setAutosaveTicks(static_cast<u64>(std::max(0, settings_.gameplay.autosaveMinutes)) * sim::kTicksPerMinute);
     scanScenarios(); // Liste fuer das Debug-Panel (F1)
 
     // Start ueber dem Kontor / der ersten Insel (oder Kartenmitte bei --overview), zentriert im freien Viewport
@@ -188,10 +191,15 @@ bool Game::init(App& app) {
     }
     setTimeScale(opts_.speed);
     if (opts_.demo) queueDemoSettlement();
-    for (int i = 0; i < opts_.skipTicks; ++i) tick(sim::kTickSeconds); // vorspulen (deterministisch, inkl. Zeitleiste)
-    // worldHash mitloggen: macht `anno --demo --skip N` direkt mit `sim_headless --minutes N/600` vergleichbar.
-    if (opts_.skipTicks > 0) log::info("{} Ticks vorgespult, worldHash {:016x}", opts_.skipTicks, sim::worldHash(world()));
+    if (opts_.skipTicks > 0) {
+        lease_.release(); // der Runner braucht einen freien Puffer, um zu veroeffentlichen
+        sim_.runTicks(static_cast<u64>(opts_.skipTicks)); // vorspulen (deterministisch, inkl. Zeitleiste)
+        lease_ = sim_.acquire();
+        // worldHash mitloggen: macht `anno --demo --skip N` direkt mit `sim_headless --minutes N/600` vergleichbar.
+        log::info("{} Ticks vorgespult, worldHash {:016x}", opts_.skipTicks, sim::worldHash(world()));
+    }
     if (!opts_.loadFile.empty() && !loadFrom(opts_.loadFile)) log::warn("--load {} fehlgeschlagen, Spiel startet neu", opts_.loadFile);
+    sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
 
@@ -204,55 +212,76 @@ bool Game::saveTo(const std::string& p) {
     m.camX = cam_.center.x;
     m.camY = cam_.center.y;
     m.zoomLevel = cam_.zoomLevel;
-    m.timeScale = app_->stats().timeScale;
+    m.timeScale = sim_.timeScale();
     const std::string name = p.substr(p.find_last_of('/') + 1);
-    const bool ok = sim_.save(p, m);
+    // Geschrieben wird aus dem gehaltenen Snapshot — der Sim-Thread tickt dabei weiter, der Snapshot
+    // steht still. Genau dafuer wurde `save` in M13 auf den Snapshot umgestellt.
+    const bool ok = sim_.save(p, m, snap());
     if (ok) toast("Gespeichert: " + name + " (Tick " + std::to_string(world().tick) + ")");
     else toast("Speichern fehlgeschlagen: " + p, true);
     slotInfoNext_ = 0.0; // Slot-Liste neu lesen
     return ok;
 }
 
+// Laden ist seit M15 eine **Anfrage** an den Sim-Thread: es ersetzt die ganze Welt und lief bisher mitten
+// im SDL-Event (F9) bzw. mitten in prepare() (Spielstand-Panel) — beides waere mit laufendem Sim-Thread
+// ein Datenrennen (THREADING.md §10). Ausgefuehrt wird an einer Tick-Grenze, die Antwort kommt in frame().
 bool Game::loadFrom(const std::string& path) {
-    data::SaveMeta m;
-    const data::LoadError e = sim_.load(path, m);
-    if (e != data::LoadError::None) {
-        toast(std::string("Laden fehlgeschlagen: ") + data::loadErrorName(e), true);
-        return false;
-    }
-    // UI-Zustand zuruecksetzen; noch nicht angewendete Commands und offene Tick-Ereignisse gehoeren zur alten Welt
-    commands_.clear();
-    pending_ = {};
+    // Die Zeitleiste muss die Anfrage begleiten: der Sim-Thread liest keine Dateien, und zwischen dem
+    // Laden und dem Scharfschalten der Zeitleiste darf kein Tick liegen.
+    if (demo_.timeline.empty()) defs_.loadScenario(paths::asset("scenarios/demo.json"), demo_);
+    commands_.clear(); // noch nicht abgeschickte Commands gehoeren zur alten Welt
     clearSelection();
     buildMode_.cancel();
-    // Die geladene Welt hat ihre eigenen Stufen — sonst haelt der Vergleich unten den
-    // Unterschied zur alten Welt faelschlich fuer einen Aufstieg.
-    tierSeen_ = {};
-    levelUpMute_ = realTime_ + kLevelUpCooldown;
-    if (app_) setTimeScale(m.timeScale);
-    if (m.demoActive && demo_.timeline.empty()) defs_.loadScenario(paths::asset("scenarios/demo.json"), demo_);
-    demoActive_ = m.demoActive && !demo_.timeline.empty() && !world().ships.empty();
-    stockIsland_ = (m.stockIsland >= 1 && m.stockIsland <= world().islands.size()) ? m.stockIsland : u8{1};
-    if (m.zoomLevel >= 0) {
-        cam_.center = {m.camX, m.camY};
-        cam_.zoomLevel = std::clamp(m.zoomLevel, 0, gfx::kZoomLevels - 1);
+    sim_.requestLoad(path, demo_);
+    if (!sim_.threaded()) { // vor start() (--load) und im Sync-Modus liegt das Ergebnis sofort vor
+        SimRunner::LoadResult r;
+        if (sim_.pollLoadResult(r)) {
+            applyLoadResult(r);
+            return r.error == data::LoadError::None;
+        }
     }
-    toast("Geladen: Tick " + std::to_string(world().tick));
-    return true;
+    return true; // die Antwort kommt in frame() an
 }
 
+void Game::applyLoadResult(const SimRunner::LoadResult& r) {
+    if (r.error != data::LoadError::None) {
+        toast(std::string("Laden fehlgeschlagen: ") + data::loadErrorName(r.error), true);
+        return;
+    }
+    lease_ = sim_.acquire(); // die neue Welt
+    clearSelection();
+    buildMode_.cancel();
+    // Die geladene Welt hat ihre eigenen Stufen. Das Vortick-Bild eicht der SimHost selbst neu, es gibt
+    // also keinen Schein-Aufstieg mehr — der Cooldown deckt nur noch echte Aufstiege direkt nach dem Laden.
+    levelUpMute_ = realTime_ + kLevelUpCooldown;
+    setTimeScale(r.meta.timeScale);
+    demoActive_ = r.meta.demoActive && !demo_.timeline.empty();
+    stockIsland_ = (r.meta.stockIsland >= 1 && r.meta.stockIsland <= world().islands.size()) ? r.meta.stockIsland : u8{1};
+    if (r.meta.zoomLevel >= 0) {
+        cam_.center = {r.meta.camX, r.meta.camY};
+        cam_.zoomLevel = std::clamp(r.meta.zoomLevel, 0, gfx::kZoomLevels - 1);
+    }
+    minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
+    toast("Geladen: Tick " + std::to_string(world().tick));
+}
+
+// Das Szenario geht komplett an die Sim: sie reiht die Startsiedlung ein (buildSettlement auf einer
+// Weltkopie) und laesst die Zeitleiste **im Tick** mitlaufen. Vor M15 tat das Game::tick — damit haette
+// der Main-Thread die Zuordnung Command->Tick bestimmt und `--demo --skip N` waere nicht mehr bitgleich
+// zu `sim_headless`.
 void Game::queueScenario(const sim::Scenario& sc) {
     demo_ = sc;
-    commands_ = sim::buildSettlement(world(), defs_.buildingDefs(), demo_);
-    demoActive_ = !demo_.timeline.empty() && !world().ships.empty();
+    sim_.requestScenario(demo_, true, true);
+    demoActive_ = !demo_.timeline.empty(); // die Sim prueft zusaetzlich, ob es ein Schiff gibt
 }
 
-// --demo: Szenario aus assets/scenarios/demo.json als Commands einreihen (laeuft im ersten Tick).
+// --demo: Szenario aus assets/scenarios/demo.json an die Sim geben (Siedlung laeuft im ersten Tick).
 void Game::queueDemoSettlement() {
     sim::Scenario sc;
     if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), sc)) return;
     queueScenario(sc);
-    log::info("demo: {} Commands eingereiht, {} Zeitleisten-Schritte", commands_.size(), demo_.timeline.size());
+    log::info("demo: {} Gebaeude-Posten, {} Zeitleisten-Schritte", demo_.items.size(), demo_.timeline.size());
 }
 
 void Game::scanScenarios() {
@@ -284,23 +313,31 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
 
     // Alles verwerfen, was zur alten Welt gehoerte (wie loadFrom)
     commands_.clear();
-    pending_ = {};
     clearSelection();
     selectedShip_ = 0;
     buildMode_.cancel();
-    tierSeen_ = {};
     levelUpMute_ = realTime_ + kLevelUpCooldown; // realTime_ steht waehrend des Vorspulens -> kein Jingle-Gewitter
     stockIsland_ = cityIsland_ = 1;
     cityIslandAuto_ = 0;
 
-    sim_.reset();
+    // Drei Anfragen in Reihenfolge; ausgefuehrt werden sie an einer Tick-Grenze auf dem Sim-Thread. Das
+    // Lease muss vorher fallen, sonst fehlt dem Runner ein freier Puffer fuer die neue Welt.
+    //
+    // Waehrend des Vorspulens wird angehalten und danach das Tempo wiederhergestellt: sonst tickt die
+    // Sim-Uhr weiter, waehrend der Main-Thread noch wartet, und der Stand waere **nicht** exakt bei
+    // `skipTicks`. Der geloggte worldHash soll mit `sim_headless --minutes N` vergleichbar bleiben.
+    const f32 restoreSpeed = sim_.timeScale();
+    sim_.setTimeScale(0.f);
+    lease_.release();
+    sim_.requestReset();
     queueScenario(sc);
-    for (int i = 0; i < skipTicks; ++i) tick(sim::kTickSeconds); // deterministisch, inkl. Zeitleiste
+    sim_.runTicks(static_cast<u64>(std::max(0, skipTicks))); // deterministisch, inkl. Zeitleiste
+    sim_.waitIdle();
+    lease_ = sim_.acquire();
 
     // Aufraeumen nach dem Vorspulen: Bau-Blitze und ein evtl. angestossener Autosave gehoeren zu
     // Zwischenzustaenden, die es nie zu sehen gab.
     effects_.clear();
-    pending_ = {}; // waehrend des Vorspulens gesammelte Ereignisse gehoeren zu Zwischenzustaenden
     pendingSavePath_.clear();
     minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
     if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor))
@@ -310,10 +347,14 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
     log::info("szenario '{}' geladen, {} Ticks vorgespult, {} Gebaeude, worldHash {:016x}", name, skipTicks,
               world().buildings.size() - 1, sim::worldHash(world()));
     toast("Szenario '" + name + "' geladen (" + std::to_string(skipTicks / static_cast<int>(sim::kTicksPerMinute)) + " Spielminuten)");
+    sim_.setTimeScale(restoreSpeed); // erst jetzt weiterlaufen lassen — der Stand oben ist exakt bei skipTicks
     return true;
 }
 
+const sim::Snapshot Game::kEmptySnapshot{};
+
 void Game::shutdown() {
+    sim_.stop(); // Sim-Thread zuerst anhalten: danach ruehrt sich an der Welt nichts mehr
     log::info("Game shutdown after {} ticks", world().tick);
     if (settingsDirty_) settings::save(settings_);
     audio_.shutdown();
@@ -323,29 +364,18 @@ void Game::shutdown() {
     sprites_.shutdown();
 }
 
-void Game::tick(f64 /*dt*/) {
-    const ScopeMs tmr{timings_.tick};
-    if (demoActive_) sim::timelineCommands(world(), defs_.simDefs(), demo_, world().tick, 1, commands_); // Schiff 1
-    sim_.step(commands_, localPlayer_); // alle Commands dieses Spiels kommen von localPlayer_
-    timings_.publish = timings_.publish * 0.9 + sim_.lastPublishMs() * 0.1; // im Tick enthalten, hier aufgeschluesselt
-    commands_.clear();
-    // Autosave im eingestellten Intervall (Einstellungen -> Allgemein; 0 = aus). Nur *merken* — geschrieben
-    // wird in frame(): Dateisystem gehoert nicht in den Sim-Tick (THREADING.md §10). Nicht waehrend --skip:
-    // app_ laeuft dann zwar, aber realTime_ ist noch 0.
-    const u64 autosaveTicks = static_cast<u64>(std::max(0, settings_.gameplay.autosaveMinutes)) * sim::kTicksPerMinute;
-    if (autosaveTicks > 0 && world().tick % autosaveTicks == 0 && realTime_ > 0.0) pending_.autosave = true;
-
-    // Aufstieg hoerbar machen: die Sim meldet keine Ereignisse, also vergleichen wir mit dem
-    // Vortick. Gezaehlt werden **Haeuser** je Stufe, nicht Einwohner — Einwohner wachsen auch
-    // durch normalen Zuzug, das feuerte den Jingle im Sekundentakt. Ein neu gebautes Haus startet
-    // immer auf Stufe 0, mehr Haeuser auf einer hoeheren Stufe heisst also: da ist eines aufgestiegen.
-    // Reine Leserei aus dem Snapshot, den sim_.step() gerade veroeffentlicht hat — die Sim bleibt
-    // unberuehrt und der worldHash aendert sich nicht. Geklungen wird in frame(), nicht hier.
-    const std::array<sim::TierStats, sim::kMaxTiers>& ts = snap().tiers;
-    if (realTime_ > 0.0)
-        for (usize t = 1; t < sim::kMaxTiers; ++t)
-            if (static_cast<u32>(ts[t].houses) > tierSeen_[t]) { pending_.levelUp = true; break; }
-    for (usize t = 0; t < sim::kMaxTiers; ++t) tierSeen_[t] = static_cast<u32>(ts[t].houses);
+// Anfang jedes Render-Frames, noch vor den Events. Hier werden die Commands des letzten Frames
+// abgeschickt und **genau ein** Snapshot gepachtet: event(), frame(), gui() und prepare() sehen damit
+// dieselbe Welt, obwohl die Sim nebenher weitertickt. Das ist Pflicht, nicht Kosmetik — prepare() eicht
+// mit `overlay_` einen kartengrossen Cache darauf, und das HUD haelt Referenzen in den Snapshot ueber
+// ganze Funktionen.
+void Game::beginFrame(f64 dt) {
+    if (!commands_.empty()) { // alle Commands dieses Spiels kommen von localPlayer_
+        sim_.post(commands_);
+        commands_.clear();
+    }
+    sim_.pump(dt); // nur im Sync-Modus (--sync-sim): dort ist der Aufrufer die Uhr
+    lease_ = sim_.acquire();
 }
 
 Vec2 Game::mouseToPixels(f32 x, f32 y) const {
@@ -360,20 +390,22 @@ IVec2 Game::hoveredTile() const {
     return world().inBounds(tx, ty) ? IVec2{tx, ty} : IVec2{-1, -1};
 }
 
-void Game::frame(f64 dt, f32 alpha) {
-    // Die Nebenwirkungen der Ticks dieses Frames — Ton und Dateisystem laufen hier, nicht im Sim-Tick.
-    if (pending_.levelUp) {
-        if (realTime_ >= levelUpMute_) {
-            playCue(audio::Cue::LevelUp);
-            levelUpMute_ = realTime_ + kLevelUpCooldown; // steigen mehrere auf einmal auf, klingt es einmal
-        }
-        pending_.levelUp = false;
+void Game::frame(f64 dt) {
+    // Was der Sim-Thread waehrend der letzten Frames gemeldet hat. Ton und Dateisystem laufen hier, nie
+    // im Tick (THREADING.md §10). Mehrere gleiche Ereignisse werden zusammengefasst.
+    bool levelUp = false, autosave = false;
+    for (TickEvent ev; sim_.poll(ev);) {
+        if (ev.kind == TickEvent::Kind::LevelUp) levelUp = true;
+        else autosave = true;
     }
-    if (pending_.autosave) {
-        pending_.autosave = false;
-        if (pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
+    if (levelUp && realTime_ >= levelUpMute_) {
+        playCue(audio::Cue::LevelUp);
+        levelUpMute_ = realTime_ + kLevelUpCooldown; // steigen mehrere auf einmal auf, klingt es einmal
     }
-    if (!pendingSavePath_.empty()) { // Tick-Grenze: die Ticks dieses Frames sind durch, commands_ ist leer
+    if (autosave && pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
+    // Antworten auf Ladeanfragen (F9, Spielstand-Panel): sie tauschen das Lease gegen die neue Welt.
+    for (SimRunner::LoadResult r; sim_.pollLoadResult(r);) applyLoadResult(r);
+    if (!pendingSavePath_.empty()) { // aus dem gehaltenen Snapshot, nebenlaeufig zum Sim-Thread
         const std::string p = pendingSavePath_;
         pendingSavePath_.clear();
         saveTo(p);
@@ -383,7 +415,10 @@ void Game::frame(f64 dt, f32 alpha) {
         settingsDirty_ = false;
     }
     cam_.dpiScale = app_->stats().displayScale;
-    tickAlpha_ = alpha;
+    // Interpolation: seit M15 aus dem Alter des gehaltenen Snapshots statt aus einem Akkumulator im
+    // Render-Loop. Bei Pause liefert der Runner -1 und wir halten den letzten Wert — sonst springen
+    // Karren und Schiffe im Moment des Pausierens zurueck.
+    if (const f32 a = sim_.alphaFor(lease_.stamp()); a >= 0.f) tickAlpha_ = a;
     frameDt_ = dt;
     realTime_ += dt;
     hud_.setViewport(app_->stats().pixelWidth, app_->stats().pixelHeight, uiScale());
