@@ -434,7 +434,7 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 
 | | Inhalt | Threads? | `worldHash` |
 |---|---|---|---|
-| ⬜ **M12** | Spieler-/Besitzmodell: `Player`, `owner` auf Island/Building/Ship, `player` auf Commands, Eigentumsprüfung, Save v4 | nein | **bricht einmalig** |
+| ⬜ **M12** | **Datenmodell-Bruch, gebündelt:** Spieler-/Besitzmodell (`Player`, `owner`, `player` auf Commands, Eigentumsprüfung) **+ Gebäude-Handles u16 → u32**, Save v4 | nein | **bricht einmalig** |
 | ⬜ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
 | ⬜ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded | nein | unverändert |
 | ⬜ **M15** | Sim-Thread; `playCue`/Autosave/Load entkoppelt | ja | unverändert |
@@ -444,6 +444,37 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 Die KI ist am Sim-Rand nicht von einem Menschen zu unterscheiden: gleiche Commands, gleiche
 Prüfungen, kein zweiter Schreibpfad. **Cheating ist damit strukturell ausgeschlossen**, nicht per
 Disziplin. M12 ist der eigentliche Brocken — heute gibt es keinerlei Spieler- oder Besitzbegriff.
+
+### Warum M12 zwei Dinge auf einmal macht
+
+Sowohl das Spielermodell als auch die Verbreiterung der Gebäude-Handles ändern das `World`-Layout
+und damit `worldHash` **und** das Save-Format. Getrennt umgesetzt bräuchte es zwei Hash-Brüche und
+zwei Save-Versionen. Deshalb bündelt M12 alles, was die Datenstruktur bricht — danach ist der Hash
+wieder für lange Zeit stabil.
+
+**Handle-Grenze:** `Tile::building` ist heute ein `u16`, `placeBuilding` lehnt ab `>= 0xFFFF`
+(`sim/buildings.cpp:127`). Das sind **65 534 Gebäude inklusive Straßen** — und Straßen sind
+1×1-Gebäude, die voll mitzählen (Devlog 006 maß 49 Gebäude, davon ~35 Straßen-Tiles). Für
+1024×1024 mit mehreren ausgebauten Inseln und mehreren Parteien ist das zu wenig.
+
+Betroffen sind genau sechs Felder — alles echte Handles in `World::buildings`:
+`Tile::building`, `Building::next` (Free-List), `Island::kontor`, `Cart::home`, `Cart::source`,
+`Ship::dockedAt`, dazu `World::freeHead` und spielseitig `Game::selected_` sowie die Indizierung
+von `RoadScratch::hubActive`. **Nicht** betroffen: `Building::def`/`Ship::def` (Indizes in die Defs,
+ein paar Dutzend), `residents`/`unmet`/`timer` (Zähler) und `Command::ship` (Schiffsnummer —
+65 535 Schiffe reichen).
+
+Kosten: `Tile` wächst durch die Ausrichtung von 4 auf 8 Byte, die Kachelfläche bei 1024² also von
+4,2 auf 8,4 MB — neben den ~600 MB der Sprite-Atlanten vernachlässigbar.
+
+**Der größere Hebel wäre, Straßen gar nicht erst als Gebäude zu führen.** Sie sind 1×1, haben keine
+Produktion, keine Karren und keinen Zustand außer „existiert" — kosten aber je einen vollen
+`Building`-Slot (~64 B) und werden von *jedem* Full-Scan mitgelaufen (`produce`,
+`prepareBuildings`, `soundscape`). Ein Bit bzw. Byte in `Tile` würde die Mehrzahl der Handles
+freigeben, Speicher sparen und alle Scans beschleunigen. Das berührt aber `isRoad`, `roadReach`,
+`placeBuilding`/`demolish`, den `BuildMode`, das Straßenarm-Rendering und den Save — also die
+riskantere Hälfte. Vorschlag: in M12 bewerten, bei Bedarf als eigener Schritt M12b abspalten. Die
+u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage nicht dringlich.
 
 ---
 
@@ -458,6 +489,19 @@ Disziplin. M12 ist der eigentliche Brocken — heute gibt es keinerlei Spieler- 
 
 ## Offene Punkte
 
+- **Minimap fällt über 256×256 Tiles still aus.** `Minimap::rebuild` steigt kommentarlos aus, wenn
+  `w.size.x > 256 || w.size.y > 256` (`game/minimap.cpp:26`) — kein Log, keine Meldung, einfach keine
+  Minimap. Für das 1024×1024-Ziel muss die Karte auf die 256er-Textur heruntergerechnet werden
+  (Downsampling mit Dominanz-Farbe je Block statt Punktabtastung, sonst verschwinden schmale Inseln).
+  Bis dahin ist die Minimap oberhalb 256 nicht benutzbar.
+- **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** Gemessen (Release, Demo,
+  160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
+  dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
+  Seite**, plus die GPU-Textur; bei 3 aktiven Stufen ~192 MB CPU + ~192 MB GPU. Bei allen 8 Zoomstufen
+  wären es 512 MB allein CPU-seitig. Hebel, falls es eng wird: Schattenkopie nach dem Upload verwerfen
+  (sie dient nur Dirty-Rect-Uploads und `F2`-Atlas-Dump) oder Atlanten unbenutzter Stufen freigeben.
+  Die Kartengröße kostet dagegen wenig: 160×160 → 1024×1024 hebt die Sim-Seite nur von 6,3 auf
+  52,1 MB (gemessen mit `sim_headless`), Details in [THREADING.md](THREADING.md) §14.
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
 - Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.

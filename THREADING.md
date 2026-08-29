@@ -379,7 +379,11 @@ steppt, teilt seinen Scratch mit niemandem. Das ist bewusst unbedenklich — der
 (siehe Devlog 006 und 017).
 
 **Die u16-Handle-Grenze** (65 534 Gebäude inklusive Straßen, Wächter in `sim/buildings.cpp:127`)
-wird mit mehreren Spielern deutlich früher erreicht. Siehe Devlog 017.
+wird mit mehreren Spielern deutlich früher erreicht — Straßen sind 1×1-Gebäude und zählen voll mit.
+Die Verbreiterung auf `u32` ist deshalb **Teil von M12**, gebündelt mit dem Spielermodell: beide
+brechen `worldHash` und das Save-Format, und das soll nur einmal passieren. Umfang und Trade-offs
+(inklusive der Option, Straßen ganz aus `World::buildings` herauszunehmen) stehen in
+[PLAN.md](PLAN.md) unter „Warum M12 zwei Dinge auf einmal macht".
 
 ## 11. Was ausdrücklich nicht getan wird
 
@@ -413,7 +417,78 @@ kommen.
 Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) ist von dieser Kette unabhängig und
 jederzeit einschiebbar — er berührt die Sim nicht.
 
-## 13. Verwandte Dokumente
+## 14. Speicherbudget — der Posten, der sich mit Threads multipliziert
+
+Nachgetragen nach einer Messung am 160×160- und am 1024×1024-Stand. **Der Scratch-Speicher der
+Pfadsuchen ist `thread_local`** (`sim/commands.cpp:98,107-108`, `sim/production.cpp:10`,
+`sim/buildings.cpp:106`) — jeder Thread, der echte Sim-Schritte ausführt, bekommt einen eigenen
+kompletten Satz. Bei 1024² ist das der zweitgrößte Speicherposten überhaupt, und er wächst linear
+mit der Threadzahl.
+
+### Je Tile
+
+| Puffer | Felder | vor Devlog 017 | heute |
+|---|---|---|---|
+| `RoadScratch` | `reach` u8 + `parent` i32 + `visited.mark` u32 | 5 B | **9 B** |
+| `NavScratch` | `g` i32 + `parent` i32 + `seen.mark` u32 + `closed.mark` u32 | 9 B | **16 B** |
+
+Die Stempel aus Devlog 017 kosten je 4 B/Tile, und `closed` wurde dabei von `u8` auf `u32`
+verbreitert. Das war der Preis für 2,4× Tempo bei 1024² — bei kleinen Karten unsichtbar, bei
+großen spürbar.
+
+### Je Thread bei 1024×1024 (1 048 576 Tiles)
+
+| Instanz | Größe |
+|---|---|
+| `NavScratch` in `applyCommands` | 16,8 MB |
+| `ProduceScratch` in `step` (enthält `RoadScratch`) | 9,4 MB |
+| `NavScratch routeNav` in `step` | 16,8 MB |
+| `RoadScratch` in `production.cpp` (`localRoads`) | 9,4 MB |
+| `RoadScratch` in `buildings.cpp` | 9,4 MB |
+| **Summe je Thread** | **~62 MB** |
+
+Gemessen mit `sim_headless --minutes 3000`: Peak Working Set **6,3 MB** bei 160×160 gegen
+**52,1 MB** bei 1024×1024 — also ~48 MB tatsächlich angefasster Scratch plus 4,2 MB `tiles`. Nicht
+alle fünf Instanzen werden in jedem Lauf voll berührt; 62 MB ist die Obergrenze.
+
+### Hochrechnung für das Zielbild
+
+Sim-Thread + 4 KI-Threads bei 1024×1024:
+
+| Posten | ca. |
+|---|---|
+| Sprite-Atlanten, Font, Audio (**kartengrößen-unabhängig**) | 600 MB |
+| Main-Thread: `overlay_` + `Game::roads_` | 10 MB |
+| Sim-Thread: Scratch | 62 MB |
+| 4 × KI-Thread: Scratch + je eine Sandbox-Weltkopie | ~270 MB |
+| Snapshot-Puffer (dreifach, §4) | ~15 MB |
+| **Summe** | **~960 MB** |
+
+Zum Vergleich: heute (160×160, ein Thread) sind es 600 MB Private Bytes. **Der Sprung auf 1024²
+allein kostet nur ~+10 %** — die Threads kosten mehr als die Karte.
+
+### Konsequenzen für den Stufenplan
+
+- **M16 braucht ein Speicherbudget je KI.** Eine KI, die nur *plant* und keine Sandbox-Welten
+  steppt, braucht einen Bruchteil davon — sie füllt `applyCommands`/`routeNav` gar nicht. Der
+  Unterschied zwischen „KI plant" und „KI simuliert Varianten durch" ist ~50 MB je Thread. Diese
+  Entscheidung gehört in den KI-Entwurf, nicht in die Optimierung danach.
+- **Sandbox-Weltkopien nicht dauerhaft halten.** Eine `World`-Kopie bei 1024² sind ~5 MB, davon
+  4,2 MB `tiles`. Wer je Variante eine Kopie hält, ist schnell im dreistelligen MB-Bereich.
+- **Snapshots teilen sich die Tiles.** Beim Snapshot-Layer (M13) sollten die Tiles zwischen den
+  Puffern geteilt werden (copy-on-write), statt 4,2 MB je Puffer zu kopieren — der Grund ist
+  derselbe wie in §4: Tiles ändern sich nur über Commands, wenige je Tick.
+- **Falls es eng wird:** `u16`-Stempel mit periodischem Reset halbieren die Stempel-Arrays
+  (`RoadScratch` 9 → 7 B/Tile, `NavScratch` 16 → 12 B/Tile). Kostet einen Reset-Lauf alle 65 535
+  Suchen — bei 10 Hz praktisch nie.
+
+### Was hier *nicht* wächst
+
+Sprite-Atlanten, Font-Atlas und Audio hängen an Zoomstufen, Sprite-Anzahl und Assets — **nicht** an
+der Kartenfläche und **nicht** an der Threadzahl. Sie sind mit ~600 MB zwar der größte Posten
+(siehe „Offene Punkte" in [PLAN.md](PLAN.md)), aber für dieses Dokument eine Konstante.
+
+## 15. Verwandte Dokumente
 
 - [PLAN.md](PLAN.md) — Meilensteine, Architektur-Grundsätze, offene Punkte
 - [docs/devlog/017-skalierbarkeit.md](docs/devlog/017-skalierbarkeit.md) — die Messung, auf der
