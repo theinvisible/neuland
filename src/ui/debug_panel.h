@@ -38,6 +38,7 @@ struct DebugInfo {
     };
     std::vector<AudioLayer> audioLayers;
     bool audioReady = false;
+    f32 audioZoomVolume = 1.f; // Gesamtpegel des Ambientes bei der aktuellen Zoomstufe
 };
 
 void drawDebugPanel(const DebugInfo& info);

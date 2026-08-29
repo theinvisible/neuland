@@ -359,6 +359,12 @@ Punktquellen (nur bei `WorkStatus::Working`, Abstandsabfall über `radius`, Pano
 `slewPerSecond` auf ihr Ziel, deshalb blendet Scrollen über statt zu knacken. Ein Holzfäller ohne Wald verstummt —
 gratis akustisches Feedback.
 
+**Nachgezogen:** Der Gesamtpegel des Ambientes folgt der Zoomstufe (`zoomVolume` in `audio.json`) — 20 % bei 0,5×,
+linear auf 100 % ab 2×, also 20 / 33 / 47 / 60 / 73 / 100 / 100 / 100 % über die acht Stufen. Herangezoomt ist die
+Welt voll da, in der Übersicht nur noch eine leise Kulisse. Bewusst **nur** das Ambiente: Musik und die
+Rückmeldungs-Klänge (`sfx`) bleiben unabhängig von der Kameraposition gleich laut. Die Kurve nutzt die vorhandene
+`AudioCurve`, der Faktor greift in `evaluate()` und läuft damit automatisch durch `slew()` — Zoomwechsel blenden über.
+
 **Assets** (`assets/audio`, OGG Vorbis): 4 Musiktitel à 2:30 (32 kHz stereo, gestreamt), 15 Ambiente-Schleifen
 (16 kHz; Betten stereo, Punktquellen mono zum Schwenken), 4 One-Shots. Schleifen sind per *Loop-Fold*
 (`tools/gen-audio/post.py`, ffmpeg `acrossfade`) nahtlos: aus `T` mit Crossfade `X` wird

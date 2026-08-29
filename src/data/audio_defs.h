@@ -18,6 +18,16 @@ struct AudioCurve {
     f32 eval(f32 v) const;
 };
 
+// Weltklaenge folgen der Kamerahoehe: ganz herausgezoomt leise, herangezoomt voll.
+// Betrifft nur das Ambiente — Musik und die Rueckmeldungs-Klaenge (sfx) muessen immer
+// gleich hoerbar sein, egal wo die Kamera steht.
+struct ZoomVolume {
+    AudioCurve curve{0.5f, 2.f, 1.f}; // Zoomstufe -> 0..1
+    f32 minVolume = 0.2f;             // Pegel bei curve.min und darunter
+
+    f32 eval(f32 zoom) const { return minVolume + (1.f - minVolume) * curve.eval(zoom); }
+};
+
 // Woraus sich der Zielpegel eines Layers speist.
 enum class AudioSource : u8 {
     Terrain,   // Anteil der sichtbaren Kacheln mit terrainMask
@@ -56,6 +66,7 @@ struct AudioDefs {
     f32 slewPerSecond = 1.4f;   // Pegelaenderung je Sekunde beim Ueberblenden
     f32 buildingMinZoom = 1.f;  // darunter schweigen die Gebaeude-Layer
     i32 sampleStride = 2;       // jede n-te sichtbare Kachel abtasten
+    ZoomVolume zoomVolume;      // Gesamtpegel des Ambientes je Zoomstufe
 
     std::vector<AudioLayerDef> layers;
 

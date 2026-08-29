@@ -148,6 +148,14 @@ ohne Straßenanschluss verstummt, das ist gratis akustisches Feedback. Unterhalb
 Gebäude-Layer, die Terrain-Betten bleiben. Alle Pegel gleiten mit `slewPerSecond` auf ihr Ziel zu, damit Scrollen
 überblendet statt zu knacken.
 
+**Der Zoom bestimmt den Gesamtpegel des Ambientes** (`zoomVolume`): ganz herausgezoomt ist die Welt leise, beim
+Hineinzoomen wird sie voll. `minVolume` gilt bei `minZoom` und darunter, ab `maxZoom` ist voller Pegel; dazwischen
+läuft es über dieselbe Kurvenform wie die Layer (`exp`). Mit den Vorgaben (20 % bei 0,5×, voll ab 2×) ergibt das
+über die acht Zoomstufen 20 / 33 / 47 / 60 / 73 / 100 / 100 / 100 %. **Nur das Ambiente** ist betroffen — Musik und
+die Rückmeldungs-Klänge unter `sfx` (Bauen, Abriss, Fehler, Aufstieg) bleiben immer gleich laut, sonst wäre die
+Rückmeldung ausgerechnet in der Übersicht nicht mehr zu hören. Da die Pegel ohnehin durch `slew()` laufen, blendet
+ein Zoomwechsel über, statt zu springen. Das Debug-Panel (`F1`) zeigt den aktuellen Faktor als „Zoom-Pegel".
+
 `src/audio/soundscape.*` (Blick → Ziel-Pegel) enthält **kein SDL** und wird wie `src/ui/info_model.cpp` zusätzlich in
 `sim_tests` mitkompiliert und headless geprüft. Die Sim wird dabei nur gelesen — der `worldHash` ändert sich nicht.
 

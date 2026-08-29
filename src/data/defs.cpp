@@ -531,6 +531,14 @@ void Defs::loadAudio(const std::string& file) {
         audio_.slewPerSecond = std::max(0.01f, a.value("slewPerSecond", 1.4f));
         audio_.buildingMinZoom = a.value("buildingMinZoom", 1.f);
         audio_.sampleStride = std::clamp(a.value("sampleStride", 2), 1, 8);
+        if (a.contains("zoomVolume") && a["zoomVolume"].is_object()) {
+            const json& z = a["zoomVolume"];
+            ZoomVolume& zv = audio_.zoomVolume;
+            zv.curve.min = std::max(0.01f, z.value("minZoom", zv.curve.min));
+            zv.curve.max = std::max(zv.curve.min, z.value("maxZoom", zv.curve.max));
+            zv.curve.exp = std::max(0.05f, z.value("exp", zv.curve.exp));
+            zv.minVolume = std::clamp(z.value("minVolume", zv.minVolume), 0.f, 1.f);
+        }
         for (const json& l : a.value("layers", json::array())) {
             AudioLayerDef def;
             def.id = l.value("id", "");

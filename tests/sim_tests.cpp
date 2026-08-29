@@ -3332,7 +3332,9 @@ TEST_CASE("route: kein weg -> retry, laeuft weiter, sobald der kanal frei ist") 
 namespace {
 
 // Blick auf die ganze Karte, Hoerer in der Mitte. zoom hoch genug fuer Gebaeude-Layer.
-audio::ListenerView viewAll(const sim::World& w, f32 zoom = 1.f) {
+// Vorgabe-Zoom 2.0: dort ist der Zoom-Pegel des Ambientes voll (audio.json zoomVolume.maxZoom),
+// die Tests unten pruefen also die Layer-Auswahl ohne Zoom-Daempfung im Weg.
+audio::ListenerView viewAll(const sim::World& w, f32 zoom = 2.f) {
     audio::ListenerView v;
     v.tiles = {0, 0, w.size.x, w.size.y};
     v.center = {static_cast<f32>(w.size.x) * 0.5f, static_cast<f32>(w.size.y) * 0.5f};
@@ -3342,7 +3344,7 @@ audio::ListenerView viewAll(const sim::World& w, f32 zoom = 1.f) {
 }
 
 // Blick auf ein Kachelfenster um (cx, cy).
-audio::ListenerView viewAt(i32 cx, i32 cy, i32 half, f32 zoom = 1.f) {
+audio::ListenerView viewAt(i32 cx, i32 cy, i32 half, f32 zoom = 2.f) {
     audio::ListenerView v;
     v.tiles = {cx - half, cy - half, half * 2 + 1, half * 2 + 1};
     v.center = {static_cast<f32>(cx) + 0.5f, static_cast<f32>(cy) + 0.5f};
@@ -3419,6 +3421,88 @@ TEST_CASE("audio: kurve klemmt und steigt monoton") {
     data::AudioCurve step{0.5f, 0.5f, 1.f};
     CHECK(step.eval(0.4f) == doctest::Approx(0.f));
     CHECK(step.eval(0.6f) == doctest::Approx(1.f));
+}
+
+TEST_CASE("audio: zoom-pegel folgt der kamerahoehe") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::ZoomVolume& zv = defs.audio().zoomVolume;
+
+    // Vorgabe aus audio.json: 20 % bei Zoom 0.5, linear voll ab 2.0
+    CHECK(zv.minVolume == doctest::Approx(0.2f));
+    CHECK(zv.curve.min == doctest::Approx(0.5f));
+    CHECK(zv.curve.max == doctest::Approx(2.0f));
+
+    // Die acht echten Zoomstufen (gfx::kZoomScales)
+    CHECK(zv.eval(0.5f) == doctest::Approx(0.20f));
+    CHECK(zv.eval(0.75f) == doctest::Approx(0.3333f).epsilon(0.005));
+    CHECK(zv.eval(1.0f) == doctest::Approx(0.4667f).epsilon(0.005));
+    CHECK(zv.eval(1.25f) == doctest::Approx(0.60f).epsilon(0.005));
+    CHECK(zv.eval(1.5f) == doctest::Approx(0.7333f).epsilon(0.005));
+    CHECK(zv.eval(2.0f) == doctest::Approx(1.0f));
+    CHECK(zv.eval(2.5f) == doctest::Approx(1.0f));
+    CHECK(zv.eval(3.0f) == doctest::Approx(1.0f));
+
+    // Ausserhalb geklemmt, dazwischen monoton steigend
+    CHECK(zv.eval(0.1f) == doctest::Approx(0.2f));
+    CHECK(zv.eval(99.f) == doctest::Approx(1.f));
+    f32 prev = -1.f;
+    for (int i = 0; i < gfx::kZoomLevels; ++i) {
+        const f32 v = zv.eval(gfx::kZoomScales[i]);
+        CHECK(v >= prev);
+        CHECK(v >= 0.f);
+        CHECK(v <= 1.f);
+        prev = v;
+    }
+
+    // Entartet (minZoom == maxZoom): harter Schwellwert, kein Absturz
+    data::ZoomVolume step;
+    step.curve = {1.f, 1.f, 1.f};
+    step.minVolume = 0.3f;
+    CHECK(step.eval(0.9f) == doctest::Approx(0.3f));
+    CHECK(step.eval(1.1f) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("audio: herauszoomen daempft das ambiente, nicht aber die sim") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::AudioDefs& ad = defs.audio();
+    const int wcDef = defs.buildingIndex("woodcutter");
+    REQUIRE(wcDef >= 0);
+
+    sim::World w = makeFlatWorld(40, 40, sim::Terrain::Forest);
+    sim::Building b;
+    b.def = static_cast<u16>(wcDef);
+    b.island = 1;
+    b.origin = {19, 19};
+    b.alive = true;
+    b.status = sim::WorkStatus::Working;
+    w.buildings.push_back(b);
+
+    audio::Mix nah, weit;
+    audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, 2.0f), nah);
+    audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, 0.5f), weit);
+
+    // Terrain-Bett: gleicher Blick, nur anderer Zoom -> Pegel im Verhaeltnis der Zoom-Kurve
+    const f32 near_ = layerGain(ad, nah, "forest"), far_ = layerGain(ad, weit, "forest");
+    CHECK(near_ > 0.f);
+    CHECK(far_ > 0.f);
+    CHECK(far_ < near_);
+    CHECK(far_ / near_ == doctest::Approx(ad.zoomVolume.eval(0.5f) / ad.zoomVolume.eval(2.0f)).epsilon(0.01));
+
+    // Gebaeude-Layer bleiben unter buildingMinZoom hart aus (Entscheidung: Grenze behalten)
+    CHECK(layerGain(ad, nah, "woodcutter") > 0.f);
+    CHECK(layerGain(ad, weit, "woodcutter") == doctest::Approx(0.f));
+
+    // Ueber die Stufen hinweg steigt der Pegel monoton
+    f32 prev = -1.f;
+    for (int i = 0; i < gfx::kZoomLevels; ++i) {
+        audio::Mix m;
+        audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, gfx::kZoomScales[i]), m);
+        const f32 g = layerGain(ad, m, "forest");
+        CHECK(g >= prev);
+        prev = g;
+    }
 }
 
 TEST_CASE("audio: offenes meer -> nur see, siedlung -> stadt") {
@@ -3499,11 +3583,13 @@ TEST_CASE("audio: nur arbeitende gebaeude klingen, zoom schaltet sie ab") {
         CHECK(layerGain(ad, m, "woodcutter") == doctest::Approx(0.f));
     }
 
-    // Weit herausgezoomt schweigen alle Gebaeude-Layer, die Terrain-Betten bleiben.
+    // Weit herausgezoomt schweigen alle Gebaeude-Layer; die Terrain-Betten bleiben hoerbar,
+    // sind dort aber durch zoomVolume gedaempft (siehe eigener Zoom-Testfall).
     w.buildings.back().status = sim::WorkStatus::Working;
     audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, ad.buildingMinZoom - 0.25f), m);
     CHECK(layerGain(ad, m, "woodcutter") == doctest::Approx(0.f));
-    CHECK(atCeiling(ad, m, "forest"));
+    CHECK(layerGain(ad, m, "forest") > 0.f);
+    CHECK(layerGain(ad, m, "forest") < layerCeiling(ad, "forest"));
 
     // Ausserhalb des Blicks ebenfalls stumm.
     audio::evaluate(w, defs.buildingDefs(), ad, viewAt(38, 38, 1), m);

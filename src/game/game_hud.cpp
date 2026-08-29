@@ -267,6 +267,7 @@ void Game::gui() {
     d.fontGlyphs = font_.glyphCount();
     d.fontPages = font_.pageCount();
     d.audioReady = audio_.ready();
+    d.audioZoomVolume = defs_.audio().zoomVolume.eval(cam_.zoom());
     if (const data::AudioDefs* ad = audio_.defs()) {
         const audio::Mix& m = audio_.mix();
         for (u32 i = 0; i < m.count && i < ad->layers.size(); ++i)

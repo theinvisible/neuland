@@ -114,6 +114,9 @@ void evaluate(const sim::World& w, sim::BuildingDefs bd, const data::AudioDefs& 
     }
 
     // --- Layer auswerten ---
+    // Gesamtpegel je Zoomstufe: weit weg leise, nah dran voll. Gilt fuer alle Ambiente-Layer;
+    // die Rueckmeldungs-Klaenge (AudioSystem::play) und die Musik bleiben davon unberuehrt.
+    const f32 zoomVol = defs.zoomVolume.eval(view.zoom);
     for (usize li = 0; li < out.count; ++li) {
         const data::AudioLayerDef& layer = defs.layers[li];
         f32 raw = 0.f;
@@ -138,7 +141,7 @@ void evaluate(const sim::World& w, sim::BuildingDefs bd, const data::AudioDefs& 
             pan = ships.pan();
             break;
         }
-        out.gain[li] = std::clamp(layer.curve.eval(raw) * layer.gain, 0.f, 1.f);
+        out.gain[li] = std::clamp(layer.curve.eval(raw) * layer.gain * zoomVol, 0.f, 1.f);
         out.pan[li] = pan;
     }
 }

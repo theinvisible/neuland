@@ -11,7 +11,10 @@
     "gain: zugleich der Hoechstpegel des Layers. Flaechenbetten (sea/coast/forest/grass/town/harbor)",
     "  liegen bewusst unter den Arbeitsgeraeuschen und deutlich unter der Musik - sie sollen tragen,",
     "  nicht auffallen. Feinschliff sonst ueber volumes.ambience bzw. die Regler im Spiel.",
-    "radius: Abstandsabfall in Kacheln um die Kameramitte (nur Punktquellen)."
+    "radius: Abstandsabfall in Kacheln um die Kameramitte (nur Punktquellen).",
+    "zoomVolume: Gesamtpegel des Ambientes je Zoomstufe - herausgezoomt leise, herangezoomt voll.",
+    "  minVolume gilt bei minZoom und darunter, ab maxZoom ist voller Pegel. Betrifft NUR das",
+    "  Ambiente; Musik und die Rueckmeldungs-Klaenge unter sfx bleiben immer gleich laut."
   ],
   "volumes": {
     "master": 0.85,
@@ -35,6 +38,7 @@
     "slewPerSecond": 1.4,
     "buildingMinZoom": 1.0,
     "sampleStride": 2,
+    "zoomVolume": { "minZoom": 0.5, "maxZoom": 2.0, "exp": 1.0, "minVolume": 0.2 },
     "layers": [
       { "id": "sea", "file": "amb/sea.ogg", "source": "terrain",
         "terrain": ["deep_water", "water"], "gain": 0.55,

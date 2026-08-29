@@ -57,7 +57,9 @@ void drawDebugPanel(const DebugInfo& info) {
         if (!info.placeText.empty()) ImGui::Text("%s", asciiFold(info.placeText).c_str());
 
         // Ton (M10): Pegel der Ambiente-Layer, zum Abstimmen der Kurven in audio.json.
+        // Der Zoom-Pegel steckt bereits in den Layer-Werten darunter.
         ImGui::SeparatorText("Ton");
+        if (info.audioReady) ImGui::Text("Zoom-Pegel %3.0f %% (nur Ambiente)", static_cast<double>(info.audioZoomVolume) * 100.0);
         if (!info.audioReady) {
             ImGui::TextDisabled("kein Ausgabegeraet oder --nosound");
         } else if (info.audioLayers.empty()) {
