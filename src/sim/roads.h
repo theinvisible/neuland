@@ -2,6 +2,7 @@
 #include "core/math.h"
 #include "core/types.h"
 #include "sim/buildings.h"
+#include "sim/visited.h"
 #include "sim/world.h"
 
 #include <vector>
@@ -12,7 +13,8 @@ namespace anno::sim {
 
 struct RoadScratch {
     std::vector<u32> queue;
-    std::vector<i32> parent;
+    std::vector<i32> parent;   // nur gueltig, wo visited.seen() — siehe sim/visited.h
+    Visited visited;           // spart das Loeschen von parent je Pfadsuche
     std::vector<u8> reach;     // Index = Tile, Wert = Island::id, von deren Kontor die Strasse erreichbar ist (0 = nein)
     std::vector<u8> hubActive; // Index = Building-Handle, 1 = Hub zaehlt (Kontor immer; Markthaus nur mit Strasse zum Kontor)
 };

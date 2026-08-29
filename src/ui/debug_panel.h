@@ -24,6 +24,9 @@ struct DebugInfo {
     u32 visibleTiles = 0, visibleBuildings = 0, carts = 0, ships = 0;
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
     f64 prepareMs = 0;
+    // Aufschluesselung der CPU-Zeit (gleitender Mittelwert). tick = Sim-Schritt, overlay = buildOverlayMask
+    // inkl. roadReach, tiles = Kachel-/Gebaeude-Schleife, hud = buildHud, audio = Soundscape, sort = SpriteBatch.
+    f64 tickMs = 0, overlayMs = 0, tilesMs = 0, hudMs = 0, audioMs = 0, sortMs = 0;
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
     IVec2 hoverTile{-1, -1};
     InfoLines hoverLines;    // Insel + Gebaeude unter der Maus

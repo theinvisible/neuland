@@ -113,12 +113,14 @@ bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp,
     // zwei Strassenaeste, gibt es keine direkte Verbindung: dann holt der Hub ab, und Verarbeiter bedienen sich
     // ueber den Lager-Fallback (sim/logistics.h).
     auto walkable = [&](u32 idx) { return isRoadTile(w, defs, w.tiles[idx]) && (!useReach || s.reach[idx] == island); };
-    s.parent.assign(w.tiles.size(), -1);
+    s.visited.begin(w.tiles.size());
+    s.parent.resize(w.tiles.size());
     s.queue.clear();
     forEachAdjacent(w, fromOrigin, fromFp, [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y)) return;
         const u32 idx = tileIndex(w, p);
-        if (s.parent[idx] != -1 || !walkable(idx)) return;
+        if (s.visited.seen(idx) || !walkable(idx)) return;
+        s.visited.set(idx);
         s.parent[idx] = static_cast<i32>(idx);
         s.queue.push_back(idx);
     });
@@ -137,7 +139,8 @@ bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp,
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
-            if (s.parent[qi] != -1 || !walkable(qi)) continue;
+            if (s.visited.seen(qi) || !walkable(qi)) continue;
+            s.visited.set(qi);
             s.parent[qi] = static_cast<i32>(idx);
             s.queue.push_back(qi);
         }
@@ -148,12 +151,14 @@ bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp,
 bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, RoadScratch& s,
                    std::vector<IVec2>& path, u16* hubOut) {
     path.clear();
-    s.parent.assign(w.tiles.size(), -1);
+    s.visited.begin(w.tiles.size());
+    s.parent.resize(w.tiles.size());
     s.queue.clear();
     forEachAdjacent(w, origin, fp, [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y)) return;
         const u32 idx = tileIndex(w, p);
-        if (s.parent[idx] != -1 || !isRoadTile(w, defs, w.tiles[idx])) return;
+        if (s.visited.seen(idx) || !isRoadTile(w, defs, w.tiles[idx])) return;
+        s.visited.set(idx);
         s.parent[idx] = static_cast<i32>(idx); // Wurzel zeigt auf sich selbst
         s.queue.push_back(idx);
     });
@@ -174,7 +179,8 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
-            if (s.parent[qi] != -1 || !isRoadTile(w, defs, w.tiles[qi])) continue;
+            if (s.visited.seen(qi) || !isRoadTile(w, defs, w.tiles[qi])) continue;
+            s.visited.set(qi);
             s.parent[qi] = static_cast<i32>(idx);
             s.queue.push_back(qi);
         }

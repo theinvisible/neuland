@@ -20,8 +20,10 @@ bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const s
     if (!home || home->def >= defs.size()) return false;
     // Zwischen zwei Ticks weiterschieben (Sim aendert progress nur 10x pro Sekunde)
     const f32 progress = static_cast<f32>(c.progress) + std::clamp(alpha, 0.f, 1.f) * static_cast<f32>(defs[home->def].cartSpeed);
-    // Polyline Home -> Strassen -> Ziel (Ziel evtl. schon abgerissen: dann Mitte des gemerkten Ursprungs)
-    std::vector<Vec2> pts;
+    // Polyline Home -> Strassen -> Ziel (Ziel evtl. schon abgerissen: dann Mitte des gemerkten Ursprungs).
+    // Der Puffer wird wiederverwendet: sonst waere das eine Allokation je Karren und Frame.
+    static thread_local std::vector<Vec2> pts;
+    pts.clear();
     pts.reserve(c.path.size() + 2);
     pts.push_back(footprintCenter(home->origin, defs[home->def].footprint));
     for (const IVec2 t : c.path) pts.push_back(tileCenter(t));
@@ -47,17 +49,26 @@ bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const s
 }
 
 void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::SpriteId sprite, gfx::SpriteId walker, const gfx::Camera& cam,
-                        Vec2 org, const sim::World& w, sim::BuildingDefs defs, f32 alpha) const {
+                        Vec2 org, const sim::World& w, sim::BuildingDefs defs, f32 alpha, IRect visible) const {
     if (sprite == gfx::kInvalidSprite) return;
     const f32 s = cam.scale();
     const gfx::SpriteRegion& cartRegion = lib.get(sprite, s);
     const gfx::SpriteRegion& walkerRegion = walker != gfx::kInvalidSprite ? lib.get(walker, s) : cartRegion;
     if (!cartRegion.valid()) return;
     for (const sim::Cart& c : w.carts) {
+        if (c.state == sim::CartState::Idle) continue;
+        const sim::Building* home = w.building(c.home);
+        if (!home || home->def >= defs.size()) continue;
+        // Culling vor der Bogenlaengen-Rechnung: die Wegkacheln sind 4-adjazent verkettet, also liegt jeder Punkt
+        // der Polyline hoechstens path.size() + 2 Tiles (Chebyshev) vom Heimat-Ursprung entfernt. Was ausserhalb
+        // des sichtbaren Bereichs bleibt, kostet so nur den Rechteck-Test statt eines Polyline-Durchlaufs.
+        const i32 pad = static_cast<i32>(c.path.size()) + 2;
+        if (home->origin.x + pad < visible.x || home->origin.x - pad >= visible.right() || home->origin.y + pad < visible.y ||
+            home->origin.y - pad >= visible.bottom())
+            continue;
         Vec2 pos;
         if (!position(w, defs, c, alpha, pos)) continue;
-        const sim::Building* home = w.building(c.home);
-        const bool isWalker = home && home->def < defs.size() && defs[home->def].residence;
+        const bool isWalker = defs[home->def].residence;
         const gfx::SpriteRegion& r = isWalker && walkerRegion.valid() ? walkerRegion : cartRegion;
         // Fuss = Bodenpunkt der Position; 1x1-Konvention wie drawTileSprite (Rautenmitte des Sprites auf dem Fuss)
         const Vec2 foot = cam.worldToScreen(gfx::tileToWorld(pos.x, pos.y), org);

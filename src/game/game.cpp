@@ -33,6 +33,21 @@ constexpr u32 kReachColor = gfx::rgbaPremul(70, 150, 255, 100);
 constexpr u32 kAreaColor = gfx::rgbaPremul(255, 210, 80, 80);
 constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
 
+// Misst CPU-Abschnitte fuer das F1-Panel und mittelt exponentiell: Einzelframes schwanken zu stark zum Ablesen.
+// addMs fuer Abschnitte ohne eigenen Block (spart das Einruecken langer Schleifen), ScopeMs sonst.
+void addMs(f64& out, std::chrono::steady_clock::time_point t0) {
+    out = out * 0.9 + std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count() * 0.1;
+}
+
+struct ScopeMs {
+    f64& out;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~ScopeMs() {
+        const f64 ms = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        out = out * 0.9 + ms * 0.1;
+    }
+};
+
 } // namespace
 
 bool Game::init(App& app) {
@@ -214,6 +229,7 @@ bool Game::loadFrom(const std::string& path) {
     }
     // UI-Zustand zuruecksetzen; noch nicht angewendete Commands gehoeren zur alten Welt
     commands_.clear();
+    statsTick_ = ~0ull; // stats_/roads_ gehoeren zur alten Welt (auch die Groesse von hubActive)
     clearSelection();
     buildMode_.cancel();
     // Die geladene Welt hat ihre eigenen Stufen — sonst haelt der Vergleich unten den
@@ -251,6 +267,7 @@ void Game::shutdown() {
 }
 
 void Game::tick(f64 /*dt*/) {
+    const ScopeMs tmr{timings_.tick};
     if (demoActive_) sim::timelineCommands(world_, defs_.simDefs(), demo_, world_.tick, 1, commands_); // Schiff 1
     sim::step(world_, defs_.simDefs(), commands_);
     commands_.clear();
@@ -265,8 +282,8 @@ void Game::tick(f64 /*dt*/) {
     // durch normalen Zuzug, das feuerte den Jingle im Sekundentakt. Ein neu gebautes Haus startet
     // immer auf Stufe 0, mehr Haeuser auf einer hoeheren Stufe heisst also: da ist eines aufgestiegen.
     // Reine Leserei — die Sim bleibt unberuehrt und der worldHash aendert sich nicht.
-    std::array<sim::TierStats, sim::kMaxTiers> ts{};
-    sim::tierStats(world_, defs_.simDefs(), ts);
+    updateStats(); // zaehlt die Stufen fuer diesen Tick; HUD und Panels leben vom selben Ergebnis
+    const std::array<sim::TierStats, sim::kMaxTiers>& ts = stats_.tiers;
     if (realTime_ > 0.0 && realTime_ >= levelUpMute_) {
         for (usize t = 1; t < sim::kMaxTiers; ++t) {
             if (static_cast<u32>(ts[t].houses) > tierSeen_[t]) {
@@ -292,6 +309,7 @@ IVec2 Game::hoveredTile() const {
 }
 
 void Game::frame(f64 dt, f32 alpha) {
+    updateStats(); // bei Pause (timeScale 0) laeuft kein tick() — hier sicherstellen, dass stats_ existieren
     if (!pendingSavePath_.empty()) { // Tick-Grenze: die Ticks dieses Frames sind durch, commands_ ist leer
         const std::string p = pendingSavePath_;
         pendingSavePath_.clear();
@@ -367,9 +385,38 @@ void Game::selectTile(IVec2 t) {
 
 // Radius-Flaechen: Auswahl (Hub -> Bauradius, Betrieb -> Rohstoff-Radius + gezaehlte Tiles) und im Baumodus der
 // Bauradius aller Hubs plus der Radius des Ghosts. Nur Anzeige, wird jeden Frame neu berechnet.
+// Kennzahlen fuer HUD/Panels einmal je Sim-Tick. Frueher lief jede davon mehrfach pro Frame — bei 240 fps also
+// 24x haeufiger, als sich das Ergebnis ueberhaupt aendern kann (die Welt bewegt sich nur im 10-Hz-Tick).
+void Game::updateStats() {
+    if (statsTick_ == world_.tick) return;
+    const sim::SimDefs sd = defs_.simDefs();
+    const sim::BuildingDefs bd = sd.buildings;
+    sim::roadReach(world_, bd, roads_);
+    sim::tierStats(world_, sd, stats_.tiers);
+    stats_.taxH = sim::taxPerMinuteH(world_, sd);
+    stats_.upkeepH = sim::upkeepPerMinuteH(world_, bd);
+    // Lagerkapazitaet je Insel: Summe der storage aller *aktiven* Hubs — dieselbe Regel wie in sim::produce().
+    stats_.capacity.assign(world_.islands.size() + 1, 0);
+    for (usize i = 1; i < world_.buildings.size(); ++i) {
+        const sim::Building& b = world_.buildings[i];
+        if (!b.alive || b.def >= bd.size() || !bd[b.def].hub || i >= roads_.hubActive.size() || !roads_.hubActive[i]) continue;
+        if (b.island < stats_.capacity.size()) stats_.capacity[b.island] += bd[b.def].storage;
+    }
+    statsTick_ = world_.tick;
+}
+
 void Game::buildOverlayMask() {
-    overlay_.assign(world_.tiles.size(), 0);
+    // Overlays kosten das Loeschen der ganzen Karte plus den Strassen-BFS. Beides lohnt nur, wenn ueberhaupt
+    // etwas zu markieren ist (Auswahl mit Radius, Bau- oder Pflanzmodus) — sonst waere das bei 1024x1024 rund
+    // 1 MB memset je Frame fuer eine leere Maske. Ist nichts aktiv, bleibt overlay_ unberuehrt und die Leser
+    // (prepare/prepareBuildings) ueberspringen ihn ueber overlayActive_.
     const sim::BuildingDefs bd = defs_.buildingDefs();
+    const sim::Building* selB = selectedBuilding();
+    const BuildMode::Mode mode = buildMode_.mode();
+    const bool selMarks = selB && selB->def < bd.size() && (bd[selB->def].hub || bd[selB->def].resource.active());
+    overlayActive_ = selMarks || mode == BuildMode::Mode::Place || mode == BuildMode::Mode::Plant;
+    if (!overlayActive_) return;
+    overlay_.assign(world_.tiles.size(), 0);
     auto forRect = [&](IRect r, auto&& fn) {
         const i32 x0 = std::max(0, r.x), x1 = std::min(world_.size.x, r.right());
         const i32 y0 = std::max(0, r.y), y1 = std::min(world_.size.y, r.bottom());
@@ -402,11 +449,12 @@ void Game::buildOverlayMask() {
         }
     };
 
-    sim::roadReach(world_, bd, roads_); // nur aktive Hubs (Markthaus mit Strasse zum Kontor) haben einen Bauradius
-    if (const sim::Building* b = selectedBuilding(); b && b->def < bd.size()) {
-        const sim::BuildingDef& d = bd[b->def];
-        if (d.hub && roads_.hubActive[selected_]) markReach(b->origin, d.footprint, d.radius, b->island);
-        if (d.resource.active()) markResource(b->origin, d.footprint, d.resource);
+    // roads_ kommt aus updateStats() und gilt fuer den laufenden Tick — nur aktive Hubs (Markthaus mit Strasse
+    // zum Kontor) haben einen Bauradius.
+    if (selMarks) {
+        const sim::BuildingDef& d = bd[selB->def];
+        if (d.hub && roads_.hubActive[selected_]) markReach(selB->origin, d.footprint, d.radius, selB->island);
+        if (d.resource.active()) markResource(selB->origin, d.footprint, d.resource);
     }
     if (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() < bd.size()) {
         for (usize i = 1; i < world_.buildings.size(); ++i) {
@@ -430,7 +478,10 @@ void Game::buildOverlayMask() {
 void Game::prepare(gfx::Frame& f) {
     const auto t0 = std::chrono::steady_clock::now();
     batch_.begin();
-    buildOverlayMask();
+    {
+        const ScopeMs tmr{timings_.overlay};
+        buildOverlayMask();
+    }
     const bool overlayOn = overlaySprite_ != gfx::kInvalidSprite;
 
     const f32 s = cam_.scale();
@@ -451,6 +502,8 @@ void Game::prepare(gfx::Frame& f) {
     const i32 y0 = std::max(0, static_cast<i32>(std::floor(ty0)) - 2);
     const i32 y1 = std::min(world_.size.y - 1, static_cast<i32>(std::ceil(ty1)) + 2);
 
+    // Welt zeichnen: Kacheln, Gebaeude, Karren, Schiffe — der Loewenanteil von prepare()
+    const auto tTiles0 = std::chrono::steady_clock::now();
     visibleTiles_ = 0;
     for (i32 ty = y0; ty <= y1; ++ty) {
         for (i32 tx = x0; tx <= x1; ++tx) {
@@ -465,7 +518,7 @@ void Game::prepare(gfx::Frame& f) {
             const bool flat = static_cast<f32>(r.h) == tileH;
             const bool water = sim::isWater(world_.at(tx, ty).terrain);
             const f32 depth = !flat ? static_cast<f32>(tx + ty) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
-            const u8 ov = overlay_[static_cast<usize>(ty) * world_.size.x + tx];
+            const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * world_.size.x + tx] : 0;
             batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
             if (water && foamSprite_[0] != gfx::kInvalidSprite) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
@@ -490,8 +543,10 @@ void Game::prepare(gfx::Frame& f) {
     }
 
     prepareBuildings(f, org);
-    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_);
+    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world_, defs_.buildingDefs(), tickAlpha_,
+                IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1});
     ships_.draw(batch_, sprites_, shipSprites_, cam_, org, world_, defs_.shipDefs(), tickAlpha_, selectedShip_);
+    addMs(timings_.tiles, tTiles0);
 
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
     if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
@@ -533,7 +588,7 @@ void Game::prepare(gfx::Frame& f) {
     // aus der sich das Ambiente speist.
     updateAudio(IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1}, static_cast<f32>(frameDt_));
 
-    buildHud(f); // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
+    { const ScopeMs tmr{timings_.hud}; buildHud(f); } // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
 
     // Atlas-Prewarm (M9): pro Frame hoechstens einen Sprite der Nachbar-Zoomstufen rastern
     for (const int dz : {-1, 1}) {
@@ -553,6 +608,7 @@ void Game::prepare(gfx::Frame& f) {
 // freien Viewports (ohne HUD), damit die Seitenleiste das Panorama nicht verzieht.
 void Game::updateAudio(IRect visible, f32 dt) {
     if (!audio_.ready()) return;
+    const ScopeMs tmr{timings_.audio};
     audio::ListenerView view;
     view.tiles = visible;
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
@@ -592,7 +648,7 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
             continue;
         }
         // Felder/Weiden, die fuer den markierten Hof zaehlen, gruen toenen (wie Wald/Wasser-Tiles)
-        const bool hit = d.field && (overlay_[static_cast<usize>(b.origin.y) * world_.size.x + b.origin.x] & kOvHit);
+        const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * world_.size.x + b.origin.x] & kOvHit);
         gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint, hit ? kHitTint : gfx::kWhite);
 
         // Status-Icon ueber der Gebaeudemitte

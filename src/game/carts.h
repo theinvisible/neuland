@@ -17,9 +17,10 @@ namespace anno {
 // Bewegung bei hoher Framerate glatt statt in 10-Hz-Spruengen erscheint (am Wegende geclampt).
 class CartRenderer {
 public:
-    // `sprite` = Karren (Hubs/Verarbeiter), `walker` = Einwohner (Karren von Wohnhaeusern; Fallback: sprite)
+    // `sprite` = Karren (Hubs/Verarbeiter), `walker` = Einwohner (Karren von Wohnhaeusern; Fallback: sprite).
+    // `visible` = sichtbarer Kachelbereich; alles ausserhalb wird vor der Positionsrechnung verworfen.
     void draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::SpriteId sprite, gfx::SpriteId walker, const gfx::Camera& cam,
-              Vec2 org, const sim::World& w, sim::BuildingDefs defs, f32 alpha) const;
+              Vec2 org, const sim::World& w, sim::BuildingDefs defs, f32 alpha, IRect visible) const;
 
     // Tile-Position eines Karrens (fuer Tests/Panel), false wenn er nicht unterwegs ist.
     static bool position(const sim::World& w, sim::BuildingDefs defs, const sim::Cart& c, f32 alpha, Vec2& out);

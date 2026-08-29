@@ -58,9 +58,10 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
     if (from == to) return true;
 
     const usize n = static_cast<usize>(w.size.x) * w.size.y;
-    s.g.assign(n, -1);
-    s.parent.assign(n, -1);
-    s.closed.assign(n, 0);
+    s.seen.begin(n);
+    s.closed.begin(n);
+    s.g.resize(n);
+    s.parent.resize(n);
     s.open.clear();
     const i32 penalty = std::max(1, nav.coastPenalty);
     auto idx = [&](IVec2 p) { return static_cast<usize>(p.y) * w.size.x + p.x; };
@@ -70,15 +71,17 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
     };
 
     const usize start = idx(from), goal = idx(to);
+    s.seen.set(start);
     s.g[start] = 0;
+    s.parent[start] = -1; // Abbruch beim Rueckwaerts-Einsammeln (frueher aus dem assign(-1))
     push(heuristic(from, to), start);
     bool found = false;
     while (!s.open.empty()) {
         std::pop_heap(s.open.begin(), s.open.end(), std::greater<u64>());
         const usize cur = static_cast<usize>(s.open.back() & 0xFFFFFFFFull);
         s.open.pop_back();
-        if (s.closed[cur]) continue; // veralteter Heap-Eintrag
-        s.closed[cur] = 1;
+        if (s.closed.seen(cur)) continue; // veralteter Heap-Eintrag
+        s.closed.set(cur);
         if (cur == goal) {
             found = true;
             break;
@@ -89,7 +92,7 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
             if (!isNavigable(w, nb.x, nb.y)) continue;
             if (d.x && d.y && (!isNavigable(w, c.x + d.x, c.y) || !isNavigable(w, c.x, c.y + d.y))) continue; // kein Eckenschneiden
             const usize ni = idx(nb);
-            if (s.closed[ni]) continue;
+            if (s.closed.seen(ni)) continue;
             i32 step = (d.x && d.y ? kDiag : kOrtho) * (nearLand(w, nb.x, nb.y) ? penalty : 1);
             // Richtungswechsel kosten +1: bevorzugt gerade Linien statt Treppen bei gleichen Kosten (weniger Wegpunkte)
             if (s.parent[cur] >= 0) {
@@ -98,7 +101,8 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
                 if (!(pd == d)) step += 1;
             }
             const i32 ng = s.g[cur] + step;
-            if (s.g[ni] >= 0 && ng >= s.g[ni]) continue;
+            if (s.seen.seen(ni) && ng >= s.g[ni]) continue;
+            s.seen.set(ni);
             s.g[ni] = ng;
             s.parent[ni] = static_cast<i32>(cur);
             push(ng + heuristic(nb, to), ni);

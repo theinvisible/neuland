@@ -179,8 +179,24 @@ private:
     };
     std::vector<Effect> effects_;
 
-    std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), pro Frame neu
-    sim::RoadScratch roads_;  // Strassen-Erreichbarkeit / aktive Hubs fuer das Overlay (pro Frame neu)
+    std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), nur gefuellt wenn overlayActive_
+    bool overlayActive_ = false; // false: nichts zu markieren, overlay_ ist ungueltig und wird nicht gelesen
+    sim::RoadScratch roads_;     // Strassen-Erreichbarkeit / aktive Hubs, aus updateStats() — gilt fuer statsTick_
+
+    // Kennzahlen, die HUD, Panels und Ton pro Frame mehrfach brauchen. Jede fuer sich ist ein voller Lauf ueber
+    // world_.buildings (islandCapacity zusaetzlich ein Strassen-BFS ueber die ganze Karte) — deshalb einmal je
+    // Sim-Tick statt einmal je Aufrufstelle und Frame. Reine Ableitung aus der Welt, kein Sim-Zustand.
+    struct Stats {
+        std::array<sim::TierStats, sim::kMaxTiers> tiers{}; // ueber alle Inseln
+        i64 taxH = 0, upkeepH = 0;                          // Hundertstel Gold je Spielminute
+        std::vector<i32> capacity;                          // Index = Island::id, Lagerkapazitaet je Ware
+    };
+    Stats stats_;
+    u64 statsTick_ = ~0ull; // Sim-Tick, fuer den stats_ und roads_ gelten (~0 = noch nie berechnet)
+    void updateStats();     // fuellt stats_ + roads_, wenn sie nicht mehr zum aktuellen Tick passen
+    i32 islandCapacity(u8 island) const {
+        return island < stats_.capacity.size() ? stats_.capacity[island] : 0;
+    }
     u16 selected_ = 0;        // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
 
@@ -202,6 +218,12 @@ private:
     u32 visibleBuildings_ = 0;
     u32 visibleTiles_ = 0;
     f64 prepareMs_ = 0;
+    // Aufschluesselung der CPU-Zeit fuer das F1-Panel, exponentiell gemittelt (ScopeMs in game.cpp).
+    // Reine Messung: nichts davon beeinflusst die Sim.
+    struct Timings {
+        f64 tick = 0, overlay = 0, tiles = 0, hud = 0, audio = 0;
+    };
+    Timings timings_;
 
     // Ton (M10): Musik + kamera-getriebenes Ambiente. Ohne Geraet/Assets bleibt alles stumm.
     audio::AudioSystem audio_;

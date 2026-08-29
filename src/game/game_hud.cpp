@@ -258,6 +258,12 @@ void Game::gui() {
     d.dropped = batch_.dropped();
     d.hudWidgets = hud_.widgets();
     d.prepareMs = prepareMs_;
+    d.tickMs = timings_.tick;
+    d.overlayMs = timings_.overlay;
+    d.tilesMs = timings_.tiles;
+    d.hudMs = timings_.hud;
+    d.audioMs = timings_.audio;
+    d.sortMs = batch_.sortMs();
     const auto& st = sprites_.stats();
     d.libSprites = st.sprites;
     d.libLevels = st.levels;
@@ -651,19 +657,15 @@ void Game::hudTopBar() {
     const f32 rightLimit = bar.right() - pad - (8.f * (hud_.s(30) + hud_.s(3)) + 3.f * gap);
 
     // Gold + Bilanz
-    const sim::SimDefs sd = defs_.simDefs();
-    const i64 taxH = sim::taxPerMinuteH(world_, sd), upkeepH = sim::upkeepPerMinuteH(world_, sd.buildings);
-    const f64 net = static_cast<f64>(taxH - upkeepH) / 100.0;
+    const f64 net = static_cast<f64>(stats_.taxH - stats_.upkeepH) / 100.0; // aus updateStats(), einmal je Tick
     hud_.icon(hudSprites_.iconCoin, {x, iy, ih, ih});
     x += ih + hud_.s(4);
     x = hud_.text(fmt("%lld", static_cast<long long>(world_.money)), x, ty, body, world_.money < 0 ? ui::col::textWarn : ui::col::gold) + hud_.s(4);
     x = hud_.text(fmt("%+.1f/min", net), x, tySmall, small, net >= 0 ? ui::col::textOk : ui::col::textWarn) + gap * 2;
 
     // Einwohner gesamt + je Stufe (Haus-Sprite der Stufe als Icon)
-    std::array<sim::TierStats, sim::kMaxTiers> stats;
-    sim::tierStats(world_, sd, stats);
     i32 total = 0;
-    for (const sim::TierStats& t : stats) total += t.residents;
+    for (const sim::TierStats& t : stats_.tiers) total += t.residents;
     hud_.icon(hudSprites_.iconPeople, {x, iy, ih, ih});
     x += ih + hud_.s(4);
     x = hud_.text(fmt("%d", total), x, ty, body, ui::col::text) + gap;
@@ -671,11 +673,11 @@ void Game::hudTopBar() {
     // Gesamtzahl bleiben. Der Bedarf der Uhr wird dabei schon mitgerechnet.
     const f32 clockW = ih + hud_.s(4) + hud_.textWidth("00:00", body) + gap;
     for (usize t = 0; t < defs_.population().tiers.size() && t < sim::kMaxTiers; ++t) {
-        if (stats[t].residents == 0 && stats[t].houses == 0) continue;
+        if (stats_.tiers[t].residents == 0 && stats_.tiers[t].houses == 0) continue;
         if (x + ih + hud_.s(2) + hud_.textWidth("000", small) + gap + clockW > rightLimit) break;
         if (t < tierSprite_.size()) hud_.icon(tierSprite_[t], {x, iy, ih, ih});
         x += ih + hud_.s(2);
-        x = hud_.text(fmt("%d", stats[t].residents), x, tySmall, small, ui::col::textDim) + gap;
+        x = hud_.text(fmt("%d", stats_.tiers[t].residents), x, tySmall, small, ui::col::textDim) + gap;
     }
     x += gap;
 
@@ -903,11 +905,8 @@ void Game::hudCityTab() {
     cityIsland_ = ui::settledIslandOr(world_, cityIsland_);
 
     // Kopf: Gold und Gesamtbilanz gelten fuer alle Inseln zusammen
-    const i64 upkeepH = sim::upkeepPerMinuteH(world_, sd.buildings);
-    std::array<sim::TierStats, sim::kMaxTiers> all;
-    sim::tierStats(world_, sd, all);
     i32 totalResidents = 0;
-    for (const sim::TierStats& t : all) totalResidents += t.residents;
+    for (const sim::TierStats& t : stats_.tiers) totalResidents += t.residents; // aus updateStats()
     if (cityIsland_ == 0) {
         hud_.header("Stadt");
         hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
@@ -929,7 +928,7 @@ void Game::hudCityTab() {
     }
     hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world_.money)), world_.money < 0 ? ui::col::textWarn : ui::col::gold);
     hud_.labelRow(fmt("Gesamt: %d Einwohner · Steuern +%.1f  Unterhalt −%.1f je Minute", totalResidents,
-                      static_cast<f64>(sim::taxPerMinuteH(world_, sd)) / 100.0, static_cast<f64>(upkeepH) / 100.0),
+                      static_cast<f64>(stats_.taxH) / 100.0, static_cast<f64>(stats_.upkeepH) / 100.0),
                   ui::col::textDim, hud_.smallPx());
     // Ab hier nur die gewaehlte Insel: Steuern, Stufen, Regler
     std::array<sim::TierStats, sim::kMaxTiers> stats;

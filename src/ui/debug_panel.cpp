@@ -34,6 +34,8 @@ void drawDebugPanel(const DebugInfo& info) {
         ImGui::Text("Sichtbar: %u Tiles, %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleBuildings, info.carts, info.ships);
         ImGui::Text("Batch: %u Sprites, %u Draw-Calls, %u dropped  |  HUD-Widgets %u  |  Prepare %.2f ms", info.batchSprites, info.drawCalls, info.dropped,
                     info.hudWidgets, info.prepareMs);
+        ImGui::Text("CPU ms: Tick %.2f  Overlay %.2f  Tiles %.2f  HUD %.2f  Ton %.2f  Sort %.2f", info.tickMs, info.overlayMs,
+                    info.tilesMs, info.hudMs, info.audioMs, info.sortMs);
         ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits, %u Atlas-Seiten  |  Font: %u Glyphen, %u Seiten", info.libSprites,
                     info.libLevels, info.libRasterized, info.libCacheHits, info.atlasPages, info.fontGlyphs, info.fontPages);
         ImGui::Separator();

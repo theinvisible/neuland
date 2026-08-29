@@ -455,8 +455,11 @@ zeichnen — vorher nur über `--uiscale` erreichbar, jetzt einen Klick entfernt
   ein Migrationspfad (Version 2 mit Remapping) ist nicht gebaut — Spielstände sind an die Def-Version gebunden
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
-- Sim-Tempo: seit Effizienz pro Tick, Feldern und Hub-BFS ~33 k Ticks/s (Debug) statt ~100 k — immer noch
-  hundertfach Echtzeit; bei Bedarf Effizienz nur bei Terrain-/Gebäudeänderung neu berechnen
+- Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist
+  damit kein Engpass — ein eigener Sim-Thread lohnt erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,
+  Threading-Bewertung und die harten Grenzen (u16-Handles = 65 534 Gebäude inkl. Straßen) siehe
+  [docs/devlog/017-skalierbarkeit.md](docs/devlog/017-skalierbarkeit.md). Offen als nächster Schritt dort:
+  Spatial Index für Gebäude — `dispatch()` ist heute O(B²·T) (`sim/logistics.cpp`)
 - Ohne Verbraucher ist das Lager (100/Ware) nach ~10 Minuten voll — M5 (Bevölkerung, Baukosten) ist die
   Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
 - Logistik: Überschuss beim Abladen verfällt (Karren, deren Ware während der Fahrt keinen Platz mehr fand);

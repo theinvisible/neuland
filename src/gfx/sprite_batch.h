@@ -70,6 +70,8 @@ public:
     u32 count() const { return static_cast<u32>(sprites_.size()); }
     u32 drawCalls() const { return static_cast<u32>(runs_.size()); }
     u32 dropped() const { return dropped_; }
+    // Reine Sortierzeit aus dem letzten upload() in ms (F1-Panel): waechst mit der Sprite-Zahl, nicht mit der Karte.
+    f64 sortMs() const { return sortMs_; }
 
 private:
     struct Run {
@@ -90,6 +92,7 @@ private:
     SDL_GPUSampler* sampler_ = nullptr;
     u32 capacity_ = 0;
     u32 dropped_ = 0;
+    f64 sortMs_ = 0.0;
     std::vector<SpriteInstance> sprites_;
     std::vector<Run> runs_;
 };

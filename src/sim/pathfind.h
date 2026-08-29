@@ -1,6 +1,7 @@
 #pragma once
 #include "core/math.h"
 #include "core/types.h"
+#include "sim/visited.h"
 #include "sim/world.h"
 
 #include <vector>
@@ -17,9 +18,10 @@ struct NavDef {
 };
 
 struct NavScratch {
-    std::vector<i32> g;      // beste bekannte Kosten je Tile (-1 = nicht besucht)
+    std::vector<i32> g;      // beste bekannte Kosten je Tile, nur gueltig wo seen.seen() — siehe sim/visited.h
     std::vector<i32> parent; // Vorgaenger-Tile (-1 = Start)
-    std::vector<u8> closed;
+    Visited seen;            // g/parent gueltig?  } beide gestempelt: spart 3 Loeschlaeufe ueber die Karte
+    Visited closed;          // schon abgearbeitet? }  je A*-Aufruf (bei 1024x1024 rund 9 MB)
     std::vector<u64> open;   // Binary-Heap: (f << 32) | Tile-Index
 };
 

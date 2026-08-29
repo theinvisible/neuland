@@ -4,6 +4,7 @@
 #include "gfx/shader.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -183,11 +184,14 @@ void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u3
 
 void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
     runs_.clear();
+    sortMs_ = 0.0;
     if (sprites_.empty()) return;
 
+    const auto tSort0 = std::chrono::steady_clock::now();
     std::stable_sort(sprites_.begin(), sprites_.end(), [](const SpriteInstance& a, const SpriteInstance& b) {
         return a.depth < b.depth;
     });
+    sortMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - tSort0).count();
     for (u32 i = 0; i < sprites_.size(); ++i) {
         if (runs_.empty() || runs_.back().texture != sprites_[i].texture || runs_.back().clip != sprites_[i].clip ||
             runs_.back().flags != sprites_[i].flags)
