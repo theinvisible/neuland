@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <cmath>
 #include <cstdio>
 
@@ -55,8 +56,6 @@ bool Game::init(App& app) {
     log::info("Game init");
 
     if (!defs_.load(paths::asset("defs"))) return false;
-    sim::generateWorld(world_, defs_.mapgen());
-    sim::initEconomy(world_, defs_.population());
 
     raster_ = gfx::createPlutoSvgRasterizer();
     if (!sprites_.init(app.gpu().handle(), raster_.get(), paths::asset("svg"))) return false;
@@ -174,14 +173,9 @@ bool Game::init(App& app) {
     }
     if (!minimap_.init(app.gpu().handle())) log::warn("Minimap-Atlas fehlt — keine Minimap");
 
-    // Startzustand: Kontor + Anleger an der Kueste der ersten Insel
-    const int kontorDef = defs_.buildingIndex("kontor");
-    const int pierDef = defs_.buildingIndex("pier");
-    if (kontorDef >= 0 && !world_.islands.empty())
-        sim::placeStartKontor(world_, defs_.buildingDefs(), static_cast<u16>(kontorDef),
-                              pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, localPlayer_);
-    if (!defs_.ships().empty() && !world_.islands.empty() && !sim::placeStartShip(world_, defs_.buildingDefs(), defs_.shipDefs(), 0, 1, localPlayer_))
-        log::warn("kein Startschiff (kein Wasser am Kontor?)");
+    // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff
+    resetWorld();
+    scanScenarios(); // Liste fuer das Debug-Panel (F1)
 
     // Start ueber dem Kontor / der ersten Insel (oder Kartenmitte bei --overview), zentriert im freien Viewport
     cam_.zoomLevel = std::clamp(opts_.zoomLevel, 0, gfx::kZoomLevels - 1);
@@ -248,12 +242,89 @@ bool Game::loadFrom(const std::string& path) {
     return true;
 }
 
-// --demo: Szenario aus assets/scenarios/demo.json als Commands einreihen (laeuft im ersten Tick).
-void Game::queueDemoSettlement() {
-    if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), demo_)) return;
+// Frische Welt: Karte, Wirtschaft, Startkontor + Anleger, Startschiff. Genau der Zustand, den der
+// Programmstart herstellt — deshalb nutzen init() und startScenario() dieselbe Funktion.
+void Game::resetWorld() {
+    sim::generateWorld(world_, defs_.mapgen());
+    sim::initEconomy(world_, defs_.population());
+    const int kontorDef = defs_.buildingIndex("kontor");
+    const int pierDef = defs_.buildingIndex("pier");
+    if (kontorDef >= 0 && !world_.islands.empty())
+        sim::placeStartKontor(world_, defs_.buildingDefs(), static_cast<u16>(kontorDef),
+                              pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, localPlayer_);
+    if (!defs_.ships().empty() && !world_.islands.empty() &&
+        !sim::placeStartShip(world_, defs_.buildingDefs(), defs_.shipDefs(), 0, 1, localPlayer_))
+        log::warn("kein Startschiff (kein Wasser am Kontor?)");
+}
+
+void Game::queueScenario(const sim::Scenario& sc) {
+    demo_ = sc;
     commands_ = sim::buildSettlement(world_, defs_.buildingDefs(), demo_);
     demoActive_ = !demo_.timeline.empty() && !world_.ships.empty();
+}
+
+// --demo: Szenario aus assets/scenarios/demo.json als Commands einreihen (laeuft im ersten Tick).
+void Game::queueDemoSettlement() {
+    sim::Scenario sc;
+    if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), sc)) return;
+    queueScenario(sc);
     log::info("demo: {} Commands eingereiht, {} Zeitleisten-Schritte", commands_.size(), demo_.timeline.size());
+}
+
+void Game::scanScenarios() {
+    scenarioPaths_.clear();
+    scenarioNames_.clear();
+    std::error_code ec;
+    const std::filesystem::path dir = paths::asset("scenarios");
+    for (const std::filesystem::directory_entry& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file() || e.path().extension() != ".json") continue;
+        scenarioPaths_.push_back(e.path().string());
+    }
+    if (ec) {
+        log::warn("scenarios: {} nicht lesbar ({})", dir.string(), ec.message());
+        return;
+    }
+    std::sort(scenarioPaths_.begin(), scenarioPaths_.end()); // stabile Reihenfolge im Panel
+    for (const std::string& p : scenarioPaths_) scenarioNames_.push_back(std::filesystem::path(p).stem().string());
+    log::info("scenarios: {} Datei(en) fuer das Debug-Panel", scenarioPaths_.size());
+}
+
+// Debug-Panel (F1): Welt verwerfen, Szenario neu aufbauen, vorspulen. Dieselbe Kette wie `--demo --skip`,
+// nur zur Laufzeit — fuer manuelle Tests, die sonst jedes Mal von Hand aufgebaut werden muessten.
+bool Game::startScenario(const std::string& file, int skipTicks) {
+    sim::Scenario sc;
+    if (!defs_.loadScenario(file, sc)) { // zuerst laden: schlaegt es fehl, bleibt die laufende Welt unberuehrt
+        toast("Szenario laden fehlgeschlagen", true);
+        return false;
+    }
+
+    // Alles verwerfen, was zur alten Welt gehoerte (wie loadFrom)
+    commands_.clear();
+    statsTick_ = ~0ull; // stats_/roads_ gehoeren zur alten Welt (auch die Groesse von hubActive)
+    clearSelection();
+    selectedShip_ = 0;
+    buildMode_.cancel();
+    tierSeen_ = {};
+    levelUpMute_ = realTime_ + kLevelUpCooldown; // realTime_ steht waehrend des Vorspulens -> kein Jingle-Gewitter
+    stockIsland_ = cityIsland_ = 1;
+    cityIslandAuto_ = 0;
+
+    resetWorld();
+    queueScenario(sc);
+    for (int i = 0; i < skipTicks; ++i) tick(sim::kTickSeconds); // deterministisch, inkl. Zeitleiste
+
+    // Aufraeumen nach dem Vorspulen: Bau-Blitze und ein evtl. angestossener Autosave gehoeren zu
+    // Zwischenzustaenden, die es nie zu sehen gab.
+    effects_.clear();
+    pendingSavePath_.clear();
+    minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
+    if (const sim::Building* k = world_.building(world_.city(1, localPlayer_).kontor))
+        centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
+
+    const std::string name = std::filesystem::path(file).stem().string();
+    log::info("szenario '{}' geladen, {} Ticks vorgespult, {} Gebaeude", name, skipTicks, world_.buildings.size() - 1);
+    toast("Szenario '" + name + "' geladen (" + std::to_string(skipTicks / static_cast<int>(sim::kTicksPerMinute)) + " Spielminuten)");
+    return true;
 }
 
 void Game::shutdown() {

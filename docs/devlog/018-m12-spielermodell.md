@@ -139,7 +139,7 @@ Zählt jetzt nur eigene.
 
 | | vorher | nachher |
 |---|---|---|
-| Tests | 84 / 157 351 Assertions | **93 / 157 453** (9 neu) |
+| Tests | 84 / 157 351 Assertions | **94 / 157 465** (10 neu) |
 | `--minutes 30` `worldHash` | `67a529dfe720b13a` | **`d14e2f8abdfec7bd`** (3 Läufe identisch) |
 | Tempo (Release) | 286 k Ticks/s | 286–317 k Ticks/s |
 | Balancing (30 min) | 100 Bürger, +308 Gold/min | **unverändert**: 100 Bürger, Gold 8705, +308/min |
@@ -215,6 +215,49 @@ das den eigentlichen Diff unlesbar gemacht hätte. Tests, die Besitz prüfen, ru
 - **Keine Save-Migration.** Version 3 wird mit `LoadError::Version` abgelehnt.
 - **Kein Fog-of-War.** Solange alle alles sehen, ist ein ungefilterter KI-Snapshot korrekt
   (THREADING.md §6).
+
+
+## Nachgereicht: Szenarien aus dem Debug-Panel laden
+
+Kein M12-Thema, aber im selben Zug entstanden: Für manuelle Tests musste bisher jede ausgebaute
+Siedlung von Hand gesetzt oder das Spiel mit `--demo --skip N` neu gestartet werden. Das F1-Panel
+hat jetzt eine Sektion **„Szenario laden"** — je ein Knopf pro Datei in `assets/scenarios`, dazu ein
+Feld „Spielminuten vorspulen".
+
+Ein Klick ruft `Game::startScenario`: Welt verwerfen, `resetWorld()` (Karte, Wirtschaft, Startkontor,
+Startschiff), Szenario als Commands einreihen, N Ticks vorspulen. Das ist wörtlich dieselbe Kette wie
+`--demo --skip`, nur zur Laufzeit — `init()` und der Panel-Weg teilen sich `resetWorld()` und
+`queueScenario()`, damit sie nicht auseinanderlaufen können.
+
+Das Panel selbst ändert nichts: `drawDebugPanel` gibt eine `DebugAction` zurück, `Game` wertet sie
+aus. Angewendet wird nach dem Zeichnen — `gui()` läuft vor `prepare()`, der Weltwechsel ist also
+framesicher.
+
+Nebenbei zeigt das Panel jetzt den **`worldHash`** (höchstens einmal je Sim-Tick berechnet — über alle
+Tiles je Frame wäre bei 1024² zu teuer). Damit lässt sich ein Spielstand direkt gegen einen
+Headless-Lauf halten.
+
+### Dabei gefunden: `generateWorld` ließ Karren und Schiffe stehen
+
+Die erste Fassung lud das Szenario korrekt, zeigte aber **„Schiffe 2"** statt 1 und zwei Karren zu
+viel. Ursache: `sim::generateWorld` setzte `tiles`, `islands`, `buildings`, `freeHead`, `tick` und
+`players` zurück — **nicht** aber `carts` und `ships`.
+
+Das war nie aufgefallen, weil `generateWorld` bis dahin ausschließlich auf einer frisch
+konstruierten `World` lief. Die Wiederverwendung hat es sofort sichtbar gemacht, und der Fehler ist
+schlimmer als ein Geisterschiff: `Cart::home` ist ein Handle in `World::buildings`. Nach dem
+Neuaufbau hätten die alten Karren in die *neue* Liste gezeigt und dort auf lebende Gebäude getroffen —
+stille Fehlzuordnung statt sauberem Absturz.
+
+Behoben in `mapgen.cpp` (dort gehört die Invariante hin: „`generateWorld` liefert eine frische Welt")
+plus ein Regressionstest, der eine benutzte Welt neu erzeugt und auf den Hash der frischen prüft.
+
+### Verifikation
+
+`sim_headless --minutes 15` und der Panel-Weg (`demo`, 15 Spielminuten) liefern **denselben**
+`worldHash 1a928393a056b0cd` — bitgleich. 94/94 Tests.
+
+![F1-Panel mit Sektion „Szenario laden", worldHash und dem geladenen Demo-Stand bei Tick 9000](img/018-szenario-panel.png)
 
 ## Nächster Schritt
 

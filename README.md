@@ -314,7 +314,13 @@ Materialliste und „Kontor gründen" → Ghost an der Küste, Buttons Stopp / Z
 Insel unter der Maus). Eine Auswahl wechselt auf „Info", Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der
 Inhalt jedes Tabs scrollt per Mausrad. Die Kamera zentriert (Tab/N/Start) auf die Mitte des freien Viewports links
 neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel (FPS/Frametime, Render-/Atlas-/Font-Statistik,
-Tick/Tempo, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierungstext). Über Gebäuden mit Problem erscheint ein
+Tick/Tempo, `worldHash`, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierungstext).
+
+**Szenario laden (F1).** Unter „Szenario laden" liegt je ein Knopf für jede Datei in `assets/scenarios`, dazu ein
+Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
+vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
+Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `1a928393a056b0cd` in beiden). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 

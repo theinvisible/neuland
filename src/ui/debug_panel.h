@@ -42,9 +42,19 @@ struct DebugInfo {
     std::vector<AudioLayer> audioLayers;
     bool audioReady = false;
     f32 audioZoomVolume = 1.f; // Gesamtpegel des Ambientes bei der aktuellen Zoomstufe
+    u64 worldHash = 0;         // zum Abgleich mit sim_headless (--minutes N gibt denselben Wert aus)
+    // Szenarien aus assets/scenarios (Anzeigename ohne .json). Fuer manuelle Tests: Welt neu aufbauen,
+    // statt jedes Mal eine Siedlung von Hand zu setzen.
+    std::vector<std::string> scenarios;
 };
 
-void drawDebugPanel(const DebugInfo& info);
+// Rueckgabe des Panels. Es aendert selbst nichts am Spiel — Game wertet die Aktion aus.
+struct DebugAction {
+    int scenario = -1;   // Index in DebugInfo::scenarios, -1 = nichts angeklickt
+    int skipMinutes = 0; // Spielminuten, die nach dem Laden vorgespult werden
+};
+
+DebugAction drawDebugPanel(const DebugInfo& info);
 
 } // namespace ui
 } // namespace anno

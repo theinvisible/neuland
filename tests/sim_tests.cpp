@@ -4042,3 +4042,33 @@ TEST_CASE("m12: eine command-liste mit mehreren absendern, in reihenfolge") {
     REQUIRE(swapped.buildingAt(12, 6) != nullptr);
     CHECK(swapped.buildingAt(12, 6)->owner == 2); // der erste in der Liste gewinnt
 }
+
+TEST_CASE("mapgen: generateWorld liefert eine frische welt, auch auf einer benutzten") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    const u64 fresh = sim::worldHash(w);
+
+    // Welt benutzen: Kontor + Anleger + Schiff, ein paar Ticks laufen lassen (erzeugt Karren).
+    const int kontorDef = defs.buildingIndex("kontor"), pierDef = defs.buildingIndex("pier");
+    REQUIRE(kontorDef >= 0);
+    REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(kontorDef),
+                                  pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, kP1));
+    REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1, kP1) == 1);
+    run(w, defs.simDefs(), 20);
+    REQUIRE(!w.ships.empty());
+    REQUIRE(!w.carts.empty());
+
+    // Dieselbe World-Instanz neu erzeugen: kein Rest der alten Welt darf ueberleben — sonst zeigten
+    // Cart::home / Ship::dockedAt in die neue buildings-Liste und traefen dort lebende Gebaeude.
+    sim::generateWorld(w, defs.mapgen());
+    CHECK(w.carts.empty());
+    CHECK(w.ships.empty());
+    CHECK(w.buildings.size() == 1);
+    CHECK(w.freeHead == 0);
+    CHECK(w.tick == 0);
+    CHECK(sim::worldHash(w) == fresh);
+}

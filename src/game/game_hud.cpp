@@ -302,7 +302,18 @@ void Game::gui() {
     case BuildMode::Mode::Found: d.modeText = fmt("Kontor gruenden (Schiff %u)", buildMode_.foundShip()); break;
     default: break;
     }
-    ui::drawDebugPanel(d);
+    if (debugHashTick_ != world_.tick) { // nur solange das Panel offen ist, hoechstens 1x je Tick
+        debugHash_ = sim::worldHash(world_);
+        debugHashTick_ = world_.tick;
+    }
+    d.worldHash = debugHash_;
+    d.scenarios = scenarioNames_;
+
+    const ui::DebugAction act = ui::drawDebugPanel(d);
+    // Erst nach dem Zeichnen anwenden: startScenario ersetzt die Welt, auf die `d` noch zeigt.
+    if (act.scenario >= 0 && static_cast<usize>(act.scenario) < scenarioPaths_.size())
+        startScenario(scenarioPaths_[static_cast<usize>(act.scenario)],
+                      act.skipMinutes * static_cast<int>(sim::kTicksPerMinute));
 }
 
 // --- HUD --------------------------------------------------------------------------------------------------------

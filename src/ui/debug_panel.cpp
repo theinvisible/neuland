@@ -6,11 +6,13 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
 
 namespace anno::ui {
 
-void drawDebugPanel(const DebugInfo& info) {
+DebugAction drawDebugPanel(const DebugInfo& info) {
+    DebugAction act;
     static std::array<float, 120> history{};
     static int head = 0;
     const App::Stats& s = info.app->stats();
@@ -29,6 +31,7 @@ void drawDebugPanel(const DebugInfo& info) {
         ImGui::Separator();
         ImGui::Text("Sim-Tick %llu (%.1f s)  Tempo x%.0f%s", static_cast<unsigned long long>(info.tick), static_cast<double>(info.tick) * sim::kTickSeconds,
                     info.timeScale, info.timeScale == 0.f ? " (Pause)" : "");
+        ImGui::Text("worldHash %016llx", static_cast<unsigned long long>(info.worldHash)); // Abgleich mit sim_headless
         ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Kamera %.0f / %.0f", info.zoomLevel, info.zoomLevels - 1, info.zoom, info.scale, info.camCenter.x,
                     info.camCenter.y);
         ImGui::Text("Sichtbar: %u Tiles, %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleBuildings, info.carts, info.ships);
@@ -74,11 +77,32 @@ void drawDebugPanel(const DebugInfo& info) {
             }
         }
 
+        // Szenario laden (Debug): baut die Welt neu auf und spult vor — spart beim manuellen Testen das
+        // Nachbauen einer Siedlung von Hand. `skipMinutes` gehoert dem Panel (nur Debug, nur Main-Thread).
+        ImGui::SeparatorText("Szenario laden");
+        if (info.scenarios.empty()) {
+            ImGui::TextDisabled("keine Dateien in assets/scenarios");
+        } else {
+            static int skipMinutes = 15;
+            ImGui::SetNextItemWidth(90.f);
+            ImGui::InputInt("Spielminuten vorspulen", &skipMinutes, 1, 5);
+            skipMinutes = std::clamp(skipMinutes, 0, 240);
+            for (usize i = 0; i < info.scenarios.size(); ++i) {
+                if (i) ImGui::SameLine();
+                if (ImGui::Button(asciiFold(info.scenarios[i]).c_str())) {
+                    act.scenario = static_cast<int>(i);
+                    act.skipMinutes = skipMinutes;
+                }
+            }
+            ImGui::TextDisabled("Verwirft die laufende Welt. Deterministisch, wie --demo --skip.");
+        }
+
         ImGui::Separator();
         ImGui::TextDisabled("WASD/Pfeile Pan  Rad/+/- Zoom  MMB/RMB Drag  Space Pause  , . Tempo  F5/F9 Save/Load  F2 Atlas-Dump");
         ImGui::TextDisabled("LMB bauen/waehlen  1-9 Gebaeude  X Abriss  Esc abbrechen  Tab Schiff  N Insel");
     }
     ImGui::End();
+    return act;
 }
 
 } // namespace anno::ui

@@ -49,6 +49,10 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
     w.tiles.assign(static_cast<usize>(cfg.size.x) * cfg.size.y, Tile{});
     w.islands.clear();
     w.buildings.assign(1, Building{}); // Slot 0 reserviert
+    // Karren und Schiffe gehoeren zur alten Welt: ihre Handles wuerden sonst in die *neue* buildings-Liste
+    // zeigen und dort auf lebende Gebaeude treffen. generateWorld liefert eine frische Welt, keine halbe.
+    w.carts.clear();
+    w.ships.clear();
     w.freeHead = 0;
     w.tick = 0;
     // Einspieler-Default: Partei 1 ist der Mensch. Mehrspieler-Welten setzen weitere Parteien danach (M14).

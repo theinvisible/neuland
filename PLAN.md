@@ -457,7 +457,10 @@ Disziplin. M12 war der eigentliche Brocken — vorher gab es keinerlei Spieler- 
 Zugriff über `World::city(island, player)`). `Building` und `Ship` tragen `u8 owner`, Karren erben
 ihn vom `home`-Gebäude. Commands bekommen den Absender über die Hülle `PlayerCommand{player, cmd}`;
 `applyCommands` prüft jeden Handler gegen den Absender (Abriss, Steuersatz, alle Schiffs-Commands).
-Handles sind `sim::BuildingHandle = u32`, Save-Version 4. 93/93 Tests (9 neu), Debug und Release warnungsfrei.
+Handles sind `sim::BuildingHandle = u32`, Save-Version 4. 94/94 Tests (10 neu), Debug und Release warnungsfrei.
+Nachgereicht im selben Zug (kein M12-Thema): das F1-Panel kann Szenarien aus `assets/scenarios` laden und
+vorspulen (`Game::startScenario`, deterministisch wie `--demo --skip`) und zeigt den `worldHash`; dabei fiel auf,
+dass `sim::generateWorld` `carts`/`ships` **nicht** zurücksetzte — behoben samt Regressionstest.
 
 **Territorium** ist die einzige neue *Spiel*-Regel: `territoryCheck` beantwortet in **einem**
 Hub-Durchlauf beide Hälften — „eigener aktiver Hub in Reichweite?" (sonst `OutOfReach`) und „fremder

@@ -61,6 +61,14 @@ private:
     bool mouseOnUi() const;    // Maus ueber HUD (oder Debug-Panel): Welt-Hover/-Klicks aus
     void prepareBuildings(const gfx::Frame& f, Vec2 org);
     void queueDemoSettlement();
+    // Frische Karte + Startkontor + Startschiff (wie beim Programmstart) — gemeinsam von init() und startScenario().
+    void resetWorld();
+    // Szenario als Command-Liste einreihen und die Zeitleiste scharf schalten (gemeinsame Haelfte von --demo und F1).
+    void queueScenario(const sim::Scenario& sc);
+    // Debug (F1): Welt neu aufbauen, Szenario einreihen, `skipTicks` vorspulen. Spart beim manuellen Testen das
+    // Nachbauen einer Siedlung von Hand; deterministisch, derselbe Weg wie `--demo --skip`.
+    bool startScenario(const std::string& file, int skipTicks);
+    void scanScenarios(); // assets/scenarios/*.json einlesen (einmal beim Start)
     // Auswahl: lebendes Gebaeude zu selected_ (Handle-Reuse nach Abriss wird ueber origin erkannt), sonst nullptr + reset.
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
@@ -127,8 +135,11 @@ private:
     data::Defs defs_;
     sim::World world_;
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
-    sim::Scenario demo_;                 // --demo: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
+    sim::Scenario demo_;                 // --demo / F1: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     bool demoActive_ = false;
+    // Szenario-Dateien fuer das Debug-Panel: Pfade und die Anzeigenamen (Dateiname ohne .json), gleiche Reihenfolge.
+    std::vector<std::string> scenarioPaths_;
+    std::vector<std::string> scenarioNames_;
     u8 stockIsland_ = 1;                 // im Lager-Tab gezeigte Insel (folgt der Auswahl)
     u8 cityIsland_ = 1;                  // im Stadt-Tab gezeigte Insel / Stadt (folgt der Kamera, Liste ueberschreibt)
     u8 cityIslandAuto_ = 0;              // zuletzt automatisch erkannte Kamera-Insel (Flankenerkennung)
@@ -194,6 +205,10 @@ private:
     };
     Stats stats_;
     u64 statsTick_ = ~0ull; // Sim-Tick, fuer den stats_ und roads_ gelten (~0 = noch nie berechnet)
+    // worldHash fuers Debug-Panel: laeuft ueber alle Tiles und waere je Frame zu teuer (bei 1024^2 rund
+    // 1 Mio. Tiles). Hoechstens einmal je Sim-Tick, und nur solange das Panel offen ist.
+    u64 debugHash_ = 0;
+    u64 debugHashTick_ = ~0ull;
     void updateStats();     // fuellt stats_ + roads_, wenn sie nicht mehr zum aktuellen Tick passen
     i32 islandCapacity(u8 island) const {
         return island < stats_.capacity.size() ? stats_.capacity[island] : 0;
