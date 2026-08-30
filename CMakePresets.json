@@ -20,7 +20,12 @@
       "name": "windows-msvc-release",
       "inherits": "windows-msvc-debug",
       "displayName": "Windows MSVC Release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "description": "RelWithDebInfo, aber mit /Ob2: CMakes Default /Ob1 ueberschreibt das /Ob2 aus /O2 und bettet nur ein, was explizit inline oder im Klassenrumpf steht. Gemessen (4K, Zoom 0, 16196 Sprites): Prepare 0,56 -> 0,51 ms, HUD 0,09 -> 0,07 ms. LTCG obendrauf brachte nichts Messbares.",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "/Zi /O2 /Ob2 /DNDEBUG",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "/Zi /O2 /Ob2 /DNDEBUG"
+      }
     },
     {
       "name": "windows-msvc-asan",
