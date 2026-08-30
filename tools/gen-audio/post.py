@@ -8,11 +8,11 @@ Sonst genuegt ein ffmpeg auf dem PATH oder --ffmpeg <pfad>.
 
 Drei Verarbeitungswege je nach clip["kind"]:
 
-  music  Hochpass -> loudnorm -> Ein-/Ausblendung -> OGG (stereo)
-  loop   Hochpass -> loudnorm -> LOOP-FOLD -> OGG
-  shot   Hochpass -> loudnorm -> auf 'trim' Sekunden kuerzen + Ausblendung -> OGG
+  music  Hochpass -> loudnorm -> Ein-/Ausblendung -> Pegeldecke -> OGG (stereo)
+  loop   Hochpass -> loudnorm -> LOOP-FOLD -> Pegeldecke -> OGG
+  shot   Hochpass -> loudnorm -> Stueck ab 'start' auf 'trim' + Ausblendung -> Pegeldecke -> OGG
 
-LOOP-FOLD: MusicGen und AudioGen liefern keine nahtlosen Schleifen. Aus einem Clip
+LOOP-FOLD: kein Generator liefert nahtlose Schleifen. Aus einem Clip
 der Laenge T mit Crossfade X wird
 
     concat( acrossfade(tail[T-X..T], head[0..X], d=X), body[X..T-X] )
@@ -39,6 +39,15 @@ FFMPEG_CANDIDATES = [
 # Gemeinsame Vorstufe: DC/Rumpeln raus, dann auf ein einheitliches Mass normalisieren.
 # -18 LUFS laesst genug Luft, damit mehrere Ambiente-Layer gleichzeitig nicht clippen.
 PRE = "highpass=f=35,loudnorm=I=-18:TP=-2.0:LRA=11"
+
+# libvorbis kann bei transientem Mono-Material (Axtschlag, Hammer, Webstuhl) deutlich ueber
+# den Eingangspegel hinausschiessen - gemessen bis +3,4 dB. Das ist keine Kosmetik: die
+# Schleifen und One-Shots gehen im Spiel durch stb_vorbis_decode_filename(), also durch
+# int16, und alles ueber Vollaussteuerung wird dort hart abgeschnitten. Deshalb wird der
+# Spitzenwert an der FERTIGEN Datei gemessen und bei Bedarf einmal mit statischer
+# Verstaerkung nachgezogen - vor dem Kodieren zu messen hilft nicht, der Ausschlag entsteht
+# erst im Encoder.
+CEIL_DB = -1.0
 
 
 def find_ffmpeg(explicit):
@@ -69,6 +78,21 @@ def probe_duration(ffmpeg, path):
     raise RuntimeError("Dauer von %s nicht ermittelbar" % path)
 
 
+def peak_db(ffmpeg, path):
+    """Hoechster Sample-Wert einer fertigen Datei in dBFS (nicht True Peak)."""
+    r = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", path,
+                        "-af", "astats=metadata=1:reset=0", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    peaks = []
+    for line in r.stderr.splitlines():
+        if "Peak level dB:" in line:
+            try:
+                peaks.append(float(line.rsplit(":", 1)[1]))
+            except ValueError:
+                pass
+    return max(peaks) if peaks else None
+
+
 def filter_for(clip, dur):
     """Filtergraph + Ziel-Kanalzahl fuer einen Clip."""
     kind = clip["kind"]
@@ -89,10 +113,12 @@ def filter_for(clip, dur):
         f = float(clip.get("fade", 3.0))
         return ("[0:a]" + PRE + ",afade=t=in:st=0:d={f},afade=t=out:st={o}:d={f}[out]"
                 ).format(f=f, o=max(0.0, dur - f))
-    # shot: auf die gewuenschte Laenge kuerzen, letzte 0.15 s ausblenden
-    t = min(float(clip.get("trim", dur)), dur)
-    return ("[0:a]" + PRE + ",atrim=start=0:end={t},asetpts=N/SR/TB,"
-            "afade=t=out:st={o}:d=0.15[out]").format(t=t, o=max(0.0, t - 0.15))
+    # shot: das brauchbare Stueck herausschneiden, letzte 0.15 s ausblenden.
+    # 'start' > 0 braucht z. B. die Fanfare, die ACE-Step erst nach dem Vorlauf spielt.
+    s = max(0.0, min(float(clip.get("start", 0.0)), dur))
+    t = min(float(clip.get("trim", dur - s)), dur - s)
+    return ("[0:a]" + PRE + ",atrim=start={s}:end={e},asetpts=N/SR/TB,"
+            "afade=t=out:st={o}:d=0.15[out]").format(s=s, e=s + t, o=max(0.0, t - 0.15))
 
 
 def main():
@@ -129,21 +155,36 @@ def main():
             continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         dur = probe_duration(ffmpeg, src)
-        # 'stereo effect' aus AudioCraft ist bereits stereo; Punktquellen bleiben mono.
+        # Punktquellen bleiben mono - Stereo liesse sich zur Laufzeit nicht mehr schwenken.
         channels = "1" if clip["channels"] == "mono" else "2"
-        cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", src,
-               "-filter_complex", filter_for(clip, dur), "-map", "[out]",
-               "-ac", channels, "-ar", str(clip["sr"]),
-               "-c:a", "libvorbis", "-q:a", str(clip["quality"]), dst]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        base = filter_for(clip, dur)
+
+        def encode(trim_db):
+            graph, label = base, "[out]"
+            if trim_db:
+                graph += ";[out]volume=%.2fdB[outc]" % trim_db
+                label = "[outc]"
+            return subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", src,
+                                   "-filter_complex", graph, "-map", label,
+                                   "-ac", channels, "-ar", str(clip["sr"]),
+                                   "-c:a", "libvorbis", "-q:a", str(clip["quality"]), dst],
+                                  capture_output=True, text=True)
+
+        r, trim = encode(0.0), 0.0
+        if r.returncode == 0 and os.path.exists(dst):
+            peak = peak_db(ffmpeg, dst)
+            if peak is not None and peak > CEIL_DB:
+                trim = CEIL_DB - peak
+                r = encode(trim)
         if r.returncode != 0 or not os.path.exists(dst):
             print("  %-16s FEHLER: %s" % (clip["id"], r.stderr.strip()[:300]), flush=True)
             fails.append(clip["id"])
             continue
         size = os.path.getsize(dst)
         total += size
-        print("  %-16s %5.1fs -> %-22s %6.0f KB" % (clip["id"], probe_duration(ffmpeg, dst),
-                                                    clip["out"], size / 1024), flush=True)
+        note = "" if not trim else "  (%.1f dB Reserve)" % trim
+        print("  %-16s %5.1fs -> %-22s %6.0f KB%s" % (clip["id"], probe_duration(ffmpeg, dst),
+                                                      clip["out"], size / 1024, note), flush=True)
 
     print("[post] gesamt %.2f MB in %s" % (total / 1e6, ASSETS), flush=True)
     if missing:

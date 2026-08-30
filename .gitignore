@@ -7,3 +7,4 @@ out/
 *.log
 tools/dxc/
 tools/gen-audio/raw/
+__pycache__/

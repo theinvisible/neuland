@@ -60,7 +60,7 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/defs` | Gebäude, Waren, Bevölkerung (JSON) |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
-| `tools/gen-audio` | Erzeugt `assets/audio` mit AudioCraft Plus (Pinokio) |
+| `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
 | `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs |
 | `tests` | doctest Sim-Tests |
 
@@ -115,9 +115,9 @@ kein Callback, kein Thread.
 
 | Ordner | Inhalt | Format |
 |---|---|---|
-| `music/` | Titel der Playlist, **gestreamt** (voll dekodiert wären es ~35 MB je Titel) | 32 kHz stereo |
-| `amb/` | Ambiente-Schleifen (Terrain-Betten und Gebäude-Punktquellen) | 16 kHz, Betten stereo, Punktquellen mono |
-| `sfx/` | One-Shots (Bauen, Abriss, Fehler, Aufstieg), komplett im Speicher | 16/32 kHz |
+| `music/` | Titel der Playlist, **gestreamt** (voll dekodiert wären es ~50 MB je Titel) | 48 kHz stereo |
+| `amb/` | Ambiente-Schleifen (Terrain-Betten und Gebäude-Punktquellen) | 44,1 kHz, Betten stereo, Punktquellen mono |
+| `sfx/` | One-Shots (Bauen, Abriss, Fehler, Aufstieg), komplett im Speicher | 44,1 kHz mono, Fanfare 48 kHz stereo |
 
 **Schleifen müssen nahtlos sein.** `tools/gen-audio/post.py` erledigt das per *Loop-Fold*: aus einem Clip der Länge
 `T` mit Crossfade `X` wird `concat(acrossfade(tail[T-X..T], head[0..X]), body[X..T-X])` — das Ergebnis ist `T-X` lang
@@ -161,23 +161,44 @@ ein Zoomwechsel über, statt zu springen. Das Debug-Panel (`F1`) zeigt den aktue
 
 #### Assets erzeugen (`tools/gen-audio`)
 
-Die Klänge entstehen lokal mit **AudioCraft Plus** unter Pinokio (MusicGen `large` für Musik, AudioGen `medium` für
-Ambiente und Effekte). Die beiden Skripte brauchen nur die Python-Standardbibliothek plus `ffmpeg` mit `libvorbis`;
-unter Windows liegt beides bei Pinokio (`H:\pinokio\bin\miniforge\python.exe`,
-`H:\pinokio\bin\miniforge\Library\bin\ffmpeg.exe`).
+Die Klänge entstehen lokal unter Pinokio aus **zwei** Apps — je Clip wählt das Feld `backend` in `clips.json`:
+
+| `backend` | App | Modell | wofür |
+|---|---|---|---|
+| `acestep` | ACE-Step UI | ACE-Step 1.5 turbo | die 4 Titel und die Aufstiegs-Fanfare |
+| `sa3` | Stable Audio 3 | `small-sfx` | die 15 Ambiente-Schleifen und die 3 Rückmeldungs-Klänge |
+
+Die beiden Skripte brauchen nur die Python-Standardbibliothek plus `ffmpeg` mit `libvorbis`; unter Windows liegt
+beides bei Pinokio (`H:\pinokio\bin\miniforge\python.exe`, `H:\pinokio\bin\miniforge\Library\bin\ffmpeg.exe`).
 
 ```
-# AudioCraft Plus muss laufen (Pinokio, http://127.0.0.1:7860)
-python tools\gen-audio\gen.py                    # fehlende Roh-WAVs nach tools/gen-audio/raw/
-python tools\gen-audio\post.py                   # -> assets/audio/**/*.ogg (Loop-Fold, loudnorm, OGG)
+# In Pinokio starten: ACE-Step UI  bzw.  Stable Audio 3 -> "Start Small SFX"
+python tools\gen-audio\gen.py --backend acestep  # -> tools/gen-audio/raw/*.wav
+python tools\gen-audio\gen.py --backend sa3
+python tools\gen-audio\post.py --force           # -> assets/audio/**/*.ogg
 
-python tools\gen-audio\gen.py --only wrk_mill --seed 4711   # einen Clip neu würfeln
+python tools\gen-audio\gen.py --only wrk_mill --seed 4711 --force   # einen Clip neu würfeln
 python tools\gen-audio\post.py --only wrk_mill --force
 ```
 
-`tools/gen-audio/clips.json` beschreibt jeden Clip (Prompt, Dauer, fester Seed, Modell, Samplerate, Kanäle,
+Stable Audio hängt fest auf `127.0.0.1:7860`; ACE-Steps API-Port vergibt Pinokio dynamisch, `gen.py` sucht ihn
+über `/v1/models` ab (`--acestep-url` überschreibt das). Die Argumentliste für Stable Audio wird nicht hart
+verdrahtet, sondern aus `/gradio_api/info` aufgebaut und über Parameternamen überschrieben — plus der versteckten
+`gr.State`-Eingänge, die nur `/config` kennt.
+
+`tools/gen-audio/clips.json` beschreibt jeden Clip (Prompt, Dauer, fester Seed, Backend, Samplerate, Kanäle,
 Crossfade, OGG-Qualität) — damit ist die ganze Tonspur reproduzierbar. `raw/` ist gitignoriert, nur die fertigen
 OGGs liegen im Repo.
+
+Nach dem Kodieren misst `post.py` den Spitzenwert der fertigen Datei und zieht sie nötigenfalls einmal unter
+−1 dBFS. Das ist keine Kosmetik: libvorbis schießt bei transientem Mono-Material bis zu 3,4 dB über den
+Eingangspegel hinaus, und die Schleifen und One-Shots gehen im Spiel durch `stb_vorbis_decode_filename()`, also
+durch int16 — alles über Vollaussteuerung würde dort hart abgeschnitten.
+
+**Lizenzen.** ACE-Step 1.5 steht unter der MIT-Lizenz, ohne Auflagen. Stable Audio 3 Small SFX steht unter der
+[Stability AI Community License](https://stability.ai/community-license-agreement): die Ausgaben gehören dem
+Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hinweis gefordert —
+**Powered by Stability AI**. Einzelheiten in [`assets/audio/LICENSE-audio.md`](assets/audio/LICENSE-audio.md).
 
 ### Gebäude-Definitionen (`assets/defs/buildings.json`)
 

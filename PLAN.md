@@ -354,9 +354,11 @@ Linux-ASan offen (keine Box), keine UV-Verschiebung im Wasser-Shader (Nähte). 7
 
 ## M10 — Sound & Ambiente ✅ fertig
 
-**Ist-Stand:** Musik und ein kamera-getriebenes Ambiente, alle Klänge lokal mit AudioCraft Plus erzeugt
-(MusicGen `large` für die vier Titel, AudioGen `medium` für Schleifen und One-Shots), reproduzierbar über
-`tools/gen-audio/clips.json` (Prompt + fester Seed je Clip). **Keine neue Dependency:** SDL3 bringt das
+**Ist-Stand:** Musik und ein kamera-getriebenes Ambiente, alle Klänge lokal erzeugt — ACE-Step 1.5 (MIT) für
+die vier Titel und die Fanfare, Stable Audio 3 `small-sfx` für Schleifen und One-Shots —, reproduzierbar über
+`tools/gen-audio/clips.json` (Prompt + fester Seed je Clip).
+Die erste Fassung kam aus AudioCraft Plus; wegen dessen CC-BY-NC-Gewichten wurde im August 2026 alles neu
+erzeugt (siehe `docs/devlog/023-audio-neuerzeugung.md`). **Keine neue Dependency:** SDL3 bringt das
 Audio-Subsystem mit, `stb_vorbis` liegt im bereits gefetchten `stb`-Target. **Kein eigener Mixer** — jede Stimme
 ist ein `SDL_AudioStream` an einem Logical Device, SDL mischt, resampled und regelt den Pegel; nachgefüllt wird
 einmal pro Frame aus dem Main-Thread (kein Callback, kein Thread, kein Lock).
@@ -375,8 +377,8 @@ Welt voll da, in der Übersicht nur noch eine leise Kulisse. Bewusst **nur** das
 Rückmeldungs-Klänge (`sfx`) bleiben unabhängig von der Kameraposition gleich laut. Die Kurve nutzt die vorhandene
 `AudioCurve`, der Faktor greift in `evaluate()` und läuft damit automatisch durch `slew()` — Zoomwechsel blenden über.
 
-**Assets** (`assets/audio`, OGG Vorbis): 4 Musiktitel à 2:30 (32 kHz stereo, gestreamt), 15 Ambiente-Schleifen
-(16 kHz; Betten stereo, Punktquellen mono zum Schwenken), 4 One-Shots. Schleifen sind per *Loop-Fold*
+**Assets** (`assets/audio`, OGG Vorbis, 11,4 MB): 4 Musiktitel à 2:30 (48 kHz stereo, gestreamt),
+15 Ambiente-Schleifen (44,1 kHz; Betten stereo, Punktquellen mono zum Schwenken), 4 One-Shots. Schleifen sind per *Loop-Fold*
 (`tools/gen-audio/post.py`, ffmpeg `acrossfade`) nahtlos: aus `T` mit Crossfade `X` wird
 `concat(acrossfade(tail, head), body)` der Länge `T − X`.
 
@@ -815,9 +817,12 @@ sie simuliert keine Varianten durch.**
 - Schrift im HUD: Inter Regular (SIL OFL, `assets/fonts/OFL-Inter.txt`), ungehintet bei 12–14 px — falls zu weich,
   `stbtt_MakeCodepointBitmapSubpixel` mit 2× x-Oversampling (API bleibt); SemiBold liegt bei, wird noch nicht genutzt
 - Ton (M10): keine Sprachausgabe, keine Ereignis-Jingles über den Aufstieg hinaus, kein Ducking der Musik unter
-  lauten Effekten. Die Ambiente-Schleifen sind KI-erzeugt (AudioCraft) und tragen deren Grenzen — 16 kHz
-  Bandbreite und gelegentlich hörbare Wiederholung; ein Stil-Pass mit echten Aufnahmen bliebe nach dem POC.
-  Panorama folgt der Iso-Achse, eine echte Entfernungsdämpfung (Tiefpass) gibt es nicht
+  lauten Effekten. Die Ambiente-Schleifen sind KI-erzeugt (Stable Audio 3) und tragen deren Grenzen —
+  gelegentlich hörbare Wiederholung; ein Stil-Pass mit echten Aufnahmen bliebe nach dem POC. Die impulsiven
+  Arbeitsgeräusche liegen seit der Neuerzeugung 4,5–7,4 dB leiser als die Flächenbetten (sparse Transienten
+  lassen sich nicht auf −18 LUFS bringen, ohne über 0 dBFS zu laufen) — wenn das im Spiel stört, ist der Hebel
+  `gain` in `assets/defs/audio.json`. Panorama folgt der Iso-Achse, eine echte Entfernungsdämpfung (Tiefpass)
+  gibt es nicht
 - **Render-Pfad: was an `prepare()` noch offen ist.** Gemessen 4K/Zoom 0, 14 479 Tiles, 16 196 Sprites,
   Release: `Prepare` ~0,56 ms von 4,17 ms Budget — kein Engpass, deshalb bewusst liegen gelassen. Der
   Anlass war ein Debug-Messwert (4,85 ms), der nur die fehlende Optimierung zeigt; **Threads sind damit
