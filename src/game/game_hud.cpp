@@ -267,6 +267,9 @@ void Game::gui() {
     d.simSkippedPublishes = simStats.skippedPublishes;
     d.journalTicks = simStats.journalTicks;
     d.journalCommands = simStats.journalCommands;
+    d.aiThinkMs = simStats.aiThinkMs;
+    d.barrierMs = simStats.barrierMs;
+    d.aiThreads = simStats.aiThreads;
     d.overlayMs = timings_.overlay;
     d.tilesMs = timings_.tiles;
     d.hudMs = timings_.hud;

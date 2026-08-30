@@ -444,7 +444,7 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 | ✅ **M13** | Snapshot-Layer: Renderer, HUD, Panels, Ton lesen einen Snapshot statt `world_` | nein | unverändert |
 | ✅ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded; `AiState` in der `World`, dritte Insel | nein | **einmalig gebrochen** |
 | ✅ **M15** | Sim-Thread mit eigener Uhr; Puffer-Ring + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
-| ⬜ **M16** | KI-Threads mit festen Slots und Barriere | ja | unverändert |
+| ✅ **M16** | KI-Threads mit festen Slots und Barriere; `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar | **ja** | unverändert |
 | ⬜ **M17** | Netzwerk-Lockstep über dieselben Slots | ja | unverändert |
 
 Die KI ist am Sim-Rand nicht von einem Menschen zu unterscheiden: gleiche Commands, gleiche
@@ -669,6 +669,61 @@ aus [THREADING.md](THREADING.md) §14, heute nicht.
 **`--sync-sim` ist die A/B-Referenz**, nicht Zierde: liefert es denselben Hash und der Thread-Lauf
 nicht, liegt es an der Nebenläufigkeit und nirgends sonst. Dazu ein neuer Preset `linux-gcc-tsan` —
 ThreadSanitizer gibt es unter MSVC nicht, gefahren wird er, sobald es eine Linux-Box oder WSL2 gibt.
+
+---
+
+### ✅ M16 — KI-Threads mit Slots und Barriere (fertig)
+
+**Ist-Stand (2026-08-30, Devlog 022):** Die Gegner planen auf **eigenen Threads**, einer je planender
+Partei. `sim::aiThink` ist zur Komposition dreier Bausteine geworden (`aiSlots`, `aiPlanFor`,
+`aiApply`, alle in `anno_core` und weiterhin ohne jede Threading-Primitive); der einthreadige Pfad
+(`sim_headless`, Tests, `--sync-ai`) und die KI-Threads teilen sich damit denselben Code —
+**Gleichheit ist Konstruktion, nicht Zufall.** 120/120 Tests (6 neu), Debug und Release warnungsfrei.
+
+**`worldHash` unverändert, wie zugesagt:** `sim_headless --minutes 30` ⇒ **`36801cf12a4f7d9b`**,
+`--no-ai` ⇒ **`6fda83231bdee897`**, `anno --demo --skip 9000` ⇒ **`bed6175456f51221`** (bitgleich mit
+`sim_headless --minutes 15`) — mit KI-Threads, mit `--sync-ai` und mit `--sync-sim`, je dreimal.
+
+**N+1 statt N+2 — ein Widerspruch im eigenen Dokument.** THREADING.md §7 beschrieb N+2, §12
+versprach für M16 „`worldHash` unverändert"; beides geht nicht. Nachgerechnet: `aiThink` läuft am
+*Anfang* des Ticks, liest also den Zustand vom Ende des Vorticks — genau das, was Snapshot(N) trägt.
+Die KI auf Snapshot(N) planen zu lassen und im nächsten Tick anzuwenden ist deshalb **keine Latenz**,
+sondern nur ein anderer Rechenzeitpunkt. Zeitbudget bleibt die ganze Tick-Lücke (~100 ms bei 1×,
+25 ms bei 4×) gegen gemessene **0,03 ms** Denkzeit. N+2 hätte nur Jitter-Reserve gekauft und dafür
+den Hash gekostet — plus ein Problem, das N+1 nicht hat: dort läge beim Speichern immer ein Plan „in
+der Luft", der weder in der `World` steht noch in Save v5. §7 ist umgeschrieben.
+
+**`PlayerCommand` trägt jetzt `seq`** (seit M12 angekündigt): aus der impliziten Reihenfolge ist eine
+**prüfbare** geworden — `lockstepBefore`/`lockstepSort` machen `(tick, slot, seq)` (R4) zu einem
+Vergleich statt zu einer Gewohnheit. Der Slot ist bewusst die Partei; ein Netzwerk-Peer in M17 ist
+genau das. `sim::step` sortiert nicht selbst — dort ist die Liste Eingabe, und Tests bauen sie
+absichtlich verdreht. Sortiert wird beim Zusammenführen im `SimHost`, wo es heute ein No-op ist.
+
+**Eine Gleichwertigkeit, die geprüft statt geglaubt wird.** Vor M16 schrieb `aiThink` den
+Folgezustand jeder Partei sofort in die Welt; Slot 3 plante gegen eine Welt, in der Slot 2 sein
+`ai`-Feld schon aktualisiert hatte. Auf Threads planen alle auf **demselben** Snapshot. Das trägt nur,
+weil `aiCommands` fremde `ai`-Einträge nicht liest — ein Test verbiegt sie und verlangt dieselben
+Commands.
+
+**Kein vierter Snapshot-Puffer nötig.** Der Entwurf sah ein Lease für die Planer und `kSlots` 3→4
+vor. Beim Bauen zeigte sich: zwischen „publish + anstoßen" und „einsammeln + nächster Tick" schreibt
+der Sim-Thread keinen Puffer — die Planer lesen eine Welt, die garantiert stillsteht. `kSlots` bleibt
+3, `Publish uebersprungen` bleibt 0.
+
+**Verifikation:** 5 Wiederholungen threaded gegen `--sync-ai` und gegen den einthreadigen Lauf, dazu
+dreimal mit Jitter (der sitzt jetzt im Planer-Thread und trifft die Barriere); **1/2/4/7
+Planer-Threads** über einen Spielstand eingespielt, mit `CHECK` auf `stats().aiThreads`; und der
+Gegentest: verdrehte Slot-Reihenfolge ⇒ **anderer** Hash, `lockstepSort` stellt ihn wieder her. Der
+Replay-Prüfer aus M15 ist dabei der schönste Beleg — er fährt eine live mit KI-Threads gespielte
+Sitzung mit der KI **im Tick** nach und kommt bitgleich heraus.
+
+**Kosten: keine, auch beim Speicher nicht.** 240 fps / 4,05 ms mit Threads gegen 4,16 ms inline
+(Rauschen). Speicher **295,7 MB gegen 296,3 MB** bei einem zusätzlichen Thread: der `AiScratch` ist
+nicht dazugekommen, er ist nur vom Sim- auf den Planer-Thread **umgezogen** (beide halten ihn
+`thread_local`). Erst der zweite Gegner kostet ~0,6 MB bei 160×160, hochgerechnet ~26 MB bei 1024².
+Damit ist die in [THREADING.md](THREADING.md) §14 offene Entscheidung beantwortet: **die KI plant,
+sie simuliert keine Varianten durch.**
+
 ## Verifikation (jeder Meilenstein)
 
 1. `tools\build-win.cmd debug` → Build + `ctest` grün (Windows); Linux-Preset baut auf der Linux-Box
@@ -763,4 +818,26 @@ ThreadSanitizer gibt es unter MSVC nicht, gefahren wird er, sobald es eine Linux
   lauten Effekten. Die Ambiente-Schleifen sind KI-erzeugt (AudioCraft) und tragen deren Grenzen — 16 kHz
   Bandbreite und gelegentlich hörbare Wiederholung; ein Stil-Pass mit echten Aufnahmen bliebe nach dem POC.
   Panorama folgt der Iso-Achse, eine echte Entfernungsdämpfung (Tiefpass) gibt es nicht
+- **Render-Pfad: was an `prepare()` noch offen ist.** Gemessen 4K/Zoom 0, 14 479 Tiles, 16 196 Sprites,
+  Release: `Prepare` ~0,56 ms von 4,17 ms Budget — kein Engpass, deshalb bewusst liegen gelassen. Der
+  Anlass war ein Debug-Messwert (4,85 ms), der nur die fehlende Optimierung zeigt; **Threads sind damit
+  vom Tisch** ([THREADING.md](THREADING.md) §11 verlangt eine Messung, und die sagt nein). Was bliebe,
+  nach Verhältnis:
+  1. `SpriteBatch::upload` sortiert die Instanz-*Nutzlast* per `stable_sort` (16 196 × 56 B, dazu ~1 MB
+     Temp-Allokation je Frame) — mit ~0,20 ms jetzt gleichauf mit der Kachelschleife (~0,21 ms) der
+     **größte Einzelposten** in `prepare()`. Devlog 017
+     nennt den Bucket-Sort als Ersatz; Vorsicht dabei: `gfx::entityDepth` ist für Karren und Schiffe
+     *stetig*, ein Raster auf Viertelschritte verlöre deren Reihenfolge. Exakt und stabil ist ein Radix
+     über den sortierbaren `u32`-Schlüssel des Floats mit dem Index als Tiebreak — und sortiert gehört
+     eine Permutation, nicht die Nutzlast.
+  2. 20 der 56 Byte je `SpriteInstance` (`depth`, `texture`, `clip`, `flags`) liest die GPU nie, sie
+     werden aber mitsortiert und mithochgeladen. Nutzlast (36 B) und Metadaten trennen, die Permutation
+     direkt sequenziell in den gemappten Transfer-Buffer schreiben — dann entfällt der 1-MB-`memcpy` ganz.
+  3. Die Kachelschleife läuft über die achsenparallele Box um ein *gedrehtes* Sichtfeld (`game.cpp` um
+     Zeile 571) und verwirft danach rund die Hälfte wieder. Das `tx`-Intervall je Zeile ist geschlossen
+     ausrechenbar.
+  4. `SpriteBatch::drawRect` ist über TU-Grenzen nicht inlinebar — Header oder `INTERPROCEDURAL_OPTIMIZATION`.
+  5. `prewarmStep` rastert einen SVG (~1 ms) mitten in `prepare()` — der einzige Punkt hier, an dem ein
+     Thread sachlich begründet ist, aber wegen **Ruckeln**, nicht wegen Durchsatz. Das ist genau der
+     Rasterizer-Thread aus Devlog 017, den [THREADING.md](THREADING.md) §12 als „jederzeit einschiebbar" führt.
 - Assets-Stil-Pass (Grafik) nach dem POC

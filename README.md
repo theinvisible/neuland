@@ -51,7 +51,7 @@ je Minute und die Bevölkerung je Stufe.
 | `src/platform` | App-Loop (reines Rendering, seit M15 ohne Sim-Akkumulator), Fenster, Input, ImGui-Integration |
 | `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer, TTF-Font (stb_truetype) |
 | `src/audio` | Ton — SDL-Audio-Stimmen, OGG-Dekoder (stb_vorbis), Musik-Playlist, `soundscape.*` (SDL-frei, getestet) |
-| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load); `sim_host.*` besitzt als **einziger** die lebende Welt und beantwortet, *was* ein Tick ist, `sim_runner.*` *wann* und *auf welchem Thread* (Sim-Thread, Puffer-Ring, Command-Journal). Alle anderen lesen einen `sim::Snapshot` |
+| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load); `sim_host.*` besitzt als **einziger** die lebende Welt und beantwortet, *was* ein Tick ist, `sim_runner.*` *wann* und *auf welchem Thread* (Sim-Thread, Puffer-Ring, KI-Planer-Threads, Command-Journal). Alle anderen lesen einen `sim::Snapshot` |
 | `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
 | `src/data` | JSON-Defs → Structs, `save.*` Spielstand (binärer Container + CBOR) |
 | `src/tools` | `sim_headless` (Balancing-CLI) |
@@ -295,7 +295,7 @@ Siedlungen für `--demo` und `sim_headless`.
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --no-ai --sync-sim --nosound --novsync` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -303,6 +303,9 @@ einem 1080p-Monitor) und geht damit der Einstellung „HUD-Größe" vor, sonst g
 Display-Skalierung des Fensters. **`--sync-sim`** (M15) lässt die Sim inline im Main-Thread laufen
 statt auf ihrem eigenen — die A/B-Referenz, wenn ein Determinismusverdacht im Raum steht: liefert
 `--sync-sim` denselben `worldHash` und der normale Lauf nicht, liegt es an der Nebenläufigkeit.
+**`--sync-ai`** (M16) macht dasselbe eine Ebene tiefer: die Gegner planen dann inline auf dem
+Sim-Thread statt auf je einem eigenen. Zusammen grenzen die beiden Schalter jeden
+Determinismusverdacht in zwei Läufen ein.
 
 **HUD** (M8, eigenes Sprite-UI, kein ImGui): oben eine Leiste mit Gold (±Gold/min), Einwohnern gesamt und je Stufe,
 Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
@@ -321,7 +324,8 @@ Inhalt jedes Tabs scrollt per Mausrad. Die Kamera zentriert (Tab/N/Start) auf di
 neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel (FPS/Frametime, Render-/Atlas-/Font-Statistik,
 Tick/Tempo, `worldHash`, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierungstext). Seit M15 steht
 dort auch der Zustand des Sim-Threads (eigener Thread oder `--sync-sim`, Rückstand der Sim-Uhr,
-übersprungene Veröffentlichungen, Umfang des Command-Journals) und der Knopf **„Replay pruefen"**: er
+übersprungene Veröffentlichungen, Umfang des Command-Journals), seit M16 die KI-Planer (Zahl der
+Threads, Denkzeit, Wartezeit an der Barriere) und der Knopf **„Replay pruefen"**: er
 fährt die laufende Sitzung aus ihrem Ursprung nach und vergleicht die Hashes — damit ist auch eine von
 Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 
@@ -383,7 +387,7 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
 M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
-M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅.
+M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

@@ -20,15 +20,17 @@ void SnapshotLease::release() {
 
 // --- Aufbau -------------------------------------------------------------------------------------
 
-void SimRunner::init(const data::Defs* defs, u8 viewPlayer, bool ai, bool threaded) {
+void SimRunner::init(const data::Defs* defs, u8 viewPlayer, bool ai, bool threaded, bool syncAi) {
     defs_ = defs;
     viewPlayer_ = viewPlayer;
     aiEnabled_ = ai;
     wantThread_ = threaded;
+    syncAi_ = syncAi || !threaded; // ohne Sim-Thread gibt es auch keine KI-Threads
     sim::Snapshot* target = nullptr;
     const int slot = reserveBlocking(target);
     host_.init(defs, viewPlayer, ai, *target);
     commitWorldChange(slot, *target, false);
+    dispatchPlanning(*target);
 }
 
 void SimRunner::start() {
@@ -38,6 +40,7 @@ void SimRunner::start() {
 }
 
 void SimRunner::stop() {
+    stopPlanners();
     if (!thread_.joinable()) return;
     stop_.store(true, std::memory_order_relaxed);
     cvWork_.notify_all();
@@ -258,6 +261,99 @@ SimRunner::Stats SimRunner::stats() const {
     return stats_;
 }
 
+// --- KI-Planer (M16) ----------------------------------------------------------------------------
+//
+// Nach jedem publish anstossen, vor jedem Tick einsammeln. Weil der Sim-Thread zwischen diesen beiden
+// Punkten keinen Snapshot-Puffer schreibt, lesen die Planer eine Welt, die garantiert stillsteht —
+// ein Lease braucht es dafuer nicht.
+
+void SimRunner::dispatchPlanning(const sim::Snapshot& snap) {
+    collectPlans(); // eine Runde ist immer hoechstens offen
+    sim::aiSlots(snap.world, host_.simDefs(), aiSlotBuf_);
+    planCount_ = aiSlotBuf_.size();
+    if (planCount_ == 0) return; // bei thinkTicks 40 der Normalfall: 39 von 40 Ticks denkt niemand
+
+    if (syncAi_) { // --sync-ai: dieselbe Rechnung, nur inline auf dem Sim-Thread
+        const auto t0 = Clock::now();
+        for (usize i = 0; i < planCount_; ++i) sim::aiPlanFor(snap.world, host_.simDefs(), aiSlotBuf_[i], plans_[i]);
+        std::lock_guard<std::mutex> lk(mx_);
+        stats_.aiThinkMs = stats_.aiThinkMs * 0.9 + std::chrono::duration<f64, std::milli>(Clock::now() - t0).count() * 0.1;
+        return;
+    }
+
+    while (plannerCount_ < planCount_) { // ein Thread je planender Partei, beim ersten Bedarf angelegt
+        const usize i = plannerCount_++;
+        planners_[i].th = std::thread([this, i] { plannerLoop(i); });
+    }
+    {
+        std::lock_guard<std::mutex> lk(aiMx_);
+        for (usize i = 0; i < planCount_; ++i) {
+            planners_[i].player = aiSlotBuf_[i];
+            planners_[i].snap = &snap;
+            planners_[i].pending = true;
+        }
+    }
+    aiWork_.notify_all();
+}
+
+void SimRunner::collectPlans() {
+    if (planCount_ == 0 || syncAi_) return;
+    const auto t0 = Clock::now();
+    {
+        std::unique_lock<std::mutex> lk(aiMx_);
+        aiDone_.wait(lk, [&] {
+            for (usize i = 0; i < planCount_; ++i)
+                if (planners_[i].pending) return false;
+            return true;
+        });
+    }
+    f64 slowest = 0;
+    for (usize i = 0; i < planCount_; ++i) slowest = std::max(slowest, planners_[i].ms);
+    std::lock_guard<std::mutex> lk(mx_);
+    // Die Wartezeit an der Barriere gehoert ins F1-Panel: sie muss ~0 sein. Waere sie es nicht, braeuchte
+    // die KI mehr als eine Tickluecke — und "wer nicht fertig ist, wird uebersprungen" waere nicht
+    // deterministisch (R5). Also blockiert der Sim-Thread lieber sichtbar.
+    stats_.barrierMs = stats_.barrierMs * 0.9 + std::chrono::duration<f64, std::milli>(Clock::now() - t0).count() * 0.1;
+    stats_.aiThinkMs = stats_.aiThinkMs * 0.9 + slowest * 0.1;
+    stats_.aiThreads = static_cast<u32>(plannerCount_);
+}
+
+void SimRunner::plannerLoop(usize i) {
+    for (;;) {
+        const sim::Snapshot* snap = nullptr;
+        u8 player = 0;
+        {
+            std::unique_lock<std::mutex> lk(aiMx_);
+            aiWork_.wait(lk, [&] { return planners_[i].pending || aiStop_.load(std::memory_order_relaxed); });
+            if (!planners_[i].pending) return; // Abbruch
+            snap = planners_[i].snap;
+            player = planners_[i].player;
+        }
+        const auto t0 = Clock::now();
+        jitterSleep(); // Testhilfe: kuenstliche Verzoegerung, die auch die Barriere trifft
+        sim::aiPlanFor(snap->world, host_.simDefs(), player, plans_[i]); // plans_[i] gehoert nur diesem Thread
+        const f64 ms = std::chrono::duration<f64, std::milli>(Clock::now() - t0).count();
+        {
+            std::lock_guard<std::mutex> lk(aiMx_);
+            planners_[i].ms = ms;
+            planners_[i].pending = false;
+        }
+        aiDone_.notify_all();
+    }
+}
+
+void SimRunner::stopPlanners() {
+    if (plannerCount_ == 0) return;
+    collectPlans();
+    aiStop_.store(true, std::memory_order_relaxed);
+    aiWork_.notify_all();
+    for (usize i = 0; i < plannerCount_; ++i)
+        if (planners_[i].th.joinable()) planners_[i].th.join();
+    plannerCount_ = 0;
+    planCount_ = 0;
+    aiStop_.store(false, std::memory_order_relaxed);
+}
+
 // --- Sim-Thread ---------------------------------------------------------------------------------
 
 void SimRunner::jitterSleep() {
@@ -269,15 +365,18 @@ void SimRunner::jitterSleep() {
 
 void SimRunner::tickOnce() {
     host_.setAutosaveTicks(autosaveTicks_.load(std::memory_order_relaxed));
+    collectPlans(); // Barriere: alle KI-Slots haben ihre (evtl. leere) Liste abgegeben
     {
         std::lock_guard<std::mutex> lk(mx_);
         work_.swap(inbox_); // inbox_ bekommt den geleerten Puffer zurueck: nach dem Aufwaermen ohne Allokation
     }
     sim::Snapshot* target = nullptr;
     const int slot = reserve(target);
-    host_.step(work_, viewPlayer_, *target);
+    host_.stepWithPlans(work_, viewPlayer_, std::span<const sim::AiPlan>{plans_.data(), planCount_}, *target);
+    planCount_ = 0;
     commit(slot, *target, work_);
     work_.clear();
+    dispatchPlanning(*target); // fuer den naechsten Tick — die KI hat bis dahin die ganze Tickluecke
 }
 
 void SimRunner::execute(Request& r) {
@@ -287,6 +386,7 @@ void SimRunner::execute(Request& r) {
         const int slot = reserveBlocking(target);
         host_.reset(*target);
         commitWorldChange(slot, *target, false);
+        dispatchPlanning(*target); // die neue Welt braucht sofort einen Plan fuer ihren ersten Tick
         break;
     }
     case Request::Kind::Load: {
@@ -299,6 +399,7 @@ void SimRunner::execute(Request& r) {
             // eingereiht — der geladene Stand hat seine schon.
             host_.setScenario(r.scenario, res.meta.demoActive, false);
             commitWorldChange(slot, *target, false);
+            dispatchPlanning(*target);
         }
         // Bei Fehler bleibt die alte Welt stehen und der reservierte Slot unveroeffentlicht.
         {

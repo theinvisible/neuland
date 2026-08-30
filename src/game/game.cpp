@@ -172,7 +172,7 @@ bool Game::init(App& app) {
 
     // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff. Der Sim-Thread startet erst am Ende
     // dieser Funktion — der ganze Aufbau inklusive --skip laeuft synchron (THREADING.md §10).
-    sim_.init(&defs_, localPlayer_, !opts_.noAi, !opts_.syncSim);
+    sim_.init(&defs_, localPlayer_, !opts_.noAi, !opts_.syncSim, opts_.syncAi);
     sim_.requestReset(); // Karte, Wirtschaft, Startkontor + Anleger, Startschiff
     lease_ = sim_.acquire();
     sim_.setAutosaveTicks(static_cast<u64>(std::max(0, settings_.gameplay.autosaveMinutes)) * sim::kTicksPerMinute);
@@ -582,11 +582,22 @@ void Game::prepare(gfx::Frame& f) {
 
     // Welt zeichnen: Kacheln, Gebaeude, Karren, Schiffe — der Loewenanteil von prepare()
     const auto tTiles0 = std::chrono::steady_clock::now();
+    // Regionen einmal je Frame aufloesen statt je Kachel: sprites_.get() kostet ein lround plus eine
+    // Linearsuche ueber alle Scale-Stufen, und `s` steht den ganzen Frame fest — in der Schleife waeren
+    // das rund 20 000 Aufrufe. Ungerasterte Sprites liefern eine ungueltige Region, die batch_.draw()
+    // wie bisher verwirft.
+    gfx::SpriteRegion terrainRegion[sim::kTerrainCount];
+    for (int i = 0; i < sim::kTerrainCount; ++i) terrainRegion[i] = sprites_.get(tileSprite_[i], s);
+    gfx::SpriteRegion foamRegion[4];
+    if (foamSprite_[0] != gfx::kInvalidSprite)
+        for (int k = 0; k < 4; ++k) foamRegion[k] = sprites_.get(foamSprite_[k], s);
+    const gfx::SpriteRegion overlayRegion = overlayOn ? sprites_.get(overlaySprite_, s) : gfx::SpriteRegion{};
+    const sim::World& w = world(); // das Lease einmal aufloesen, nicht drei- bis siebenmal je Kachel
     visibleTiles_ = 0;
     for (i32 ty = y0; ty <= y1; ++ty) {
         for (i32 tx = x0; tx <= x1; ++tx) {
-            const auto t = static_cast<usize>(world().at(tx, ty).terrain);
-            const gfx::SpriteRegion& r = sprites_.get(tileSprite_[t], s);
+            const sim::Terrain terrain = w.at(tx, ty).terrain;
+            const gfx::SpriteRegion& r = terrainRegion[static_cast<usize>(terrain)];
             const Vec2 top = cam_.worldToScreen(gfx::tileToWorld(static_cast<f32>(tx), static_cast<f32>(ty)), org);
             const f32 x = top.x - halfW;
             const f32 y = top.y + tileH - static_cast<f32>(r.h); // Anker: Rauten-Unterkante
@@ -594,24 +605,31 @@ void Game::prepare(gfx::Frame& f) {
             // Flache Kacheln (64x32) in den Boden-Layer, nur hohe (Wald/Berg) nehmen am Tiefensort teil;
             // Wasser in ein eigenes Band mit der Wasser-Pipeline (ein Run, animiert im Shader)
             const bool flat = static_cast<f32>(r.h) == tileH;
-            const bool water = sim::isWater(world().at(tx, ty).terrain);
+            const bool water = sim::isWater(terrain);
             const f32 depth = !flat ? static_cast<f32>(tx + ty) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
-            const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * world().size.x + tx] : 0;
+            const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * w.size.x + tx] : 0;
             batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
-            if (water && foamSprite_[0] != gfx::kInvalidSprite) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
+            if (water && foamRegion[0].valid()) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
                 static const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-                const f32 pulse = static_cast<f32>(std::sin(realTime_ * 2.0 + static_cast<f64>(tx + ty) * 0.7));
-                const u8 alpha = static_cast<u8>(std::clamp(90.f + 70.f * pulse, 0.f, 255.f));
+                // Die Phase kostet ein sin() und haengt nur von (tx + ty) ab — sie erst beim ersten
+                // Treffer berechnen: die allermeisten Wasserkacheln haben gar keine Kante zum Land.
+                bool haveTint = false;
+                u32 tint = 0;
                 for (int k = 0; k < 4; ++k) {
                     const i32 nx = tx + n4[k].x, ny = ty + n4[k].y;
-                    if (!world().inBounds(nx, ny) || !sim::isLand(world().at(nx, ny).terrain)) continue;
-                    const gfx::SpriteRegion& fr = sprites_.get(foamSprite_[k], s);
-                    batch_.draw(fr, x, top.y + tileH - static_cast<f32>(fr.h), gfx::rgbaPremul(255, 255, 255, alpha), gfx::kFoamDepth);
+                    if (!w.inBounds(nx, ny) || !sim::isLand(w.at(nx, ny).terrain)) continue;
+                    if (!haveTint) {
+                        const f32 pulse = static_cast<f32>(std::sin(realTime_ * 2.0 + static_cast<f64>(tx + ty) * 0.7));
+                        tint = gfx::rgbaPremul(255, 255, 255, static_cast<u8>(std::clamp(90.f + 70.f * pulse, 0.f, 255.f)));
+                        haveTint = true;
+                    }
+                    const gfx::SpriteRegion& fr = foamRegion[k];
+                    batch_.draw(fr, x, top.y + tileH - static_cast<f32>(fr.h), tint, gfx::kFoamDepth);
                 }
             }
             if (overlayOn && (ov & (kOvReach | kOvArea))) {
-                const gfx::SpriteRegion& o = sprites_.get(overlaySprite_, s);
+                const gfx::SpriteRegion& o = overlayRegion;
                 const f32 oy = top.y + tileH - static_cast<f32>(o.h);
                 const f32 od = gfx::overlayDepth({tx, ty});
                 if (ov & kOvReach) batch_.draw(o, x, oy, kReachColor, od);
@@ -679,7 +697,7 @@ void Game::prepare(gfx::Frame& f) {
     font_.flush(f.cmd);
     minimap_.flush(f.cmd);
     batch_.upload(f.cmd);
-    prepareMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    addMs(prepareMs_, t0); // wie die Unter-Timer geglaettet — sonst sind die beiden Panel-Zeilen nicht vergleichbar
 }
 
 // Was der Spieler sieht, an das Ambiente weiterreichen. Der Hoerer sitzt in der Mitte des

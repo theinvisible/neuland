@@ -4608,9 +4608,10 @@ struct RunnerRun {
 // Ein Lauf ueber den Runner: Welt neu, Demo-Szenario, `ticks` Ticks. `cmdTick` >= 0 schiebt eine
 // Command-Liste genau vor dem angegebenen Tick ein.
 RunnerRun runViaRunner(const data::Defs& defs, const sim::Scenario& sc, bool threaded, u32 jitter, u64 ticks,
-                       i64 cmdTick = -1, std::span<const sim::Command> cmds = sim::kNoCommands) {
+                       i64 cmdTick = -1, std::span<const sim::Command> cmds = sim::kNoCommands,
+                       bool syncAi = false) {
     SimRunner r;
-    r.init(&defs, 1, true, threaded);
+    r.init(&defs, 1, true, threaded, syncAi);
     r.setTimeScale(0.f); // die eigene Uhr steht still: nur runTicks bewegt die Sim, also exakt `ticks` Ticks
     r.setJitter(jitter);
     r.start();
@@ -4894,4 +4895,250 @@ TEST_CASE("m15: die freilaufende sim-uhr tickt selbst und bleibt reproduzierbar"
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     CHECK(r.acquire()->world.tick == after);
     r.stop();
+}
+
+// ===================================================================================================
+// M16 — KI-Threads mit Slots und Barriere
+//
+// Die KI plant seit M16 auf **eigenen Threads**, auf dem Snapshot des Vorticks — also auf genau der
+// Welt, die `aiThink` am Tickanfang laese. Gleiche Eingabe, gleicher Anwendungspunkt, nur ein anderer
+// Rechenzeitpunkt. Deshalb ist die Abnahme **Bitgleichheit** gegen den einthreadigen Pfad, und der
+// Gegentest zeigt, dass eine verdrehte Slot-Reihenfolge sehr wohl auffiele.
+// ===================================================================================================
+namespace {
+
+// Flache Welt mit `n` KI-Parteien (Slots 2..n+1) plus dem Menschen. Die Kontore stehen weit genug
+// auseinander, dass sich die Baugebiete nicht ueberlappen (Test-Defs haben gestutzte Radien).
+sim::World makeMultiAiWorld(sim::BuildingDefs defs, const sim::PopulationDef& pop, int n) {
+    sim::World w = makeFlatWorld(24 * (n + 1), 20);
+    sim::initEconomy(w, pop);
+    w.player(1).kind = sim::PlayerKind::Human;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0);
+    w.city(1, 1).stock[gWood] = 200;
+    for (int i = 0; i < n; ++i) {
+        const u8 p = static_cast<u8>(2 + i);
+        w.player(p).kind = sim::PlayerKind::Ai;
+        w.player(p).money = pop.startMoney;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {22 + 24 * i, 14}, 1, p) != 0);
+        w.city(1, p).stock[gWood] = 200;
+        // Die Parteien gegeneinander versetzen, damit nicht alle im selben Tick denken — sonst waere
+        // die Barriere nie mit mehr als einem Slot besetzt.
+        w.aiState(p).nextThink = static_cast<u64>(i % 3);
+    }
+    return w;
+}
+} // namespace
+
+TEST_CASE("m16: aiThink ist die komposition der drei bausteine") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const auto ai = makeTestAi();
+    const sim::SimDefs sd{defs, &pop, {}, nullptr, &ai};
+
+    sim::World a = makeMultiAiWorld(defs, pop, 3);
+    sim::World b = a;
+
+    // Der einthreadige Weg, wie ihn sim::step nimmt.
+    std::vector<sim::PlayerCommand> viaThink;
+    sim::aiThink(a, sd, viaThink);
+
+    // Derselbe Weg von Hand: erst alle planen, dann alle uebernehmen — das ist es, was die KI-Threads
+    // tun. Kaeme dabei etwas anderes heraus, waere M16 nicht bitgleich zu M15.
+    std::vector<u8> slots;
+    sim::aiSlots(b, sd, slots);
+    std::vector<sim::AiPlan> plans(slots.size());
+    for (usize i = 0; i < slots.size(); ++i) sim::aiPlanFor(b, sd, slots[i], plans[i]);
+    std::vector<sim::PlayerCommand> viaPlans;
+    sim::aiApply(b, plans, viaPlans);
+
+    CHECK(sim::worldHash(a) == sim::worldHash(b)); // dieselben Folgezustaende in World::ai
+    REQUIRE(viaThink.size() == viaPlans.size());
+    for (usize i = 0; i < viaThink.size(); ++i) {
+        CHECK(viaThink[i].player == viaPlans[i].player);
+        CHECK(viaThink[i].seq == viaPlans[i].seq);
+        CHECK(viaThink[i].cmd.index() == viaPlans[i].cmd.index());
+    }
+    // Und die Liste steht bereits in Lockstep-Ordnung: Sortieren aendert nichts.
+    std::vector<sim::PlayerCommand> sorted = viaPlans;
+    sim::lockstepSort(sorted);
+    for (usize i = 0; i < sorted.size(); ++i) {
+        CHECK(sorted[i].player == viaPlans[i].player);
+        CHECK(sorted[i].seq == viaPlans[i].seq);
+    }
+}
+
+TEST_CASE("m16: eine partei liest den ki-zustand der anderen nicht") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const auto ai = makeTestAi();
+    const sim::SimDefs sd{defs, &pop, {}, nullptr, &ai};
+    sim::World w = makeMultiAiWorld(defs, pop, 3);
+    for (u8 p = 2; p <= 4; ++p) w.aiState(p).nextThink = 0; // alle denken jetzt
+
+    sim::AiPlan ref;
+    sim::aiPlanFor(w, sd, 2, ref);
+
+    // Die `ai`-Eintraege der anderen Parteien verbiegen. Das ist die Bedingung dafuer, dass alle Slots
+    // auf **demselben** Snapshot planen duerfen: vor M16 schrieb aiThink den Folgezustand von Slot 2
+    // in die Welt, bevor Slot 3 plante. Waere das je relevant, waeren Threads nicht gleichwertig.
+    sim::World tampered = w;
+    for (u8 p = 3; p <= 4; ++p)
+        tampered.aiState(p) = sim::AiState{Rng{4242}, 999, sim::AiGoal::Housing, 3, 2};
+
+    sim::AiPlan same;
+    sim::aiPlanFor(tampered, sd, 2, same);
+    CHECK(same.state.rng.state == ref.state.rng.state);
+    CHECK(same.state.nextThink == ref.state.nextThink);
+    CHECK(same.state.goal == ref.state.goal);
+    REQUIRE(same.cmds.size() == ref.cmds.size());
+    for (usize i = 0; i < ref.cmds.size(); ++i) CHECK(same.cmds[i].index() == ref.cmds[i].index());
+}
+
+TEST_CASE("m16: die ki-threads aendern den lauf nicht (mehrfach, mit jitter)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    constexpr u64 kTicks = 1200;
+
+    // Referenz: KI inline auf dem Sim-Thread (--sync-ai).
+    const RunnerRun ref = runViaRunner(defs, sc, true, 0, kTicks, -1, sim::kNoCommands, /*syncAi=*/true);
+    CHECK(ref.tick == kTicks);
+
+    // Dieselbe Rechnung auf eigenen KI-Threads, fuenfmal. Mehrfach ist Pflicht: ein Race kann zweimal
+    // hintereinander gleich ausgehen (THREADING.md §9).
+    for (int i = 0; i < 5; ++i) CHECK(runViaRunner(defs, sc, true, 0, kTicks).hash == ref.hash);
+
+    // Mit Jitter — der trifft jetzt auch die Barriere, weil er im Planer-Thread sitzt.
+    for (int i = 0; i < 3; ++i) CHECK(runViaRunner(defs, sc, true, 300, kTicks).hash == ref.hash);
+
+    // Und gegen den vollstaendig einthreadigen Lauf (--sync-sim impliziert --sync-ai).
+    CHECK(runViaRunner(defs, sc, false, 0, kTicks).hash == ref.hash);
+}
+
+TEST_CASE("m16: 1 / 2 / 4 / 8 planende parteien ergeben denselben lauf wie einthreadig") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const auto ai = makeTestAi();
+    const sim::SimDefs sd{defs, &pop, {}, nullptr, &ai};
+
+    // R10 woertlich: variierende Threadzahl. Ein Thread je planender Partei — also variiert die Zahl
+    // der Parteien die Zahl der Threads. Der Vergleich laeuft gegen `sim::step` mit KI im Tick.
+    for (const int n : {1, 2, 4, 7}) { // 7 KI-Parteien + Mensch = kMaxPlayers
+        sim::World ref = makeMultiAiWorld(defs, pop, n);
+        for (int t = 0; t < 400; ++t) sim::step(ref, sd, sim::kNoCommands, 1);
+
+        // Derselbe Lauf, aber die Planung liefe auf n Threads: erst alle planen, dann alle uebernehmen.
+        sim::World par = makeMultiAiWorld(defs, pop, n);
+        std::vector<u8> slots;
+        std::vector<sim::AiPlan> plans;
+        std::vector<sim::PlayerCommand> merged;
+        for (int t = 0; t < 400; ++t) {
+            sim::aiSlots(par, sd, slots);
+            if (plans.size() < slots.size()) plans.resize(slots.size());
+            for (usize i = 0; i < slots.size(); ++i) sim::aiPlanFor(par, sd, slots[i], plans[i]);
+            merged.clear();
+            sim::aiApply(par, std::span<const sim::AiPlan>{plans.data(), slots.size()}, merged);
+            sim::lockstepSort(merged);
+            sim::step(par, sim::SimDefs{defs, &pop}, std::span<const sim::PlayerCommand>{merged});
+        }
+        CHECK(sim::worldHash(ref) == sim::worldHash(par));
+    }
+}
+
+TEST_CASE("m16: gegentest — plaene in verdrehter slot-reihenfolge ergeben einen anderen hash") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const auto ai = makeTestAi();
+    const sim::SimDefs sd{defs, &pop, {}, nullptr, &ai};
+    const sim::SimDefs plain{defs, &pop}; // ohne KI-Def: sim::step darf nicht noch einmal denken
+
+    auto run = [&](bool reverse, bool sort) {
+        sim::World w = makeMultiAiWorld(defs, pop, 4);
+        for (u8 p = 2; p <= 5; ++p) w.aiState(p).nextThink = 0; // alle denken im selben Tick
+        std::vector<u8> slots;
+        std::vector<sim::AiPlan> plans;
+        std::vector<sim::PlayerCommand> merged;
+        for (int t = 0; t < 400; ++t) {
+            sim::aiSlots(w, sd, slots);
+            if (plans.size() < slots.size()) plans.resize(slots.size());
+            for (usize i = 0; i < slots.size(); ++i) sim::aiPlanFor(w, sd, slots[i], plans[i]);
+            merged.clear();
+            if (reverse) { // absichtlich falsch zusammengefuehrt: hoechster Slot zuerst
+                for (usize i = slots.size(); i-- > 0;)
+                    sim::aiApply(w, std::span<const sim::AiPlan>{plans.data() + i, 1}, merged);
+            } else {
+                sim::aiApply(w, std::span<const sim::AiPlan>{plans.data(), slots.size()}, merged);
+            }
+            if (sort) sim::lockstepSort(merged);
+            sim::step(w, plain, std::span<const sim::PlayerCommand>{merged});
+        }
+        return sim::worldHash(w);
+    };
+
+    const u64 ordered = run(false, false);
+    // Ohne diesen Fall beweisen die Tests darueber nichts: sie zeigen nur, dass die Slot-Reihenfolge
+    // ueberhaupt sichtbar ist. Waere sie es nicht, koennte ein Thread sie unbemerkt verdrehen.
+    CHECK(run(true, false) != ordered);
+    // Und `lockstepSort` stellt sie wieder her — das ist der Sinn von (tick, slot, seq) aus R4.
+    CHECK(run(true, true) == ordered);
+    CHECK(run(false, true) == ordered); // auf einer bereits richtigen Liste ein No-op
+}
+
+TEST_CASE("m16: 1 / 2 / 4 / 7 planer-threads liefern denselben lauf wie inline") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const int kontorDef = defs.buildingIndex("kontor"), pierDef = defs.buildingIndex("pier");
+    REQUIRE(kontorDef >= 0);
+    const u16 kontor = static_cast<u16>(kontorDef);
+    const u16 pier = pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF};
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m16.sav";
+
+    // R10 woertlich: derselbe Lauf mit variierender Threadzahl. Ein Thread je planender Partei — also
+    // variiert die Zahl der KI-Parteien die Zahl der Threads. Die Welt kommt ueber einen Spielstand in
+    // den Runner, weil ai.json nur einen Gegner aufsetzt.
+    for (const int n : {1, 2, 4, 7}) {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        REQUIRE(sim::placeStartKontor(w, defs.buildingDefs(), kontor, pier, 1, 1));
+        int placed = 0;
+        for (u8 p = 2; p <= sim::kMaxPlayers && placed < n; ++p) {
+            const u8 island = static_cast<u8>(1 + static_cast<usize>(placed) % w.islands.size());
+            if (!sim::placeStartKontor(w, defs.buildingDefs(), kontor, pier, island, p)) continue;
+            w.player(p).kind = sim::PlayerKind::Ai;
+            w.player(p).money = defs.population().startMoney;
+            w.aiState(p).nextThink = 0; // alle denken im selben Tick: die Barriere traegt dann n Slots
+            ++placed;
+        }
+        REQUIRE(placed == n);
+        REQUIRE(data::saveGame(path, w, defs.saveDefs(), data::SaveMeta{}));
+
+        auto run = [&](bool syncAi, u32 jitter, u32* threads) {
+            SimRunner r;
+            r.init(&defs, 1, true, true, syncAi);
+            r.setTimeScale(0.f);
+            r.setJitter(jitter);
+            r.start();
+            r.requestLoad(path, sim::Scenario{});
+            r.runTicks(600);
+            r.waitIdle();
+            SimRunner::LoadResult res;
+            REQUIRE(r.pollLoadResult(res));
+            REQUIRE(res.error == data::LoadError::None);
+            if (threads) *threads = r.stats().aiThreads;
+            const SnapshotLease l = r.acquire();
+            REQUIRE(l.valid());
+            const u64 h = sim::worldHash(l->world);
+            return h;
+        };
+
+        u32 threads = 0;
+        const u64 ref = run(true, 0, nullptr);        // --sync-ai: alles inline auf dem Sim-Thread
+        CHECK(run(false, 0, &threads) == ref);        // n eigene Planer-Threads
+        CHECK(static_cast<int>(threads) == n);        // und es waren wirklich n
+        CHECK(run(false, 200, nullptr) == ref);       // dasselbe unter Jitter an der Barriere
+        CHECK(run(false, 0, nullptr) == ref);         // zweimal ist Pflicht: ein Race kann gleich ausgehen
+    }
+    std::remove(path.c_str());
 }

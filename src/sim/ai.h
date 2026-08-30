@@ -4,9 +4,10 @@
 #include "sim/commands.h"
 #include "sim/world.h"
 
+#include <span>
 #include <vector>
 
-// Gegner-KI (M14). Am Sim-Rand ist sie von einem Menschen **nicht zu unterscheiden**: sie erzeugt
+// Gegner-KI (M14, Threads ab M16). Am Sim-Rand ist sie von einem Menschen **nicht zu unterscheiden**: sie erzeugt
 // `sim::Command`, die durch dasselbe `applyCommands` mit `canPlace`, `payCost` und `territoryCheck`
 // laufen. Es gibt keinen zweiten Schreibpfad, also ist "die KI darf nicht cheaten" strukturell
 // erzwungen und keine Disziplinfrage (THREADING.md §6, R3/R9).
@@ -52,9 +53,35 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
 // Nach `initEconomy` und nach dem Kontor des Menschen aufrufen. Gibt die Zahl der aufgesetzten Gegner zurueck.
 int setupOpponents(World& w, const SimDefs& d, u16 kontorDef, u16 pierDef);
 
-// Die KI-Phase des Ticks: laeuft ueber alle KI-Parteien in aufsteigender Slot-Reihenfolge und haengt ihre
-// Commands an `out` an. Der Mensch steht dort bereits vorn — damit ist die Reihenfolge `(tick, slot, seq)`
-// (R4), auf der M16 die Lockstep-Ordnung aufsetzt. Schreibt an der Welt nur `World::ai`.
+// --- Die KI-Phase des Ticks, in drei Bausteine zerlegt (M16) -----------------------------------------
+//
+// Der Grund fuer die Zerlegung: seit M16 rechnet jede Partei auf einem **eigenen Thread**. Damit der
+// einthreadige Pfad (sim_headless, Tests, --sync-ai) und der Thread-Pfad garantiert dasselbe tun,
+// teilen sie sich diese Bausteine — Gleichheit ist Konstruktion, nicht Zufall. Threading-Primitive
+// stehen ausschliesslich im Runner (game/sim_runner.h), nie hier (THREADING.md R1).
+
+// Was eine Partei in einer Planungsrunde abliefert: Folgezustand plus Commands.
+struct AiPlan {
+    u8 player = 0;
+    AiState state;
+    std::vector<Command> cmds;
+};
+
+// Parteien, die in **diesem** Tick planen — aufsteigend nach Slot. Wessen `nextThink` noch nicht
+// erreicht ist, faellt hier schon heraus: `aiCommands` gaebe fuer sie nur den unveraenderten Zustand
+// und eine leere Liste zurueck. Bei `thinkTicks` 40 ist die Liste in 39 von 40 Ticks leer, es wird also
+// fast nie ein Thread geweckt.
+void aiSlots(const World& w, const SimDefs& d, std::vector<u8>& out);
+
+// Eine Partei planen. Reine Leserei auf `w` — genau das, was ein KI-Thread aus einem Snapshot rechnet.
+void aiPlanFor(const World& w, const SimDefs& d, u8 player, AiPlan& out);
+
+// Fertige Plaene uebernehmen: Folgezustaende schreiben und die Commands in **Slot-Reihenfolge** an `out`
+// anhaengen (`seq` zaehlt je Slot). Der Mensch steht dort bereits vorn, also ist die Liste danach in der
+// Ordnung `(tick, slot, seq)` (R4). Schreibt an der Welt nur `World::ai`.
+void aiApply(World& w, std::span<const AiPlan> plans, std::vector<PlayerCommand>& out);
+
+// Die drei Bausteine hintereinander — der einthreadige Pfad.
 void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out);
 
 } // namespace anno::sim

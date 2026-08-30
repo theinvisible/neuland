@@ -75,12 +75,31 @@ using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax, MoveS
 // Leere Command-Liste. `{}` waere zwischen den Span-Ueberladungen von step() mehrdeutig.
 inline constexpr std::span<const Command> kNoCommands{};
 
-// Command mit Absender. Eine Huelle statt eines `player`-Feldes in jeder Alternative: sie traegt in M16
-// zusaetzlich Slot und Sequenz der Lockstep-Ordnung (tick, slot, seq), ohne die Alternativen anzufassen.
+// Command mit Absender. Eine Huelle statt eines `player`-Feldes in jeder Alternative — so nimmt sie seit
+// M16 die Lockstep-Ordnung `(tick, slot, seq)` auf, ohne die Alternativen anzufassen (THREADING.md R4).
+//
+// **Der Slot ist heute die Partei.** Ein Netzwerk-Peer in M17 ist genau das: eine weitere Partei, die
+// Commands schickt. Erst wenn ein Slot einmal *nicht* mit einer Partei zusammenfaellt, kommt hier ein
+// eigenes Feld dazu. `seq` zaehlt innerhalb eines Slots und macht die Ordnung total — damit ist sie
+// pruefbar statt nur "so, wie es zufaellig eingefuegt wurde".
+//
+// `seq` steht hinter `cmd`, damit die vorhandenen Aggregat-Initialisierungen `{player, cmd}` gueltig
+// bleiben; wer die Reihenfolge braucht, setzt es ausdruecklich.
 struct PlayerCommand {
-    u8 player = 1; // 1-basiert, wie Building::owner
+    u8 player = 1; // 1-basiert, wie Building::owner — zugleich der Lockstep-Slot
     Command cmd;
+    u32 seq = 0; // Reihenfolge innerhalb des Slots in diesem Tick
 };
+
+// Die Ordnung aus R4: erst Slot, dann Sequenz. Niemals Ankunftszeit, niemals Thread-ID.
+inline bool lockstepBefore(const PlayerCommand& a, const PlayerCommand& b) {
+    return a.player != b.player ? a.player < b.player : a.seq < b.seq;
+}
+// Bringt eine zusammengefuehrte Liste in die Lockstep-Ordnung. Stabil, damit gleiche (slot, seq) ihre
+// Einfuegereihenfolge behalten. Wer seine Liste bereits in dieser Ordnung baut, fuer den ist das ein
+// No-op — genau das prueft ein Test. `sim::step` sortiert *nicht* selbst: dort ist die Liste Eingabe,
+// und Tests bauen sie absichtlich verdreht, um zu zeigen, dass die Reihenfolge zaehlt.
+void lockstepSort(std::vector<PlayerCommand>& cmds);
 
 // Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log). PlaceBuilding bezahlt (payCost).
 // Jeder Handler prueft das Eigentum des Absenders — es gibt keinen zweiten Schreibpfad.

@@ -37,6 +37,7 @@ struct GameOptions {
     bool noSound = false;  // --nosound: Audio gar nicht erst starten
     bool noAi = false;     // --no-ai: keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)
     bool syncSim = false;  // --sync-sim: Sim inline im Main-Thread statt auf eigenem Thread (A/B-Referenz, M15)
+    bool syncAi = false;   // --sync-ai: KI-Parteien inline auf dem Sim-Thread planen (A/B-Referenz, M16)
 };
 
 class Game final : public IGame {
@@ -237,7 +238,7 @@ private:
     Vec2 mousePx_;
     u32 visibleBuildings_ = 0;
     u32 visibleTiles_ = 0;
-    f64 prepareMs_ = 0;
+    f64 prepareMs_ = 0; // ganzes prepare(), ueber addMs geglaettet wie die Timings darunter (sonst unvergleichbar)
     // Aufschluesselung der CPU-Zeit des **Main-Threads** fuer das F1-Panel, exponentiell gemittelt
     // (ScopeMs in game.cpp). Tick und Publish laufen seit M15 auf dem Sim-Thread und kommen aus
     // SimRunner::stats().

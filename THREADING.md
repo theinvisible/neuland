@@ -1,6 +1,6 @@
 # THREADING.md — Nebenläufigkeit: Zielbild, Regeln, Stufenplan
 
-**Status:** M12–M15 gebaut, ab M16 Entwurf. Stand: nach Devlog 021.
+**Status:** M12–M16 gebaut, ab M17 Entwurf. Stand: nach Devlog 022.
 
 Dieses Dokument beschreibt, wie `anno-poc` auf mehrere Threads gebracht wird — Sim, Rendering und
 **je Gegner-KI ein eigener Thread** — ohne den Determinismus zu verlieren. Es ist bewusst ein
@@ -43,6 +43,7 @@ gebracht, ohne dass das je das Ziel war.
 | Spieler-/Besitzbegriff | ✅ M12 — `Player`, `owner`, `PlayerCommand`, Territorium (siehe §5) |
 | Snapshot zwischen Sim und Render | ✅ M13 — `sim::Snapshot`, Welt privat in `game::SimHost` (siehe §4) |
 | Sim auf eigenem Thread, eigene Uhr | ✅ M15 — `game::SimRunner`, Puffer-Ring + Lease (siehe §4, §10) |
+| KI je Partei auf eigenem Thread | ✅ M16 — Planer-Pool, Barriere, `(tick, slot, seq)` (siehe §6, §7) |
 
 ## 2. Zielbild
 
@@ -59,7 +60,7 @@ gebracht, ohne dass das je das Ziel war.
             ↑ Snapshot(N)                  ↓ Commands (Slot 1..n)
 ┌─ KI-Thread 1 ─┐ ┌─ KI-Thread 2 ─┐ ┌─ KI-Thread 3 ─┐
 │ liest Snapshot│ │               │ │               │  (später: Netzwerk-
-│ plant für N+2 │ │      …        │ │      …        │   Peers, gleiche Slots)
+│ plant für N+1 │ │      …        │ │      …        │   Peers, gleiche Slots)
 └───────────────┘ └───────────────┘ └───────────────┘
 ```
 
@@ -297,7 +298,7 @@ Kostenmultiplikation. Ein fremdes Netz aktiviert kein eigenes Markthaus.
 `kMaxPlayers` steht auf 8 (1 Mensch + bis 4 KI + Neutrale). Der replay-relevante Teil des `AiState`
 (RNG-Zustand, laufendes Ziel) liegt seit M14 in der `World` — siehe §6.
 
-## 6. KI-Architektur ✅ (M14, erledigt)
+## 6. KI-Architektur ✅ (M14/M16, erledigt)
 
 ### Die KI ist nur eine weitere Command-Quelle
 
@@ -324,8 +325,18 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
 void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out);
 ```
 
-Das ist bewusst genau die Form, die M16 braucht: dort liefert ein KI-Thread aus einem Snapshot ein
-Paar {Commands, Zustand}, und der Sim übernimmt beides in Slot-Reihenfolge.
+Das war bewusst genau die Form, die M16 brauchte — und sie hat getragen: seit M16 liefert ein
+KI-Thread aus einem Snapshot ein Paar {Commands, Zustand}, und der Sim übernimmt beides in
+Slot-Reihenfolge. `aiThink` ist dafür in drei Bausteine zerlegt (`aiSlots`, `aiPlanFor`, `aiApply`),
+die sich der einthreadige Pfad und die Threads **teilen** — Gleichheit ist Konstruktion, nicht
+Zufall. Die Zerlegung liegt in `anno_core` und bleibt frei von Threading-Primitiven (R1); wer auf
+welchem Thread rechnet, entscheidet `game::SimRunner`.
+
+> Eine Gleichwertigkeit, die dabei geprüft statt geglaubt wird: vor M16 schrieb `aiThink` den
+> Folgezustand jeder Partei sofort in die Welt, Slot 3 plante also gegen eine Welt mit dem schon
+> aktualisierten `ai`-Feld von Slot 2. Auf Threads planen alle auf **demselben** Snapshot. Das trägt
+> nur, weil `aiCommands` fremde `ai`-Einträge nicht liest — ein Test verbiegt sie und verlangt
+> dieselben Commands.
 
 **Der replay-relevante Teil liegt in der `World`** (`World::ai`, `std::array<AiState, kMaxPlayers>`):
 RNG-Zustand, laufendes Ziel, Fehlversuche, nächster Denk-Tick. Ohne das ließe sich ein Spielstand
@@ -343,9 +354,11 @@ aiThink(w, defs, merged)           // dann je KI-Partei, aufsteigend
 applyCommands(w, defs, merged)
 ```
 
-Damit ist die Reihenfolge **schon** `(tick, slot, seq)` (R4) — M16 hebt nur die Erzeugung auf
-Threads, nicht die Ordnung. Die KI liest den Zustand vom Ende des Vorticks, also genau das, was ein
-Snapshot-Leser sieht; Mensch und KI planen gegen dieselbe Welt.
+Damit war die Reihenfolge **schon** `(tick, slot, seq)` (R4) — M16 hat nur die Erzeugung auf Threads
+gehoben, nicht die Ordnung. Die KI liest den Zustand vom Ende des Vorticks, also genau das, was ein
+Snapshot-Leser sieht; Mensch und KI planen gegen dieselbe Welt. **Genau deshalb kostet der Umzug auf
+Threads kein Bit:** derselbe Zustand steht als Snapshot(N) schon bereit, bevor der Tick beginnt, in
+dem er gebraucht wird (siehe §7).
 
 ### Planung in einer Sandbox
 
@@ -384,30 +397,70 @@ Die KI fährt nicht zur See (kein `FoundKontor`, kein `Transfer`, keine Route), 
 plant nicht um. Sie plateaut bei Siedlern, weil Bürger Alkohol oder Tabak brauchen — das ist der
 Design-Anker aus M5/M7, nicht ein Mangel der KI.
 
-## 7. Zeitmodell: feste Slots, feste Latenz
+## 7. Zeitmodell: feste Slots, N+1 ✅ (M16, erledigt)
 
 ```
-Tick N      : Sim steppt → Snapshot(N) veröffentlicht
-              KI-Threads starten Planung auf Snapshot(N), Ziel: Tick N+2
-Tick N+1    : Sim steppt (KI denkt noch)
-Tick N+2    : Barriere — alle Slots haben ihre (evtl. leere) Liste abgegeben
-              Sim sortiert nach (slot, seq) und steppt
+Tick N endet : Snapshot(N) veroeffentlicht
+               KI-Threads planen auf Snapshot(N)
+Tick N+1     : Barriere — alle Slots haben ihre (evtl. leere) Liste abgegeben
+               Sim mischt nach (slot, seq) und steppt
 ```
 
-**Warum N+2:** Die KI bekommt eine volle Tickdauer (100 ms) Wall-Clock, entkoppelt von
-Scheduling-Jitter.
+### Warum N+1 und nicht N+2
 
-**Warum eine Barriere:** „Wer nicht fertig ist, wird übersprungen" hinge von der Uhr ab und wäre
-damit nicht deterministisch — derselbe Spielstand liefe zweimal unterschiedlich. Bei 3,4 µs Tick
-gegen 100 ms Budget blockiert die Barriere praktisch nie.
+**Dieses Kapitel stand bis M16 auf N+2** — die KI plant auf Snapshot(N) für Tick N+2, um eine volle
+Tickdauer Wanduhr zu haben. Der Stufenplan in §12 versprach für M16 gleichzeitig `worldHash`
+„unverändert". Beim Bauen fiel auf, dass beides nicht zusammengeht, und die Nachrechnung ergab, dass
+N+2 auch gar nicht nötig ist:
 
-**Folge für die KI:** Ein Abbruch bei Zeitmangel muss nach **Arbeitseinheiten** zählen („höchstens
-200 Bauplätze geprüft"), nicht nach der Uhr. Anytime-Algorithmen sind erwünscht — aber
-deterministisch abgeschnitten. Wer eine Zeitmessung zum Abbrechen benutzt, bricht R5.
+`aiThink` lief immer schon **am Anfang** des Ticks, der `world.tick` von N auf N+1 hebt — die KI liest
+also den Zustand am *Ende des Vorticks*. Genau den trägt Snapshot(N). Die Planung dorthin zu
+verschieben ist deshalb **keine Latenz**, sondern nur ein anderer Rechenzeitpunkt: gleiche Eingabe,
+gleicher Anwendungspunkt, bitgleiches Ergebnis.
 
-**Netzwerk später:** Ein Netzwerkspieler ist derselbe Slot-Mechanismus mit größerem `k`. Es
-entsteht kein zweites Konzept — genau die Netzwerkfähigkeit, die Grundsatz 3 in PLAN.md in
-Aussicht stellt.
+Und das Zeitbudget stimmt trotzdem: die Planer haben die ganze Lücke zwischen zwei Ticks — ~100 ms
+bei 1×, 25 ms bei 4× — gegen **0,03 ms** gemessene Denkzeit. N+2 hätte nur mehr Jitter-Reserve
+gekauft, und dafür drei Dinge gekostet:
+
+- **den Hash** (die KI entschiede auf 200 ms alten Daten),
+- **`AiState::nextThink`**, das als `w.tick + thinkTicks` fortgeschrieben wird und um zwei Ticks
+  verschoben in `worldHash` landete,
+- **die Einfachheit von Speichern/Laden**: bei N+2 liegt an jeder Tick-Grenze ein Plan „in der Luft",
+  der weder in der `World` steht noch in Save v5. Bei N+1 ist der Plan eine reine Funktion des gerade
+  veröffentlichten Snapshots — nach jedem Laden neu berechenbar, ohne Command-Serialisierung.
+
+**Für M17 stellt sich die Frage neu.** Über eine Leitung ist die Latenz nicht wegzurechnen; ein
+Netzwerk-Slot braucht mehr als N+1, und das ist dort eine eigene, bewusste Entscheidung — nicht eine,
+die M16 vorwegnimmt.
+
+### Warum eine Barriere
+
+„Wer nicht fertig ist, wird übersprungen" hinge von der Uhr ab und wäre damit nicht deterministisch —
+derselbe Spielstand liefe zweimal unterschiedlich. Der Sim-Thread wartet also lieber. Gemessen
+blockiert er **0,00–0,01 ms**; damit man es sähe, wenn es je anders wäre, steht die Wartezeit im
+F1-Panel.
+
+### Wer wann plant
+
+`aiSlots` filtert gleich mit, wer wegen `nextThink` diesen Tick gar nicht denkt. Bei `thinkTicks: 40`
+ist die Liste in **39 von 40 Ticks leer** — es wird also fast nie ein Thread geweckt.
+
+**Folge für die KI:** Ein Abbruch bei Zeitmangel zählt **Arbeitseinheiten** („höchstens 400 Bauplätze
+geprüft"), nicht die Uhr. Anytime-Algorithmen sind erwünscht — aber deterministisch abgeschnitten.
+Wer eine Zeitmessung zum Abbrechen benutzt, bricht R5. Ein Test hält das seit M14 fest.
+
+### Die Ordnung ist jetzt prüfbar
+
+`PlayerCommand` trägt seit M16 `seq`; `lockstepBefore`/`lockstepSort` machen aus `(tick, slot, seq)`
+einen Vergleich statt einer Gewohnheit. Der Slot ist dabei die Partei — ein Netzwerk-Peer ist genau
+das. Ein eigenes Slot-Feld kommt hinzu, wenn ein Slot einmal *nicht* mit einer Partei zusammenfällt.
+
+`sim::step` sortiert **nicht** selbst: dort ist die Liste Eingabe, und die Gegentests bauen sie
+absichtlich verdreht, um zu zeigen, dass die Reihenfolge zählt. Sortiert wird beim Zusammenführen im
+`game::SimHost`, wo es heute ein No-op ist und als Zusicherung steht.
+
+**Netzwerk später:** Ein Netzwerkspieler ist derselbe Slot-Mechanismus mit größerem `k`. Es entsteht
+kein zweites Konzept — genau die Netzwerkfähigkeit, die Grundsatz 3 in PLAN.md in Aussicht stellt.
 
 ## 8. Intra-Tick-Parallelität (für komplexe Produktionsketten)
 
@@ -452,7 +505,8 @@ identische Command-/Tick-Sequenz, `worldHash` vergleichen (z. B. `:471-548`, `:8
    und verlangt einen **anderen** Hash. Vorbild war `tests/sim_tests.cpp`, wo zwei überlappende
    Häuser in vertauschter Reihenfolge nachweislich verschiedene Hashes ergeben.
 4. **Jitter-Injektion** (`SimRunner::setJitter`, künstliche variable Verzögerungen aus einem eigenen
-   Zufallsstrom, nie `core/rng.h`) — der Hash muss stabil bleiben. Für M16 dasselbe je KI-Thread.
+   Zufallsstrom, nie `core/rng.h`) — der Hash muss stabil bleiben. Seit M16 sitzt sie im
+   Planer-Thread und trifft damit auch die Barriere.
 5. **Kein Test hängt an einer Wanduhr.** Alle Fälle steuern den Takt von Hand (`timeScale 0` +
    `runTicks`), sonst täten sie genau das, was R5 der Sim verbietet. Die einzige Ausnahme prüft die
    freilaufende Uhr selbst — und dort wird keine exakte Tickzahl zugesichert, nur dass sie läuft,
@@ -577,7 +631,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **M13** | Snapshot-Layer: `sim::Snapshot` (World-Kopie + `hubActive` + Kennzahlen), Welt privat in `game::SimHost`, `Game::tick()` ohne Nebenwirkungen | nein | unverändert |
 | ✅ **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Anti-Cheat am echten Gegner geprüft, `findRoadRoute` auf `visited.h` umgestellt. `AiState` in der `World` + dritte Insel | nein | **einmalig gebrochen** (`36801cf12a4f7d9b`) |
 | ✅ **M15** | Sim-Thread mit eigener Uhr statt App-Akkumulator. Puffer-Ring aus 3 Snapshots + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
-| **M16** | KI-Threads mit Slots und Barriere. Determinismustests mit variierender Threadzahl | **ja** | unverändert |
+| ✅ **M16** | KI-Threads mit Slots und Barriere (N+1). `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar. Determinismustests mit 1/2/4/7 Threads | **ja** | unverändert |
 | **M17** | Netzwerk-Lockstep über dieselben Slots | **ja** | unverändert |
 
 M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich
@@ -585,8 +639,14 @@ nicht cheatet und den Hash nicht wackeln lässt — und erst danach kam mit M15 
 Reihenfolge ist der eigentliche Gewinn: tritt ab hier ein Determinismusbruch auf, kann er **nur** aus
 der Nebenläufigkeit kommen, und `--sync-sim` beweist das in einem Lauf.
 
-M16 hebt danach nur noch die *Erzeugung* der KI-Commands auf eigene Threads — die Ordnung
-`(tick, slot, seq)` steht seit M14, die Uhr und die Barriere-Aufhängung seit M15.
+M16 hat danach nur noch die *Erzeugung* der KI-Commands auf eigene Threads gehoben — die Ordnung
+stand seit M14, die Uhr und die Barriere-Aufhängung seit M15. Zwei A/B-Schalter machen jeden
+Determinismusverdacht in einem Lauf entscheidbar: `--sync-sim` nimmt den Sim-Thread heraus,
+`--sync-ai` die KI-Threads.
+
+Was M17 daran neu entscheiden muss, ist die **Latenz**: N+1 trägt, solange alle Slots im selben
+Prozess rechnen. Über eine Leitung ist die Verzögerung nicht wegzurechnen — und dann stellt sich auch
+die Frage, wo die noch nicht angewendeten Command-Listen liegen (siehe §7).
 
 Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) ist von dieser Kette unabhängig und
 jederzeit einschiebbar — er berührt die Sim nicht.
@@ -650,10 +710,14 @@ allein kostet nur ~+10 %** — die Threads kosten mehr als die Karte.
 
 ### Konsequenzen für den Stufenplan
 
-- **M16 braucht ein Speicherbudget je KI.** Eine KI, die nur *plant* und keine Sandbox-Welten
-  steppt, braucht einen Bruchteil davon — sie füllt `applyCommands`/`routeNav` gar nicht. Der
-  Unterschied zwischen „KI plant" und „KI simuliert Varianten durch" ist ~50 MB je Thread. Diese
-  Entscheidung gehört in den KI-Entwurf, nicht in die Optimierung danach.
+- **Das Speicherbudget je KI ist entschieden** ✅ (M16): **die KI plant, sie simuliert keine Varianten
+  durch.** Sie füllt `applyCommands`/`routeNav` gar nicht und liegt damit in der billigen Kategorie —
+  ein `AiScratch` ist eine Weltkopie plus ~17 B/Tile Suchpuffer (`sim/ai.cpp`), also ~0,6 MB je
+  Partei bei 160×160 und ~26 MB bei 1024². Die Variante „simuliert Varianten durch" hätte ~50 MB je
+  Thread gekostet.
+  Gemessen beim ersten Gegner: **295,7 MB Working Set mit KI-Thread gegen 296,3 MB ohne**. Der
+  Scratch ist nicht dazugekommen, sondern nur vom Sim- auf den Planer-Thread **umgezogen** (beide
+  halten ihn `thread_local`). Erst der zweite Gegner kostet wirklich.
 - **Sandbox-Weltkopien nicht dauerhaft halten.** Eine `World`-Kopie bei 1024² sind ~5 MB, davon
   4,2 MB `tiles`. Wer je Variante eine Kopie hält, ist schnell im dreistelligen MB-Bereich.
 - **Snapshots teilen sich die Tiles — sobald die Karte groß wird.** M15 hat drei Puffer und kopiert

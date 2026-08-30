@@ -122,6 +122,8 @@ struct Applier {
 
 } // namespace
 
+void lockstepSort(std::vector<PlayerCommand>& cmds) { std::stable_sort(cmds.begin(), cmds.end(), lockstepBefore); }
+
 void applyCommands(World& w, const SimDefs& defs, std::span<const PlayerCommand> cmds) {
     static thread_local NavScratch nav; // nur Arbeitsspeicher
     for (const PlayerCommand& pc : cmds) {
@@ -188,7 +190,8 @@ void step(World& w, const SimDefs& defs, std::span<const Command> cmds, u8 playe
     if (defs.ai) { // KI im Spiel: ueber die Huellen-Variante, damit die Absender stimmen
         static thread_local std::vector<PlayerCommand> tagged;
         tagged.clear();
-        for (const Command& c : cmds) tagged.push_back(PlayerCommand{player, c});
+        u32 seq = 0;
+        for (const Command& c : cmds) tagged.push_back(PlayerCommand{player, c, seq++});
         step(w, defs, std::span<const PlayerCommand>{tagged});
         return;
     }

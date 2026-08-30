@@ -44,6 +44,12 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
                     info.simThreaded ? "eigener Thread" : "inline (--sync-sim)", info.simLagMs,
                     static_cast<unsigned long long>(info.simSkippedPublishes), static_cast<unsigned long long>(info.journalTicks),
                     static_cast<unsigned long long>(info.journalCommands));
+        // M16: die KI plant auf eigenen Threads, der Sim wartet vor jedem Tick an der Barriere.
+        if (info.aiThreads > 0)
+            ImGui::Text("KI: %u Planer  |  Denken %.2f ms  |  Barriere %.2f ms", info.aiThreads, info.aiThinkMs,
+                        info.barrierMs);
+        else
+            ImGui::Text("KI: inline (--sync-ai)  |  Denken %.2f ms", info.aiThinkMs);
         // Der Beweis, dass der Thread nichts veraendert hat: dieselben Commands zu denselben Ticks in eine
         // frische Welt, Hashes vergleichen. Gilt auch fuer eine von Hand gespielte Sitzung.
         if (ImGui::Button("Replay pruefen")) act.verifyReplay = true;

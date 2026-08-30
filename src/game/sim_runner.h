@@ -80,6 +80,10 @@ public:
         u64 skippedPublishes = 0; // kein freier Puffer: Welt tickt weiter, der Leser sieht sie einen Tick spaeter
         f64 lagSeconds = 0;       // Rueckstand der Sim-Uhr auf ihren Sollzeitpunkt
         u64 journalTicks = 0, journalCommands = 0;
+        // KI-Threads (M16): Denkzeit der langsamsten Partei je Runde, Wartezeit des Sim-Threads an der
+        // Barriere (muss ~0 sein) und wie viele Planer-Threads laufen.
+        f64 aiThinkMs = 0, barrierMs = 0;
+        u32 aiThreads = 0;
     };
     struct LoadResult {
         data::LoadError error = data::LoadError::None;
@@ -94,7 +98,9 @@ public:
 
     // `threaded == false` (--sync-sim) laesst alles inline im Aufrufer-Thread laufen: die A/B-Referenz
     // fuer jeden Determinismusvergleich und der Debug-Modus, wenn etwas wackelt.
-    void init(const data::Defs* defs, u8 viewPlayer, bool ai, bool threaded);
+    // `syncAi` (--sync-ai) laesst die KI-Parteien inline auf dem Sim-Thread planen statt auf eigenen
+    // Threads — die A/B-Referenz fuer M16, genau wie `threaded == false` fuer M15.
+    void init(const data::Defs* defs, u8 viewPlayer, bool ai, bool threaded, bool syncAi = false);
     void start(); // Thread hoch — erst nach dem Weltaufbau inkl. --skip (THREADING.md §10)
     void stop();
     bool threaded() const { return thread_.joinable(); }
@@ -156,6 +162,11 @@ private:
 
     void releaseSlot(int slot);
     void loop();
+    // KI-Planung (M16): nach jedem publish anstossen, vor jedem Tick einsammeln.
+    void dispatchPlanning(const sim::Snapshot& snap);
+    void collectPlans();
+    void plannerLoop(usize i);
+    void stopPlanners();
     bool drainRequests(); // true = es lag etwas an
     void execute(Request& r);
     void tickOnce();
@@ -210,6 +221,27 @@ private:
     bool journalOverflow_ = false;
     std::vector<JournalEntry> journal_;
     static constexpr usize kJournalMaxTicks = 200000;
+
+    // --- KI-Planer (M16): ein Thread je planender Partei ---------------------------------------------
+    //
+    // Kein Lease noetig: zwischen "publish + anstossen" und "einsammeln + naechster Tick" schreibt der
+    // Sim-Thread keinen Snapshot-Puffer. Die Planer lesen also einen Puffer, der garantiert stillsteht.
+    struct Planner {
+        std::thread th;
+        u8 player = 0;
+        const sim::Snapshot* snap = nullptr;
+        bool pending = false;
+        f64 ms = 0;
+    };
+    mutable std::mutex aiMx_;
+    std::condition_variable aiWork_, aiDone_;
+    std::atomic<bool> aiStop_{false};
+    std::array<Planner, sim::kMaxPlayers> planners_;
+    std::array<sim::AiPlan, sim::kMaxPlayers> plans_; // Planer i schreibt ausschliesslich plans_[i]
+    std::vector<u8> aiSlotBuf_;                       // Slots dieser Runde, aufsteigend
+    usize planCount_ = 0;                             // wie viele Plaene diese Runde erwartet werden
+    usize plannerCount_ = 0;                          // wie viele Threads laufen
+    bool syncAi_ = false;
 
     Stats stats_;
     std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();

@@ -91,6 +91,19 @@ void SimHost::clearScenario() {
 }
 
 void SimHost::step(std::span<const sim::Command> cmds, u8 player, sim::Snapshot& out) {
+    stepImpl(cmds, player, nullptr, out);
+}
+
+void SimHost::stepWithPlans(std::span<const sim::Command> cmds, u8 player, std::span<const sim::AiPlan> plans,
+                            sim::Snapshot& out) {
+    stepImpl(cmds, player, &plans, out);
+}
+
+// `plans == nullptr`: die KI denkt im Tick (sim_headless, Tests, --sync-ai). Sonst hat sie schon auf dem
+// Snapshot des Vorticks gedacht — auf eigenen Threads, im Runner — und liefert hier nur noch ab. Beide
+// Wege muessen bitgleich sein; das ist die Abnahme von M16.
+void SimHost::stepImpl(std::span<const sim::Command> cmds, u8 player, const std::span<const sim::AiPlan>* plans,
+                       sim::Snapshot& out) {
     if (!defs_) return;
     const auto t0 = std::chrono::steady_clock::now();
 
@@ -105,7 +118,21 @@ void SimHost::step(std::span<const sim::Command> cmds, u8 player, sim::Snapshot&
     work_.insert(work_.end(), cmds.begin(), cmds.end());
     if (scenarioActive_) sim::timelineCommands(world_, simDefs(), scenario_, world_.tick, 1, work_);
 
-    sim::step(world_, simDefs(), std::span<const sim::Command>{work_}, player);
+    if (plans) {
+        // Der Mensch zuerst (Slot 1), dann die KI-Parteien aufsteigend — dieselbe Ordnung, die `aiThink`
+        // im Tick erzeugt. `lockstepSort` ist dabei ein No-op und steht hier als Zusicherung, nicht als
+        // Umsortierung: bricht die Reihenfolge je auseinander, greift R4 trotzdem.
+        merged_.clear();
+        u32 seq = 0;
+        for (const sim::Command& c : work_) merged_.push_back(sim::PlayerCommand{player, c, seq++});
+        sim::aiApply(world_, *plans, merged_);
+        sim::lockstepSort(merged_);
+        // Ohne KI-Def im Anwendungspfad: die Gegner haben bereits gedacht, `sim::step` darf sie nicht
+        // ein zweites Mal denken lassen.
+        sim::step(world_, defs_->simDefsNoAi(), std::span<const sim::PlayerCommand>{merged_});
+    } else {
+        sim::step(world_, simDefs(), std::span<const sim::Command>{work_}, player);
+    }
     publish(out);
     stepMs_ = msSince(t0);
 

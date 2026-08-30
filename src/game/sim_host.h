@@ -2,6 +2,7 @@
 #include "data/defs.h"
 #include "data/save.h"
 #include "sim/commands.h"
+#include "sim/ai.h"
 #include "sim/roads.h"
 #include "sim/scenario.h"
 #include "sim/snapshot.h"
@@ -61,8 +62,15 @@ public:
     bool scenarioActive() const { return scenarioActive_; }
 
     // Ein Sim-Tick. Reihenfolge wie vor M15: eingereihte Szenario-Commands, dann `cmds` (Absender
-    // `player`, M12-Huelle in sim::step), dann die Zeitleiste dieses Ticks.
+    // `player`, M12-Huelle in sim::step), dann die Zeitleiste dieses Ticks. Die KI denkt dabei **im Tick**
+    // — der Weg von sim_headless, den Tests und `--sync-ai`.
     void step(std::span<const sim::Command> cmds, u8 player, sim::Snapshot& out);
+
+    // Derselbe Tick, aber die KI hat schon gedacht (M16): `plans` kommt von den KI-Threads, die auf dem
+    // Snapshot des Vorticks gerechnet haben — also auf genau der Welt, die `aiThink` hier am Tickanfang
+    // laese. Gleiche Eingabe, gleicher Anwendungspunkt, nur ein anderer Rechenzeitpunkt.
+    void stepWithPlans(std::span<const sim::Command> cmds, u8 player, std::span<const sim::AiPlan> plans,
+                       sim::Snapshot& out);
 
     // Autosave-Intervall in Ticks (0 = aus). Die Schwelle wird sim-seitig geprueft, weil der Main-Thread
     // nicht mehr jeden Tick sieht und `tick % n == 0` sonst ueberspringbar waere.
@@ -79,6 +87,8 @@ public:
     sim::SimDefs simDefs() const; // mit oder ohne KI, je nach aiEnabled_
 
 private:
+    void stepImpl(std::span<const sim::Command> cmds, u8 player, const std::span<const sim::AiPlan>* plans,
+                  sim::Snapshot& out);
     void publish(sim::Snapshot& out);
     // Nach jedem Weltwechsel: das Vortick-Bild der Bevoelkerungsstufen neu eichen, sonst haelt der
     // Aufstiegsvergleich den Unterschied zur alten Welt faelschlich fuer einen Aufstieg.
@@ -87,7 +97,8 @@ private:
     const data::Defs* defs_ = nullptr;
     sim::World world_;         // die lebende Welt — privat, niemand sonst sieht sie
     sim::RoadScratch scratch_; // Arbeitsspeicher fuer publish(); gehoert dem Host (THREADING.md R7)
-    std::vector<sim::Command> work_;   // Commands dieses Ticks (Szenario + Spieler + Zeitleiste)
+    std::vector<sim::Command> work_;          // Commands dieses Ticks (Szenario + Spieler + Zeitleiste)
+    std::vector<sim::PlayerCommand> merged_;  // dieselben plus die KI-Plaene, in Lockstep-Ordnung
     std::vector<sim::Command> queued_; // Startsiedlung, wartet auf den naechsten Tick
     sim::Scenario scenario_;
     bool scenarioActive_ = false;

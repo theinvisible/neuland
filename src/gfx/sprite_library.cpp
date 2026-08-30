@@ -59,6 +59,7 @@ bool SpriteLibrary::init(SDL_GPUDevice* dev, ISvgRasterizer* raster, const std::
 void SpriteLibrary::shutdown() {
     for (Level& l : levels_) l.atlas.shutdown();
     levels_.clear();
+    lastLevel_ = 0;
 }
 
 SpriteId SpriteLibrary::find(std::string_view name) const {
@@ -68,13 +69,21 @@ SpriteId SpriteLibrary::find(std::string_view name) const {
 
 SpriteLibrary::Level& SpriteLibrary::level(f32 scale) {
     const u32 key = static_cast<u32>(std::lround(scale * 256.f));
-    for (Level& l : levels_)
-        if (l.key == key) return l;
+    // Merker auf die zuletzt getroffene Stufe: get() wird je Frame zehntausendfach mit demselben scale
+    // gerufen, und die Linearsuche laeuft ueber grosse Level-Objekte (Atlas + Regionenliste) — also
+    // ueber lauter Cache-Misses. Index, nicht Zeiger: emplace_back kann levels_ umziehen.
+    if (lastLevel_ < levels_.size() && levels_[lastLevel_].key == key) return levels_[lastLevel_];
+    for (usize i = 0; i < levels_.size(); ++i)
+        if (levels_[i].key == key) {
+            lastLevel_ = i;
+            return levels_[i];
+        }
     Level& l = levels_.emplace_back();
     l.key = key;
     l.scale = static_cast<f32>(key) / 256.f;
     l.atlas.init(dev_);
     l.regions.resize(names_.size());
+    lastLevel_ = levels_.size() - 1;
     stats_.levels = static_cast<u32>(levels_.size());
     log::info("sprites: neue Scale-Stufe {:.4f}", l.scale);
     return l;

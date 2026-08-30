@@ -223,15 +223,43 @@ int setupOpponents(World& w, const SimDefs& d, u16 kontorDef, u16 pierDef) {
     return n;
 }
 
-void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out) {
+void aiSlots(const World& w, const SimDefs& d, std::vector<u8>& out) {
+    out.clear();
     if (!d.ai) return;
-    static thread_local std::vector<Command> cmds; // Scratch, R7
-    for (u8 p = 1; p <= kMaxPlayers; ++p) {        // aufsteigende Slot-Reihenfolge (R4)
+    for (u8 p = 1; p <= kMaxPlayers; ++p) { // aufsteigende Slot-Reihenfolge (R4)
         if (w.player(p).kind != PlayerKind::Ai) continue;
-        cmds.clear();
-        w.aiState(p) = aiCommands(w, d, p, w.aiState(p), cmds);
-        for (const Command& c : cmds) out.push_back(PlayerCommand{p, c});
+        if (w.tick < w.aiState(p).nextThink) continue; // wuerde nur den unveraenderten Zustand liefern
+        out.push_back(p);
     }
+}
+
+void aiPlanFor(const World& w, const SimDefs& d, u8 player, AiPlan& out) {
+    out.player = player;
+    out.cmds.clear();
+    out.state = validPlayer(player) ? aiCommands(w, d, player, w.aiState(player), out.cmds) : AiState{};
+}
+
+void aiApply(World& w, std::span<const AiPlan> plans, std::vector<PlayerCommand>& out) {
+    for (const AiPlan& p : plans) {
+        if (!validPlayer(p.player)) continue;
+        w.aiState(p.player) = p.state;
+        u32 seq = 0;
+        for (const Command& c : p.cmds) out.push_back(PlayerCommand{p.player, c, seq++});
+    }
+}
+
+// Erst alle planen, dann alle uebernehmen. Vor M16 wurde der Folgezustand jeder Partei sofort in die Welt
+// geschrieben, die naechste plante also gegen eine Welt mit dem schon aktualisierten `ai`-Eintrag der
+// vorigen. Das ist gleichwertig, weil `aiCommands` fremde `ai`-Eintraege gar nicht liest (ihr eigener
+// kommt als Parameter) — und genau diese Eigenschaft haelt ein Test fest. Ohne sie duerften die Parteien
+// nicht alle auf **demselben** Snapshot planen, und M16 waere nicht bitgleich zu M15.
+void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out) {
+    static thread_local std::vector<u8> slots;   // Scratch, R7
+    static thread_local std::vector<AiPlan> plans;
+    aiSlots(w, d, slots);
+    if (slots.size() > plans.size()) plans.resize(slots.size());
+    for (usize i = 0; i < slots.size(); ++i) aiPlanFor(w, d, slots[i], plans[i]);
+    aiApply(w, std::span<const AiPlan>{plans.data(), slots.size()}, out);
 }
 
 } // namespace anno::sim

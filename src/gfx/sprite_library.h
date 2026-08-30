@@ -64,6 +64,7 @@ private:
     std::vector<u64> fileHash_;
     std::unordered_map<std::string, SpriteId> byName_;
     std::vector<Level> levels_;
+    usize lastLevel_ = 0; // Merker fuer level(): innerhalb eines Frames ist scale konstant
     SpriteRegion invalid_{};
     Stats stats_;
 };

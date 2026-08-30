@@ -23,7 +23,7 @@ struct DebugInfo {
     Vec2 camCenter;
     u32 visibleTiles = 0, visibleBuildings = 0, carts = 0, ships = 0;
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
-    f64 prepareMs = 0;
+    f64 prepareMs = 0; // ganzes Game::prepare(), gleich gemittelt wie die Zeilen darunter — sonst nicht vergleichbar
     // Aufschluesselung der CPU-Zeit (gleitender Mittelwert). tick = Sim-Schritt (publish ist darin enthalten
     // und separat ausgewiesen), overlay = buildOverlayMask, tiles = Kachel-/Gebaeude-Schleife, hud = buildHud,
     // audio = Soundscape, sort = SpriteBatch.
@@ -33,6 +33,10 @@ struct DebugInfo {
     bool simThreaded = false;
     f64 simLagMs = 0;
     u64 simSkippedPublishes = 0;
+    // KI-Threads (M16): Denkzeit der langsamsten Partei, Wartezeit des Sim-Threads an der Barriere
+    // (muss ~0 sein) und wie viele Planer-Threads laufen (0 = --sync-ai).
+    f64 aiThinkMs = 0, barrierMs = 0;
+    u32 aiThreads = 0;
     // Command-Journal: damit laesst sich auch eine live gespielte Sitzung nachfahren und gegen den
     // laufenden Stand pruefen.
     u64 journalTicks = 0, journalCommands = 0;
