@@ -21,6 +21,32 @@ cmake --preset linux-gcc-debug && cmake --build --preset linux-gcc-debug && ctes
 
 Binaries landen in `build/<preset>/bin/`.
 
+### Weitergabe (Testpaket)
+
+Alles ist statisch gelinkt — SDL3, Dear ImGui, plutosvg **und** die Visual-C++-Laufzeit
+(`CMAKE_MSVC_RUNTIME_LIBRARY` = `/MT` bzw. `/MTd`, gesetzt im `if(MSVC)`-Block der `CMakeLists.txt`,
+zwingend **vor** `include(cmake/Deps.cmake)`, sonst bekommen die FetchContent-Targets eine andere
+Runtime als `anno` → `LNK2038`). Neben `anno.exe` liegt keine einzige DLL, und der Zielrechner
+braucht kein VC++-Redistributable.
+
+Eigenständig ist die Exe damit trotzdem nicht: `paths::init` (`src/platform/paths.cpp`) sucht
+`assets/` neben der Exe und fällt sonst auf den einkompilierten `ANNO_SOURCE_DIR` zurück — auf einem
+fremden Rechner findet sie dort nichts. Das `dist`-Target packt beides zusammen:
+
+```
+cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/anno-0.1.0-win64.zip
+cmake --build --preset linux-gcc-dist      # -> .../anno-0.1.0-linux64.zip
+```
+
+Im ZIP: `anno.exe`, `assets/`, `shaders/compiled/` und ein `LIESMICH.txt` für den Tester (Vorlage
+`cmake/LIESMICH.txt.in` — Steuerung, `%APPDATA%\anno-poc\`, und der Hinweis auf **Smart App Control**,
+das unsignierte EXEs unter Windows 11 hart blockiert). Das PDB bleibt bewusst draußen (61 MB gegen
+8 MB Exe).
+
+Die Assets werden **nicht** nach `bin/` kopiert: sobald dort ein `assets/` liegt, gewinnt es gegen den
+Source-Tree und Änderungen an SVGs oder Defs wirken erst nach dem nächsten Build. `dist` staged
+deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
+
 ### sim_headless (Balancing-CLI, ohne SDL)
 
 ```

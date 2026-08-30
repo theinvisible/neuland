@@ -65,10 +65,12 @@
     { "name": "windows-msvc-debug",   "configurePreset": "windows-msvc-debug" },
     { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
     { "name": "windows-msvc-asan",    "configurePreset": "windows-msvc-asan", "targets": ["sim_tests", "sim_headless"] },
+    { "name": "windows-msvc-dist",    "configurePreset": "windows-msvc-release", "targets": ["dist"] },
     { "name": "linux-gcc-debug",      "configurePreset": "linux-gcc-debug" },
     { "name": "linux-gcc-release",    "configurePreset": "linux-gcc-release" },
     { "name": "linux-clang-asan",     "configurePreset": "linux-clang-asan" },
-    { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests"] }
+    { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests"] },
+    { "name": "linux-gcc-dist",       "configurePreset": "linux-gcc-release", "targets": ["dist"] }
   ],
   "testPresets": [
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug", "output": { "outputOnFailure": true } },

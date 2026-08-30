@@ -11,6 +11,11 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 option(ANNO_BUILD_TESTS "Build headless sim tests" ON)
 
 if(MSVC)
+    # Statische CRT: die Exe soll ohne installiertes VC++-Redistributable laufen
+    # (Weitergabe an Tester, siehe cmake/Dist.cmake). Muss vor include(cmake/Deps.cmake)
+    # stehen — sonst bekommen die FetchContent-Targets (SDL3, ImGui, plutovg/plutosvg)
+    # noch die dynamische Runtime, und der Linker quittiert das mit LNK2038.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     add_compile_options(/utf-8 /MP)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
@@ -110,6 +115,11 @@ endif()
 if(TARGET shaders)
     add_dependencies(anno shaders)
 endif()
+
+# ---------------------------------------------------------------------------
+# dist: Weitergabe-Paket (Exe + assets + shaders) als ZIP, nicht Teil von ALL
+# ---------------------------------------------------------------------------
+include(cmake/Dist.cmake)
 
 # ---------------------------------------------------------------------------
 # sim_headless: Balancing-CLI ohne SDL (Szenario laden, N Ticks, Lagertabelle / CSV)

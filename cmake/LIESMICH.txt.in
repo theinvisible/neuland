@@ -1,0 +1,64 @@
+================================================================================
+  anno-poc @PROJECT_VERSION@  -  Testversion
+================================================================================
+
+STARTEN
+  anno.exe doppelklicken. Der Ordner muss beisammen bleiben: die Exe liest
+  "assets" und "shaders" aus ihrem eigenen Verzeichnis. Einzelne Dateien
+  herauskopieren funktioniert nicht.
+
+WENN WINDOWS MECKERT
+  Das Spiel ist nicht signiert. Zwei verschiedene Meldungen sind moeglich:
+
+  1) "Der Computer wurde durch Windows geschuetzt" (SmartScreen)
+     -> "Weitere Informationen" -> "Trotzdem ausfuehren".
+
+  2) "Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert"
+     Das ist Smart App Control (nur Windows 11) und laesst sich nicht
+     wegklicken. Abschalten unter:
+     Windows-Sicherheit -> App- & Browsersteuerung -> Smart App Control.
+     Achtung: einmal ausgeschaltet, laesst es sich nur durch eine
+     Windows-Neuinstallation wieder einschalten. Wer das nicht will, kann
+     das Spiel auf diesem Rechner leider nicht starten.
+
+VORAUSSETZUNGEN
+  Windows 10 oder 11, 64 Bit, Grafikkarte mit Direct3D 12 oder Vulkan.
+  Ein Visual-C++-Redistributable wird NICHT gebraucht - die Laufzeit steckt
+  in der Exe.
+
+ERSTER START
+  Dauert ein paar Sekunden laenger als die folgenden: die Sprites werden
+  einmalig aus SVG in Grafikatlanten gerastert und zwischengespeichert.
+
+WO LIEGEN SPIELSTAENDE
+  Unter %APPDATA%\anno-poc\ - also nicht im Spielordner:
+    saves\     Spielstaende (F5 = schnell speichern, F9 = laden)
+    atlas\     Grafik-Cache (darf geloescht werden, wird neu gebaut)
+    settings.json
+  Zum kompletten Zuruecksetzen einfach den Ordner anno-poc loeschen.
+
+STEUERUNG
+  Im Spiel  H  oder  ?  druecken - das blendet die Tastenuebersicht ein.
+  Das Wichtigste vorab:
+    WASD / Pfeiltasten     Kamera schwenken
+    Mausrad                Zoom
+    Linke Maustaste        bauen bzw. auswaehlen
+    Rechte Maustaste       abbrechen / Schiff dorthin schicken
+    X                      Abrissmodus
+    Leertaste              Pause,  Komma / Punkt  Tempo
+    O                      Einstellungen (auch Lautstaerke)
+    Esc                    zurueck / beenden
+
+STARTPARAMETER (optional, aus einer Eingabeaufforderung)
+  anno.exe --size 1920x1080     Fenstergroesse
+  anno.exe --novsync            ohne VSync, zeigt die echte Bildrate
+  anno.exe --zoom 0..7          Startzoom
+  anno.exe --nosound            ohne Ton
+  anno.exe --demo               vorgebaute Siedlung zum Anschauen
+
+  Eine vollstaendige Liste steht in der README des Projekts.
+
+ES IST EIN PROTOTYP
+  Kein Spielende, keine Kampagne, kein Tutorial. Abstuerze, fehlende Bilanz
+  und seltsames Verhalten der Gegner sind moeglich und interessant - bitte
+  melden, moeglichst mit dem, was unmittelbar davor passiert ist.
