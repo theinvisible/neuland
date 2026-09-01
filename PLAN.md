@@ -1102,6 +1102,81 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
 
+## Optimierung — Messstand und Bewertung
+
+Entstanden aus einem Fehlalarm: ein F1-Screenshot zeigte `Prepare 4.85 ms` bei 4K/Zoom 0 und den
+Verdacht, die Sprite-Vorbereitung trage die 240 Hz nicht mehr und brauche Threads. Der Wert stammte
+aus dem **Debug**-Build. Release lag bei ~0,8 ms. Der Abschnitt hält fest, was danach tatsächlich
+gemessen wurde — damit die nächste Optimierungsfrage nicht wieder bei null anfängt.
+
+**Messbasis** (Release, 4K, Zoom 0 = x0.50, DPI 1,25, `--demo --skip 600 --novsync --nosound`,
+14 479 Tiles / 16 196 Sprites / 12 Draw-Calls, je 4 Läufe):
+
+| CPU ms | Stand heute |
+|---|---|
+| `Tiles` | 0,19–0,21 |
+| `Sort` | 0,17–0,19 |
+| `HUD` | 0,07 |
+| `Prepare` gesamt | **~0,51 von 4,17 ms Budget** |
+
+**Zur Methode**, weil sonst jede Wiederholung anders ausgeht: der **erste Lauf einer Serie ist
+reproduzierbar ein Ausreißer** (kalt, bis Faktor 2 bei `Sort`) — eine einzelne F1-Ablesung direkt
+nach dem Start taugt nicht als Messwert. Und seit `prepareMs_` über `addMs` läuft, sind `Prepare` und
+die Zeilen darunter gleich geglättet und damit erstmals gegeneinander lesbar; vorher war `Prepare`
+der einzige rohe Einzelframe-Wert und streute 0,66–0,96 statt 0,50–0,62.
+
+**Was der Anlass gebracht hat** (bereits umgesetzt): `sin()` nur an echten Küstenkanten statt je
+Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Aufrufe, Merker in
+`SpriteLibrary::level()`. `Tiles` fiel von 0,39 auf 0,21 ms (−47 %, Verteilungen ohne Überlappung);
+`Sort` blieb unverändert und diente als Kontrolle, dass die übrigen Zahlen keine Tagesform sind.
+
+### Wo noch etwas liegt, nach Hebelwirkung
+
+1. **Speicher ist die eigentliche Baustelle, nicht Rechenzeit.** Siehe den Spiegelstrich zu den
+   Sprite-Atlanten unter „Offene Punkte" und **M18.3**: 3 aktive Zoomstufen ≈ 192 MiB RAM + 192 MiB
+   VRAM **für 79 Sprites**, Seiten zu 1–2 % gefüllt, reiner Fixaufwand ohne Bezug zur Kartengröße.
+   Das ist Faktor 4, während der ganze Renderpfad um 0,05 ms streitet.
+2. **Renderpfad** → **M23.1–M23.3**. Dort steht das Vollständige (Radix statt `stable_sort`,
+   36-Byte-Nutzlast, exakte Kachelschleife, Rasterizer-Thread); hier nicht wiederholt.
+3. **Latenz: die Eingabe wird vor der Frame-Wartezeit gelesen.** In `platform/app.cpp` laufen
+   `pollEvents` und `game.frame` vor `gpu_.beginFrame`, das erst in
+   `SDL_WaitAndAcquireGPUSwapchainTexture` blockiert (`gfx/gpu_device.cpp:58`). Die Eingabe ist beim
+   Bauen des Bildes damit bis zu ein Frame-Intervall alt; latenzfreundlich wäre erst warten, dann
+   lesen, dann bauen. Bei 240 Hz ≤ 4,2 ms, spürbar erst bei 60 Hz. Dazu ein ungenutzter Knopf:
+   `SDL_SetGPUAllowedFramesInFlight` wird nirgends gerufen, steht also auf SDL-Default; auf 1 gesetzt
+   tauscht es Durchsatz gegen Latenz. Richtig gemacht ist dagegen die Präsentation: VSYNC als
+   Standard, bei `--novsync` **MAILBOX vor IMMEDIATE** (`gfx/gpu_device.cpp:26-30`). Die 10-Hz-Sim
+   (ein Befehl wartet bis zu 100 ms auf seinen Tick) ist bewusst und durch die Interpolation
+   unsichtbar — **kein** offener Punkt.
+4. **Build-Flags: erledigt und gemessen.** `windows-msvc-release` setzt jetzt `/Ob2` — CMakes
+   RelWithDebInfo-Default `/Zi /O2 /Ob1` überschreibt das `/Ob2` aus `/O2` und bettet nur ein, was
+   explizit `inline` oder im Klassenrumpf steht. Gemessen `Prepare` 0,56 → 0,51 ms, `HUD` 0,09 → 0,07
+   (viermal glatt 0,07 gegen 0,08–0,10, das sauberste Signal der ganzen Messreihe). **LTCG obendrauf
+   gemessen und verworfen:** 0,52 gegen 0,505 ms, also nichts — nach dem Vorabauflösen der
+   `sprites_.get()`-Aufrufe gibt es kaum noch TU-Grenzen zu überwinden, und `batch_.draw()` ist mit
+   Clip-Test und 56-Byte-Konstruktion groß genug, dass MSVC es auch mit `/GL` nicht einbettet.
+   Nebenbei: die IDE-Profile in `cmake-build-*` sind **nicht** preset-basiert, `cmake-build-release`
+   steht auf `Release` und hatte `/Ob2` ohnehin schon — nur der Kommandozeilenweg über
+   `tools\build-win.cmd` war gebremst.
+
+### Was geprüft und verworfen wurde
+
+- **Threads im Renderpfad: nein.** [THREADING.md](THREADING.md) §11 verlangt eine Messung vor
+  Threads; sie liegt jetzt vor und sagt bei 0,51 ms von 4,17 ms nein. Die vorhandene Nebenläufigkeit
+  (Sim-Thread, KI-Threads mit Barriere) ist architektonisch in Ordnung, trägt aber gemessen nichts —
+  Tick 3,4 µs, KI-Denkzeit 0,02 ms — und ist Vorsorge für M18/M20, nicht Leistung. Der einzige
+  sachlich begründete Render-Thread bleibt der Rasterizer aus **M23.2**, und der gegen *Ruckeln*.
+- **SIMD/AVX2/AVX-512: bringt hier wenig.** Der Sortierer ist speicher-, nicht rechenlimitiert
+  (56-Byte-Records über ~14 Merge-Durchläufe); der Gewinn kommt aus O(n) statt O(n log n), nicht aus
+  breiteren Registern. Die Kachelschleife wäre vektorisierbar, müsste dafür aber erst auf SoA
+  umgestellt sein — also **M23.1 ist die Voraussetzung, nicht die Alternative**. Reihenfolge der
+  Hebel: weniger Arbeit tun > Datenlayout > Autovektorisierung > Intrinsics > Assembly.
+- **Neueres MSVC-Toolset: ungetestet, Erwartung niedrig.** Aktuell 14.44 (VS 2022 17.14er-Reihe), also
+  kein alter Compiler; ein Sprung auf 14.5x wäre eine Generation. Für den Debug-Build wirkungslos —
+  dessen Kosten kommen aus `/Od` und `_ITERATOR_DEBUG_LEVEL=2`, nicht aus der Codegen-Qualität. Der
+  lohnendere Versuch wäre **clang-cl** (gleiche ABI und STL, von CMake unterstützt) — bisher nicht
+  angefasst.
+
 ## Offene Punkte
 
 - **Minimap fällt über 256×256 Tiles still aus.** (→ **M18.2**) `Minimap::rebuild` steigt kommentarlos aus, wenn
@@ -1190,26 +1265,4 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
   lassen sich nicht auf −18 LUFS bringen, ohne über 0 dBFS zu laufen) — wenn das im Spiel stört, ist der Hebel
   `gain` in `assets/defs/audio.json`. Panorama folgt der Iso-Achse (Politur → **M23**), eine echte Entfernungsdämpfung (Tiefpass)
   gibt es nicht
-- **Render-Pfad: was an `prepare()` noch offen ist.** (→ **M23**) Gemessen 4K/Zoom 0, 14 479 Tiles, 16 196 Sprites,
-  Release: `Prepare` ~0,56 ms von 4,17 ms Budget — kein Engpass, deshalb bewusst liegen gelassen. Der
-  Anlass war ein Debug-Messwert (4,85 ms), der nur die fehlende Optimierung zeigt; **Threads sind damit
-  vom Tisch** ([THREADING.md](THREADING.md) §11 verlangt eine Messung, und die sagt nein). Was bliebe,
-  nach Verhältnis:
-  1. `SpriteBatch::upload` sortiert die Instanz-*Nutzlast* per `stable_sort` (16 196 × 56 B, dazu ~1 MB
-     Temp-Allokation je Frame) — mit ~0,20 ms jetzt gleichauf mit der Kachelschleife (~0,21 ms) der
-     **größte Einzelposten** in `prepare()`. Devlog 017
-     nennt den Bucket-Sort als Ersatz; Vorsicht dabei: `gfx::entityDepth` ist für Karren und Schiffe
-     *stetig*, ein Raster auf Viertelschritte verlöre deren Reihenfolge. Exakt und stabil ist ein Radix
-     über den sortierbaren `u32`-Schlüssel des Floats mit dem Index als Tiebreak — und sortiert gehört
-     eine Permutation, nicht die Nutzlast.
-  2. 20 der 56 Byte je `SpriteInstance` (`depth`, `texture`, `clip`, `flags`) liest die GPU nie, sie
-     werden aber mitsortiert und mithochgeladen. Nutzlast (36 B) und Metadaten trennen, die Permutation
-     direkt sequenziell in den gemappten Transfer-Buffer schreiben — dann entfällt der 1-MB-`memcpy` ganz.
-  3. Die Kachelschleife läuft über die achsenparallele Box um ein *gedrehtes* Sichtfeld (`game.cpp` um
-     Zeile 571) und verwirft danach rund die Hälfte wieder. Das `tx`-Intervall je Zeile ist geschlossen
-     ausrechenbar.
-  4. `SpriteBatch::drawRect` ist über TU-Grenzen nicht inlinebar — Header oder `INTERPROCEDURAL_OPTIMIZATION`.
-  5. `prewarmStep` rastert einen SVG (~1 ms) mitten in `prepare()` — der einzige Punkt hier, an dem ein
-     Thread sachlich begründet ist, aber wegen **Ruckeln**, nicht wegen Durchsatz. Das ist genau der
-     Rasterizer-Thread aus Devlog 017, den [THREADING.md](THREADING.md) §12 als „jederzeit einschiebbar" führt.
 - Assets-Stil-Pass (Grafik) nach dem POC (→ **M23**)
