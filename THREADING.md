@@ -1,6 +1,8 @@
 # THREADING.md — Nebenläufigkeit: Zielbild, Regeln, Stufenplan
 
-**Status:** M12–M16 gebaut, ab M17 Entwurf. Stand: nach Devlog 022.
+**Status:** M12–M16 gebaut. **M17 (Netzwerk-Lockstep) ist zurückgestellt** (2026-09-01) — der Grundstein
+liegt (Slots, `seq`, Barriere, Journal, `--sync-*`), weitergebaut wird an M18–M23, siehe
+[PLAN.md](PLAN.md) „Weiterer Fahrplan". Stand: nach Devlog 022.
 
 Dieses Dokument beschreibt, wie `anno-poc` auf mehrere Threads gebracht wird — Sim, Rendering und
 **je Gegner-KI ein eigener Thread** — ohne den Determinismus zu verlieren. Es ist bewusst ein
@@ -605,7 +607,8 @@ gebündelt mit dem Spielermodell verbreitert, weil beide `worldHash` und das Sav
 das nur einmal passieren sollte. Der Alias ist dabei der Sicherheitsgurt — das Risiko war nicht die
 Breite, sondern die Verwechslung mit **Def-Indizes** und **Schiffsnummern**, die `u16` bleiben
 mussten. Straßen belegen weiterhin je einen `Building`-Slot; sie ganz aus `World::buildings`
-herauszunehmen wäre der größere Hebel und bleibt als möglicher M12b offen, siehe [PLAN.md](PLAN.md).
+herauszunehmen wäre der größere Hebel — eingeplant als **M19**, siehe [PLAN.md](PLAN.md)
+„Weiterer Fahrplan".
 
 ## 11. Was ausdrücklich nicht getan wird
 
@@ -632,7 +635,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Anti-Cheat am echten Gegner geprüft, `findRoadRoute` auf `visited.h` umgestellt. `AiState` in der `World` + dritte Insel | nein | **einmalig gebrochen** (`36801cf12a4f7d9b`) |
 | ✅ **M15** | Sim-Thread mit eigener Uhr statt App-Akkumulator. Puffer-Ring aus 3 Snapshots + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
 | ✅ **M16** | KI-Threads mit Slots und Barriere (N+1). `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar. Determinismustests mit 1/2/4/7 Threads | **ja** | unverändert |
-| **M17** | Netzwerk-Lockstep über dieselben Slots | **ja** | unverändert |
+| ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt**, der Grundstein liegt | **ja** | unverändert |
 
 M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich
 nicht cheatet und den Hash nicht wackeln lässt — und erst danach kam mit M15 der erste Thread. Diese
@@ -647,6 +650,14 @@ Determinismusverdacht in einem Lauf entscheidbar: `--sync-sim` nimmt den Sim-Thr
 Was M17 daran neu entscheiden muss, ist die **Latenz**: N+1 trägt, solange alle Slots im selben
 Prozess rechnen. Über eine Leitung ist die Verzögerung nicht wegzurechnen — und dann stellt sich auch
 die Frage, wo die noch nicht angewendeten Command-Listen liegen (siehe §7).
+
+**M17 ist seit 2026-09-01 zurückgestellt** — Mehrspieler ist am Anfang nicht wichtig, wichtig war,
+dass der Grundstein liegt. Genau das ist der Zustand: Slots sind Parteien, `PlayerCommand` trägt
+`seq`, `lockstepSort` macht `(tick, slot, seq)` prüfbar, die Barriere steht, das Journal belegt eine
+gespielte Sitzung, und `--sync-sim`/`--sync-ai` sind die A/B-Referenzen. Ein Netzwerk-Peer ist damit
+ein weiterer Slot; offen bleibt allein die Latenzfrage oben. Weitergebaut wird an M18–M23
+([PLAN.md](PLAN.md) „Weiterer Fahrplan"), von denen nur einer überhaupt einen Thread anfasst — der
+Rasterizer-Thread als M23.
 
 Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) ist von dieser Kette unabhängig und
 jederzeit einschiebbar — er berührt die Sim nicht.

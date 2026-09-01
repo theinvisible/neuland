@@ -430,7 +430,7 @@ zeichnen — vorher nur über `--uiscale` erreichbar, jetzt einen Klick entfernt
 
 ---
 
-## Ausblick: Mehrspieler, Gegner-KI, Nebenläufigkeit (M12–M17)
+## Ausblick: Mehrspieler, Gegner-KI, Nebenläufigkeit (M12–M16, M17 zurückgestellt)
 
 Entwurf, Regelwerk und Begründung stehen in **[THREADING.md](THREADING.md)** — dort auch, warum
 Threading heute *keine* Performance bringt (Sim-Tick 3,4 µs von 100 ms, Devlog 017) und trotzdem
@@ -447,7 +447,7 @@ Threads — der Determinismus wird bewiesen, bevor der erste Thread startet.
 | ✅ **M14** | Gegner-KI als Command-Erzeuger, im Tick, single-threaded; `AiState` in der `World`, dritte Insel | nein | **einmalig gebrochen** |
 | ✅ **M15** | Sim-Thread mit eigener Uhr; Puffer-Ring + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
 | ✅ **M16** | KI-Threads mit festen Slots und Barriere; `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar | **ja** | unverändert |
-| ⬜ **M17** | Netzwerk-Lockstep über dieselben Slots | ja | unverändert |
+| ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** (2026-09-01), Grundstein liegt: siehe „Weiterer Fahrplan" | ja | unverändert |
 
 Die KI ist am Sim-Rand nicht von einem Menschen zu unterscheiden: gleiche Commands, gleiche
 Prüfungen, kein zweiter Schreibpfad. **Cheating ist damit strukturell ausgeschlossen**, nicht per
@@ -518,7 +518,7 @@ aller Handles freigeben, Speicher sparen und alle Scans beschleunigen. Das berü
 `roadReach`, `placeBuilding`/`demolish`, den `BuildMode`, das Straßenarm-Rendering und den Save —
 also die riskantere Hälfte, und es wäre ein **weiterer** Save-/Hash-Bruch. Bewusst nicht in M12
 mitgenommen (Rückfrage): die u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage
-nicht dringlich. Bleibt als möglicher **M12b**.
+nicht dringlich. Bleibt als möglicher **M12b** — jetzt eingeplant als **M19** („Weiterer Fahrplan").
 
 ### ✅ M13 — Snapshot-Layer (fertig)
 
@@ -726,6 +726,366 @@ nicht dazugekommen, er ist nur vom Sim- auf den Planer-Thread **umgezogen** (bei
 Damit ist die in [THREADING.md](THREADING.md) §14 offene Entscheidung beantwortet: **die KI plant,
 sie simuliert keine Varianten durch.**
 
+---
+
+## Weiterer Fahrplan: M18–M23 (aus den offenen Punkten)
+
+**M17 (Netzwerk-Lockstep) ist zurückgestellt** (Entscheidung 2026-09-01): Mehrspieler ist am Anfang
+nicht wichtig, wichtig war, dass der **Grundstein liegt** — und der liegt vollständig. Slots sind
+Parteien, `PlayerCommand` trägt `player`/`slot`/`seq`, `lockstepBefore`/`lockstepSort` machen die
+Ordnung `(tick, slot, seq)` zu einem prüfbaren Vergleich, die Barriere im `SimRunner` steht, das
+Command-Journal samt `verifyReplay()` belegt eine von Hand gespielte Sitzung, und `--sync-sim` /
+`--sync-ai` entscheiden jeden Determinismusverdacht in einem Lauf. Was M17 noch zu klären hat, ist
+allein die **Latenz** über eine Leitung ([THREADING.md](THREADING.md) §7/§12) — nichts davon verfällt
+durch das Warten.
+
+Stattdessen werden die Einträge aus „Offene Punkte" zu benannten Meilensteinen. Reihenfolge nach
+demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinhalt, dann Politur.**
+
+| | Inhalt | Threads? | `worldHash` | Save |
+|---|---|---|---|---|
+| ⬜ **M18** | Große Karte: 512² als Standard, Minimap-Downsampling, Spatial Index, Pfad-Spitzen, Speicherbudget | nein | **einmalig gebrochen** (Schritt 18.8) | **v6** (Migrationsnaht) |
+| ⬜ **M19** | Straßen sind keine Gebäude mehr (der alte **M12b**) | nein | **einmalig gebrochen** | **v7** |
+| ⬜ **M20** | KI mit Tiefe: Lagerbedingungen, Umplanen/Abriss, mehrere Gegner, KI zur See | nein | bricht (Stufe 2/4) | v8, falls `AiState` wächst |
+| ⬜ **M21** | Handel & Preise: Eingeborenendörfer, Kauf/Verkauf am fremden Kontor, Routen mit N Stops | nein | bricht | v9 |
+| ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
+| ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
+| ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
+
+**Kartenziel:** 512×512 wird jetzt eingeführt — groß genug, dass die Skalierungsposten sichtbar
+werden, klein genug, dass Tests und Läufe handhabbar bleiben. **1024² bleibt das Ziel** und wird
+entschieden, wenn die M18-Messungen sagen, welcher Posten dort zuerst kippt.
+
+**Spielstände:** dürfen weiter brechen, solange es keine finale Version gibt — aber ab M18 gibt es die
+**Naht** für eine spätere Migration (Versionsbereich statt Gleichheit, eine Stelle für
+`migrate(json&, from, to)`), und M18.8 belegt sie mit einem winzigen echten Migrator statt sie nur zu
+behaupten.
+
+---
+
+### ⬜ M18 — Große Karte: 512² spielbar, 1024² in Sicht
+
+**Sichtbar:** Eine Welt mit mehreren Inseln, die sich nach Seefahrt anfühlt — und eine Minimap, die
+dabei nicht ausfällt.
+
+**Leitentscheidung für die Reihenfolge:** Alles, was verhaltensgleich sein soll, wird **am heutigen
+160²-Hash bewiesen, bevor die Standardkarte wechselt** (`36801cf12a4f7d9b` · `--no-ai`
+`6fda83231bdee897` · `anno --demo --skip 9000` `bed6175456f51221`). Wechselt die Karte zuerst, gibt es
+für Index, Memo und Pfadgrenze keinen Maßstab mehr — nur noch „sieht plausibel aus". Der
+Kartenwechsel ist deshalb der **letzte** Schritt.
+
+| | Schritt | `worldHash` 160² |
+|---|---|---|
+| 18.1 | Messbarkeit: `--map` / `--map-size` für `sim_headless`, große Karte + eigenes Szenario, Sim-Zähler | unverändert |
+| 18.2 | Minimap-Downsampling, SDL-frei und testbar | unverändert |
+| 18.3 | `hasReachableConsumer` einmal je Produzent und Tick (Memo im Scratch) | unverändert |
+| 18.4 | Spatial Index: Hub-Listen je Insel + Gitter für Betriebe, im Scratch | unverändert |
+| 18.5 | Wasser-A\* mit Knotengrenze aus `ships.json` | unverändert |
+| 18.6 | Speicher/Publish messen, `tileEpoch` **nur bei Bedarf** | unverändert |
+| 18.7 | Atlas-Schattenkopie abschaffen (optional) | unverändert |
+| 18.8 | **512² wird Standardkarte** + Save v6 mit Migrationsnaht | **gebrochen** |
+
+- **18.1 Messbarkeit.** Heute gibt es keinen Schalter für die Kartengröße; die 1024²-Zahlen aus
+  Devlog 017 entstanden durch Editieren von `islands.json`. Neu: `sim_headless --map <islands.json>`
+  (echter Lauf auf der großen Karte) und `--map-size WxH` (nur `MapGenConfig::size`, für
+  Scratch-/Speichermessung). Für `anno` **nur `--map`** — `--size WxH` ist dort die Fenstergröße.
+  **Ein eigenes Szenario ist Pflicht:** Inselzentren sind relativ (`islands.json`), bei 512² liegen
+  Nordland und Suedgold ~275 statt ~85 Tiles auseinander — die Demo-Zeitleiste (`sail` 1600 →
+  `found` 2000) reicht nicht, die Gründung von Kontor B schlägt **still** fehl und wir würden eine
+  halb leere Welt messen (genau der Stolperstein „Der Test muss die Zielgröße treffen", Devlog 017).
+  Dazu `sim/stats.h`: `thread_local SimStats` mit `roadReachCalls`, `roadPathCalls/Nodes`,
+  `navSearches/Nodes`, `hubScans`, `producerScans` — **nie in der `World`**, also hash- und
+  save-neutral. Zähler sind Zeiten überlegen: deterministisch, plattformneutral, und sie zeigen das
+  B²-Verhalten direkt.
+- **18.2 Minimap.** `Minimap::rebuild` steigt über 256 Tiles kommentarlos aus (`game/minimap.cpp:26`),
+  der Atlas ist 256² (`:21`). Gute Nachricht: Overlays, Kamera-Raute, Route und Klick rechnen über
+  `ui::tileToMinimap`/`minimapToTile` in **Tile**-Koordinaten gegen `Minimap::size()` — liefert das
+  weiter die Weltgröße, bleibt `game_hud.cpp` unverändert. Neu `ui/minimap_image.*` (SDL-frei, in
+  `sim_tests` mitkompiliert wie `ui/info_model.cpp`): `minimapBlock` = `ceil(max/256)`,
+  `minimapClasses` mit **zweistufiger Dominanzregel** — (1) bebautes Tile im Block gewinnt, Priorität
+  Kontor > Gebäude > Straße > Feld; (2) sonst häufigste **Land**klasse, Gleichstand Mountain >
+  Forest > Grass > Beach; (3) sonst häufigstes Wasser. Reine Mehrheitswahl fällt durch: ein
+  1-Tile-Landstreifen verliert im 4×4-Block 1:15 — genau der befürchtete Fall „schmale Inseln
+  verschwinden". Bei `block == 1` ist die Regel **bitgleich** zum heutigen Bild. Nebenbei behoben: bei
+  Größenwechsel (Laden eines Stands anderer Kartengröße) blitzt `atlas_.add` in eine volle 256er-Seite
+  ⇒ „minimap: Atlas voll", Minimap bleibt leer; der Zweig macht jetzt `shutdown()` + `init()`.
+- **18.3 Das Memo — der billigste große Hebel.** `dispatch()` (`sim/logistics.cpp:126`) ruft
+  `pickProducer`, das **je Kandidat** `hasReachableConsumer` und darin `roadPath` (BFS über die
+  Straßenkomponente) fährt: der `O(B²·T)`-Posten. `hasReachableConsumer` liest aber **keinen
+  Bestand** — nur Insel/Besitzer/Def, `footprintDistance`, `s.roads.reach` und `roadPath`; die
+  bestandsabhängige Hälfte steht im Aufrufer (`logistics.cpp:60`). Innerhalb eines Ticks ist es damit
+  eine reine Funktion der Topologie, ein Memo je Produzenten-Handle also **ergebnisgleich per
+  Konstruktion**. `ProduceScratch` bekommt `consumerMemo` (0 unbekannt / 1 ja / 2 nein), **Reset
+  unbedingt am Anfang jedes `runCarts`, niemals über einen Tick-Vergleich** — der `thread_local`
+  Scratch wird von Sandbox-Welten, `verifyReplay` und Tests mit *gleichen* Tick-Nummern geteilt; ein
+  `if (memoTick != w.tick)` wäre exakt die Falle aus Devlog 006/017. Besonders wertvoll, weil eine
+  **erfolglose** `roadPath` die ganze erreichbare Komponente durchsucht.
+- **18.4 Spatial Index — in den Scratch, je Tick neu.** Nicht in die `World`: alles dort ist hash- und
+  save-relevant (Grundsatz 2), und ein redundanter Zustand müsste beim Laden konsistent gemacht
+  werden. Nicht inkrementell gepflegt: das bräuchte Hooks in `placeBuilding`/`demolish`/`FoundKontor`/
+  `generateWorld`/Save-Reader — ein zweiter Zustand mit eigener Invariante neben dem einen Schreiber
+  (Regel 7). Neubau kostet O(B) gegen O(B²) Ersparnis und **hat keine Invariante, die brechen kann**.
+  Der Index ist die Verallgemeinerung des vorhandenen `s.hubs` (`production.cpp:56-67`):
+  (1) **Hub-Listen je Insel** (CSR, Handle aufsteigend) für `inHubReach`, `territoryCheck`,
+  `pickHub`, `connectedTo`, `islandCapacity`; (2) **uniformes Gitter** (16 Tiles/Zelle, CSR) für
+  `pickProducer`, `hasReachableConsumer`, `coveredByResourceOwner` — Abfrage über
+  `reachRect(origin, fp, radius)`, **erweitert um `maxFootprint − 1`**, danach der unveränderte exakte
+  `footprintDistance`-Test. Drei Zusagen, jede mit Test: Kandidatenmenge ⊇ Trefferset · **Tiebreak
+  explizit** (`av > best || (av == best && handle < bestHandle)`, analog `dist <`) statt die
+  Iterationsordnung nachzubauen — das macht die Auswahl von der Reihenfolge *unabhängig* und ist
+  verhaltensgleich zum Ist-Stand, weil heute der erste Extremwert bei aufsteigenden Handles gewinnt ·
+  der Hash bleibt bitgleich. **Nicht angefasst** werden die *linearen* Einmal-je-Tick-Läufe
+  (economy, population, ai, route, soundscape, `prepareBuildings`): O(B), nicht O(B²) — ihr Hebel ist
+  M19.
+- **18.5 Pfad-Spitzen einhegen** (Befund, der in Devlog 017 fehlte): `findWaterPath`
+  (`sim/pathfind.cpp:56`) hat **keine Knotengrenze**, eine erfolglose Suche durchkämmt den ganzen
+  Ozean; `nearestWater` (`:36`) ist eine Ringsuche bis zur Kartenkante. 160² ~20 k Tiles, 512²
+  ~250 k, 1024² ~1 M — in *einem* Tick von 100 ms. Der einzige Posten, der bei 512² eine echte
+  **Spitze** erzeugt, und Spitzen sind schlimmer als Durchsatz. `nav.maxNodes` und
+  `nav.waterSearchRadius` kommen als Daten nach `ships.json` (Grundsatz 5), Defaults so hoch, dass
+  160² sie **nie** erreicht (Test über `navNodes`) ⇒ dort bitgleicher Hash. Greift die Grenze, gibt es
+  „kein Weg" über den vorhandenen Pfad (`Ship::noPath`, Toast „Kein Seeweg" seit M9).
+- **18.6 `tileEpoch` nur bei Bedarf.** Auslösebedingung **vorab festgeschrieben**: gebaut wird nur,
+  wenn `publish` > 1 ms *oder* das Speicherbudget reißt. Rechnung für 512² (262 144 Tiles): `tiles`
+  2,1 MB ⇒ Ring aus drei Snapshots ~6,3 MB, publish-memcpy grob **0,1 ms**; Scratch je Thread
+  ~15,5 MB; `overlay_` 0,26 MB — zusammen ~22 MB über dem Ist-Stand, gegen ~600 MB Atlanten nichts.
+  **Erwartung: nicht bauen.** Falls doch: `World::tileEpoch` (u64), erhöht von genau
+  `placeBuilding`/`demolish`/`PlantForest`, **aus `worldHash` ausgenommen und nicht gespeichert**
+  (beim Laden 1); übersprungen wird **je Slot gemerkt**, nicht global — sonst hielte ein zehn Ticks
+  nicht beschriebener Ring-Slot veraltete Tiles.
+- **18.7 Atlas-Speicher (optional, kartengrößen-*unabhängig*).** `gfx/atlas.cpp:41` alloziert je Seite
+  4096²·4 = **64 MB** CPU-Schattenkopie, genutzt nur von `blit` und dem F2-Dump. Hebel 1 (empfohlen,
+  mechanisch): statt Blit in die Seiten-Bitmap eine **Liste ausstehender Uploads** (Region + Bitmap)
+  sammeln und je Region hochladen — der heutige Dirty-Rect ist die Hülle über alle Blits eines Frames
+  und lädt viel Unbeteiligtes mit, die Umstellung spart womöglich auch Bandbreite; F2-Dump hinter
+  einen Schalter, der die Kopie behält. Hebel 2 (vertagt): ungenutzte Zoomstufen freigeben —
+  `SpriteRegion` trägt einen rohen `SDL_GPUTexture*`, den HUD und Batch innerhalb eines Frames halten,
+  Freigabe also nur an der Frame-Grenze, `lastLevel_` mitführen, `prewarmStep` mit Hysterese.
+  Lebenszeit-Fehler am GPU-Rand für Speicher, den 512² nicht braucht.
+- **18.8 Der Bruch.** `islands.json` auf 512² mit mehr und größeren Inseln (`center` ist normiert,
+  `radius` steht in **Tiles**; die Noise-Frequenzen sind absolut, Küsten- und Waldstruktur skalieren
+  also korrekt mit), Szenarien auf die neuen Segelzeiten. Klimazonen Nord/Süd bleiben Daten
+  (breitengradabhängige Schwellen + `fertility`) und passen jederzeit dazwischen.
+  **Wichtiger Befund zum Save: ein Formatbruch ist gar nicht nötig** — die Kartengröße steht im
+  Spielstand, nicht in den Defs (`data/save.cpp:433` erlaubt bis 4096²). Die Version wird deshalb
+  nicht *für* einen Bruch ausgegeben, sondern um den **Migrationspfad zu belegen**:
+  `kMinReadableVersion`, Version durch `decodeSave`/`worldFromJson` **durchreichen** statt verwerfen,
+  eine Kette `migrate5to6(json&)` vor `readWorld`, und als echter Inhalt `SaveMeta.mapName`/`mapSize`
+  (v5-Stände füllen „unbekannt"). Damit ist „falsche Karte" erklärbar statt ein `HashMismatch`.
+  **Regel, die dabei nicht weich werden darf:** für `version == kSaveVersion` bleibt die
+  `worldHash`-Selbstprüfung **hart**; nur auf dem Migrationspfad gilt der gespeicherte Hash als nicht
+  vergleichbar (Absicherung dort: Container-Prüfsumme vor der Migration + Strukturprüfungen in
+  `readWorld`), protokolliert und über ein `migrated`-Flag sichtbar.
+
+**Abnahme:** 512²-Karte mit mehreren Inseln und Gegner läuft 60 Spielminuten; neue Referenz-Hashes je
+dreimal identisch, `anno --demo --skip N` bitgleich mit `sim_headless`, **mit und ohne**
+`--sync-sim`/`--sync-ai`; Minimap sichtbar, klickbar und deckungsgleich mit der Kamera; die
+Skalierungsprobe aus Devlog 017 (drei Szenarien, Zeit je Tick) hat ihre **Superlinearität verloren**;
+teuerster einzelner Tick (nicht nur Mittel), `roadPathCalls`, `producerScans`, `navNodes`, Ticks/s und
+Peak Working Set vorher/nachher notiert; Sichtprüfung Zoomstufen und DPI 100–200 %.
+
+---
+
+### ⬜ M19 — Straßen sind keine Gebäude mehr (der alte M12b)
+
+**Sichtbar:** nichts — und genau das ist die Abnahme.
+
+**Warum, ehrlich begründet:** *nicht* wegen Speicher. Der Gewinn dort ist ~70 B je Straßentile, bei
+28 000 Straßen auf einer ausgebauten Karte ~2 MB gegen ~600 MB Atlanten. Die tragenden Argumente
+sind: (1) `dispatch`/`pickProducer` ist `O(B²·…)`, und Straßen sind ~70 % von `B` (Devlog 006: 35 von
+49) — B um 70 % senken heißt hier **−91 %**, ohne neue Datenstruktur; (2) ~15 kartenweite Scans
+filtern Straßen heraus, danach existiert der Filter nicht mehr; (3) vier Straßen-Prädikate an zwei
+Orten werden **eine** Wahrheit; (4) Save-Größe: heute je Straße ein Objekt mit ~17 Schlüsseln;
+(5) das Rendering wird einfacher, nicht komplizierter.
+
+- **Entwurf: ein Byte im Tile, und es kostet nichts.** `Tile` ist heute `terrain@0`, `island@1`,
+  Padding@2–3, `building@4-7` (Ausrichtung von `BuildingHandle = u32`). `u8 roadOwner` an Offset 2
+  kostet **null Byte**, `sizeof(Tile)` bleibt 8 (`static_assert`), ein Byte bleibt frei (Kommentar:
+  später `roadType`). **Kein** Typ-Nibble jetzt (es gibt genau eine road-Def; Bit-Fummelei im
+  heißesten BFS-Prädikat ist der falsche Preis). **Felder/Weiden wandern nicht mit:** es sind vier
+  Defs, `countResourceTiles` matcht per **Def-Index**, ihre Zahl ist durch die Hof-Radien beschränkt
+  (`O(Höfe)`, nicht `O(Siedlungsfläche)`), und sie sind wählbar, haben Sprite-Varianten und färben die
+  Minimap. Der Trick generalisiert später identisch (Byte @3), falls eine Messung ihn verlangt.
+- **`World::ownerAt` wird gelöscht.** Es bedeutet heute faktisch „Straßenbesitzer" (einziger Aufrufer:
+  `roads.cpp:116` in `hasRoadAccess`) und würde nach dem Umbau auf Straßentiles still 0 liefern — der
+  klassische Silent-Break. Ersatz in `roads.h`: `roadOwnerAt`, `isRoadAt`, `placeRoad`, `removeRoad` —
+  **ohne `BuildingDefs`** im Parameter, damit jede alte Aufrufstelle beim Kompilieren bricht. Die
+  Signaturänderung *ist* die Migrationsgarantie.
+- **Was Straßen verlieren** (Regel in `buildings.h`, geprüft in `data::loadBuildings` mit
+  `log::error`): keine Produktion, keine Karren, kein `upkeep`, keine Puffer, keine Rotation,
+  Footprint zwingend 1×1. Heute ist das alles 0 — nach M19 würde ein JSON-Wert dort **still**
+  wirkungslos. **Was sie behalten:** ihre `BuildingDef` (Kosten, Terrain, Sprite, Kategorie,
+  `road: true`). Nur die *Instanz* verschwindet, also bleiben `PlaceBuilding{roadDef, tile}`,
+  `canPlace`, `payCost`, Ghost, Linien-Drag, KI-Pakete und das Command-Journal **unverändert** — kein
+  neuer Command, kein Replay-Bruch.
+- **Schritte, jeder einzeln grün.** **0)** Ein Prädikat, alte Speicherung — `isRoad`/`isRoadOf` raus
+  aus `buildings.cpp`, alle Aufrufer (`layout.cpp:41,45,73,131`, `game.cpp:742`) auf `roads.h` — und
+  der Hash muss dabei **unverändert** bleiben (`36801cf12a4f7d9b`). Rührt sich hier etwas, waren die
+  vier Prädikate nicht äquivalent, und man weiß es, **bevor** ein Format bricht. **1)** Feld anlegen +
+  **sparser** Straßenpass im `worldHash` (`if (roadOwner) hash(index, owner)`; **nicht** in
+  `terrainHash` — das ist der Mapgen-Vertrag) — solange kein Tile das Feld setzt, ist auch dieser
+  Schritt hash-neutral. **2)** Der Umschalter: `placeRoad`/`removeRoad`, `placeBuilding` lehnt
+  road-Defs ab (`log::error` + 0), neuer Dispatcher `placeAny` für alle „setze, was die Def sagt"-
+  Stellen (`commands.cpp:44`, `ai.cpp:84,90,110`, `scenario.cpp`, Test-Helper), `Demolish` mit
+  Straßenzweig (`NotOwner` bleibt), `Occupied` beidseitig, `roads.cpp` komplett auf das Tile-Feld.
+  **Hier bricht der Hash.** **3)** Save v7. **4)** Rendering: der `d.road`-Zweig verlässt
+  `prepareBuildings` (`game.cpp:737-744`) und wandert in die Kachelschleife — Straßen sind Boden,
+  werden dann nur im Sichtbereich betrachtet, und die vier Armabfragen sind vier Tile-Lesezugriffe
+  statt vier Handle-Verfolgungen (Early-out `roadOwner != 0` ist Pflicht, sonst zahlt jedes
+  Wasser-Tile mit). Dazu `minimap.cpp:40` und der Wegfall von totem Code (`game.cpp:479`,
+  `info_model.cpp:69`, `sim_headless.cpp:250`). **5)** Messung + Devlog.
+- **Verhaltensgleichheit trotz Hash-Bruch** wird an den Kennzahlen belegt, nicht am Hash: derselbe
+  Lauf vorher/nachher mit `--report --csv`, verglichen werden Lagertabelle je (Insel, Ware),
+  Status-Histogramm je Def, Karrenzahl und -zustände, Einwohner je Stufe, Gold, Gold/min, Tick des
+  ersten Bürgers. **Erwartete Restabweichung: dieselbe Klasse wie die dokumentierte
+  `--no-ai`-Abweichung** (Gold 8686 statt 8705, erster Bürger Tick 5723 statt 5725), weil `produce()`
+  Handles aufsteigend mit Same-Tick-Sichtbarkeit läuft und sich die Handles verschieben. Mehr als
+  ±1 % Gold, mehr als ±5 Ticks oder eine gekippte Ware ist ein **Fehler**, keine Handle-Verschiebung.
+- **Save v7:** eigenes Feld `world["roads"]`, RLE-Paare `[owner, run]` über den Tile-Raum; die
+  bestehende Terrain-RLE (`save.cpp:166-181`) bleibt **unangetastet** — Straßen würden ihre langen
+  Wasser-/Gras-Läufe zerhacken, und als getrenntes Feld ist die spätere v6→v7-Transformation eine
+  reine **Ergänzung** (Straßen aus der Gebäudeliste filtern, in RLE schreiben, Handles neu vergeben)
+  statt eines Tile-Umbaus. Der Besitzer ist eine Zahl, kein Def-Verweis — nichts, was an der
+  Defs-Reihenfolge hängt. Leseseite prüft `roadOwner != 0 ⇒ building == 0`,
+  `roadOwner <= kMaxPlayers` und die Abdeckung der Karte, sonst `Corrupt`.
+- **Tests:** der M12-Test „handle-raum ueber 65535" wird **aufgeteilt, nicht gelöscht** — die
+  u32-Zusage bleibt mit 70 000 *Feldern* geprüft, dazu neu „70 000 Straßen belegen keinen
+  Gebäude-Slot". Weiter: ein Prädikat für alle (inkl. Kartenrand), Straße und Gebäude schließen sich
+  aus, Abriss trennt das Netz (Markthaus fällt auf `NoRoad`), fremde Straßen verbinden nichts und sind
+  nicht abreißbar, Bauprüfungen und Kosten unverändert, eingefrorene Kennzahlentabelle nach 600
+  Ticks, v7-Round-Trip mit Straßenmustern, Versionsgate + harte Hash-Prüfung, Def-Validierung.
+- **Abbruchkriterien** (der Meilenstein darf scheitern, und dann wird das notiert): Schritt 0 bewegt
+  den Hash ⇒ **sofort stoppen**, die Prädikate waren nicht äquivalent. Weniger als ~4 Aufrufstellen
+  ohne Semantikdifferenz ⇒ Korrektheitsargument entfällt, erst messen. Messung auf einer
+  straßenreichen Karte < 5 % Tick- **und** < 5 % Speichergewinn ⇒ Schluss nach Schritt 0 (die
+  Konsolidierung ist für sich wertvoll und kostet nichts). Save-Größe sinkt nicht um ~50 % ⇒ v7
+  rechnet sich nicht. `prepare()` wird durch Schritt 4 langsamer ⇒ zurückrollen. Diff über ~15
+  Dateien ⇒ weiter aufteilen; die einzige Rechtfertigung gegenüber „gebündelt wie M12" ist, dass
+  jeder Schritt für sich beweisbar ist.
+
+**Abnahme:** neue Referenz-Hashes je dreimal, `verifyReplay()` grün, F5→F9 identisch,
+`--sync-sim`/`--sync-ai` identisch; Screenshots gegen die Vorher-Bilder (Straßen-Kompositing,
+Sortierung gegen Wald und 2×2, Radius-Overlay über Straßen); im `--report` neu ausgewiesen: belegte
+`Building`-Slots, Straßen-Tiles, `sizeof(Tile)`/`sizeof(Building)`, Save-Größe.
+
+---
+
+### ⬜ M20 — KI mit Tiefe
+
+**Sichtbar:** Ein Gegner, der seine Fehler korrigiert und über See handelt — und mehr als einer davon.
+
+Die KI (M14) baut nur: kein Abriss, keine Korrektur einer verbauten Ecke, keine Schiffe; `AiRule`
+kennt nur `atLeast`/`perHouses`/`atMost`, also keine Bedingung auf den Lagerbestand. `ai.opponents`
+ist eine Liste und `setupOpponents` iteriert längst über sie — bespielt ist genau ein Gegner.
+
+1. **Lagerbedingung in `AiRule`** (`sim/ai.h:22-27`, ausgewertet `ai.cpp:149-172`): neues Feld
+   (z. B. `belowStock{good, amount}`), Default = altes Verhalten. `AiRule` ist **Def-Daten, nicht
+   Weltzustand** ⇒ hash- und save-neutral; die Regeln danach in `assets/defs/ai.json`.
+2. **Umplanen/Abriss:** neue Phase in `aiCommands` vor der Bauphase, die `Demolish{tile}` für
+   nutzlose Bauten emittiert (Straße ohne Anschluss, Betrieb mit Effizienz 0 über N Ticks). Kein
+   neuer Command — `Demolish` prüft Eigentum generisch (`commands.cpp:54-64`). Braucht ggf. ein Feld
+   in `AiState` ⇒ dann Hash + Save.
+3. **Mehrere Gegner bespielen:** weitere Inseln (passt zu M18), weitere IDs in `ai.opponents`;
+   Determinismus mit 2–4 KI-Parteien, Territoriums-Kollisionen KI↔KI. Content + Messung, kaum Code.
+4. **KI zur See** (der Brocken): Denkzweig, der `MoveShip`/`Transfer`/`SetRoute`/`FoundKontor`
+   emittiert. Erst damit kommt die KI über das Siedler-Plateau — der Design-Anker aus M5/M7 (Bürger
+   brauchen Alkohol oder Tabak) gilt für sie genauso. Zustand in `AiState` ⇒ Hash + Save.
+
+**Nebenbei zu entscheiden** (Balancing, ein Einzeiler in `sim/buildings.cpp: territoryCheck`):
+überlappende Baugebiete sind heute **tote Zone** für beide Parteien. Empfehlung bei mehreren Gegnern:
+„nächster Hub gewinnt" (Grenze in der Mitte), weil tote Zonen mit jeder Partei wachsen. Bricht den
+Hash ⇒ in M20 mit erledigen, nicht danach.
+
+**Abnahme:** eine KI erreicht Bürger und hält sie über See versorgt; 2–4 Gegner laufen 60
+Spielminuten deterministisch (dreimal derselbe Hash, `--sync-ai` identisch); der Anti-Cheat-Test aus
+M14 auf mehrere Gegner erweitert (der Mensch bleibt bitgleich); Ticks/s und Denkzeit je Partei
+gemessen.
+
+---
+
+### ⬜ M21 — Handel & Preise
+
+**Sichtbar:** Ein Eingeborenendorf, an dem man kaufen und verkaufen kann — und Routen, die mehr als
+zwei Stationen kennen.
+
+Der Sim kennt *keine Preise*: `transferAtDock` (`sim/route.cpp:20-38`) ist reiner Tausch gegen das
+eigene Stadtlager, `validateRoute` verlangt auf beiden Stops ein **eigenes** Kontor, `ShipDef` hat
+kein `cost`. `PlayerKind::Neutral` existiert und ist in `economy.cpp:27` von Steuer/Unterhalt
+ausgenommen, wird aber **nirgends erzeugt** — es gibt kein `setupNatives`.
+
+1. **Statisches Preismodell zuerst** (Def-Daten, hash-neutral): Kauf-/Verkaufspreis je Ware in
+   `goods.json` oder einer neuen `trade.json`; `transferAtDock` bekommt den Zweig „Insel gehört nicht
+   mir" (Geld statt Tausch), `validateRoute` erlaubt fremde Kontore als Stop.
+2. **Eingeborenendörfer:** `setupNatives` analog `setupOpponents` — neutrale Partei mit Kontor +
+   Anleger, kein Steuer-/Unterhaltsfluss. Bricht den Hash (neue Startlage) ⇒ mit der Inselliste aus
+   M18 abstimmen.
+3. **Routen:** `kRouteStops = 2` (`world.h:184`) → variable Stopliste, Wartebedingung je Stop
+   („erst wenn 50 da sind" statt fester `kRouteDwellTicks`), freie Mengeneingabe statt der Stufen
+   10/25/50. Variable Länge ⇒ Save-Bruch. **Mehrere Schiffe je Route bleibt offen:** dafür müsste die
+   Route ein eigenes Weltobjekt werden statt eines Feldes in `Ship` — eigener Schnitt.
+4. **Dynamische Preise** bewusst **nicht**: das wäre Sim-Zustand je (Insel, Ware) und ein weiterer
+   Hash-/Save-Bruch. Erst, wenn statische Preise sich als zu flach erweisen.
+
+**Abnahme:** ein Handelslauf zum Dorf ist über eine Route mit ≥3 Stops fahrbar, die Geldbilanz stimmt
+auf vorgerechnete Beträge, Determinismus dreimal identisch.
+
+---
+
+### ⬜ M22 — Bedienung: die fehlenden Widgets
+
+**Sichtbar:** Alles, was man erwartet, ist da — Häkchen, ziehbare Balken, Tastatur, freie Namen.
+
+Alle Lücken sind mit dem vorhandenen Immediate-Mode-HUD schließbar; `behave()` trägt Hit-Test, Hover
+und Klick schon.
+
+- **Checkbox-Widget** — heute ein `button(..., toggled)` mit Text „An"/„Aus" (`game_hud.cpp:487`).
+  Neues Primitive analog `selectableRow`. Klein.
+- **Scrollbalken ziehbar** — `endScroll` zeichnet ihn schon, aber passiv; Offset kommt nur aus
+  `in_.wheel`. `behave()` auf das Balken-Rechteck, Offset aus `in_.pos.y` (Muster `sliderInt`). Klein.
+- **Gruppenspalte im Einstellungsfenster scrollen** — `beginScroll`/`endScroll` um die Schleife
+  (`game_hud.cpp:432-437`). Pflicht **vor** den neuen Gruppen unten.
+- **Fokusmodell + Tastatur für Slider** — `sliderInt` rechnet nur aus `in_.pos.x`, es gibt kein
+  `focused_` getrennt von `hot_`/`active_`. Fokus zuerst, dann Pfeiltasten.
+- **Texteingabe-Widget** — größte Einzelposition (Caret, Auswahl, Zwischenablage, Unicode). Nutzen:
+  freie Spielstandsnamen statt der festen Slots quick/1–3/autosave.
+- **Einstellungen erweitern** (`platform/settings.h:34-39`): Fenstergröße, VSync — und
+  **Tastenbelegung**, die zuerst eine zentrale Keymap braucht (Hotkeys liegen verstreut in
+  `game.cpp`/`build_mode.cpp`, es gibt kein Aktion→Scancode-Mapping). **Sprache** hieße Textkatalog
+  statt Literale — großer Schnitt, hier höchstens vorbereiten.
+
+**Abnahme:** alle Einstellungen überleben den Neustart, wirken sofort und sind mit Maus **und**
+Tastatur bedienbar; Spielstände tragen freie Namen. Kein Hash-, kein Save-Bruch.
+
+---
+
+### ⬜ M23 — Render-Feinschliff, Plattform, Politur
+
+Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
+
+1. **`SpriteBatch::upload` entschlacken** (`gfx/sprite_batch.cpp:185-213`): heute `stable_sort` über
+   die **Nutzlast** (16 196 × 56 B, ~1 MB Temp je Frame, ~0,20 ms — größter Einzelposten in
+   `prepare()`). Ersatz: Radix über den sortierbaren `u32`-Schlüssel des `depth`-Floats mit Index als
+   Tiebreak; sortiert wird eine **Permutation**, die Nutzlast (36 B — nur `rect`, `uv`, `color` liest
+   der Shader) wird beim Gather direkt sequenziell in den gemappten Transfer-Buffer geschrieben, damit
+   entfällt der 1-MB-`memcpy`. **Kein** Bucket-Sort auf Viertelschritte: `gfx::entityDepth` ist für
+   Karren und Schiffe stetig.
+2. **Rasterizer-Thread** (Devlog 017, [THREADING.md](THREADING.md) §12 „jederzeit einschiebbar"):
+   `prewarmStep` rastert einen SVG (~1 ms) mitten in `prepare()`. Der einzige Thread hier, der
+   sachlich begründet ist — wegen **Ruckeln**, nicht Durchsatz; berührt die Sim nicht.
+3. **Kachelschleife exakt statt AABB** (`game/game.cpp:571-639`): läuft über die achsenparallele Box
+   um ein gedrehtes Sichtfeld und verwirft rund die Hälfte per Bounds-Check; das `tx`-Intervall je
+   Zeile ist geschlossen ausrechenbar. Dazu `drawRect` inlinebar machen (Header oder
+   `INTERPROCEDURAL_OPTIMIZATION`).
+4. **Linux/WSL2:** `linux-gcc-tsan` endlich fahren (nie gelaufen — die Race-Absicherung ruht bis
+   dahin auf Entwurf plus Jitter-Determinismustests), Linux-ASan mit dem *Spiel*, Distro und
+   Vulkan-Treiber festnageln.
+5. **Gebäude-Rotation:** `Building::rot` ist in Save **und** `worldHash` (`sim/world.cpp:29`) schon
+   enthalten und immer 0 — Rotation nutzbar zu machen ist **kein** Hash-Bruch. Nötig: `rot` in
+   `PlaceBuilding`, Hotkey im BuildMode, `SpriteId[4]` je Def, `w`/`h`-Tausch in
+   `footprintAnchor`/`footprintStripDepth`, gedrehte SVGs.
+6. **Ton/Assets:** Ducking der Musik unter lauten Effekten, Ereignis-Jingles über den Aufstieg hinaus,
+   Stil-Pass Grafik.
+
 ## Verifikation (jeder Meilenstein)
 
 1. `tools\build-win.cmd debug` → Build + `ctest` grün (Windows); Linux-Preset baut auf der Linux-Box
@@ -734,29 +1094,36 @@ sie simuliert keine Varianten durch.**
 4. Sichtprüfung über Fenster-Screenshots (Zoomstufen, DPI 100/125/150/200 %)
 5. Ab M4: `sim_headless --minutes 30 --csv out.csv` für Balancing-Regression; zwei Läufe müssen denselben
    `worldHash` liefern
+6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
+   zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
+   verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, künftig M18/M19):
+   alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
+   historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
+   am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
 
 ## Offene Punkte
 
-- **Minimap fällt über 256×256 Tiles still aus.** `Minimap::rebuild` steigt kommentarlos aus, wenn
+- **Minimap fällt über 256×256 Tiles still aus.** (→ **M18.2**) `Minimap::rebuild` steigt kommentarlos aus, wenn
   `w.size.x > 256 || w.size.y > 256` (`game/minimap.cpp:26`) — kein Log, keine Meldung, einfach keine
   Minimap. Für das 1024×1024-Ziel muss die Karte auf die 256er-Textur heruntergerechnet werden
   (Downsampling mit Dominanz-Farbe je Block statt Punktabtastung, sonst verschwinden schmale Inseln).
   Bis dahin ist die Minimap oberhalb 256 nicht benutzbar.
-- **Überlappende Baugebiete sind tote Zone** (M12): `territoryCheck` lässt einen fremden aktiven Hub in
+- **Überlappende Baugebiete sind tote Zone** (M12; Entscheidung in → **M20**): `territoryCheck` lässt einen fremden aktiven Hub in
   Reichweite immer gewinnen, also darf dort *keine* der beiden Parteien bauen — wer zuerst ein Markthaus
   setzt, friert das Nachbargebiet ein. Das ist die wörtliche Umsetzung der Vorgabe „man kann nicht im
   Baugebiet des anderen bauen". Die Alternative „nächster Hub gewinnt" (keine tote Zone, Grenze in der
   Mitte) wäre ein Einzeiler in `sim/buildings.cpp: territoryCheck` — offene Balancing-Entscheidung.
-- **Snapshot kopiert die Tiles voll** (M13/M15): gemessen 0,01 ms je publish bei 160×160, bei 1024² grob
+- **Snapshot kopiert die Tiles voll** (M13/M15; → **M18.6**, nur bei Bedarf): gemessen 0,01 ms je publish bei 160×160, bei 1024² grob
   0,4 ms. Seit M15 sind es **drei** Puffer im Ring — gemessen +0,7 MB bei 160×160, hochgerechnet ~+17 MB
   bei 1024². Dann lohnt „Tiles nur bei Änderung kopieren" (`tileEpoch` in `World`, aus `worldHash`
   ausgenommen, von `placeBuilding`/`demolish`/`PlantForest` erhöht). Bewusst noch nicht gebaut: erst
   messen, dann verschlanken ([THREADING.md](THREADING.md) §4/§14).
-- **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell): der Sim kennt *keine Preise*
+- **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell; → **M21**): der Sim kennt *keine Preise*
   — `transferAtDock` ist reiner Tausch, `ShipDef` hat kein `cost`. Umgeschlagen wird nur am eigenen
   Anleger einer Insel, auf der die Partei ein Kontor hat. Eingeborenen-Handel braucht zuerst ein
   Preismodell — in M14 bewusst verschoben (Rückfrage), weil es Wirtschaft und Save noch einmal anfasst.
-- **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** Gemessen (Release, Demo,
+- **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** (→ **M18.7**) Gemessen (Release, Demo,
   160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
   dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
   Seite**, plus die GPU-Textur; bei 3 aktiven Stufen ~192 MB CPU + ~192 MB GPU. Bei allen 8 Zoomstufen
@@ -764,36 +1131,36 @@ sie simuliert keine Varianten durch.**
   (sie dient nur Dirty-Rect-Uploads und `F2`-Atlas-Dump) oder Atlanten unbenutzter Stufen freigeben.
   Die Kartengröße kostet dagegen wenig: 160×160 → 1024×1024 hebt die Sim-Seite nur von 6,3 auf
   52,1 MB (gemessen mit `sim_headless`), Details in [THREADING.md](THREADING.md) §14.
-- **ThreadSanitizer ist vorbereitet, aber nie gelaufen** (M15): der Preset `linux-gcc-tsan` liegt bereit;
+- **ThreadSanitizer ist vorbereitet, aber nie gelaufen** (M15; → **M23**): der Preset `linux-gcc-tsan` liegt bereit;
   unter MSVC gibt es TSan nicht (THREADING.md §9). Die Race-Absicherung ruht damit auf Entwurf plus
   Determinismustests mit Jitter — ein Race, das den Hash zufaellig nicht aendert, bliebe unentdeckt.
   Gefahren wird er, sobald es eine Linux-Box oder WSL2 gibt.
-- **`buildFeedback` sagt voraus, statt zu berichten** (seit jeher, mit M15 spuerbarer): Toast und Blitz
+- **`buildFeedback` sagt voraus, statt zu berichten** (seit jeher, mit M15 spuerbarer; bleibt bewusst offen): Toast und Blitz
   pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
   aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
-- **Die KI (M14) baut nur, sie plant nicht um.** Kein Abriss, keine Korrektur einer verbauten Ecke, keine
+- **Die KI (M14) baut nur, sie plant nicht um.** (→ **M20**) Kein Abriss, keine Korrektur einer verbauten Ecke, keine
   Schiffe — sie bleibt auf ihrer Insel und plateaut bei Siedlern. Ihre Prioritätsliste steht in
   `assets/defs/ai.json`; `AiRule` kennt nur `atLeast`/`perHouses`/`atMost`, also keine Bedingung auf den
   Lagerbestand. Mehrere Gegner sind vorgesehen (`opponents` ist eine Liste), aber nur einer ist bespielt
-- Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet
-- Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites
+- Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet (→ **M23**)
+- Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites (→ **M23**)
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.
   Seit M9 fährt ein Rechtsklick auf ein Gebäude einer besiedelten Insel zu deren Anleger (`islandPier`); Klick ins
   Inselinnere ohne Gebäude bleibt „nächstes Wasser-Tile"
 - Seehandel: manuell (Umladen +10/+50/−10/alle) **oder** per Handelsroute (M9, zwei Stops, Laden/Entladen je Ware bis
   Zielmenge). Nicht gebaut: mehr als zwei Stops, Wartebedingungen („erst wenn 50 da sind"), mehrere Schiffe je Route.
-  Der Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung
+  Der Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung; mehr Stops und Wartebedingungen → **M21**
 - Kontor B hat kein Startlager; Baumaterial muss per Schiff kommen. Ein Kontor je Insel (`Island::kontor`), Abriss des
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
 - Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das
   ImGui-Debug-Panel faltet per `asciiFold`, die Konsole steht auf UTF-8
 - Einstellungen (M11): nur zwei Gruppen; Tastenbelegung, Fenstergröße/VSync und Sprache sind nicht einstellbar.
   Kein Checkbox-Widget — An/Aus ist ein Knopf mit Zustand. Die Gruppenspalte scrollt nicht (passt bei zwei
-  Einträgen); ab ~10 Gruppen bräuchte sie ein `beginScroll`
+  Einträgen); ab ~10 Gruppen bräuchte sie ein `beginScroll` (→ **M22**)
 - HUD-Feinheiten: Slider nur per Maus (keine Tastatur), Scrollbereiche ohne ziehbaren Balken (Rad), kein
   Texteingabe-Widget (Spielstände sind feste Slots quick/1–3/autosave, keine freien Namen), Routen-Editor mit festen
-  Mengenstufen 10/25/50
+  Mengenstufen 10/25/50 (→ **M22**)
 - Balancing-Stand (M9, Demo): 100 Bürger ab Minute 14 stabil, +308 Gold/min — die Versorgung hängt an Karren-Kapazität
   (4) und den Zykluszeiten der Rohstoffketten; mehr Häuser als vier brauchen mehr Betriebe (Spielerentscheidung), das
   Szenario `start.json` zeigt den Pionier-Plateau ohne Stoff (32 Einwohner, +49/min)
@@ -801,7 +1168,7 @@ sie simuliert keine Varianten durch.**
   Spiel selbst bleibt offen (keine Linux-Box)
 - Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
   ein Migrationspfad ist weiterhin nicht gebaut — Spielstände sind an die Def-Version gebunden, und der M12-Bruch
-  (Version 4) hat alle älteren Stände entwertet
+  (Version 4) hat alle älteren Stände entwertet; Migrationsnaht → **M18.8**, Format-Disziplin → **M19**
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist
@@ -809,7 +1176,7 @@ sie simuliert keine Varianten durch.**
   Vorsorge für M16/M17, kein Fix; lohnen würde er sich erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,
   Threading-Bewertung und die harten Grenzen (u16-Handles = 65 534 Gebäude inkl. Straßen) siehe
   [docs/devlog/017-skalierbarkeit.md](docs/devlog/017-skalierbarkeit.md). Offen als nächster Schritt dort:
-  Spatial Index für Gebäude — `dispatch()` ist heute O(B²·T) (`sim/logistics.cpp`)
+  Spatial Index für Gebäude — `dispatch()` ist heute O(B²·T) (`sim/logistics.cpp`) → **M18.3/M18.4**
 - Ohne Verbraucher ist das Lager (100/Ware) nach ~10 Minuten voll — M5 (Bevölkerung, Baukosten) ist die
   Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
 - Logistik: Überschuss beim Abladen verfällt (Karren, deren Ware während der Fahrt keinen Platz mehr fand);
@@ -821,9 +1188,9 @@ sie simuliert keine Varianten durch.**
   gelegentlich hörbare Wiederholung; ein Stil-Pass mit echten Aufnahmen bliebe nach dem POC. Die impulsiven
   Arbeitsgeräusche liegen seit der Neuerzeugung 4,5–7,4 dB leiser als die Flächenbetten (sparse Transienten
   lassen sich nicht auf −18 LUFS bringen, ohne über 0 dBFS zu laufen) — wenn das im Spiel stört, ist der Hebel
-  `gain` in `assets/defs/audio.json`. Panorama folgt der Iso-Achse, eine echte Entfernungsdämpfung (Tiefpass)
+  `gain` in `assets/defs/audio.json`. Panorama folgt der Iso-Achse (Politur → **M23**), eine echte Entfernungsdämpfung (Tiefpass)
   gibt es nicht
-- **Render-Pfad: was an `prepare()` noch offen ist.** Gemessen 4K/Zoom 0, 14 479 Tiles, 16 196 Sprites,
+- **Render-Pfad: was an `prepare()` noch offen ist.** (→ **M23**) Gemessen 4K/Zoom 0, 14 479 Tiles, 16 196 Sprites,
   Release: `Prepare` ~0,56 ms von 4,17 ms Budget — kein Engpass, deshalb bewusst liegen gelassen. Der
   Anlass war ein Debug-Messwert (4,85 ms), der nur die fehlende Optimierung zeigt; **Threads sind damit
   vom Tisch** ([THREADING.md](THREADING.md) §11 verlangt eine Messung, und die sagt nein). Was bliebe,
@@ -845,4 +1212,4 @@ sie simuliert keine Varianten durch.**
   5. `prewarmStep` rastert einen SVG (~1 ms) mitten in `prepare()` — der einzige Punkt hier, an dem ein
      Thread sachlich begründet ist, aber wegen **Ruckeln**, nicht wegen Durchsatz. Das ist genau der
      Rasterizer-Thread aus Devlog 017, den [THREADING.md](THREADING.md) §12 als „jederzeit einschiebbar" führt.
-- Assets-Stil-Pass (Grafik) nach dem POC
+- Assets-Stil-Pass (Grafik) nach dem POC (→ **M23**)

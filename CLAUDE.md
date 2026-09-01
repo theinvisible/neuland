@@ -4,7 +4,8 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M16 (fertig) und M17 (geplant) mit Status (✅/⬜),
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M16 (fertig), M17 (Netzwerk, **zurückgestellt**) und M18–M23
+  (geplant, Abschnitt „Weiterer Fahrplan") mit Status (✅/⬜/⏸),
   Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
   Ist-Stand eintragen.
 - **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
