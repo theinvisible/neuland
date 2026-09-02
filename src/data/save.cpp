@@ -200,6 +200,42 @@ void readTiles(const json& a, sim::World& w) {
 
 // --- Inseln ----------------------------------------------------------------------------------------------------
 
+// --- Strassen (RLE, v7 / M19) --------------------------------------------------------------------------------------
+// Paare (owner, run) ueber den Tile-Raum, row-major — getrennt von der Terrain-RLE, damit Strassen deren lange
+// Wasser-/Gras-Laeufe nicht zerhacken. Der Besitzer ist eine Zahl, kein Def-Verweis: nichts haengt an der Defs-Reihenfolge.
+json roadsJson(const std::vector<u8>& owner) {
+    json a = json::array();
+    usize i = 0;
+    const usize n = owner.size();
+    while (i < n) {
+        usize run = 1;
+        while (i + run < n && owner[i + run] == owner[i]) ++run;
+        a.push_back(owner[i]);
+        a.push_back(run);
+        i += run;
+    }
+    return a;
+}
+json roadsJson(const sim::World& w) {
+    std::vector<u8> owner(w.tiles.size());
+    for (usize i = 0; i < owner.size(); ++i) owner[i] = w.tiles[i].roadOwner;
+    return roadsJson(owner);
+}
+void readRoads(const json& a, sim::World& w) {
+    if (!a.is_array() || a.size() % 2 != 0) fail(LoadError::Corrupt, "roads: kein RLE-Array");
+    const usize n = w.tiles.size();
+    usize pos = 0;
+    for (usize k = 0; k + 1 < a.size(); k += 2) {
+        if (!a[k].is_number_integer() || !a[k + 1].is_number_integer()) fail(LoadError::Corrupt, "roads: Paar");
+        const i64 owner = a[k].get<i64>();
+        const i64 run = a[k + 1].get<i64>();
+        if (owner < 0 || owner > static_cast<i64>(sim::kMaxPlayers) || run <= 0 || pos + static_cast<usize>(run) > n)
+            fail(LoadError::Corrupt, "roads: Werte");
+        for (i64 r = 0; r < run; ++r, ++pos) w.tiles[pos].roadOwner = static_cast<u8>(owner);
+    }
+    if (pos != n) fail(LoadError::Corrupt, "roads: Lauflaengen decken die Karte nicht");
+}
+
 json islandJson(const SaveDefs& d, const sim::Island& isl) {
     json j;
     j["id"] = isl.id;
@@ -432,6 +468,7 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
     w.size = toIVec(field(j, "size", "world"), "world.size");
     if (w.size.x <= 0 || w.size.y <= 0 || static_cast<i64>(w.size.x) * w.size.y > 4096 * 4096) fail(LoadError::Corrupt, "world: size");
     readTiles(field(j, "tiles", "world"), w);
+    readRoads(field(j, "roads", "world"), w); // v7 (M19): Pflichtfeld, die Migration schreibt es fuer aeltere Staende
 
     const json& islands = field(j, "islands", "world");
     if (!islands.is_array() || islands.size() > 255) fail(LoadError::Corrupt, "world: islands");
@@ -456,6 +493,7 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
                 const i32 tx = b.origin.x + x, ty = b.origin.y + y;
                 if (!w.inBounds(tx, ty)) fail(LoadError::Corrupt, "building: Footprint ausserhalb der Karte");
                 if (w.at(tx, ty).building != 0) fail(LoadError::Corrupt, "building: Footprints ueberlappen");
+                if (w.at(tx, ty).roadOwner != 0) fail(LoadError::Corrupt, "building: Footprint auf Strasse");
                 w.at(tx, ty).building = static_cast<sim::BuildingHandle>(h);
             }
     }
@@ -530,6 +568,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     json world;
     world["size"] = ivec(w.size);
     world["tiles"] = tilesJson(w);
+    world["roads"] = roadsJson(w); // v7 (M19)
     json islands = json::array();
     for (const sim::Island& isl : w.islands) islands.push_back(islandJson(d, isl));
     world["islands"] = islands;
@@ -561,7 +600,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     return j;
 }
 
-// --- Migrationskette (M18) ---------------------------------------------------------------------------------------
+// --- Migrationskette (M18, M19) ---------------------------------------------------------------------------------------
 // Jeder Schritt hebt das Dokument um genau eine Version und setzt "version" nach. Reine JSON-Transformationen vor
 // readWorld — die Strukturpruefungen dort gelten danach unveraendert.
 namespace {
@@ -573,10 +612,44 @@ void migrate5to6(json& j) {
     if (j.contains("world") && j["world"].is_object() && j["world"].contains("size")) j["meta"]["mapSize"] = j["world"]["size"];
     j["version"] = 6;
 }
-void migrateChain(json& j, int from) {
+void migrate6to7(json& j, const SaveDefs& d) {
+    // v7 (M19): Strassen sind Tile-Bytes (world.roads, RLE-Paare owner/run), keine Gebaeude. Jedes Strassen-Gebaeude
+    // wird zu einem toten Slot {"next"} - kein Handle-Remap: Karren, Kontore und KI-Gedaechtnis zeigen weiter auf
+    // dieselben Handles. Die frei gewordenen Slots haengen sich aufsteigend verkettet vor die alte Free-List.
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate6to7: world fehlt");
+    json& world = j["world"];
+    const IVec2 size = toIVec(field(world, "size", "world"), "world.size");
+    if (size.x <= 0 || size.y <= 0 || static_cast<i64>(size.x) * size.y > 4096 * 4096) fail(LoadError::Corrupt, "migrate6to7: size");
+    std::vector<u8> owner(static_cast<usize>(size.x) * static_cast<usize>(size.y), 0);
+    if (!world.contains("buildings") || !world["buildings"].is_array()) fail(LoadError::Corrupt, "migrate6to7: buildings");
+    json& buildings = world["buildings"];
+    std::vector<u32> freed;
+    for (usize h = 1; h < buildings.size(); ++h) {
+        json& b = buildings[h];
+        if (!b.is_object() || !b.contains("def") || !b["def"].is_string()) continue;
+        const std::string id = b["def"].get<std::string>();
+        bool road = false;
+        for (const sim::BuildingDef& bd : d.buildings)
+            if (bd.road && bd.id == id) { road = true; break; }
+        if (!road) continue;
+        const IVec2 o = toIVec(field(b, "origin", "building"), "building.origin");
+        const int ow = numOr<int>(b, "owner", 0);
+        if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y || ow < 0 || ow > static_cast<int>(sim::kMaxPlayers))
+            fail(LoadError::Corrupt, "migrate6to7: Strasse ausserhalb oder ohne gueltige Partei");
+        owner[static_cast<usize>(o.y) * static_cast<usize>(size.x) + static_cast<usize>(o.x)] = static_cast<u8>(ow);
+        freed.push_back(static_cast<u32>(h));
+    }
+    const u32 oldHead = numOr<u32>(world, "freeHead", 0u);
+    for (usize i = 0; i < freed.size(); ++i) buildings[freed[i]] = json{{"next", i + 1 < freed.size() ? freed[i + 1] : oldHead}};
+    if (!freed.empty()) world["freeHead"] = freed[0];
+    world["roads"] = roadsJson(owner);
+    j["version"] = 7;
+}
+void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
         case 5: migrate5to6(j); break;
+        case 6: migrate6to7(j, d); break;
         default: break;
         }
     }
@@ -595,15 +668,15 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
     // Migrationspfad: auf einer Kopie arbeiten — der Aufrufer behaelt sein Dokument (const), acht Testaufrufe zaehlen darauf.
     json migratedDoc;
     const json* doc = &j;
-    if (version < kSaveVersion) {
-        migratedDoc = j;
-        migrateChain(migratedDoc, version);
-        doc = &migratedDoc;
-    }
     sim::World loaded;
     SaveMeta m;
     m.migrated = version < kSaveVersion;
     try {
+        if (m.migrated) { // im try: Migrationsschritte melden Strukturfehler wie readWorld (LoadFail -> Corrupt)
+            migratedDoc = j;
+            migrateChain(migratedDoc, d, version);
+            doc = &migratedDoc;
+        }
         if (!doc->contains("worldHash") || !(*doc)["worldHash"].is_string()) fail(LoadError::Corrupt, "worldHash fehlt");
         readWorld(d, field(*doc, "world", "save"), loaded);
         if (doc->contains("meta") && (*doc)["meta"].is_object()) {

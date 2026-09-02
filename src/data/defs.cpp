@@ -395,6 +395,23 @@ bool Defs::loadBuildings(const std::string& file) {
         def.carts = std::max(0, b.value("carts", def.hub || def.production.processor() || def.residence ? 1 : 0));
         if (def.carts > 0 && !def.hub && !def.production.processor() && !def.residence)
             log::warn("defs: '{}' hat Karren, ist aber weder Hub, Verarbeiter noch Wohnhaus", def.id);
+        // Strassen (M19) sind keine Gebaeude-Instanzen, sondern ein Byte im Tile: alles, was eine Instanz braeuchte,
+        // waere still wirkungslos. Deshalb hier laut und erzwungen (wie die 1x1-Regel fuer Felder).
+        if (def.road) {
+            const bool hadExtras = def.footprint != IVec2{1, 1} || def.production.active() || def.carts != 0 || def.upkeepH != 0 ||
+                                   def.hub || def.kontor || def.pier || def.field || def.residence || def.resource.active() ||
+                                   def.storage != 0 || def.radius != 0;
+            if (hadExtras) log::warn("defs: Strasse '{}' hat Gebaeude-Eigenschaften (Footprint/Produktion/Karren/Unterhalt/Hub/...) — ignoriert", def.id);
+            def.footprint = {1, 1};
+            def.production = {};
+            def.resource = {};
+            def.carts = 0;
+            def.upkeepH = 0;
+            def.storage = 0;
+            def.radius = 0;
+            def.hub = def.kontor = def.pier = def.field = def.residence = false;
+            def.fieldFor = -1;
+        }
         if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
         buildings_.push_back(std::move(def));
     }

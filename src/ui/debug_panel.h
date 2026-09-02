@@ -21,7 +21,7 @@ struct DebugInfo {
     int zoomLevel = 0, zoomLevels = 1;
     f32 zoom = 1.f, scale = 1.f, uiScale = 1.f;
     Vec2 camCenter;
-    u32 visibleTiles = 0, visibleBuildings = 0, carts = 0, ships = 0;
+    u32 visibleTiles = 0, visibleRoads = 0, visibleBuildings = 0, carts = 0, ships = 0;
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
     f64 prepareMs = 0; // ganzes Game::prepare(), gleich gemittelt wie die Zeilen darunter — sonst nicht vergleichbar
     // Aufschluesselung der CPU-Zeit (gleitender Mittelwert). tick = Sim-Schritt (publish ist darin enthalten

@@ -38,11 +38,11 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     auto at = [&](u32 i) { return IVec2{static_cast<i32>(i % width), static_cast<i32>(i / width)}; };
     auto walkable = [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
-        if (isRoadOf(w, defs, p.x, p.y, player)) return true;
+        if (isRoadOfAt(w, p.x, p.y, player)) return true;
         u8 isl = 0;
         return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
     };
-    auto isGoal = [&](IVec2 p) { return isRoadOf(w, defs, p.x, p.y, player) || nextToHub(w, defs, p, island, player); };
+    auto isGoal = [&](IVec2 p) { return isRoadOfAt(w, p.x, p.y, player) || nextToHub(w, defs, p, island, player); };
     auto push = [&](IVec2 p, u32 from) {
         if (!walkable(p)) return;
         const u32 i = idx(p);
@@ -70,7 +70,7 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
         if (isGoal(p)) {
             for (u32 cur = i;; cur = static_cast<u32>(s.parent[cur])) {
                 const IVec2 t = at(cur);
-                if (!isRoad(w, defs, t.x, t.y)) newRoads.push_back(t);
+                if (!isRoadAt(w, t.x, t.y)) newRoads.push_back(t);
                 if (static_cast<u32>(s.parent[cur]) == cur) break;
             }
             std::reverse(newRoads.begin(), newRoads.end());
@@ -128,7 +128,7 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
         bool spaced = true;
         for (i32 dy = -1; dy <= fp.y && spaced && !field; ++dy)
             for (i32 dx = -1; dx <= fp.x && spaced; ++dx)
-                if (const Building* b = w.buildingAt(x + dx, y + dy); b && !defs[b->def].road && !defs[b->def].field)
+                if (const Building* b = w.buildingAt(x + dx, y + dy); b && !defs[b->def].field) // Strassen sind seit M19 keine Gebaeude
                     spaced = false;
         if (!spaced) continue;
         if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads)) continue;

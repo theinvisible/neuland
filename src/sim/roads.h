@@ -11,7 +11,7 @@
 // Pfadsuche fuer Karren. Alles abgeleitet aus World + Defs, kein Zustand; wird pro Tick neu berechnet.
 //
 // Besitz (M12): Strassennetze verschiedener Parteien sind getrennt — eine fremde Strasse verbindet nichts.
-// Weil jedes Strassen-Tile genau einen Besitzer hat (das Building darauf), sind die BFS-Baeume der Parteien
+// Weil jedes Strassen-Tile genau einen Besitzer hat (Tile::roadOwner, M19), sind die BFS-Baeume der Parteien
 // disjunkt: ein einziger Durchlauf ab allen Kontoren genuegt, es braucht keinen Lauf je Spieler.
 namespace anno::sim {
 
@@ -20,9 +20,21 @@ struct RoadScratch {
     std::vector<i32> parent;   // nur gueltig, wo visited.seen() — siehe sim/visited.h
     Visited visited;           // spart das Loeschen von parent je Pfadsuche
     std::vector<u8> reach;     // Index = Tile, Wert = Island::id, von deren Kontor die Strasse erreichbar ist (0 = nein).
-                               // Die Partei steht nicht hier — sie ist der Besitzer des Strassen-Gebaeudes.
+                               // Die Partei steht nicht hier — sie ist Tile::roadOwner (M19).
     std::vector<u8> hubActive; // Index = Building-Handle, 1 = Hub zaehlt (Kontor immer; Markthaus nur mit eigener Strasse zum eigenen Kontor)
 };
+
+// Die eine Wahrheit ueber Strassen (M19): Besitzer der Strasse auf (x, y), 0 = keine Strasse oder ausserhalb.
+// Strassen sind ein Byte im Tile (Tile::roadOwner), keine Gebaeude — deshalb braucht keine Abfrage BuildingDefs.
+u8 roadOwnerAt(const World& w, i32 x, i32 y);
+// Strasse irgendeiner Partei (Render-Arme verbinden auch zu fremden Strassen, Pfad-Rueckweg im Layout).
+bool isRoadAt(const World& w, i32 x, i32 y);
+// Strasse von `player` — Strassennetze verschiedener Parteien sind getrennt (M12).
+bool isRoadOfAt(const World& w, i32 x, i32 y, u8 player);
+// Strasse setzen/entfernen. placeRoad prueft nur die Invarianten (innerhalb, Tile frei von Gebaeude und Strasse,
+// gueltige Partei) — Terrain, Kosten, Territorium prueft vorher canPlace mit der road-Def. false = nichts geaendert.
+bool placeRoad(World& w, IVec2 t, u8 owner);
+bool removeRoad(World& w, IVec2 t);
 
 // BFS ueber Strassen-Tiles ab den Kontoren: Strassen neben einem Kontor sind erreichbar, sofern sie
 // **demselben Besitzer** gehoeren; trifft die Suche eine Strasse neben einem Markthaus derselben Insel *und

@@ -52,11 +52,14 @@ deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
 ```
 bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
                  [--map assets/defs/islands_512.json] [--map-size WxH]
-                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
+                 [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--fill-roads] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
 ```
 
 Seit M18 endet jeder Lauf mit einem Zählerblock (`sim/stats.h`: `roadReach`/`roadPath`-Aufrufe, Wasser-A*-Knoten,
-Kandidaten-Scans der Logistik), dem teuersten einzelnen Tick und dem Peak Working Set. `--map` lädt eine andere
+Kandidaten-Scans der Logistik), dem teuersten einzelnen Tick, dem Peak Working Set und seit M19 den belegten
+`Building`-Slots, Straßen-Tiles, `sizeof(Tile)`/`sizeof(Building)` sowie bei `--save` der Dateigröße. `--fill-roads` macht
+nach Tick 1 jedes freie Land-Tile der Startinsel zur eigenen Straße (Stresskarte für die Straßen-Läufe; das Verhalten
+ändert sich bewusst, verglichen wird vorher/nachher mit demselben Schalter). `--map` lädt eine andere
 Inseldefinition (gleiche übrigen Defs), `--map-size` überschreibt nur die Kartengröße (Inselzentren sind relativ).
 Die 512²-Karte misst man mit `--map assets/defs/islands_512.json --scenario assets/scenarios/demo_512.json`.
 
@@ -69,7 +72,7 @@ Betriebe. Szenarien: `demo.json` (kompletter Loop mit Handelsroute ab Tick 4500)
 Zeitleiste), `bis_buerger.json` (Demo ohne Seehandel — bleibt bei Siedlern).
 `--sail X,Y` schickt das Startschiff bei Tick 1 dorthin (Land → nächstes Wasser); die Endausgabe zeigt je Schiff
 Zustand, Position, Heading, offene Wegpunkte und Laderaum, dazu „erster Buerger bei Tick N" und die Lager aller
-besiedelten Inseln. Die Zeitleiste des Szenarios (s. u.) wird pro Tick abgespielt. `--list` listet alle Gebäude (ohne Straßen) mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
+besiedelten Inseln. Die Zeitleiste des Szenarios (s. u.) wird pro Tick abgespielt. `--list` listet alle Gebäude mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
 `T<Stufe> <Einwohner>E <Vorrat>`) und Status sowie die Karren nach Zustand; die Kopfzeile zeigt Gold, Steuern/Unterhalt
 je Minute und die Bevölkerung je Stufe.
 
@@ -125,7 +128,8 @@ Gebäude mit w×h-Footprint (`assets/svg/buildings/`): `viewBox="0 0 (w+h)*32 H"
 `x = w*32`, Anti-Seam 0,75 über den Rand. Der Renderer verankert an der unteren Rauten-Ecke und zeichnet den
 Sprite in (w+h) Streifen à 32 Welt-Pixel mit eigener Tiefe (`gfx/iso.h: footprintStripDepth`), damit hohe
 Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme `road_px/nx/py/ny`
-(Nachbarschaft zur Render-Zeit). Gebäude-Definitionen liegen in `assets/defs/buildings.json`
+(Nachbarschaft zur Render-Zeit aus `Tile::roadOwner` — Straßen sind seit M19 Boden in der Kachelschleife, keine
+Gebäude). Gebäude-Definitionen liegen in `assets/defs/buildings.json`
 (`sprite` = Sprite-Name; Anzeigenamen dürfen seit M8 Umlaute enthalten — das HUD rendert Inter, das ImGui-Debug-Panel
 faltet sie per `asciiFold`).
 
@@ -246,7 +250,7 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 | `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus/Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
 | `cost { money, <ware>: n }` | Baukosten: Geld wird beim Setzen abgezogen (darf negativ werden), Waren müssen im Insel-Lager liegen („Material fehlt") |
 | `residence: true`, `upkeep` | Wohnhaus (Stufen aus `population.json`, Einwohner-Karren) · Unterhalt in Gold/min |
-| `kontor`, `pier`, `indestructible`, `buildable`, `road` | Flags (`pier`: Anleger — Schiffe docken im Abstand ≤ 1 an) |
+| `kontor`, `pier`, `indestructible`, `buildable`, `road` | Flags (`pier`: Anleger — Schiffe docken im Abstand ≤ 1 an; `road`: Straße — seit M19 keine Gebäude-Instanz, sondern `Tile::roadOwner`; die Def trägt nur Kosten, Terrain, Sprite, Kategorie, alles andere — Footprint ≠ 1×1, Produktion, Karren, Unterhalt, Hub … — wird beim Laden mit Warnung verworfen) |
 
 ### Schiffe (`assets/defs/ships.json`)
 
@@ -396,7 +400,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `bed6175456f51221` in beiden, mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `2cfba0c918148a2e` in beiden, mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -423,7 +427,9 @@ RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf d
 nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
 Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
 `sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Save-Version ist
-**6** (M18); Version 5 (M14–M17) wird über die Migrationsnaht gelesen (`kMinReadableVersion`, `migrate5to6`), der
+**7** (M19: Straßen als eigenes RLE-Feld `world.roads`, nicht mehr in der Gebäudeliste); Version 5 (M14–M17) und 6 (M18)
+werden über die Migrationskette gelesen (`kMinReadableVersion`, `migrate5to6` → `migrate6to7`: Straßen-Gebäude werden tote
+Slots vor der Free-List, kein Handle-Remap), der
 gespeicherte `worldHash` gilt dort als nicht vergleichbar und wird nur protokolliert; ältere Dateien werden mit
 „Spielstand-Version passt nicht" abgelehnt. Seit v6 stehen Kartenname und -größe im Stand (Slot-Liste zeigt sie, ein
 v5-Stand heißt „unbekannt"), die Slot-Liste wird nur beim Öffnen und nach dem Speichern neu gelesen.

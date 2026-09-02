@@ -518,7 +518,7 @@ aller Handles freigeben, Speicher sparen und alle Scans beschleunigen. Das berü
 `roadReach`, `placeBuilding`/`demolish`, den `BuildMode`, das Straßenarm-Rendering und den Save —
 also die riskantere Hälfte, und es wäre ein **weiterer** Save-/Hash-Bruch. Bewusst nicht in M12
 mitgenommen (Rückfrage): die u32-Verbreiterung allein ist mechanisch und macht die Straßenfrage
-nicht dringlich. Bleibt als möglicher **M12b** — jetzt eingeplant als **M19** („Weiterer Fahrplan").
+nicht dringlich. Blieb als **M12b** offen — umgesetzt als **M19** (2026-09-02, Devlog 025: Tickzeit auf der Stresskarte −49 %, Save −90 %, Kennzahlen byteidentisch).
 
 ### ✅ M13 — Snapshot-Layer (fertig)
 
@@ -745,7 +745,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | | Inhalt | Threads? | `worldHash` | Save |
 |---|---|---|---|---|
 | ✅ **M18** | Große Karte: 512² **wählbar** (Startmenü, 160² bleibt Standard), Minimap-Downsampling, Spatial Index, Pfad-Spitzen, Speicherbudget | nein | **unverändert** (Kartenwechsel entfiel) | **v6** (Migrationsnaht, v5 lesbar) |
-| ⬜ **M19** | Straßen sind keine Gebäude mehr (der alte **M12b**) | nein | **einmalig gebrochen** | **v7** |
+| ✅ **M19** | Straßen sind keine Gebäude mehr (`Tile::roadOwner`, der alte **M12b**), eine Wahrheit in `roads.h`, Save v7 mit Migration v5/v6 | nein | **einmalig gebrochen** (`36801cf12a4f7d9b` → `1d31b5dadfe6c00f`) | **v7** (v5/v6 lesbar) |
 | ⬜ **M20** | KI mit Tiefe: Lagerbedingungen, Umplanen/Abriss, mehrere Gegner, KI zur See | nein | bricht (Stufe 2/4) | v8, falls `AiState` wächst |
 | ⬜ **M21** | Handel & Preise: Eingeborenendörfer, Kauf/Verkauf am fremden Kontor, Routen mit N Stops | nein | bricht | v9 |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
@@ -913,7 +913,31 @@ Peak Working Set vorher/nachher notiert; Sichtprüfung Zoomstufen und DPI 100–
 
 ---
 
-### ⬜ M19 — Straßen sind keine Gebäude mehr (der alte M12b)
+### ✅ M19 — Straßen sind keine Gebäude mehr (der alte M12b, fertig)
+
+**Ist-Stand (2026-09-02, [Devlog 025](docs/devlog/025-m19-strassen-im-tile.md)):** Straßen sind ein Byte im
+Tile (`Tile::roadOwner` an Offset 2, im bisherigen Padding — `sizeof(Tile)` bleibt 8, per `static_assert`),
+keine `Building`-Instanz mehr. Eine Wahrheit in `roads.h` (`roadOwnerAt`/`isRoadAt`/`isRoadOfAt`,
+`placeRoad`/`removeRoad`, alle **ohne** `BuildingDefs`), `placeAny` als Dispatcher für Command, KI-Sandkasten und
+Szenario, `World::ownerAt` gelöscht, `Occupied` beidseitig, `Demolish` mit Straßenzweig; `PlaceBuilding{roadDef,
+tile}` und die Command-Journale unverändert. **Save v7**: `world["roads"]` als RLE-Paare, Terrain-RLE unangetastet,
+`migrate6to7` legt Straßen-Gebäude als tote Slots vor die Free-List (kein Handle-Remap), v5 und v6 lesbar, echte
+Fixtures für beide (`tests/fixtures/v5_demo.sav`, `v6_demo.sav`). Rendering in der Kachelschleife (Byte-Early-out,
+Arme aus vier Byte-Lesezugriffen), Debug-Panel zählt Straßen-Tiles getrennt. **Hash einmalig gebrochen:**
+`36801cf12a4f7d9b` → **`1d31b5dadfe6c00f`**, `bed6175456f51221` → `2cfba0c918148a2e`, `6fda83231bdee897` →
+`981fc02dd0ce81e5`, 512² `d4ba66e4726a604a` → `858a2d419bc94f97`; alle je dreimal, Debug = Release, Spiel =
+Headless (mit und ohne `--sync-sim --sync-ai`), F5/F9 rund. **Kennzahlen (`--report --csv`) vorher/nachher
+byteidentisch** — die erwartete Handle-Verschiebung trat nicht ein, weil die relative Ordnung der übrigen Gebäude
+gleich bleibt. 144/144 Tests (10 neu, einer aufgeteilt).
+
+Gate-Entscheidung (Rückfrage 2026-09-02): gemessen auf einer **Stresskarte** (`sim_headless --fill-roads`:
+Startinsel voll Straßen, 160² 1 955 / 512² 3 562 Straßen). Tickzeit dort **−49 % / −42 %**, Save **−90 %**
+(normale Demo: +23 % Ticks/s, Save −36 %); Working Set nur −1 … −2 % (Speicher-Gate nicht erreicht, war nach
+der Regel „Tick **und** Speicher" kein Abbruchgrund). Argument (1) unten („O(B²)") war seit M18.4 hinfällig —
+der Spatial Index kannte nie Straßen; getragen hat der Umbau die 18 O(B)-Läufe je Tick, den Handle-Raum, das
+Save-Format und die eine Wahrheit. Zeilenzitate im folgenden Plantext stammen von vor M18 (Korrekturen und
+weitere Abweichungen — `log::warn` statt `log::error`, tote Slots statt Handle-Remap, 19.2+19.3 als ein Gate —
+im Devlog).
 
 **Sichtbar:** nichts — und genau das ist die Abnahme.
 
@@ -1099,7 +1123,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 2. **Rasterizer-Thread** (Devlog 017, [THREADING.md](THREADING.md) §12 „jederzeit einschiebbar"):
    `prewarmStep` rastert einen SVG (~1 ms) mitten in `prepare()`. Der einzige Thread hier, der
    sachlich begründet ist — wegen **Ruckeln**, nicht Durchsatz; berührt die Sim nicht.
-3. **Kachelschleife exakt statt AABB** (`game/game.cpp:571-639`): läuft über die achsenparallele Box
+3. **Kachelschleife exakt statt AABB** (`game/game.cpp:678-729`, seit M19 zeichnet sie auch die Straßen): läuft über die achsenparallele Box
    um ein gedrehtes Sichtfeld und verwirft rund die Hälfte per Bounds-Check; das `tx`-Intervall je
    Zeile ist geschlossen ausrechenbar. Dazu `drawRect` inlinebar machen (Header oder
    `INTERPROCEDURAL_OPTIMIZATION`).
@@ -1124,7 +1148,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, künftig M18/M19):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1275,7 +1299,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Spielstände bleiben an die Def-Version gebunden (`UnknownId`). Die **Migrationsnaht steht seit M18.8**: Save v6,
   `kMinReadableVersion = 5`, `migrateChain` vor `readWorld`, `worldHash` auf dem Migrationspfad nur protokolliert
   (hart für die aktuelle Version), echter v5-Fixture im Test. Version 4 (vor M14) bleibt abgelehnt; Format-Disziplin
-  (v7, Straßen) → **M19**
+  (v7, Straßen) → **M19, erledigt**: v7 seit M19 (`world.roads` als RLE, `migrate6to7` legt Straßen-Slots tot, kein Handle-Remap),
+  v5 und v6 lesbar, echte Fixtures fuer beide (`tests/fixtures/v5_demo.sav`, `v6_demo.sav`)
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist

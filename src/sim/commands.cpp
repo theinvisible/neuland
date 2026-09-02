@@ -7,6 +7,7 @@
 #include "sim/logistics.h"
 #include "sim/population.h"
 #include "sim/production.h"
+#include "sim/roads.h"
 #include "sim/route.h"
 #include "sim/ship.h"
 
@@ -41,7 +42,7 @@ struct Applier {
             log::debug("cmd PlaceBuilding {} @ {}/{} abgelehnt: {}", c.def, c.origin.x, c.origin.y, placeErrorName(err));
             return;
         }
-        placeBuilding(w, defs, c.def, c.origin, island, player);
+        placeAny(w, defs, c.def, c.origin, island, player); // Strasse -> Tile-Byte, sonst Building (M19)
         payCost(w, defs[c.def], island, player);
     }
 
@@ -54,7 +55,17 @@ struct Applier {
     void operator()(const Demolish& c) const {
         if (!w.inBounds(c.tile.x, c.tile.y)) return;
         const BuildingHandle h = w.at(c.tile.x, c.tile.y).building;
-        if (h == 0) return;
+        if (h == 0) {
+            // Strasse (M19): kein Gebaeude, ein Byte im Tile — dieselbe Eigentumsregel wie beim Gebaeude
+            const u8 roadOwner = w.at(c.tile.x, c.tile.y).roadOwner;
+            if (roadOwner == 0) return;
+            if (roadOwner != player) {
+                log::debug("cmd Demolish @ {}/{} abgelehnt: {}", c.tile.x, c.tile.y, placeErrorName(PlaceError::NotOwner));
+                return;
+            }
+            removeRoad(w, c.tile);
+            return;
+        }
         const Building* b = w.building(h);
         if (!b) return;
         if (b->owner != player) {

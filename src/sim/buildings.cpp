@@ -45,7 +45,7 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
             if (!w.inBounds(p.x, p.y)) return PlaceError::OutOfBounds;
             const Tile& t = w.at(p.x, p.y);
             if (!(d.terrainMask & terrainBit(t.terrain))) return PlaceError::BadTerrain;
-            if (t.building != 0) return PlaceError::Occupied;
+            if (t.building != 0 || t.roadOwner != 0) return PlaceError::Occupied; // Gebaeude oder Strasse (M19)
             if (isLand(t.terrain)) {
                 if (island == 0) island = t.island;
                 else if (island != t.island) return PlaceError::MixedIsland;
@@ -181,6 +181,10 @@ bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 o
 }
 
 BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner) {
+    if (def < defs.size() && defs[def].road) {
+        log::error("placeBuilding: '{}' ist eine Strasse und kein Gebaeude — placeAny/placeRoad verwenden", defs[def].id);
+        return 0;
+    }
     BuildingHandle h = 0;
     if (w.freeHead != 0) {
         h = w.freeHead;
@@ -213,6 +217,12 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
         w.carts.push_back(std::move(c));
     }
     return h;
+}
+
+bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner) {
+    if (def >= defs.size()) return false;
+    if (defs[def].road) return placeRoad(w, origin, owner);
+    return placeBuilding(w, defs, def, origin, island, owner) != 0;
 }
 
 void releaseCartReservation(World& w, const Cart& c) {
@@ -390,26 +400,10 @@ PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile, u8 play
     if (!w.inBounds(tile.x, tile.y)) return PlaceError::OutOfBounds;
     const Tile& t = w.at(tile.x, tile.y);
     if (t.terrain != Terrain::Grass) return PlaceError::BadTerrain;
-    if (t.building != 0) return PlaceError::Occupied;
+    if (t.building != 0 || t.roadOwner != 0) return PlaceError::Occupied;
     if (t.island == 0) return PlaceError::NoIsland;
     if (!coveredByResourceOwner(w, defs, tile, t.island, player, -1, terrainBit(Terrain::Forest))) return PlaceError::NoResourceOwner;
     return PlaceError::None;
-}
-
-bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y) {
-    if (!w.inBounds(x, y)) return false;
-    const BuildingHandle h = w.at(x, y).building;
-    if (h == 0 || h >= w.buildings.size()) return false;
-    const Building& b = w.buildings[h];
-    return b.alive && b.def < defs.size() && defs[b.def].road;
-}
-
-bool isRoadOf(const World& w, BuildingDefs defs, i32 x, i32 y, u8 player) {
-    if (!w.inBounds(x, y)) return false;
-    const BuildingHandle h = w.at(x, y).building;
-    if (h == 0 || h >= w.buildings.size()) return false;
-    const Building& b = w.buildings[h];
-    return b.alive && b.owner == player && b.def < defs.size() && defs[b.def].road;
 }
 
 } // namespace anno::sim

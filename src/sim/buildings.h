@@ -22,7 +22,9 @@ struct BuildingDef {
     IVec2 footprint{1, 1};
     u32 terrainMask = 0;        // Bit = static_cast<u32>(Terrain); darauf darf gebaut werden
     bool coast = false;         // mind. ein Footprint-Tile braucht einen Wasser-4-Nachbarn
-    bool road = false;          // Strasse: 1x1, Auto-Varianten-Sprite
+    bool road = false;          // Strasse (M19): keine Instanz, sondern Tile::roadOwner. Die Def traegt nur Kosten,
+                                // Terrain, Sprite, Kategorie. Regel (data::loadBuildings erzwingt sie): Footprint 1x1,
+                                // keine Produktion, keine Karren, kein Unterhalt, keine Puffer, kein Hub/Kontor/Anleger/Feld/Haus.
     bool kontor = false;        // setzt IslandCity::kontor
     bool pier = false;          // Anleger: Schiffe docken im Chebyshev-Abstand <= 1 an (sim/ship.h)
     bool hub = false;           // Kontor/Markthaus: bindet Gebaeude in `radius` an, `storage` = Lagerkapazitaet
@@ -128,7 +130,13 @@ Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player
 Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp,
                          std::span<const u8> hubActive);
 
-// Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum.
+// "Setze, was die Def sagt" (M19): Strassen-Defs werden zu Tile::roadOwner (roads.h: placeRoad), alles andere zu
+// einem Building. Der eine Dispatcher fuer Command, KI-Sandkasten und Szenario — placeBuilding selbst lehnt
+// Strassen-Defs ab. false, wenn nichts gesetzt wurde (voller Handle-Raum, belegtes Tile).
+bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
+
+// Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum
+// oder Strassen-Def (Strassen sind keine Gebaeude, siehe placeAny/roads.h).
 BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
 
 // Entfernt ein Gebaeude (samt seiner Karren), gibt Footprint-Tiles frei, Slot wandert in die Free-List.
@@ -154,11 +162,6 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& 
 
 // Anleger auf ein Wasser-Tile 4-adjazent zum Footprint setzen (erstes passendes). Handle, 0 wenn kein Platz.
 BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 owner);
-
-// Ist auf (x, y) eine Strasse? (fuer Auto-Varianten beim Rendern)
-bool isRoad(const World& w, BuildingDefs defs, i32 x, i32 y);
-// Ist auf (x, y) eine Strasse von `player`? Strassennetze verschiedener Parteien sind getrennt (sim/roads.h).
-bool isRoadOf(const World& w, BuildingDefs defs, i32 x, i32 y, u8 player);
 
 // Anzahl Tiles im Chebyshev-Radius um den Footprint (Footprint selbst ausgenommen), die fuer `res` zaehlen:
 // Terrain in terrainMask oder ein lebendes Gebaeude **von `player`**, dessen Def in buildingDefs steht

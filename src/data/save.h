@@ -17,11 +17,12 @@
 // erhalten, damit der Hash vor und nach dem Laden identisch ist. Tile::building wird aus den Footprints rekonstruiert.
 namespace anno::data {
 
-// Versionen: 5 = KI-Gedaechtnis (World::ai) und dritte Insel (M14); 6 = Kartenname/-groesse in meta (M18) — der Inhalt
-// ist unveraendert, die Version belegt die **Migrationsnaht**: Staende ab kMinReadableVersion werden ueber
-// migrate5to6(...) gelesen, der gespeicherte worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated).
-// Fuer version == kSaveVersion bleibt die worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 6;
+// Versionen: 5 = KI-Gedaechtnis (World::ai) und dritte Insel (M14); 6 = Kartenname/-groesse in meta (M18, Inhalt
+// unveraendert, belegt die **Migrationsnaht**); 7 = Strassen sind Tile-Bytes statt Gebaeude (M19): eigenes Feld
+// world.roads (RLE-Paare owner/run), Strassen fehlen in world.buildings. Staende ab kMinReadableVersion werden ueber
+// die Kette migrate5to6 -> migrate6to7 gelesen, der gespeicherte worldHash gilt dort als nicht vergleichbar
+// (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die worldHash-Selbstpruefung hart.
+constexpr int kSaveVersion = 7;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "anno-poc-save";
 

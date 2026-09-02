@@ -247,6 +247,7 @@ private:
     Vec2 rmbDownPx_;
     Vec2 mousePx_;
     u32 visibleBuildings_ = 0;
+    u32 visibleRoads_ = 0;                      // Strassen-Tiles im Sichtfenster (M19: Boden, nicht Gebaeude)
     u32 visibleTiles_ = 0;
     f64 prepareMs_ = 0; // ganzes prepare(), ueber addMs geglaettet wie die Timings darunter (sonst unvergleichbar)
     // Aufschluesselung der CPU-Zeit des **Main-Threads** fuer das F1-Panel, exponentiell gemittelt

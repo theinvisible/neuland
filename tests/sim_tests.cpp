@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -300,8 +301,9 @@ void run(sim::World& w, sim::BuildingDefs defs, int ticks) {
     for (int i = 0; i < ticks; ++i) sim::step(w, defs, sim::kNoCommands);
 }
 
-// Strasse direkt setzen (Insel 1)
-sim::BuildingHandle placeRoad(sim::World& w, sim::BuildingDefs defs, IVec2 t) { return place1(w, defs, kRoad, t, 1); }
+// Strasse direkt setzen (Partei 1). Seit M19 ein Tile-Byte, kein Handle — die Defs bleiben als Parameter, damit die
+// ~90 Aufrufer nicht angefasst werden muessen.
+bool placeRoad(sim::World& w, sim::BuildingDefs, IVec2 t) { return sim::placeRoad(w, t, kP1); }
 
 // Zwei Felder ueber einer Farm (100 % bei tiles = 2), direkt gesetzt (Insel 1)
 void placeFields(sim::World& w, sim::BuildingDefs defs, IVec2 farmOrigin) {
@@ -550,10 +552,10 @@ TEST_CASE("commands: replay ist deterministisch, reihenfolge zaehlt, teil-strass
     CHECK(w1.buildingAt(fisherSpot.x, fisherSpot.y) == nullptr);
     int roads = 0;
     for (i32 x = spot.x - 2; x < spot.x + 4; ++x)
-        if (sim::isRoad(w1, bd, x, spot.y)) ++roads;
+        if (sim::isRoadAt(w1, x, spot.y)) ++roads;
     CHECK(roads >= 1);
     CHECK(roads <= 4);
-    CHECK_FALSE(sim::isRoad(w1, bd, spot.x, spot.y));
+    CHECK_FALSE(sim::isRoadAt(w1, spot.x, spot.y));
 
     // Reihenfolge: zwei ueberlappende Haeuser — wer zuerst kommt, steht
     sim::World a = base, b = base;
@@ -971,14 +973,14 @@ TEST_CASE("production: ohne strasse keine lieferung, strasse legen und abreissen
     CHECK(w.islands[0].city(1).stock[gWood] == 0);
     CHECK(w.buildings[wc].progress == 0);
 
-    const sim::BuildingHandle road = placeRoad(w, defs, {4, 3});
+    REQUIRE(placeRoad(w, defs, {4, 3}));
     run(w, defs, 60);
     CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
     CHECK(w.buildings[wc].outStock == 1);
     run(w, defs, 20); // Kontor-Karren: 10 Ticks hin, 10 zurueck
     CHECK(w.islands[0].city(1).stock[gWood] == 1);
 
-    REQUIRE(sim::demolish(w, defs, road));
+    REQUIRE(sim::removeRoad(w, {4, 3}));
     run(w, defs, 60);
     CHECK(w.buildings[wc].status == sim::WorkStatus::NoRoad);
     CHECK(w.islands[0].city(1).stock[gWood] == 1);
@@ -1258,7 +1260,7 @@ TEST_CASE("roads: markthaus zaehlt nur mit strassenverbindung zum kontor, kette 
     CHECK(canPlace1(w, defs, kHouse, {28, 7}) == sim::PlaceError::None);
 
     // Netz unterbrechen: alles hinter der Luecke faellt ab, Gebaeude bleiben stehen
-    REQUIRE(sim::demolish(w, defs, w.at(4, 4).building));
+    REQUIRE(sim::removeRoad(w, {4, 4}));
     sim::roadReach(w, defs, rs);
     CHECK(rs.hubActive[mh1] == 0);
     CHECK(rs.hubActive[mh2] == 0);
@@ -1845,7 +1847,7 @@ TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
     const sim::Command cmds[2] = {sim::PlaceBuilding{house, spot2}, sim::PlaceBuilding{road, spot2}};
     sim::step(w, sd, cmds);
     CHECK(w.player(1).money == 4945);
-    CHECK(sim::isRoad(w, bd, spot2.x, spot2.y));
+    CHECK(sim::isRoadAt(w, spot2.x, spot2.y));
 }
 
 TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv, deterministisch") {
@@ -3877,7 +3879,7 @@ TEST_CASE("m12: lager und geld sind je (insel, partei) getrennt") {
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0);
     const sim::BuildingHandle wc = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1, 1);
     REQUIRE(wc != 0);
-    REQUIRE(sim::placeBuilding(w, defs, kRoad, {4, 3}, 1, 1) != 0);
+    REQUIRE(sim::placeRoad(w, {4, 3}, 1));
     run(w, defs, 200);
     // Das Holz landet ausschliesslich im Lager von Partei 1 auf dieser Insel.
     CHECK(w.city(1, 1).stock[gWood] > 0);
@@ -3909,8 +3911,8 @@ TEST_CASE("m12: strassennetze verschiedener parteien sind getrennt") {
     const sim::BuildingHandle mhB = sim::placeBuilding(w, defs, kMarkthaus, {6, 1}, 1, 2); // Partei 2
     REQUIRE(mhB != 0);
     // Strasse gehoert Partei 1 und verbindet ihr Kontor mit dem *fremden* Markthaus.
-    REQUIRE(sim::placeBuilding(w, defs, kRoad, {4, 1}, 1, 1) != 0);
-    REQUIRE(sim::placeBuilding(w, defs, kRoad, {5, 1}, 1, 1) != 0);
+    REQUIRE(sim::placeRoad(w, {4, 1}, 1));
+    REQUIRE(sim::placeRoad(w, {5, 1}, 1));
 
     sim::RoadScratch rs;
     sim::roadReach(w, defs, rs);
@@ -3921,8 +3923,8 @@ TEST_CASE("m12: strassennetze verschiedener parteien sind getrennt") {
     sim::World w2 = makeFlatWorld(40, 12);
     REQUIRE(sim::placeBuilding(w2, defs, kKontor, {1, 1}, 1, 1) != 0);
     const sim::BuildingHandle mhA = sim::placeBuilding(w2, defs, kMarkthaus, {6, 1}, 1, 1);
-    REQUIRE(sim::placeBuilding(w2, defs, kRoad, {4, 1}, 1, 1) != 0);
-    REQUIRE(sim::placeBuilding(w2, defs, kRoad, {5, 1}, 1, 1) != 0);
+    REQUIRE(sim::placeRoad(w2, {4, 1}, 1));
+    REQUIRE(sim::placeRoad(w2, {5, 1}, 1));
     sim::roadReach(w2, defs, rs);
     CHECK(rs.hubActive[mhA] == 1);
 }
@@ -3955,13 +3957,15 @@ TEST_CASE("m12: handle-raum ueber 65535, free-list traegt") {
     sim::World w = makeFlatWorld(300, 300);
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0);
 
-    // Mehr Strassen setzen, als u16 Handles zulassen wuerde (Devlog 017: Strassen sind der Handle-Fresser).
+    // Mehr 1x1-Gebaeude setzen, als u16 Handles zulassen wuerde. Bis M19 waren das Strassen (Devlog 017: der
+    // Handle-Fresser); seit M19 belegen Strassen keinen Slot mehr, also Felder — direkt gesetzt, ohne canPlace
+    // (die Hof-Bindung greift nur dort). Die u32-Zusage selbst bleibt damit geprueft.
     constexpr usize kWant = 70000;
     usize placed = 0;
     for (i32 y = 0; y < w.size.y && placed < kWant; ++y)
         for (i32 x = 0; x < w.size.x && placed < kWant; ++x) {
             if (w.at(x, y).building != 0) continue;
-            if (sim::placeBuilding(w, defs, kRoad, {x, y}, w.at(x, y).island, 1) != 0) ++placed;
+            if (sim::placeBuilding(w, defs, kField, {x, y}, w.at(x, y).island, 1) != 0) ++placed;
         }
     REQUIRE(placed == kWant);
     REQUIRE(w.buildings.size() > 0xFFFFu);
@@ -3979,7 +3983,50 @@ TEST_CASE("m12: handle-raum ueber 65535, free-list traegt") {
     REQUIRE(sim::demolish(w, defs, high));
     CHECK(w.at(o.x, o.y).building == 0);
     CHECK(w.freeHead == high);
-    CHECK(sim::placeBuilding(w, defs, kRoad, o, w.at(o.x, o.y).island, 1) == high);
+    CHECK(sim::placeBuilding(w, defs, kField, o, w.at(o.x, o.y).island, 1) == high);
+}
+
+TEST_CASE("m19: 70 000 strassen belegen keinen building-slot") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(300, 300);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0);
+    const usize slots = w.buildings.size();
+
+    constexpr usize kWant = 70000;
+    usize placed = 0;
+    for (i32 y = 0; y < w.size.y && placed < kWant; ++y)
+        for (i32 x = 0; x < w.size.x && placed < kWant; ++x) {
+            if (w.at(x, y).building != 0) continue;
+            if (sim::placeRoad(w, {x, y}, 1)) ++placed;
+        }
+    REQUIRE(placed == kWant);
+    CHECK(w.buildings.size() == slots); // kein Handle verbraucht
+    CHECK(w.freeHead == 0);
+    usize roads = 0, onBuilding = 0;
+    for (const sim::Tile& t : w.tiles)
+        if (t.roadOwner != 0) { ++roads; onBuilding += t.building != 0; }
+    CHECK(roads == kWant);
+    CHECK(onBuilding == 0); // Strasse und Gebaeude schliessen sich aus
+
+    // Doppelt oder fremd auf ein belegtes Tile: nein. Entfernen gibt frei, dann darf eine andere Partei.
+    CHECK_FALSE(sim::placeRoad(w, {5, 5}, 1));
+    CHECK_FALSE(sim::placeRoad(w, {5, 5}, 2));
+    CHECK(sim::roadOwnerAt(w, 5, 5) == 1);
+    CHECK(sim::removeRoad(w, {5, 5}));
+    CHECK(sim::roadOwnerAt(w, 5, 5) == 0);
+    CHECK_FALSE(sim::removeRoad(w, {5, 5}));
+    CHECK(sim::placeRoad(w, {5, 5}, 2));
+    CHECK(sim::isRoadOfAt(w, 5, 5, 2));
+    CHECK_FALSE(sim::isRoadOfAt(w, 5, 5, 1));
+    CHECK(sim::isRoadAt(w, 5, 5));
+    // Rand und ungueltige Partei
+    CHECK_FALSE(sim::placeRoad(w, {-1, 0}, 1));
+    CHECK_FALSE(sim::placeRoad(w, {10, 290}, 0));
+    CHECK(w.at(10, 290).roadOwner == 0);
+    CHECK_FALSE(sim::isRoadAt(w, -1, -1));
+    CHECK(sim::roadOwnerAt(w, 300, 0) == 0);
+    // Auf ein Gebaeude geht keine Strasse
+    CHECK_FALSE(sim::placeRoad(w, {1, 1}, 1));
 }
 
 TEST_CASE("m12/m14: save v5 traegt parteien, staedte und das KI-Gedaechtnis; alte staende werden abgelehnt") {
@@ -4168,16 +4215,16 @@ TEST_CASE("m13: snapshot ist eine treue kopie — und ein vergessenes publish fa
     // Gegentest: ohne ihn beweist der Treue-Test nichts — er zeigt nur, dass der Test einen Unterschied
     // ueberhaupt bemerken *wuerde*. Also die Welt aendern und *nicht* veroeffentlichen.
     const u64 before = sim::worldHash(snap.world);
-    REQUIRE(place1(w, defs, kRoad, {5, 3}, 1) != 0);
+    REQUIRE(sim::placeRoad(w, {5, 3}, kP1));
     CHECK(sim::worldHash(snap.world) != sim::worldHash(w)); // Snapshot ist eine Kopie, kein Alias
     CHECK(sim::worldHash(snap.world) == before);            // und er steht still
-    CHECK(w.buildingAt(5, 3) != nullptr);
-    CHECK(snap.world.buildingAt(5, 3) == nullptr);
+    CHECK(sim::isRoadAt(w, 5, 3));
+    CHECK_FALSE(sim::isRoadAt(snap.world, 5, 3));
 
     // Nach dem Veroeffentlichen sind sie wieder gleich.
     sim::publish(w, sd, kP1, scratch, snap);
     CHECK(sim::worldHash(snap.world) == sim::worldHash(w));
-    CHECK(snap.world.buildingAt(5, 3) != nullptr);
+    CHECK(sim::isRoadAt(snap.world, 5, 3));
 
     // Auch ein Abriss (Tiles *und* Free-List) kommt an.
     REQUIRE(sim::demolish(w, defs, house));
@@ -5214,11 +5261,12 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.load(kDefsDir));
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
-    CHECK(hex16(ai.hashMid) == "bed6175456f51221"); // anno --demo --skip 9000 == sim_headless --minutes 15
-    CHECK(hex16(ai.hashEnd) == "36801cf12a4f7d9b"); // sim_headless --minutes 30
+    // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
+    CHECK(hex16(ai.hashMid) == "2cfba0c918148a2e"); // anno --demo --skip 9000 == sim_headless --minutes 15
+    CHECK(hex16(ai.hashEnd) == "1d31b5dadfe6c00f"); // sim_headless --minutes 30
     CHECK(ai.firstCitizenTick == 5723);              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "6fda83231bdee897"); // sim_headless --minutes 30 --no-ai
+    CHECK(hex16(noAi.hashEnd) == "981fc02dd0ce81e5"); // sim_headless --minutes 30 --no-ai
     CHECK(noAi.firstCitizenTick == 5725);            // die dokumentierte --no-ai-Abweichung (PLAN.md M19): 2 Ticks, kein Fehler
 }
 
@@ -5329,7 +5377,7 @@ TEST_CASE("m18: 512er-karte laedt, demo_512 steht vollstaendig und erreicht den 
         const sim::Building& b = w.buildings[i];
         if (!b.alive) continue;
         if (b.island == 1 && b.owner == 1 && b.def == static_cast<u16>(markthaus)) ++hubsIsland1;
-        if (b.island == 2 && b.owner == 1 && !defs.buildings()[b.def].road) ++buildingsIsland2;
+        if (b.island == 2 && b.owner == 1) ++buildingsIsland2; // Strassen sind seit M19 keine Gebaeude
     }
     CHECK(hubsIsland1 == 1);
     CHECK(buildingsIsland2 > 20); // Kontor, Anleger, 3 Betriebe, 24 Felder
@@ -5407,12 +5455,12 @@ TEST_CASE("m18: minimap — dominanzregel: landstreifen ueberlebt den 4x4-block,
     landBlock(w, {8, 4, 12, 4}, 1);
     // (2,1): Kontor 3x3 bei 8/4 + Haus 2x2 bei 8/7? -> Haus passt nicht in 4 Zeilen; Kontor allein plus Strasse bei 11/7
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {8, 4}, 1, kP1));
-    REQUIRE(sim::placeBuilding(w, defs, kRoad, {11, 7}, 1, kP1));
+    REQUIRE(sim::placeRoad(w, {11, 7}, kP1));
     // (3,1): Haus 2x2 bei 12/4 + Strasse bei 15/7 -> Gebaeude schlaegt Strasse
     REQUIRE(sim::placeBuilding(w, defs, kHouse, {12, 4}, 1, kP1));
-    REQUIRE(sim::placeBuilding(w, defs, kRoad, {15, 7}, 1, kP1));
+    REQUIRE(sim::placeRoad(w, {15, 7}, kP1));
     // (4,1): Strasse bei 16/4 + Feld bei 19/7 -> Strasse schlaegt Feld, beides schlaegt 14 Gras-Tiles
-    REQUIRE(sim::placeBuilding(w, defs, kRoad, {16, 4}, 1, kP1));
+    REQUIRE(sim::placeRoad(w, {16, 4}, kP1));
     REQUIRE(sim::placeBuilding(w, defs, kField, {19, 7}, 1, kP1));
 
     ui::MinimapImage img;
@@ -5800,7 +5848,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "36801cf12a4f7d9b");
+    CHECK(hex16(r.hashEnd) == "1d31b5dadfe6c00f"); // M19: vorher 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -5811,7 +5859,7 @@ namespace {
 const std::string kV5Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v5_demo.sav";
 }
 
-TEST_CASE("m18: save v5 wird nach v6 migriert (worldHash nur protokolliert), v6 bleibt hart") {
+TEST_CASE("m18: save v5 wird ueber die kette migriert (worldHash nur protokolliert), die aktuelle version bleibt hart") {
     std::vector<sim::BuildingDef> bdefs = makeTestDefs();
     const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
     const sim::PopulationDef pop = makeTestPop();
@@ -5823,12 +5871,12 @@ TEST_CASE("m18: save v5 wird nach v6 migriert (worldHash nur protokolliert), v6 
     in.mapName = "Testsee";
     in.mapSize = {1, 1}; // wird ignoriert: geschrieben wird World::size
     const nlohmann::json doc = data::worldToJson(w, saveDefs, in);
-    CHECK(doc["version"] == 6);
+    CHECK(doc["version"] == data::kSaveVersion);
     CHECK(doc["meta"]["mapName"] == "Testsee");
     CHECK(doc["meta"]["mapSize"][0] == 40);
     CHECK(doc["meta"]["mapSize"][1] == 12);
 
-    // v6 rund: Name und Groesse kommen zurueck, nicht migriert
+    // aktuelle Version rund: Name und Groesse kommen zurueck, nicht migriert
     sim::World r;
     data::SaveMeta meta;
     REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
@@ -5841,6 +5889,7 @@ TEST_CASE("m18: save v5 wird nach v6 migriert (worldHash nur protokolliert), v6 
     old["version"] = 5;
     old["meta"].erase("mapName");
     old["meta"].erase("mapSize");
+    old["world"].erase("roads"); // v7-Feld gab es damals nicht (M19); die Kette 5->6->7 legt es wieder an
     sim::World r5;
     data::SaveMeta m5;
     REQUIRE(data::worldFromJson(old, saveDefs, r5, m5) == data::LoadError::None);
@@ -5862,17 +5911,17 @@ TEST_CASE("m18: save v5 wird nach v6 migriert (worldHash nur protokolliert), v6 
     sim::World r5b;
     CHECK(data::worldFromJson(badHashOld, saveDefs, r5b, m5) == data::LoadError::None); // nicht vergleichbar, nur protokolliert
     CHECK(m5.migrated);
-    // ... auf v6 dagegen hart wie immer
+    // ... auf der aktuellen Version dagegen hart wie immer
     nlohmann::json badHashNew = doc;
     badHashNew["worldHash"] = "0000000000000000";
     CHECK(data::worldFromJson(badHashNew, saveDefs, untouched, meta) == data::LoadError::HashMismatch);
     CHECK(sim::worldHash(untouched) == hu);
-    // Bereich: 4 und 7 werden abgelehnt
-    nlohmann::json v4 = doc, v7 = doc;
+    // Bereich: 4 und 8 werden abgelehnt
+    nlohmann::json v4 = doc, v8 = doc;
     v4["version"] = 4;
-    v7["version"] = 7;
+    v8["version"] = 8;
     CHECK(data::worldFromJson(v4, saveDefs, untouched, meta) == data::LoadError::Version);
-    CHECK(data::worldFromJson(v7, saveDefs, untouched, meta) == data::LoadError::Version);
+    CHECK(data::worldFromJson(v8, saveDefs, untouched, meta) == data::LoadError::Version);
 }
 
 // Der echte Beleg fuer die Naht: ein mit dem v5-Schreiber erzeugter Stand (sim_headless --minutes 3 --save, vor dem
@@ -5898,13 +5947,15 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
     CHECK(w.tick == 1800);
     CHECK(w.size == IVec2{160, 160});
     CHECK(w.islands.size() == 3);
-    CHECK(hex16(sim::worldHash(w)) == "4650e9ff20b4084e"); // der Hash des Schreibers (sim_headless-Ausgabe beim Erzeugen)
+    // Bis M18 der Hash des Schreibers (4650e9ff20b4084e). Seit M19 hashen Strassen als Tile-Bytes und die 106
+    // Strassen-Slots sind tot: der migrierte Stand hat einen eigenen, festen Wert.
+    CHECK(hex16(sim::worldHash(w)) == "64f3b5ae8e27c0c2");
     // und er laeuft weiter wie ein frischer Stand
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
 
-    // Erneut speichern schreibt v6 mit dem uebernommenen Namen "unbekannt" — nichts wird geraten
+    // Erneut speichern schreibt die aktuelle Version mit dem uebernommenen Namen "unbekannt" — nichts wird geraten
     const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m18_resave.sav";
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     const data::SaveInfo again = data::saveInfo(path);
@@ -5952,4 +6003,317 @@ TEST_CASE("m18: container-version muss zum dokument passen; kartenname aus islan
     sim::World r;
     CHECK(data::loadGame(path, defs.saveDefs(), r, meta) == data::LoadError::Corrupt);
     std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// M19 — Strassen sind keine Gebaeude mehr: das Tile-Byte
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("m19: tile bleibt 8 byte, roadOwner liegt im padding; hash-pass sieht nur roadOwner") {
+    static_assert(sizeof(sim::Tile) == 8);
+    static_assert(offsetof(sim::Tile, roadOwner) == 2);
+    static_assert(offsetof(sim::Tile, building) == 4);
+
+    sim::World w = makeFlatWorld(8, 8);
+    const u64 h0 = sim::worldHash(w);
+    const u64 t0 = sim::terrainHash(w);
+    // Das Reservebyte ist weder gehasht noch gespeichert — ein Gegentest, dass der Pass wirklich nur roadOwner liest
+    w.at(3, 3).reserved0 = 7;
+    CHECK(sim::worldHash(w) == h0);
+    w.at(3, 3).reserved0 = 0;
+    // roadOwner aendert den worldHash, nicht den terrainHash (Mapgen-Vertrag)
+    w.at(3, 3).roadOwner = 1;
+    const u64 h1 = sim::worldHash(w);
+    CHECK(h1 != h0);
+    CHECK(sim::terrainHash(w) == t0);
+    // Position und Besitzer zaehlen
+    w.at(3, 3).roadOwner = 2;
+    CHECK(sim::worldHash(w) != h1);
+    w.at(3, 3).roadOwner = 0;
+    w.at(4, 3).roadOwner = 1;
+    CHECK(sim::worldHash(w) != h1);
+    w.at(4, 3).roadOwner = 0;
+    CHECK(sim::worldHash(w) == h0);
+}
+
+TEST_CASE("m19: strasse und gebaeude schliessen sich aus, placeBuilding lehnt die strassen-def ab, placeAny verteilt") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(20, 20);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    REQUIRE(placeRoad(w, defs, {6, 6}));
+    // Gebaeude oder Wald auf eine Strasse: Occupied — auch wenn nur ein Footprint-Tile die Strasse trifft
+    CHECK(canPlace1(w, defs, kHouse, {6, 6}) == sim::PlaceError::Occupied);
+    CHECK(canPlace1(w, defs, kHouse, {5, 5}) == sim::PlaceError::Occupied);
+    CHECK(sim::canPlantForest(w, defs, {6, 6}, kP1) == sim::PlaceError::Occupied);
+    // Strasse auf ein Gebaeude oder eine Strasse: Occupied
+    CHECK(canPlace1(w, defs, kRoad, {1, 1}) == sim::PlaceError::Occupied);
+    CHECK(canPlace1(w, defs, kRoad, {6, 6}) == sim::PlaceError::Occupied);
+    CHECK(canPlace1(w, defs, kRoad, {7, 6}) != sim::PlaceError::Occupied);
+    // placeBuilding mit Strassen-Def: 0, kein Tile beruehrt, kein Slot verbraucht
+    const usize slots = w.buildings.size();
+    CHECK(sim::placeBuilding(w, defs, kRoad, {8, 8}, 1, kP1) == 0);
+    CHECK(w.at(8, 8).building == 0);
+    CHECK(w.at(8, 8).roadOwner == 0);
+    CHECK(w.buildings.size() == slots);
+    // placeAny: Strasse -> Tile-Byte, Haus -> Building
+    CHECK(sim::placeAny(w, defs, kRoad, {8, 8}, 1, kP1));
+    CHECK(sim::roadOwnerAt(w, 8, 8) == kP1);
+    CHECK(w.at(8, 8).building == 0);
+    CHECK(w.buildings.size() == slots);
+    CHECK(sim::placeAny(w, defs, kHouse, {10, 10}, 1, kP1));
+    CHECK(w.buildings.size() == slots + 1);
+    CHECK_FALSE(sim::placeAny(w, defs, kRoad, {10, 10}, 1, kP1)); // auf dem Haus
+    CHECK_FALSE(sim::placeAny(w, defs, static_cast<u16>(defs.size()), {12, 12}, 1, kP1));
+}
+
+TEST_CASE("m19: abriss einer strasse trennt das netz; fremde strassen verbinden nichts und sind nicht abreissbar") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);           // Footprint x 1..3, y 1..3
+    for (i32 x = 4; x <= 10; ++x) REQUIRE(placeRoad(w, defs, {x, 2})); // eigene Strasse nach Osten
+    REQUIRE(sim::placeRoad(w, {11, 2}, 2));                      // ... und eine fremde als Verlaengerung
+    REQUIRE(sim::placeRoad(w, {12, 2}, 2));
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    auto reach = [&](i32 x, i32 y) { return rs.reach[static_cast<usize>(y) * 40 + static_cast<usize>(x)]; };
+    CHECK(reach(4, 2) == 1);
+    CHECK(reach(10, 2) == 1);
+    CHECK(reach(11, 2) == 0); // fremd: verbindet nichts
+    CHECK(reach(12, 2) == 0);
+    CHECK(sim::hasRoadAccess(w, rs.reach, 1, kP1, {10, 3}, {1, 1}));
+    CHECK_FALSE(sim::hasRoadAccess(w, rs.reach, 1, 2, {10, 3}, {1, 1}));
+
+    // Fremder Abriss: abgelehnt (NotOwner), Strasse steht noch
+    const sim::Command foreign[1] = {sim::Demolish{{7, 2}}};
+    sim::step(w, sd, foreign, 2);
+    CHECK(sim::roadOwnerAt(w, 7, 2) == kP1);
+    // Eigener Abriss: Luecke, alles dahinter faellt vom Netz
+    const sim::Command own[1] = {sim::Demolish{{7, 2}}};
+    sim::step(w, sd, own, kP1);
+    CHECK(sim::roadOwnerAt(w, 7, 2) == 0);
+    CHECK(w.at(7, 2).building == 0);
+    sim::roadReach(w, defs, rs);
+    CHECK(reach(6, 2) == 1);
+    CHECK(reach(8, 2) == 0);
+    CHECK_FALSE(sim::hasRoadAccess(w, rs.reach, 1, kP1, {10, 3}, {1, 1}));
+    // Abriss auf leerem Tile: nichts passiert, kein Absturz
+    const sim::Command empty[1] = {sim::Demolish{{20, 8}}};
+    sim::step(w, sd, empty, kP1);
+    // Strasse neu setzen per Command schliesst die Luecke wieder
+    const sim::Command rebuild[1] = {sim::PlaceBuilding{kRoad, {7, 2}}};
+    sim::step(w, sd, rebuild, kP1);
+    CHECK(sim::roadOwnerAt(w, 7, 2) == kP1);
+    sim::roadReach(w, defs, rs);
+    CHECK(reach(10, 2) == 1);
+}
+
+TEST_CASE("m19: save v7 — strassen als eigenes rle-feld, round-trip bitgleich, pruefungen greifen") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, &pop);
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, bdefs, kKontor, {1, 1}, 1, 1) != 0);
+    // Muster: ein Lauf ueber das Zeilenende, ein Einzeltile, zwei Parteien nebeneinander
+    for (i32 x = 37; x < 40; ++x) REQUIRE(sim::placeRoad(w, {x, 3}, 1));
+    for (i32 x = 0; x < 3; ++x) REQUIRE(sim::placeRoad(w, {x, 4}, 1)); // Zeile 4: Zeilen 1..3 gehoeren dem Kontor
+    REQUIRE(sim::placeRoad(w, {20, 6}, 1));
+    REQUIRE(sim::placeRoad(w, {21, 6}, 2));
+    REQUIRE(sim::placeRoad(w, {22, 6}, 2));
+    data::SaveMeta in;
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, in);
+    CHECK(doc["version"] == 7);
+    REQUIRE(doc["world"].contains("roads"));
+    const nlohmann::json& roads = doc["world"]["roads"];
+    REQUIRE(roads.is_array());
+    CHECK(roads.size() % 2 == 0);
+    i64 covered = 0;
+    for (usize k = 1; k < roads.size(); k += 2) covered += roads[k].get<i64>();
+    CHECK(covered == 40 * 12);
+    CHECK(roads.size() == 2 * 6); // 0 | 1 (37,3..2,4 — *ein* Lauf ueber das Zeilenende) | 0 | 1 (20,6) | 2 | 0
+    for (const nlohmann::json& b : doc["world"]["buildings"])
+        if (b.is_object() && b.contains("def")) CHECK(b["def"] != "road");
+
+    sim::World r;
+    data::SaveMeta meta;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK_FALSE(meta.migrated);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(sim::roadOwnerAt(r, 39, 3) == 1);
+    CHECK(sim::roadOwnerAt(r, 0, 4) == 1);
+    CHECK(sim::roadOwnerAt(r, 3, 4) == 0);
+    CHECK(sim::roadOwnerAt(r, 21, 6) == 2);
+    CHECK(sim::roadOwnerAt(r, 23, 6) == 0);
+
+    // Pruefungen -> Corrupt, Zielwelt bleibt unangetastet
+    sim::World untouched = makeFlatWorld(4, 4);
+    const u64 hu = sim::worldHash(untouched);
+    nlohmann::json noRoads = doc;
+    noRoads["world"].erase("roads");
+    CHECK(data::worldFromJson(noRoads, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json badOwner = doc;
+    badOwner["world"]["roads"] = nlohmann::json::array({sim::kMaxPlayers + 1, 480});
+    CHECK(data::worldFromJson(badOwner, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json shortRun = doc;
+    shortRun["world"]["roads"] = nlohmann::json::array({0, 479});
+    CHECK(data::worldFromJson(shortRun, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json longRun = doc;
+    longRun["world"]["roads"] = nlohmann::json::array({0, 481});
+    CHECK(data::worldFromJson(longRun, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json odd = doc;
+    odd["world"]["roads"] = nlohmann::json::array({0, 480, 1});
+    CHECK(data::worldFromJson(odd, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json onBuilding = doc;
+    onBuilding["world"]["roads"] = nlohmann::json::array({1, 480}); // Strasse ueberall — auch unter dem Kontor
+    CHECK(data::worldFromJson(onBuilding, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    CHECK(sim::worldHash(untouched) == hu);
+    // gefaelschter Hash bleibt auf der aktuellen Version hart
+    nlohmann::json badHash = doc;
+    badHash["worldHash"] = "0000000000000000";
+    CHECK(data::worldFromJson(badHash, saveDefs, untouched, meta) == data::LoadError::HashMismatch);
+}
+
+// Der echte Beleg fuer die Strassen-Migration: ein mit dem v6-Schreiber erzeugter Stand (sim_headless --minutes 3 --save
+// am Stand 19.1, Strassen noch als Gebaeude). Wie der v5-Fixture pinnt er die Def-IDs mit.
+TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migriert — slots tot, handles stabil") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const std::string kV6Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v6_demo.sav";
+    const data::SaveInfo info = data::saveInfo(kV6Fixture);
+    REQUIRE(info.exists);
+    CHECK(info.version == 6);
+    CHECK(info.tick == 1800);
+    CHECK(info.mapName == "Kleine See");
+
+    // Rohdokument: Strassen-Gebaeude zaehlen, damit der Vergleich nicht an einer Zahl aus dem Kopf haengt
+    std::ifstream f(kV6Fixture, std::ios::binary);
+    REQUIRE(f.good());
+    const std::vector<u8> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    nlohmann::json raw;
+    int containerVersion = 0;
+    REQUIRE(data::decodeSave(bytes, raw, &containerVersion) == data::LoadError::None);
+    CHECK(containerVersion == 6);
+    CHECK_FALSE(raw["world"].contains("roads"));
+    usize roadBuildings = 0, liveBuildings = 0;
+    for (const nlohmann::json& b : raw["world"]["buildings"])
+        if (b.is_object() && b.contains("def")) { ++liveBuildings; roadBuildings += b["def"] == "road"; }
+    CHECK(roadBuildings == 106);
+    CHECK(liveBuildings == 82 + 106);
+
+    sim::World w;
+    data::SaveMeta meta;
+    REQUIRE(data::loadGame(kV6Fixture, defs.saveDefs(), w, meta) == data::LoadError::None);
+    CHECK(meta.migrated);
+    CHECK(meta.mapName == "Kleine See");
+    CHECK(w.tick == 1800);
+    usize roadTiles = 0;
+    for (const sim::Tile& t : w.tiles) roadTiles += t.roadOwner != 0;
+    CHECK(roadTiles == roadBuildings);
+    usize living = 0, dead = 0;
+    for (usize h = 1; h < w.buildings.size(); ++h) (w.buildings[h].alive ? living : dead)++;
+    CHECK(living == liveBuildings - roadBuildings);
+    CHECK(dead == roadBuildings);
+    CHECK(w.buildings.size() == raw["world"]["buildings"].size()); // kein Handle-Remap
+    // Free-List: laeuft genau durch die toten Slots, jeden einmal, und endet bei 0
+    std::vector<u8> seen(w.buildings.size(), 0);
+    usize chain = 0;
+    for (sim::BuildingHandle h = w.freeHead; h != 0; h = w.buildings[h].next) {
+        REQUIRE(h < w.buildings.size());
+        REQUIRE_FALSE(w.buildings[h].alive);
+        REQUIRE_FALSE(seen[h]);
+        seen[h] = 1;
+        ++chain;
+    }
+    CHECK(chain == dead);
+    // Karren und Kontore zeigen weiter auf lebende Gebaeude; kein Strassen-Tile traegt ein Gebaeude
+    for (const sim::Cart& c : w.carts) CHECK(w.building(c.home) != nullptr);
+    for (const sim::Island& isl : w.islands)
+        for (const sim::IslandCity& c : isl.cities)
+            if (c.kontor != 0) CHECK(w.building(c.kontor) != nullptr);
+    for (const sim::Tile& t : w.tiles)
+        if (t.roadOwner != 0) CHECK(t.building == 0);
+    // Derselbe Weltzustand wie der migrierte v5-Fixture (gleiche Demo, gleicher Tick) — und ein fester Wert
+    CHECK(hex16(sim::worldHash(w)) == "64f3b5ae8e27c0c2");
+
+    // Laeuft weiter und speichert als aktuelle Version rund
+    const sim::SimDefs sd = defs.simDefs();
+    for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
+    CHECK(w.tick == 1900);
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m19_resave.sav";
+    REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
+    const data::SaveInfo again = data::saveInfo(path);
+    CHECK(again.version == data::kSaveVersion);
+    CHECK(again.mapName == "Kleine See");
+    sim::World w2;
+    data::SaveMeta m2;
+    REQUIRE(data::loadGame(path, defs.saveDefs(), w2, m2) == data::LoadError::None);
+    CHECK_FALSE(m2.migrated);
+    CHECK(sim::worldHash(w2) == sim::worldHash(w));
+    std::remove(path.c_str());
+}
+
+TEST_CASE("m19: def-validierung — eine strasse mit gebaeude-eigenschaften wird auf die strassen-regel gezwungen") {
+    // Kopie der echten Defs, road-Def mit Extras — geladen ueber denselben Pfad wie das Spiel
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_m19_defs";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    fs::copy(fs::path(kDefsDir), dir, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    nlohmann::json j;
+    {
+        std::ifstream in(dir / "buildings.json");
+        REQUIRE(in.good());
+        in >> j;
+    }
+    bool patched = false;
+    for (nlohmann::json& b : j["buildings"])
+        if (b.value("id", "") == "road") {
+            b["footprint"] = {2, 2};
+            b["carts"] = 3;
+            b["upkeep"] = 1.5;
+            b["production"] = {{"output", {{"good", "wood"}, {"amount", 1}}}, {"cycleTicks", 50}};
+            b["hub"] = true;
+            b["storage"] = 50;
+            b["radius"] = 4;
+            patched = true;
+        }
+    REQUIRE(patched);
+    {
+        std::ofstream out(dir / "buildings.json");
+        out << j.dump(1);
+    }
+    data::Defs defs;
+    REQUIRE(defs.load(dir.string()));
+    const int road = defs.buildingIndex("road");
+    REQUIRE(road >= 0);
+    const sim::BuildingDef& d = defs.buildings()[static_cast<usize>(road)];
+    CHECK(d.road);
+    CHECK(d.footprint == IVec2{1, 1});
+    CHECK(d.carts == 0);
+    CHECK(d.upkeepH == 0);
+    CHECK_FALSE(d.production.active());
+    CHECK_FALSE(d.hub);
+    CHECK(d.storage == 0);
+    CHECK(d.radius == 0);
+    CHECK(d.cost.money == 5); // was Strassen behalten: Kosten, Terrain, Sprite, Kategorie
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("m19: minimap — strassen-tile ist ein tile-byte und bleibt klasse Road") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(8, 8);
+    REQUIRE(sim::placeRoad(w, {2, 2}, 1));
+    REQUIRE(sim::placeRoad(w, {3, 2}, 2)); // fremde Strasse: dieselbe Klasse
+    using C = ui::MinimapClass;
+    CHECK(ui::minimapTileClass(w, defs, 2, 2) == C::Road);
+    CHECK(ui::minimapTileClass(w, defs, 3, 2) == C::Road);
+    CHECK(ui::minimapTileClass(w, defs, 4, 2) == C::Grass);
+    ui::MinimapImage img;
+    ui::minimapClasses(w, defs, 1, img);
+    CHECK(img.cls[2 * 8 + 2] == C::Road);
+    CHECK(img.cls[2 * 8 + 4] == C::Grass);
 }

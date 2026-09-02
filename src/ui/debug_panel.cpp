@@ -34,7 +34,8 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         ImGui::Text("worldHash %016llx", static_cast<unsigned long long>(info.worldHash)); // Abgleich mit sim_headless
         ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Kamera %.0f / %.0f", info.zoomLevel, info.zoomLevels - 1, info.zoom, info.scale, info.camCenter.x,
                     info.camCenter.y);
-        ImGui::Text("Sichtbar: %u Tiles, %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleBuildings, info.carts, info.ships);
+        ImGui::Text("Sichtbar: %u Tiles (%u Strassen), %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleRoads,
+                    info.visibleBuildings, info.carts, info.ships);
         ImGui::Text("Batch: %u Sprites, %u Draw-Calls, %u dropped  |  HUD-Widgets %u  |  Prepare %.2f ms", info.batchSprites, info.drawCalls, info.dropped,
                     info.hudWidgets, info.prepareMs);
         ImGui::Text("CPU ms: Tick %.2f (Publish %.2f)  Overlay %.2f  Tiles %.2f  HUD %.2f  Ton %.2f  Sort %.2f", info.tickMs,

@@ -4,7 +4,9 @@
 #include "gfx/footprint_draw.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
+#include "sim/layout.h"
 #include "sim/population.h"
+#include "sim/roads.h"
 #include "sim/route.h"
 #include "sim/scenario.h"
 #include "ui/debug_panel.h"
@@ -548,7 +550,7 @@ void Game::selectTile(IVec2 t) {
     if (!world().inBounds(t.x, t.y)) return;
     const sim::BuildingHandle h = world().at(t.x, t.y).building;
     const sim::Building* b = world().building(h);
-    if (!b || b->def >= defs_.buildings().size() || defs_.buildings()[b->def].road) return; // Strassen nicht waehlbar
+    if (!b || b->def >= defs_.buildings().size()) return; // Strassen sind keine Gebaeude (M19): Klick darauf hebt auf
     selected_ = h;
     selectedOrigin_ = b->origin;
 }
@@ -664,6 +666,13 @@ void Game::prepare(gfx::Frame& f) {
     if (foamSprite_[0] != gfx::kInvalidSprite)
         for (int k = 0; k < 4; ++k) foamRegion[k] = sprites_.get(foamSprite_[k], s);
     const gfx::SpriteRegion overlayRegion = overlayOn ? sprites_.get(overlaySprite_, s) : gfx::SpriteRegion{};
+    // Strassen (M19) sind Boden, keine Gebaeude: Basis + vier Halbarme einmal je Frame aufloesen, gezeichnet in der
+    // Kachelschleife — nur im Sichtfenster, die Arme sind vier Byte-Lesezugriffe statt vier Handle-Verfolgungen.
+    const i32 roadDef = sim::roadDefIndex(defs_.buildingDefs());
+    const gfx::SpriteRegion roadBase = roadDef >= 0 ? sprites_.get(buildingSprite_[static_cast<usize>(roadDef)], s) : gfx::SpriteRegion{};
+    gfx::SpriteRegion roadArm[4];
+    for (int k = 0; k < 4; ++k) roadArm[k] = sprites_.get(roadArm_[k], s);
+    visibleRoads_ = 0;
     const sim::World& w = world(); // das Lease einmal aufloesen, nicht drei- bis siebenmal je Kachel
     visibleTiles_ = 0;
     for (i32 ty = y0; ty <= y1; ++ty) {
@@ -682,6 +691,14 @@ void Game::prepare(gfx::Frame& f) {
             const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * w.size.x + tx] : 0;
             batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
+            if (w.at(tx, ty).roadOwner != 0 && roadBase.valid()) { // Early-out ueber das Byte: Wasser/Gras zahlen nichts
+                static const IVec2 n4r[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}; // Reihenfolge = roadArm_ (+x, -x, +y, -y)
+                gfx::drawTileSprite(batch_, roadBase, cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth);
+                for (int k = 0; k < 4; ++k) // Arme zu jeder Strasse, auch fremden (wie vor M19)
+                    if (sim::isRoadAt(w, tx + n4r[k].x, ty + n4r[k].y))
+                        gfx::drawTileSprite(batch_, roadArm[k], cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth);
+                ++visibleRoads_;
+            }
             if (water && foamRegion[0].valid()) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
                 static const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
                 // Die Phase kostet ein sin() und haengt nur von (tx + ty) ab — sie erst beim ersten
@@ -806,15 +823,6 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         if (rc.right() < 0 || rc.x > vw || rc.bottom() < 0 || rc.y > vh) continue;
         ++visibleBuildings_;
 
-        if (d.road) {
-            const f32 depth = gfx::kRoadDepth; // Strassen liegen flach im Boden-Layer
-            gfx::drawTileSprite(batch_, r, cam_, org, b.origin, gfx::kWhite, depth);
-            const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            for (int k = 0; k < 4; ++k)
-                if (sim::isRoad(world(), bd, b.origin.x + n4[k].x, b.origin.y + n4[k].y))
-                    gfx::drawTileSprite(batch_, sprites_.get(roadArm_[k], s), cam_, org, b.origin, gfx::kWhite, depth);
-            continue;
-        }
         // Felder/Weiden, die fuer den markierten Hof zaehlen, gruen toenen (wie Wald/Wasser-Tiles)
         const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * world().size.x + b.origin.x] & kOvHit);
         gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint, hit ? kHitTint : gfx::kWhite);

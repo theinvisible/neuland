@@ -66,7 +66,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
         int inReach = 0;
         for (usize i = 1; i < snap.world.buildings.size(); ++i) {
             const sim::Building& o = snap.world.buildings[i];
-            if (!o.alive || i == handle || o.island != b.island || o.owner != b.owner || o.def >= bd.size() || bd[o.def].road) continue;
+            if (!o.alive || i == handle || o.island != b.island || o.owner != b.owner || o.def >= bd.size()) continue; // Strassen sind seit M19 keine Gebaeude
             if (sim::footprintDistance(b.origin, d.footprint, o.origin, bd[o.def].footprint) <= d.radius) ++inReach;
         }
         if (b.status == sim::WorkStatus::NoRoad) {

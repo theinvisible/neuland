@@ -123,7 +123,8 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
         if (!b.alive || b.def >= defs.size()) continue;
         const BuildingDef& d = defs[b.def];
         if (!d.production.active() || b.island == 0 || b.island > w.islands.size()) {
-            // Inaktives Markthaus (keine Strasse zum Kontor) meldet NoRoad -> rotes Icon, Panel-Text
+            // Inaktives Markthaus (keine Strasse zum Kontor) meldet NoRoad -> rotes Icon, Panel-Text. Strassen kommen
+            // hier seit M19 nicht mehr vorbei: sie sind Tile-Bytes, keine Gebaeude.
             b.status = d.hub && !s.roads.hubActive[i] ? WorkStatus::NoRoad : WorkStatus::None;
             continue;
         }

@@ -252,6 +252,7 @@ void Game::gui() {
     d.camCenter = cam_.center;
     d.visibleTiles = visibleTiles_;
     d.visibleBuildings = visibleBuildings_;
+    d.visibleRoads = visibleRoads_;
     d.carts = static_cast<u32>(world().carts.size());
     d.ships = static_cast<u32>(world().ships.size());
     d.batchSprites = batch_.count();

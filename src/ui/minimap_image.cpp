@@ -47,10 +47,10 @@ i32 minimapBlock(IVec2 worldSize, i32 texSize) {
 
 MinimapClass minimapTileClass(const sim::World& w, sim::BuildingDefs bd, i32 x, i32 y) {
     const sim::Tile& t = w.at(x, y);
+    if (t.roadOwner != 0) return MinimapClass::Road; // M19: Strasse ist ein Tile-Byte, kein Gebaeude
     if (const sim::Building* b = w.building(t.building); b && b->def < bd.size()) {
         const sim::BuildingDef& d = bd[b->def];
         if (d.kontor) return MinimapClass::Kontor;
-        if (d.road) return MinimapClass::Road;
         if (d.field) return MinimapClass::Field;
         return MinimapClass::Building;
     }

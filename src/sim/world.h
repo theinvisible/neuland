@@ -4,6 +4,7 @@
 #include "core/types.h"
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,8 +74,12 @@ constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
 struct Tile {
     Terrain terrain = Terrain::DeepWater;
     u8 island = 0;               // 0 = kein Land / niemandes Insel, sonst Island::id
+    u8 roadOwner = 0;            // M19: 0 = keine Strasse, sonst Partei (1-basiert). Strasse und Gebaeude schliessen sich aus.
+    u8 reserved0 = 0;            // frei (spaeter z. B. roadType); bleibt 0, wird weder gehasht noch gespeichert
     BuildingHandle building = 0; // 0 = frei, sonst Handle in World::buildings
 };
+// Die beiden Bytes liegen im Padding vor dem u32-Handle: das Tile-Feld kostet keinen Speicher (M12: 8 Byte je Tile).
+static_assert(sizeof(Tile) == 8 && offsetof(Tile, building) == 4, "Tile: roadOwner muss im Padding liegen");
 
 // Niederlassung einer Partei auf einer Insel (M12): eigenes Lager, eigene Steuersaetze, eigenes Kontor.
 // Grundsatz 4 aus PLAN.md gilt damit als "Lager pro (Insel, Spieler)" — mehrere Parteien duerfen dieselbe
@@ -253,13 +258,7 @@ struct World {
         return &buildings[handle];
     }
     // Gebaeude auf einem Tile, sonst nullptr.
-    const Building* buildingAt(i32 x, i32 y) const { return inBounds(x, y) ? building(at(x, y).building) : nullptr; }
-    // Besitzer des Gebaeudes auf einem Tile (0 = keins / niemand) — u.a. fuer Strassenbesitz.
-    u8 ownerAt(i32 x, i32 y) const {
-        const Building* b = buildingAt(x, y);
-        return b ? b->owner : 0;
-    }
-};
+    const Building* buildingAt(i32 x, i32 y) const { return inBounds(x, y) ? building(at(x, y).building) : nullptr; }};
 
 // Hash ueber Terrain + Insel-IDs — fuer Mapgen-Determinismus-Tests.
 u64 terrainHash(const World& w);

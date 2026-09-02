@@ -81,13 +81,13 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             return false;
         const usize needed = 1 + (withRoads ? s.route.size() : 0);
         if (emitted + needed > ai.maxCommands) return false;
-        placeBuilding(s.sandbox, defs, def, origin, island, player);
+        placeAny(s.sandbox, defs, def, origin, island, player);
         payCost(s.sandbox, defs[def], island, player);
         out.push_back(PlaceBuilding{def, origin});
         ++emitted;
         if (withRoads)
             for (const IVec2 t : s.route) {
-                placeBuilding(s.sandbox, defs, road, t, island, player);
+                placeRoad(s.sandbox, t, player);
                 payCost(s.sandbox, defs[static_cast<usize>(road)], island, player);
                 out.push_back(PlaceBuilding{road, t});
                 ++emitted;
@@ -107,7 +107,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             bool paid = true;
             for (const IVec2 t : s.route) {
                 if (!affordable(s.sandbox, defs[static_cast<usize>(road)], island, player, ai.reserveMoney)) { paid = false; break; }
-                placeBuilding(s.sandbox, defs, road, t, island, player);
+                placeRoad(s.sandbox, t, player);
                 payCost(s.sandbox, defs[static_cast<usize>(road)], island, player);
                 out.push_back(PlaceBuilding{road, t});
                 ++emitted;

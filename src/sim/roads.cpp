@@ -10,19 +10,9 @@ namespace {
 
 constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
-// Strasse von `player` — die einzige Variante, die fuer Erreichbarkeit und Karrenwege zaehlt (M12).
-inline bool isRoadTile(const World& w, BuildingDefs defs, const Tile& t, u8 player) {
-    if (t.building == 0 || t.building >= w.buildings.size()) return false;
-    const Building& b = w.buildings[t.building];
-    return b.alive && b.owner == player && b.def < defs.size() && defs[b.def].road;
-}
-
-// Besitzer des Gebaeudes auf dem Tile (0 = keins). Fuer Strassen-Tiles = Besitzer des Strassennetzes.
-inline u8 tileOwner(const World& w, const Tile& t) {
-    if (t.building == 0 || t.building >= w.buildings.size()) return 0;
-    const Building& b = w.buildings[t.building];
-    return b.alive ? b.owner : 0;
-}
+// Strasse von `player` — die einzige Variante, die fuer Erreichbarkeit und Karrenwege zaehlt (M12). Seit M19 ein
+// Byte-Vergleich: Tile::roadOwner. Kein Handle, kein Building, keine Def.
+inline bool isRoadTile(const Tile& t, u8 player) { return player != 0 && t.roadOwner == player; }
 
 inline u32 tileIndex(const World& w, IVec2 p) { return static_cast<u32>(p.y) * static_cast<u32>(w.size.x) + static_cast<u32>(p.x); }
 inline IVec2 tileAt(const World& w, u32 idx) { return {static_cast<i32>(idx % static_cast<u32>(w.size.x)), static_cast<i32>(idx / static_cast<u32>(w.size.x))}; }
@@ -75,7 +65,7 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
         forEachAdjacent(w, b.origin, defs[b.def].footprint, [&](IVec2 p) {
             if (!w.inBounds(p.x, p.y)) return;
             const u32 idx = tileIndex(w, p);
-            if (s.reach[idx] != 0 || !isRoadTile(w, defs, w.tiles[idx], b.owner)) return;
+            if (s.reach[idx] != 0 || !isRoadTile(w.tiles[idx], b.owner)) return;
             s.reach[idx] = b.island;
             s.queue.push_back(idx);
         });
@@ -91,13 +81,13 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
         const u8 island = s.reach[idx];
         // Der Besitzer des Astes steht im Strassen-Tile selbst — kein Parallel-Array noetig. Weil eine Strasse
         // genau einen Besitzer hat, koennen sich die Baeume verschiedener Parteien nicht ueberschneiden.
-        const u8 owner = tileOwner(w, w.tiles[idx]);
+        const u8 owner = w.tiles[idx].roadOwner;
         for (const IVec2 n : kN4) {
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
             const Tile& t = w.tiles[qi];
-            if (isRoadTile(w, defs, t, owner)) {
+            if (isRoadTile(t, owner)) {
                 if (s.reach[qi] != 0) continue;
                 s.reach[qi] = island;
                 s.queue.push_back(qi);
@@ -116,19 +106,20 @@ bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, u8 p
     bool ok = false;
     forEachAdjacent(w, origin, fp, [&](IVec2 p) {
         if (ok || !w.inBounds(p.x, p.y)) return;
-        if (reach[tileIndex(w, p)] == island && w.ownerAt(p.x, p.y) == player) ok = true;
+        if (reach[tileIndex(w, p)] == island && roadOwnerAt(w, p.x, p.y) == player) ok = true;
     });
     return ok;
 }
 
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
               u8 player, RoadScratch& s, std::vector<IVec2>& path) {
+    (void)defs; // seit M19 unbenutzt (Strasse = Tile-Byte); Signatur bleibt fuer die Aufrufer stabil
     path.clear();
     const bool useReach = s.reach.size() == w.tiles.size();
     // Begehbar sind nur erreichbare *eigene* Strassen der Insel — nicht die Footprints von Kontor/Markthaus. Trennt
     // ein Hub zwei Strassenaeste, gibt es keine direkte Verbindung: dann holt der Hub ab, und Verarbeiter bedienen
     // sich ueber den Lager-Fallback (sim/logistics.h).
-    auto walkable = [&](u32 idx) { return isRoadTile(w, defs, w.tiles[idx], player) && (!useReach || s.reach[idx] == island); };
+    auto walkable = [&](u32 idx) { return isRoadTile(w.tiles[idx], player) && (!useReach || s.reach[idx] == island); };
     s.visited.begin(w.tiles.size());
     s.parent.resize(w.tiles.size());
     s.queue.clear();
@@ -177,7 +168,7 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
     forEachAdjacent(w, origin, fp, [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y)) return;
         const u32 idx = tileIndex(w, p);
-        if (s.visited.seen(idx) || !isRoadTile(w, defs, w.tiles[idx], player)) return;
+        if (s.visited.seen(idx) || !isRoadTile(w.tiles[idx], player)) return;
         s.visited.set(idx);
         s.parent[idx] = static_cast<i32>(idx); // Wurzel zeigt auf sich selbst
         s.queue.push_back(idx);
@@ -199,7 +190,7 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
             const IVec2 q = p + n;
             if (!w.inBounds(q.x, q.y)) continue;
             const u32 qi = tileIndex(w, q);
-            if (s.visited.seen(qi) || !isRoadTile(w, defs, w.tiles[qi], player)) continue;
+            if (s.visited.seen(qi) || !isRoadTile(w.tiles[qi], player)) continue;
             s.visited.set(qi);
             s.parent[qi] = static_cast<i32>(idx);
             s.queue.push_back(qi);
@@ -208,4 +199,23 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
     return false;
 }
 
+u8 roadOwnerAt(const World& w, i32 x, i32 y) { return w.inBounds(x, y) ? w.at(x, y).roadOwner : u8{0}; }
+
+bool isRoadAt(const World& w, i32 x, i32 y) { return roadOwnerAt(w, x, y) != 0; }
+
+bool isRoadOfAt(const World& w, i32 x, i32 y, u8 player) { return player != 0 && roadOwnerAt(w, x, y) == player; }
+
+bool placeRoad(World& w, IVec2 t, u8 owner) {
+    if (!w.inBounds(t.x, t.y) || !validPlayer(owner)) return false;
+    Tile& tile = w.at(t.x, t.y);
+    if (tile.building != 0 || tile.roadOwner != 0) return false; // Strasse und Gebaeude schliessen sich aus
+    tile.roadOwner = owner;
+    return true;
+}
+
+bool removeRoad(World& w, IVec2 t) {
+    if (!w.inBounds(t.x, t.y) || w.at(t.x, t.y).roadOwner == 0) return false;
+    w.at(t.x, t.y).roadOwner = 0;
+    return true;
+}
 } // namespace anno::sim

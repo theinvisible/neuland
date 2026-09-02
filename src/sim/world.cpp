@@ -17,6 +17,13 @@ u64 worldHash(const World& w) {
     // Feldweise hashen (kein sizeof(Building) — Padding waere nicht deterministisch initialisiert).
     u64 h = terrainHash(w);
     h = fnv1a(&w.tick, sizeof w.tick, h);
+    // Strassen (M19): sparsam, nur belegte Tiles — Index und Besitzer. Nicht in terrainHash (Mapgen-Vertrag).
+    for (usize i = 0; i < w.tiles.size(); ++i) {
+        if (w.tiles[i].roadOwner == 0) continue;
+        const u32 idx = static_cast<u32>(i);
+        h = fnv1a(&idx, sizeof idx, h);
+        h = fnv1a(&w.tiles[i].roadOwner, sizeof w.tiles[i].roadOwner, h);
+    }
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive) continue;

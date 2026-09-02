@@ -6,10 +6,12 @@
 #include "sim/buildings.h"
 #include "sim/commands.h"
 #include "sim/economy.h"
+#include "sim/layout.h"
 #include "sim/ai.h"
 #include "sim/mapgen.h"
 #include "sim/population.h"
 #include "sim/production.h"
+#include "sim/roads.h"
 #include "sim/scenario.h"
 #include "sim/ship.h"
 #include "sim/stats.h"
@@ -20,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -45,8 +48,9 @@ void usage() {
               "  --ticks N     alternativ exakte Tick-Zahl\n"
               "  --csv <file>  pro --every Ticks eine Zeile: tick,island,capacity,<waren...>\n"
               "  --every N     CSV-Intervall in Ticks (Default 100)\n"
-              "  --list        alle Gebaeude (ohne Strassen) mit Handle, Ursprung, Status, Effizienz auflisten\n"
+              "  --list        alle Gebaeude mit Handle, Ursprung, Status, Effizienz auflisten\n"
               "  --report      je Spielminute eine Zeile: Gold, Bilanz, Einwohner je Stufe, Haeuser, Betriebe aktiv\n"
+              "  --fill-roads  Stresskarte (M19): nach Tick 1 jedes freie Land-Tile der Startinsel als eigene Strasse\n"
               "  --sail X,Y    Schiff bei Tick 1 nach X,Y schicken (Land -> naechstes Wasser)\n"
               "  --save <file> Spielstand am Ende schreiben (data/save.h, JSON)\n"
               "  --load <file> Spielstand statt Neuaufbau laden (Szenario-Zeitleiste laeuft weiter, --ticks 0 = nur pruefen)\n"
@@ -79,7 +83,7 @@ int main(int argc, char** argv) {
     std::string csvFile, saveFile, loadFile, mapFile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
-    bool useScenario = true, quiet = false, list = false, report = false, useAi = true;
+    bool useScenario = true, quiet = false, list = false, report = false, useAi = true, fillRoads = false;
     IVec2 sail{-1, -1}, mapSize{0, 0};
 
     for (int i = 1; i < argc; ++i) {
@@ -100,6 +104,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--quiet")) quiet = true;
         else if (!std::strcmp(a, "--list")) list = true;
         else if (!std::strcmp(a, "--report")) report = true;
+        else if (!std::strcmp(a, "--fill-roads")) fillRoads = true;
         else if (!std::strcmp(a, "--sail") && i + 1 < argc) { if (std::sscanf(argv[++i], "%d,%d", &sail.x, &sail.y) != 2) { usage(); return 2; } }
         else { usage(); return !std::strcmp(a, "--help") || !std::strcmp(a, "-h") ? 0 : 2; }
     }
@@ -226,6 +231,20 @@ int main(int argc, char** argv) {
     if (ticks > 0) {
         if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
         stepTimed(); // Tick 1 traegt die Szenario-Commands
+        if (fillRoads && !loaded) {
+            // Stresskarte (M19): jedes freie Land-Tile der Startinsel wird eigene Strasse — misst, was die
+            // O(B)-Laeufe je Tick fuer Strassen-Slots bezahlen. Erst nach Tick 1, damit die Siedlung schon steht.
+            const i32 road = sim::roadDefIndex(bd);
+            usize filled = 0;
+            if (road >= 0)
+                for (i32 y = 0; y < world.size.y; ++y)
+                    for (i32 x = 0; x < world.size.x; ++x) {
+                        const sim::Tile& t = world.at(x, y);
+                        if (t.island != 1 || t.building != 0 || t.roadOwner != 0 || !(bd[static_cast<usize>(road)].terrainMask & sim::terrainBit(t.terrain))) continue;
+                        if (sim::placeRoad(world, {x, y}, 1)) ++filled;
+                    }
+            std::printf("fill-roads: %zu Strassen auf Insel 1\n", filled);
+        }
         writeCsv();
     }
     for (u64 t = 1; t < ticks; ++t) {
@@ -291,7 +310,7 @@ int main(int argc, char** argv) {
         std::printf("\n== Gebaeude (Liste)\n  %-6s %-14s %-9s %-6s %-5s %-9s %s\n", "Handle", "Def", "Ursprung", "Insel", "Eff.", "Puffer", "Status");
         for (usize i = 1; i < world.buildings.size(); ++i) {
             const sim::Building& b = world.buildings[i];
-            if (!b.alive || b.def >= bd.size() || bd[b.def].road) continue;
+            if (!b.alive || b.def >= bd.size()) continue;
             char buf[32] = "-";
             if (bd[b.def].production.active()) {
                 if (bd[b.def].production.processor()) std::snprintf(buf, sizeof buf, "%d in %d", b.inStock[0], b.outStock);
@@ -322,11 +341,8 @@ int main(int argc, char** argv) {
     {
         const sim::SimStats& st = sim::simStats();
         usize buildings = 0, roads = 0;
-        for (usize i = 1; i < world.buildings.size(); ++i) {
-            const sim::Building& b = world.buildings[i];
-            if (!b.alive || b.def >= bd.size()) continue;
-            (bd[b.def].road ? roads : buildings)++;
-        }
+        for (usize i = 1; i < world.buildings.size(); ++i) buildings += world.buildings[i].alive;
+        for (const sim::Tile& t : world.tiles) roads += t.roadOwner != 0; // M19: Strassen sind Tile-Bytes
         std::printf("\n== Sim-Zaehler (%llu Ticks, Karte %dx%d, %zu Gebaeude + %zu Strassen, %zu Karren, %zu Schiffe)\n",
                     static_cast<unsigned long long>(ticks), world.size.x, world.size.y, buildings, roads, world.carts.size(), world.ships.size());
         std::printf("  roadReach %llu  roadPath %llu (%llu Tiles)  nav %llu Suchen (%llu Knoten, max %llu)\n",
@@ -335,6 +351,10 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(st.navNodes), static_cast<unsigned long long>(st.navMaxNodes));
         std::printf("  Scans: Produzenten %llu  Verbraucher %llu  Hubs %llu\n", static_cast<unsigned long long>(st.producerScans),
                     static_cast<unsigned long long>(st.consumerScans), static_cast<unsigned long long>(st.hubScans));
+        usize dead = 0;
+        for (usize i = 1; i < world.buildings.size(); ++i) dead += !world.buildings[i].alive;
+        std::printf("  Building-Slots %zu (%zu tot)  Strassen-Tiles %zu  sizeof(Tile) %zu  sizeof(Building) %zu\n",
+                    world.buildings.size() - 1, dead, roads, sizeof(sim::Tile), sizeof(sim::Building));
         std::printf("  teuerster Tick %llu: %.1f us  |  Peak Working Set %.1f MiB\n", static_cast<unsigned long long>(maxTick), maxTickUs,
                     peakWorkingSetMiB());
     }
@@ -345,7 +365,9 @@ int main(int argc, char** argv) {
         meta.demoActive = useScenario && !sc.timeline.empty();
         if (!loaded) meta.mapName = defs.mapgen().name; // geladene Staende behalten ihren Namen (v5: "unbekannt")
         if (!data::saveGame(saveFile, world, defs.saveDefs(), meta)) return 1;
-        std::printf("gespeichert: %s\n", saveFile.c_str());
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size(saveFile, ec);
+        std::printf("gespeichert: %s (%llu Bytes)\n", saveFile.c_str(), static_cast<unsigned long long>(ec ? 0 : bytes));
     }
     return 0;
 }

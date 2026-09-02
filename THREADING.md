@@ -607,7 +607,7 @@ gebündelt mit dem Spielermodell verbreitert, weil beide `worldHash` und das Sav
 das nur einmal passieren sollte. Der Alias ist dabei der Sicherheitsgurt — das Risiko war nicht die
 Breite, sondern die Verwechslung mit **Def-Indizes** und **Schiffsnummern**, die `u16` bleiben
 mussten. Straßen belegen weiterhin je einen `Building`-Slot; sie ganz aus `World::buildings`
-herauszunehmen wäre der größere Hebel — eingeplant als **M19**, siehe [PLAN.md](PLAN.md)
+herauszunehmen war der größere Hebel — umgesetzt in **M19** (Straßen sind `Tile::roadOwner`, Devlog 025), siehe [PLAN.md](PLAN.md)
 „Weiterer Fahrplan".
 
 ## 11. Was ausdrücklich nicht getan wird
@@ -635,6 +635,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **M14** | KI als Command-Erzeuger, im Tick, single-threaded. Anti-Cheat am echten Gegner geprüft, `findRoadRoute` auf `visited.h` umgestellt. `AiState` in der `World` + dritte Insel | nein | **einmalig gebrochen** (`36801cf12a4f7d9b`) |
 | ✅ **M15** | Sim-Thread mit eigener Uhr statt App-Akkumulator. Puffer-Ring aus 3 Snapshots + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
 | ✅ **M16** | KI-Threads mit Slots und Barriere (N+1). `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar. Determinismustests mit 1/2/4/7 Threads | **ja** | unverändert |
+| ✅ **M19** | Straßen als `Tile::roadOwner` statt Gebäude: eine Wahrheit in `roads.h`, `placeRoad`/`removeRoad`/`placeAny`, Save v7 mit `migrate6to7`. Kein Threading-Anteil; `RoadScratch::hubActive` bleibt handle-indiziert | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f`, vorher `36801cf12a4f7d9b`) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt**, der Grundstein liegt | **ja** | unverändert |
 
 M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich
