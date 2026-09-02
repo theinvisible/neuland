@@ -164,6 +164,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     ++ps.rounds;
     const usize outBefore = out.size();
     const u64 triesBefore = simStats().layoutTiles;
+    const u64 sparedBefore = simStats().forestSpared;
 
     s.sandbox = w; // Folgebauten duerfen sich innerhalb einer Runde nicht ueberlappen
     const i32 roadDef = roadDefIndex(defs);
@@ -190,8 +191,10 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         const u32 maxCalls = static_cast<u32>(samples) * 2; // resourceCheck-Verwerfungen begrenzen die Arbeit
         for (u32 calls = 0, taken = 0; calls < maxCalls && taken < samples; ++calls) {
             IVec2 cand{};
+            // Rodung (Devlog 027): findBuildSpot nimmt Wald nur, wenn es ohne ihn keinen Platz gibt; mit keepForest bleibt
+            // Wald stehen, der einen eigenen Holzfaeller speist — die leichte KI rodet ihn zu und pflanzt spaeter nach.
             if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, eco.maxPlaceTries, withRoads, road,
-                               s.layout, cand, s.route))
+                               s.layout, cand, s.route, eco.keepForest))
                 break;
             if (found && cand == first) break; // einmal herum
             if (!found) first = cand;
@@ -600,6 +603,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
 
     ps.commands += out.size() - outBefore;
     ps.placeTries += simStats().layoutTiles - triesBefore;
+    ps.forestSpared += simStats().forestSpared - sparedBefore;
     return st;
 }
 

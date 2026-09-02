@@ -27,7 +27,8 @@ struct LayoutScratch {
 // Kuerzester Weg (BFS) von den Rand-Tiles des Footprints zu einer bestehenden *eigenen* Strasse oder zu
 // einem Tile neben einem eigenen Hub. Begehbar: freies Land, auf dem eine Strasse stehen darf, oder bereits
 // eine eigene Strasse. `newRoads` sind die Tiles, auf denen noch Strassen fehlen — in Reihenfolge vom
-// Gebaeude weg. Deterministisch: FIFO, feste Nachbarreihenfolge.
+// Gebaeude weg. Deterministisch: FIFO, feste Nachbarreihenfolge. Wald wird gemieden: erst ein Durchgang ohne
+// Wald-Tiles, dann (nur wenn noetig) einer, der durch den Wald fuehrt — die Strasse rodet ihn dann (Devlog 027).
 bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
                    LayoutScratch& s, std::vector<IVec2>& newRoads);
 
@@ -39,9 +40,16 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
 // geprueften Tiles (0 = kein Limit) und schneidet damit auch das Umlaufen ab: wer `cells - startOffset`
 // uebergibt, bekommt genau den Rest des Fensters ohne Wiederholung. Das ist eine **Arbeitseinheit**, keine
 // Zeitmessung — eine Uhr im Abbruch waere nicht deterministisch (THREADING.md R5, §7).
+//
+// Rodung (Devlog 027): seit Wald bebaubar ist, laeuft die Suche in zwei Durchgaengen — erst ohne Wald unter dem
+// Footprint und im Strassenweg, dann (nur wenn der erste Durchgang an Wald scheiterte, mit frischem maxTries-Budget)
+// mit Wald. Solange es Gras gibt, steht die Siedlung also genau dort, wo sie vor der Rodung stand.
+// `keepForest` (KI-Wirtschaftsstufe, ai.json): im Wald-Durchgang keinen Platz nehmen, dessen Footprint Wald im Radius
+// eines eigenen Holzfaellers rodet (buildings.h: footprintOnOwnForest) — der Scan laeuft dann einfach weiter, statt
+// dem Aufrufer einen unbrauchbaren Kandidaten zu liefern. Zaehler: SimStats::forestSpared.
 bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
                    u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
-                   std::vector<IVec2>& outRoads);
+                   std::vector<IVec2>& outRoads, bool keepForest = false);
 
 // Def-Index der (ersten) Strasse in den Defs, -1 wenn keine.
 i32 roadDefIndex(BuildingDefs defs);

@@ -248,7 +248,7 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 | Feld | Bedeutung |
 |---|---|
 | `footprint [w,h]`, `sprite`, `category`, `name` | Grundfläche, Sprite-Name, Baumenü-Kategorie, Anzeigename |
-| `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`) · `coast: true` = braucht Wasser-Nachbar |
+| `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`) · `coast: true` = braucht Wasser-Nachbar. Wald zählt als Gras und wird beim Setzen gerodet (Devlog 027) |
 | `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
 | `resource { terrain [...], buildings [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"); zählen Terrain (Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3) **oder** lebende Gebäude der genannten Defs (Getreidefarm: 12 `field_grain` in r3, Schaffarm: 12 `pasture`). Wird pro Tick neu berechnet |
@@ -285,7 +285,10 @@ gründet ein Kontor auf einer Insel mit neuen Fruchtbarkeiten (Südgold), baut d
 setzt eine Handelsroute — und erreicht Bürger. Ihr **Profil** (Wirtschaft/Expansion/Kampf, Stufen 1..3) kommt aus dem
 Hauptmenü oder `--opponent N:preset`; die Zahlen je Stufe stehen in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build`-Regeln kennen `belowStock`, `minEconomy`, `where` (home/colony) und `needsInputOnIsland`. Bei überlappenden
-Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub).
+Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub). Wald ist seit Devlog 027 **rodbar**: Werkzeug
+„Roden" oder einfach darauf bauen (das Tile wird Gras) — nur im eigenen Baugebiet, kostenlos. Die Bauplatzsuche von
+Szenario und KI nimmt Wald erst, wenn es ohne ihn keinen Platz gibt; normal/schwer schonen dabei den Wald ihrer
+Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt später nach.
 
 **Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
@@ -363,8 +366,8 @@ See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
-| Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Abreißen", „Abbrechen" |
-| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
+| Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
+| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
@@ -418,7 +421,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `b0c665dfc0682000` in beiden (M20; M19: `2cfba0c918148a2e`), mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `bf14b2d2dfaded3c` in beiden (Rodung; M20: `b0c665dfc0682000`, M19: `2cfba0c918148a2e`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -469,7 +472,7 @@ vorgerastert (ein Sprite je Frame), Zoomwechsel ruckeln nicht.
 Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
 Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser/Felder/Weiden) grün getönt. Im Baumodus wird der Bauradius aller
 Hubs blau angezeigt, dazu der Radius des Ghosts (Markthaus: künftiger Bauradius, Holzfäller: Wald-Radius); beim
-Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die aller Holzfäller.
+Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen und Roden die aller Holzfäller.
 
 ## Meilensteine
 
@@ -477,7 +480,7 @@ Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 I
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
 M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
 M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
-M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅.
+M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

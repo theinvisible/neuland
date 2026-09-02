@@ -5,6 +5,7 @@
 #include "data/save.h"
 #include "gfx/iso.h"
 #include "sim/buildings.h"
+#include "sim/layout.h"
 #include "sim/commands.h"
 #include "sim/economy.h"
 #include "sim/logistics.h"
@@ -374,7 +375,8 @@ TEST_CASE("buildings: canPlace prueft Terrain, Belegung, Inseln, Fruchtbarkeit, 
     sim::World w = makeFlatWorld(12, 8);
     // Wasser-Streifen ganz oben (y = 0) auf Insel A: Kueste bei y = 1
     for (i32 x = 0; x < 6; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
-    w.at(2, 4).terrain = sim::Terrain::Forest;
+    w.at(0, 4).terrain = sim::Terrain::Forest;   // Wald: seit Rodung bebaubar (Footprint wird Gras)
+    w.at(0, 6).terrain = sim::Terrain::Mountain; // Berg bleibt gesperrt
     // Bauradius: ohne Hub ist auf Insel A nichts baubar; Kontor (3..5 / 4..6) deckt alle geprueften Plaetze ab
     CHECK(canPlace1(w, defs, 0, {0, 2}) == sim::PlaceError::OutOfReach);
     REQUIRE(place1(w, defs, kKontor, {3, 4}, 1) != 0);
@@ -382,7 +384,8 @@ TEST_CASE("buildings: canPlace prueft Terrain, Belegung, Inseln, Fruchtbarkeit, 
     CHECK(canPlace1(w, defs, 0, {0, 2}) == sim::PlaceError::None);
     CHECK(canPlace1(w, defs, 0, {7, 2}) == sim::PlaceError::OutOfReach); // Insel B hat keinen Hub
     CHECK(canPlace1(w, defs, 0, {0, 0}) == sim::PlaceError::BadTerrain);   // Wasser
-    CHECK(canPlace1(w, defs, 0, {2, 4}) == sim::PlaceError::BadTerrain);   // Wald
+    CHECK(canPlace1(w, defs, 0, {0, 4}) == sim::PlaceError::None);         // Wald: Rodung beim Setzen
+    CHECK(canPlace1(w, defs, 0, {0, 6}) == sim::PlaceError::BadTerrain);   // Berg
     CHECK(canPlace1(w, defs, 0, {11, 2}) == sim::PlaceError::OutOfBounds); // ragt ueber den Rand
     CHECK(canPlace1(w, defs, 0, {5, 2}) == sim::PlaceError::MixedIsland);  // x=5 Insel A, x=6 Insel B
     CHECK(canPlace1(w, defs, 99, {0, 2}) == sim::PlaceError::BadDef);
@@ -5289,8 +5292,8 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "b0c665dfc0682000"); // anno --demo --skip 9000 == sim_headless --minutes 15 (M19: 2cfba0c918148a2e)
-    CHECK(hex16(ai.hashEnd) == "668405b7384f2267"); // sim_headless --minutes 30 (M19: 1d31b5dadfe6c00f)
+    CHECK(hex16(ai.hashMid) == "bf14b2d2dfaded3c"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Rodung; M20: b0c665dfc0682000, M19: 2cfba0c918148a2e)
+    CHECK(hex16(ai.hashEnd) == "7c568185111f2488"); // sim_headless --minutes 30 (Rodung; M20: 668405b7384f2267, M19: 1d31b5dadfe6c00f)
     CHECK(ai.firstCitizenTick == 5723);              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
     CHECK(hex16(noAi.hashEnd) == "f33badd33561cf69"); // sim_headless --minutes 30 --no-ai (M19: 981fc02dd0ce81e5)
@@ -5876,7 +5879,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "668405b7384f2267"); // M20; M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "7c568185111f2488"); // Rodung; M20: 668405b7384f2267, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -6477,7 +6480,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     }
     j["economy"] = nlohmann::json::array({{{"thinkTicks", 60}, {"maxCommands", 8}, {"fieldTarget", 60}},
                                           nlohmann::json::object(),
-                                          {{"thinkTicks", 30}, {"spotSamples", 4}, {"demolish", true}, {"resourceCheck", true}}});
+                                          {{"thinkTicks", 30}, {"spotSamples", 4}, {"demolish", true}, {"resourceCheck", true}, {"keepForest", true}}});
     j["expansion"] = nlohmann::json::array({{{"sea", false}}, {{"sea", true}, {"maxColonies", 1}, {"cargo", {{"wood", 50}, {"tools", 8}}}},
                                             {{"sea", true}, {"triggerHouses", 1}, {"cargo", {{"wood", 60}, {"unbekannt", 3}}}}});
     j["presets"] = {{"easy", {{"name", "Leicht"}, {"economy", 1}, {"expansion", 1}, {"combat", 1}}},
@@ -6503,6 +6506,8 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(b.economy[2].spotSamples == 4);
     CHECK(b.economy[2].demolish);
     CHECK(b.economy[2].resourceCheck);
+    CHECK(b.economy[2].keepForest);
+    CHECK_FALSE(b.economy[0].keepForest); // Default
     CHECK_FALSE(b.expansion[0].sea);
     CHECK(b.expansion[1].sea);
     CHECK(b.expansion[1].maxColonies == 1);
@@ -7202,4 +7207,281 @@ TEST_CASE("m20: parteifarben — acht verschiedene, slot 1 gold, slot 2 das alte
     CHECK((ov >> 24) == 128);
     CHECK((ov & 0xFF) == 255 * 128 / 255);
     CHECK(((ov >> 8) & 0xFF) == 210 * 128 / 255);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rodung (Devlog 027): Wald -> Gras per Command ClearForest im eigenen Baugebiet; Bauen auf Wald rodet den Footprint.
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+// Zwei Parteien, zwei Inseln (A: x 0..19, B: x 20..39): Kontor P1 {1,1} deckt A bis x/y 15, Kontor P2 {30,1} deckt B.
+sim::World makeRodenWorld(sim::BuildingDefs defs) {
+    sim::World w = makeFlatWorld(40, 20);
+    w.player(1).kind = sim::PlayerKind::Human;
+    w.player(2).kind = sim::PlayerKind::Ai;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {30, 1}, 2, 2) != 0);
+    return w;
+}
+} // namespace
+
+TEST_CASE("roden: canClearForest nur auf wald im eigenen baugebiet; command setzt gras, aendert die hashes, holzfaeller verliert wald") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeRodenWorld(defs);
+    w.at(5, 8).terrain = sim::Terrain::Forest;  // eigenes Gebiet (Abstand 5 zum Kontor)
+    w.at(18, 8).terrain = sim::Terrain::Forest; // Insel A, aber Abstand 15 > Radius 12: kein Hub
+    w.at(32, 8).terrain = sim::Terrain::Forest; // Gebiet von P2
+    CHECK(sim::canClearForest(w, defs, {5, 8}, kP1) == sim::PlaceError::None);
+    CHECK(sim::canClearForest(w, defs, {5, 9}, kP1) == sim::PlaceError::BadTerrain);      // Gras
+    CHECK(sim::canClearForest(w, defs, {18, 8}, kP1) == sim::PlaceError::OutOfReach);
+    CHECK(sim::canClearForest(w, defs, {32, 8}, kP1) == sim::PlaceError::ForeignTerritory);
+    CHECK(sim::canClearForest(w, defs, {32, 8}, 2) == sim::PlaceError::None);
+    CHECK(sim::canClearForest(w, defs, {5, 8}, 2) == sim::PlaceError::ForeignTerritory);
+    CHECK(sim::canClearForest(w, defs, {-1, 0}, kP1) == sim::PlaceError::OutOfBounds);
+    CHECK(sim::canClearForest(w, defs, {1, 1}, kP1) == sim::PlaceError::BadTerrain);      // Kontor steht auf Gras
+    // Ueberladung mit hubActive (Ghost/KI) liefert dasselbe
+    {
+        sim::Snapshot snap;
+        sim::RoadScratch scratch;
+        sim::publish(w, sim::SimDefs{defs, nullptr}, kP1, scratch, snap);
+        CHECK(sim::canClearForest(w, defs, {5, 8}, kP1, snap.hubActive) == sim::PlaceError::None);
+        CHECK(sim::canClearForest(w, defs, {18, 8}, kP1, snap.hubActive) == sim::PlaceError::OutOfReach);
+        CHECK(sim::canClearForest(w, defs, {32, 8}, kP1, snap.hubActive) == sim::PlaceError::ForeignTerritory);
+    }
+    // Holzfaeller {4,4} (Radius 3) lebt von genau diesem Tile (tiles = 1)
+    const sim::BuildingHandle wc = place1(w, defs, kWoodcutter, {4, 4}, 1);
+    placeRoad(w, defs, {4, 3});
+    run(w, defs, 1);
+    CHECK(w.buildings[wc].efficiency == 100);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::Working);
+
+    const u64 th = sim::terrainHash(w), wh = sim::worldHash(w);
+    const sim::Command cmds[3] = {sim::ClearForest{{5, 8}}, sim::ClearForest{{18, 8}}, sim::ClearForest{{5, 9}}};
+    sim::step(w, defs, cmds); // Partei 1
+    CHECK(w.at(5, 8).terrain == sim::Terrain::Grass);
+    CHECK(w.at(18, 8).terrain == sim::Terrain::Forest); // abgelehnt: kein Hub
+    CHECK(w.at(5, 9).terrain == sim::Terrain::Grass);   // war schon Gras, abgelehnt ohne Wirkung
+    CHECK(sim::terrainHash(w) != th);
+    CHECK(sim::worldHash(w) != wh);
+    CHECK(w.buildings[wc].efficiency == 0);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NoResource);
+    // Fremder Absender: P1 rodet nicht im Gebiet von P2, P2 selbst schon; Rodung kostet nichts
+    const i64 m1 = w.player(1).money, m2 = w.player(2).money;
+    const sim::PlayerCommand pcs[2] = {sim::PlayerCommand{1, sim::ClearForest{{32, 8}}}, sim::PlayerCommand{2, sim::ClearForest{{5, 8}}}};
+    sim::step(w, defs, pcs);
+    CHECK(w.at(32, 8).terrain == sim::Terrain::Forest);
+    const sim::PlayerCommand own[1] = {sim::PlayerCommand{2, sim::ClearForest{{32, 8}}}};
+    sim::step(w, defs, own);
+    CHECK(w.at(32, 8).terrain == sim::Terrain::Grass);
+    CHECK(w.player(1).money == m1);
+    CHECK(w.player(2).money == m2);
+    // Gepflanzt werden kann dort wieder — Rodung und Pflanzen sind Umkehrungen
+    CHECK(sim::canPlantForest(w, defs, {5, 8}, kP1) == sim::PlaceError::None);
+}
+
+TEST_CASE("roden: bauen auf wald — haus, strasse und feld roden ihren footprint; berg und fremder wald bleiben gesperrt") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeRodenWorld(defs);
+    for (i32 y = 6; y <= 7; ++y)
+        for (i32 x = 6; x <= 7; ++x) w.at(x, y).terrain = sim::Terrain::Forest; // Haus 2x2
+    w.at(10, 6).terrain = sim::Terrain::Forest;     // Strasse
+    w.at(12, 6).terrain = sim::Terrain::Mountain;   // Berg
+    w.at(33, 6).terrain = sim::Terrain::Forest;     // Gebiet von P2
+    CHECK(sim::canPlace(w, defs, kHouse, {6, 6}, kP1) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, kRoad, {10, 6}, kP1) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, kHouse, {12, 6}, kP1) == sim::PlaceError::BadTerrain);
+    CHECK(sim::canPlace(w, defs, kHouse, {33, 6}, kP1) == sim::PlaceError::ForeignTerritory);
+    CHECK(sim::canPlace(w, defs, kHouse, {33, 6}, 2) == sim::PlaceError::None);
+    CHECK(sim::canPlace(w, defs, kPier, {6, 6}, kP1, true) == sim::PlaceError::BadTerrain); // reine Wasser-Def rodet nicht
+
+    const u64 th = sim::terrainHash(w);
+    const sim::Command cmds[2] = {sim::PlaceBuilding{kHouse, {6, 6}}, sim::PlaceBuilding{kRoad, {10, 6}}};
+    sim::step(w, defs, cmds);
+    REQUIRE(w.buildingAt(6, 6) != nullptr);
+    for (i32 y = 6; y <= 7; ++y)
+        for (i32 x = 6; x <= 7; ++x) CHECK(w.at(x, y).terrain == sim::Terrain::Grass);
+    CHECK(w.at(10, 6).roadOwner == kP1);
+    CHECK(w.at(10, 6).terrain == sim::Terrain::Grass);
+    CHECK(w.at(12, 6).terrain == sim::Terrain::Mountain);
+    CHECK(sim::terrainHash(w) != th);
+
+    // Feld auf Wald im Radius des eigenen Hofs
+    const sim::BuildingHandle farm = place1(w, defs, kFarm, {3, 10}, 1); // 3..4 x 10..11, Radius 3
+    REQUIRE(farm != 0);
+    w.at(6, 12).terrain = sim::Terrain::Forest;
+    CHECK(sim::canPlace(w, defs, kField, {6, 12}, kP1) == sim::PlaceError::None);
+    const sim::Command field[1] = {sim::PlaceBuilding{kField, {6, 12}}};
+    sim::step(w, defs, field);
+    REQUIRE(w.buildingAt(6, 12) != nullptr);
+    CHECK(w.at(6, 12).terrain == sim::Terrain::Grass);
+
+    // Holzfaeller auf Wald: der Footprint zaehlte nie zur Ressource — Effizienz haengt nur am Wald ringsum
+    for (i32 y = 12; y <= 13; ++y)
+        for (i32 x = 8; x <= 9; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+    w.at(8, 15).terrain = sim::Terrain::Forest; // Abstand 2
+    const sim::BuildingHandle wc = place1(w, defs, kWoodcutter, {8, 12}, 1);
+    REQUIRE(wc != 0);
+    CHECK(w.at(8, 12).terrain == sim::Terrain::Grass);
+    CHECK(w.at(9, 13).terrain == sim::Terrain::Grass);
+    CHECK(w.buildings[wc].efficiency == 100); // tiles = 1: {8,15}
+}
+
+TEST_CASE("roden: gerodetes terrain ueberlebt den save-round-trip (v8, terrain-rle, kein format-bump)") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
+    sim::World w = makeRodenWorld(bdefs);
+    w.at(5, 8).terrain = w.at(6, 8).terrain = sim::Terrain::Forest;
+    const sim::Command cmds[1] = {sim::ClearForest{{5, 8}}};
+    sim::step(w, bdefs, cmds);
+    REQUIRE(w.at(5, 8).terrain == sim::Terrain::Grass);
+    REQUIRE(w.at(6, 8).terrain == sim::Terrain::Forest);
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, data::SaveMeta{});
+    CHECK(doc["version"] == 8);
+    sim::World r;
+    data::SaveMeta metaOut;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, metaOut) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(sim::terrainHash(r) == sim::terrainHash(w));
+    CHECK(r.at(5, 8).terrain == sim::Terrain::Grass);
+    CHECK(r.at(6, 8).terrain == sim::Terrain::Forest);
+}
+
+
+TEST_CASE("roden: keepForest — im wald-durchgang nimmt die ki keinen platz, der den wald ihres holzfaellers rodet; ohne keepForest schon") {
+    const auto defs = makeAiDefs(); // Kontor-Radius 3: Baugebiet der KI x 19..27, y 11..19
+    const auto pop = makeTestPop();
+    const IVec2 wcAt{19, 11}; // Holzfaeller der KI, Radius 3 -> Wald x 16..24, y 8..16 ist "sein" Wald
+    auto world = [&] {
+        sim::World w = makeAiWorld(defs, pop);
+        // Die ganze KI-Haelfte der Insel ist Wald: der erste Suchdurchgang (ohne Rodung) scheitert immer
+        for (i32 y = 0; y < w.size.y; ++y)
+            for (i32 x = 12; x < 30; ++x)
+                if (w.at(x, y).building == 0) w.at(x, y).terrain = sim::Terrain::Forest;
+        REQUIRE(sim::placeBuilding(w, defs, kWoodcutter, wcAt, 1, 2) == 3);
+        w.city(1, 2).stock[gWood] = 2000;
+        w.player(2).money = 100000;
+        return w;
+    };
+    auto run = [&](bool keep, int ticks) {
+        sim::AiDef a = makeBehaviourAi(false, false, 1);
+        for (sim::AiEconomyDef& e : a.economy) {
+            e.keepForest = keep;
+            e.buildRange = 5;
+        }
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &a;
+        sim::World w = world();
+        sim::resetSimStats();
+        for (int t = 0; t < ticks; ++t) sim::step(w, sd, sim::kNoCommands);
+        return w;
+    };
+    auto isNew = [&](const sim::Building& b) { return b.alive && b.owner == 2 && b.def != kKontor && b.origin != wcAt; };
+    auto built = [&](const sim::World& w) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) n += isNew(w.buildings[i]);
+        return n;
+    };
+    auto inside = [&](const sim::World& w) { // neue Gebaeude, deren Footprint in den Radius des Holzfaellers ragt
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& b = w.buildings[i];
+            if (isNew(b) && sim::footprintDistance(b.origin, defs[b.def].footprint, wcAt, {2, 2}) <= 3) ++n;
+        }
+        return n;
+    };
+    {
+        const sim::World w = run(true, 1500);
+        CHECK(sim::simStats().ai[1].forestSpared > 0);
+        CHECK(built(w) >= 1);      // gebaut wird trotzdem — ausserhalb des Holzfaeller-Radius
+        CHECK(inside(w) == 0);
+        CHECK(w.buildings[3].efficiency == 100); // sein Wald steht noch (Strassen roden hoechstens einzelne Tiles)
+        CHECK(sim::worldHash(run(true, 1500)) == sim::worldHash(w)); // deterministisch
+    }
+    {
+        const sim::World w = run(false, 1500);
+        CHECK(sim::simStats().ai[1].forestSpared == 0);
+        CHECK(built(w) >= 1);
+        CHECK(inside(w) >= 1); // die leichte KI rodet sich den eigenen Wald zu
+    }
+}
+
+TEST_CASE("roden: ai.json — keepForest je stufe (leicht rodet alles, normal und schwer schonen), leicht mit kleinem fenster") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::AiDef& a = defs.ai();
+    CHECK_FALSE(a.economy[0].keepForest);
+    CHECK(a.economy[1].keepForest);
+    CHECK(a.economy[2].keepForest);
+    CHECK(a.economy[0].buildRange == 10); // Rodung: das grosse Fenster (M20: 16) wurde mit Rodung zum Vorteil
+    CHECK(a.economy[1].buildRange == 11);
+}
+
+TEST_CASE("roden: findBuildSpot meidet wald, solange es gras gibt — erst ohne, dann mit rodung; findRoadRoute ebenso") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 20);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0); // Radius 12
+    // Fenster x 5..14, y 5..14: links Wald (x 5..9), rechts Gras (x 10..14)
+    for (i32 y = 5; y < 15; ++y)
+        for (i32 x = 5; x < 10; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+    sim::LayoutScratch ls;
+    std::vector<IVec2> roads;
+    IVec2 origin{};
+    const IRect win{5, 5, 10, 10};
+    // Start im Wald (Offset 0 = {5,5}): der erste Durchgang ueberspringt den Wald und landet im Gras
+    REQUIRE(sim::findBuildSpot(w, defs, kHouse, 1, kP1, win, 0, 0, false, static_cast<u16>(kRoad), ls, origin, roads));
+    CHECK(origin.x >= 10);
+    // Ganz Wald im Fenster: zweiter Durchgang nimmt Wald
+    for (i32 y = 5; y < 15; ++y)
+        for (i32 x = 10; x < 15; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::findBuildSpot(w, defs, kHouse, 1, kP1, win, 0, 0, false, static_cast<u16>(kRoad), ls, origin, roads));
+    CHECK(origin == IVec2{5, 5});
+    CHECK(w.at(5, 5).terrain == sim::Terrain::Forest); // die Suche selbst rodet nichts
+    // Strassenweg: Gebaeude {12,5} (2x2), Ziel = Kontor; Gras-Korridor y = 4 oberhalb des Waldes -> der Weg nimmt ihn
+    REQUIRE(sim::findRoadRoute(w, defs, static_cast<u16>(kRoad), {12, 5}, {2, 2}, 1, kP1, ls, roads));
+    for (const IVec2 t : roads) CHECK(w.at(t.x, t.y).terrain != sim::Terrain::Forest);
+    // Ohne Korridor (Wald bis zum Kontor) fuehrt der Weg durch den Wald
+    for (i32 y = 0; y < 20; ++y)
+        for (i32 x = 4; x < 20; ++x) if (w.at(x, y).building == 0) w.at(x, y).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::findRoadRoute(w, defs, static_cast<u16>(kRoad), {12, 5}, {2, 2}, 1, kP1, ls, roads));
+    int forest = 0;
+    for (const IVec2 t : roads) forest += w.at(t.x, t.y).terrain == sim::Terrain::Forest;
+    CHECK(forest >= 1);
+}
+
+TEST_CASE("roden: textmodell — clearLine sagt moeglich/fehler, placeLine nennt die gerodeten wald-tiles") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, true), kontor, pier) == 1);
+    const sim::Building& k = w.buildings[w.city(1, 1).kontor];
+    // Ein Wald-Tile im eigenen Baugebiet (Kontor-Radius 12) und eines ausserhalb jedes Baugebiets
+    IVec2 mine{-1, -1}, away{-1, -1}; // "far" ist ein Windows-Makro
+    for (i32 y = 0; y < w.size.y; ++y)
+        for (i32 x = 0; x < w.size.x; ++x) {
+            const sim::Tile& t = w.at(x, y);
+            if (t.terrain != sim::Terrain::Forest || t.island != 1) continue;
+            const i32 d = sim::footprintDistance({x, y}, {1, 1}, k.origin, {3, 3});
+            if (mine.x < 0 && d <= 10 && w.at(x + 1, y).terrain == sim::Terrain::Forest && w.at(x, y + 1).terrain == sim::Terrain::Forest && w.at(x + 1, y + 1).terrain == sim::Terrain::Forest) mine = {x, y};
+            if (away.x < 0 && d > 14) away = {x, y};
+        }
+    REQUIRE(mine.x >= 0);
+    REQUIRE(away.x >= 0);
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, sd, 1, scratch, snap);
+    CHECK(ui::clearLine(defs, snap, mine, 1).text == "Roden: möglich");
+    CHECK(ui::clearLine(defs, snap, mine, 1).tone == ui::Tone::Ok);
+    CHECK(ui::clearLine(defs, snap, away, 1).text == std::string("Roden: ") + sim::placeErrorName(sim::PlaceError::OutOfReach));
+    CHECK(ui::clearLine(defs, snap, k.origin, 1).text == std::string("Roden: ") + sim::placeErrorName(sim::PlaceError::BadTerrain));
+    CHECK(ui::clearLine(defs, snap, {-1, 0}, 1).tone == ui::Tone::Dim);
+    // Haus (2x2) ganz auf Wald: Bauplatz frei, rodet 4 Tiles
+    const u16 house = static_cast<u16>(defs.buildingIndex("house"));
+    const std::string place = ui::placeLine(defs, snap, house, mine, 1).text;
+    CHECK(place.find("Bauplatz frei") != std::string::npos);
+    CHECK(place.find("rodet 4 Wald-Tiles") != std::string::npos);
 }

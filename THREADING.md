@@ -178,10 +178,11 @@ auch das trägt noch.
 
 Verschlankt wird, wenn die Messung es fordert. Der Ansatzpunkt ist dann klar:
 
-- `tiles` dominiert die Größe (8,4 MB bei 1024²), ändert sich aber **nur** über `placeBuilding`,
-  `demolish` und `PlantForest` — also eine Handvoll Tiles pro Tick. Copy-on-write oder ein
-  Delta-Log liegt nahe; ein `tileEpoch` in `World` (aus `worldHash` ausgenommen, von den drei
-  Schreibern erhöht) würde reichen, um die Kopie zu überspringen.
+- `tiles` dominiert die Größe (8,4 MB bei 1024²), ändert sich aber **nur** über `placeBuilding` und
+  `placeRoad` (seit Devlog 027 roden beide Wald unter dem Footprint), `demolish`, `PlantForest` und
+  `ClearForest` — also eine Handvoll Tiles pro Tick. Copy-on-write oder ein Delta-Log liegt nahe; ein
+  `tileEpoch` in `World` (aus `worldHash` ausgenommen, von diesen Schreibern erhöht) würde reichen, um
+  die Kopie zu überspringen.
 - Teuer sind sonst die verschachtelten Allokationen: `Cart::path`, `Ship::path`,
   `TradeRoute::stops[].goods`, `Island::name`. Solange der Snapshot wiederverwendet wird, fallen sie
   nach dem Aufwärmen weg — und bleiben es auch bei mehreren Puffern, weil jeder Slot recycelt wird
@@ -645,6 +646,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **M16** | KI-Threads mit Slots und Barriere (N+1). `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar. Determinismustests mit 1/2/4/7 Threads | **ja** | unverändert |
 | ✅ **M19** | Straßen als `Tile::roadOwner` statt Gebäude: eine Wahrheit in `roads.h`, `placeRoad`/`removeRoad`/`placeAny`, Save v7 mit `migrate6to7`. Kein Threading-Anteil; `RoadScratch::hubActive` bleibt handle-indiziert | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f`, vorher `36801cf12a4f7d9b`) |
 | ✅ **M20** | KI mit Tiefe: Profil je Partei, Abriss, mehrere Inseln, See-Automat, Territorium „wer zuerst da war", `MatchSetup` als eine Startsequenz, Save v8. Kein Threading-Anteil; `Stats::aiThinkMsBy` misst je Partei, `--ai-timing` im Headless | nein | **einmalig gebrochen** (`668405b7384f2267`, vorher `1d31b5dadfe6c00f`) |
+| ✅ **Rodung** | Zwischenschritt (Devlog 027): Command `ClearForest`, Bauen auf Wald rodet den Footprint, zweistufige Bauplatzsuche (Wald erst, wenn es ohne keinen Platz gibt), `keepForest` in `findBuildSpot`. Kein Threading-Anteil, kein neuer Zustand ausser Terrain | nein | **einmalig gebrochen** (`668405b7384f2267` → `7c568185111f2488`, `--no-ai` unverändert) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt**, der Grundstein liegt | **ja** | unverändert |
 
 M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich

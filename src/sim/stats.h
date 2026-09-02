@@ -21,6 +21,7 @@ struct AiPartyStats {
     u64 spotSamples = 0; // bewertete Kandidaten bei Bauplatzqualitaet > 1
     u64 demolishes = 0;  // Abriss-Commands
     u64 seaCommands = 0; // Schiffs-Commands (MoveShip/Transfer/FoundKontor/SetRoute)
+    u64 forestSpared = 0; // Bauplaetze verworfen, weil sie Wald eines eigenen Holzfaellers gerodet haetten (keepForest)
 };
 
 struct SimStats {
@@ -34,6 +35,7 @@ struct SimStats {
     u64 consumerScans = 0;   // in hasReachableConsumer betrachtete Kandidaten
     u64 hubScans = 0;        // in pickHub betrachtete Kandidaten
     u64 layoutTiles = 0;     // in findBuildSpot geprueft Tiles (Szenario und KI)
+    u64 forestSpared = 0; // findBuildSpot: Kandidaten mit keepForest verworfen (je Partei: AiPartyStats::forestSpared)
     std::array<AiPartyStats, kMaxPlayers> ai{};
 };
 

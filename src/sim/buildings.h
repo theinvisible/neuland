@@ -135,7 +135,7 @@ Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player
 // Strassen-Defs ab. false, wenn nichts gesetzt wurde (voller Handle-Raum, belegtes Tile).
 bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
 
-// Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Gibt Handle zurueck, 0 bei vollem Handle-Raum
+// Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Wald unter dem Footprint wird Gras (Rodung). Gibt Handle zurueck, 0 bei vollem Handle-Raum
 // oder Strassen-Def (Strassen sind keine Gebaeude, siehe placeAny/roads.h).
 BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
 
@@ -179,8 +179,22 @@ u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, I
 bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 island, u8 player, i32 ownerDef,
                             u32 ownerTerrain);
 
+// Liegt unter dem Footprint mindestens ein Tile mit Terrain `t`? Rodung (Devlog 027): Bauplatz- und Kontorsuche meiden
+// Wald, solange es ohne geht.
+bool footprintHasTerrain(const World& w, IVec2 origin, IVec2 fp, Terrain t);
+
+// Liegt unter dem Footprint Wald, der im resource-Radius eines eigenen Betriebs liegt, der Wald zaehlt (Holzfaeller)?
+// Rodung (Devlog 027): die KI mit keepForest nimmt solche Plaetze nicht (layout.h: findBuildSpot).
+bool footprintOnOwnForest(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u8 player);
+
 // Wald pflanzen (Command PlantForest): freies Gras-Tile im resource-Radius eines eigenen Betriebs, der Wald zaehlt.
 PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player);
+
+// Roden (Command ClearForest): Wald-Tile im eigenen Baugebiet (territoryCheck == Ok, dieselbe Regel wie Bauen) -> Gras.
+// Fremdes Gebiet -> ForeignTerritory, ohne eigenen Hub -> OutOfReach. Die Variante ohne `hubActive` rechnet die
+// Strassen-Erreichbarkeit selbst (O(Karte), Command/Tests); Ghost-Drag und KI reichen ihr `hubActive` durch.
+PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player);
+PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player, std::span<const u8> hubActive);
 
 // Baukosten: Material (cost.materials) muss im Lager der Partei auf dieser Insel liegen, Geld (cost.money)
 // darf ins Minus gehen. canPlace prueft hasMaterials fuer baubare Defs; bezahlt wird nur ueber den

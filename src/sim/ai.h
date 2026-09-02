@@ -49,6 +49,7 @@ struct AiEconomyDef {
     u8 fieldTarget = 100;      // Felder nachlegen, bis die Hof-Effizienz das erreicht (leicht: "zu wenige Felder je Hof")
     u8 spotSamples = 1;        // Bauplatzqualitaet: beste von N Kandidaten (kuerzester Strassenweg); 1 = erster Treffer
     bool resourceCheck = false; // keinen Betrieb mit Effizienz 0 setzen (Holzfaeller ohne Wald)
+    bool keepForest = false;    // Rodung (Devlog 027): keinen Bauplatz auf Wald im Radius eines eigenen Holzfaellers nehmen
     bool demolish = false;      // Abriss-Phase aktiv
     u32 demolishAfterTicks = 3000; // Karenz ab Bauzeit, bevor ein nutzloser Betrieb faellt
     u32 demolishCooldown = 6000;   // so lange wird dieselbe Def nach einem Abriss nicht neu gebaut

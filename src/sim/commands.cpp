@@ -84,6 +84,15 @@ struct Applier {
         w.at(c.tile.x, c.tile.y).terrain = Terrain::Forest; // Effizienz der Holzfaeller folgt im selben Tick (produce)
     }
 
+    void operator()(const ClearForest& c) const {
+        const PlaceError err = canClearForest(w, defs, c.tile, player);
+        if (err != PlaceError::None) {
+            log::debug("cmd ClearForest @ {}/{} abgelehnt: {}", c.tile.x, c.tile.y, placeErrorName(err));
+            return;
+        }
+        w.at(c.tile.x, c.tile.y).terrain = Terrain::Grass; // Effizienz der Holzfaeller sinkt im selben Tick (produce)
+    }
+
     void operator()(const MoveShip& c) const {
         Ship* s = ownShip(c.ship, "MoveShip");
         if (!s) return;

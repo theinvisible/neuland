@@ -129,6 +129,7 @@ void Defs::loadAi(const std::string& file) {
         e.fieldTarget = static_cast<u8>(std::clamp(o.value("fieldTarget", static_cast<int>(e.fieldTarget)), 1, 100));
         e.spotSamples = static_cast<u8>(std::clamp(o.value("spotSamples", static_cast<int>(e.spotSamples)), 1, 16));
         e.resourceCheck = o.value("resourceCheck", e.resourceCheck);
+        e.keepForest = o.value("keepForest", e.keepForest);
         e.demolish = o.value("demolish", e.demolish);
         e.demolishAfterTicks = static_cast<u32>(std::max(0, o.value("demolishAfterTicks", static_cast<int>(e.demolishAfterTicks))));
         e.demolishCooldown = static_cast<u32>(std::max(0, o.value("demolishCooldown", static_cast<int>(e.demolishCooldown))));

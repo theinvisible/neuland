@@ -210,6 +210,7 @@ bool placeRoad(World& w, IVec2 t, u8 owner) {
     Tile& tile = w.at(t.x, t.y);
     if (tile.building != 0 || tile.roadOwner != 0) return false; // Strasse und Gebaeude schliessen sich aus
     tile.roadOwner = owner;
+    if (tile.terrain == Terrain::Forest) tile.terrain = Terrain::Grass; // Rodung unter der Strasse
     return true;
 }
 

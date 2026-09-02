@@ -11,7 +11,7 @@
 namespace anno {
 
 // Minimap-Basisbild (M9): Terrain, Gebaeude, Kontor in einem eigenen kleinen SpriteAtlas; wird alle paar Sekunden
-// aus der World neu gebaut (Terrain aendert sich nur durch Wald pflanzen). Schiffe, Kamera-Rahmen und Routen
+// aus der World neu gebaut (Terrain aendert sich durch Wald pflanzen/roden und Bauen auf Wald). Schiffe, Kamera-Rahmen und Routen
 // zeichnet das HUD pro Frame darueber (game_hud.cpp).
 //
 // Seit M18 passt jede Kartengroesse: das Bild ist hoechstens kTex Bildpunkte je Achse, ein Bildpunkt fasst

@@ -44,7 +44,10 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
             const IVec2 p{origin.x + dx, origin.y + dy};
             if (!w.inBounds(p.x, p.y)) return PlaceError::OutOfBounds;
             const Tile& t = w.at(p.x, p.y);
-            if (!(d.terrainMask & terrainBit(t.terrain))) return PlaceError::BadTerrain;
+            // Rodung: Wald zaehlt als Gras, wenn die Def Gras erlaubt — das Tile wird beim Setzen gerodet (placeBuilding/
+            // placeRoad). Berg bleibt gesperrt, reine Wasser-Defs (Anleger) unberuehrt.
+            const Terrain eff = (t.terrain == Terrain::Forest && (d.terrainMask & terrainBit(Terrain::Grass))) ? Terrain::Grass : t.terrain;
+            if (!(d.terrainMask & terrainBit(eff))) return PlaceError::BadTerrain;
             if (t.building != 0 || t.roadOwner != 0) return PlaceError::Occupied; // Gebaeude oder Strasse (M19)
             if (isLand(t.terrain)) {
                 if (island == 0) island = t.island;
@@ -95,6 +98,13 @@ IVec2 pierSpot(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 isl
 }
 
 } // namespace
+
+bool footprintHasTerrain(const World& w, IVec2 origin, IVec2 fp, Terrain t) {
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (i32 dx = 0; dx < fp.x; ++dx)
+            if (w.inBounds(origin.x + dx, origin.y + dy) && w.at(origin.x + dx, origin.y + dy).terrain == t) return true;
+    return false;
+}
 
 const char* placeErrorName(PlaceError e) {
     switch (e) {
@@ -213,7 +223,11 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
     const BuildingDef& d = defs[def];
     b.efficiency = resourceEfficiency(w, defs, d, origin, owner);
     for (i32 dy = 0; dy < d.footprint.y; ++dy)
-        for (i32 dx = 0; dx < d.footprint.x; ++dx) w.at(origin.x + dx, origin.y + dy).building = h;
+        for (i32 dx = 0; dx < d.footprint.x; ++dx) {
+            Tile& t = w.at(origin.x + dx, origin.y + dy);
+            t.building = h;
+            if (t.terrain == Terrain::Forest) t.terrain = Terrain::Grass; // Rodung unter dem Footprint
+        }
     if (d.kontor && island != 0 && validPlayer(owner)) w.city(island, owner).kontor = h;
     for (i32 k = 0; k < d.carts; ++k) {
         Cart c;
@@ -286,7 +300,9 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& 
     RoadScratch& rs = checkScratch();
     roadReach(w, defs, rs);
 
-    // Zwei Durchgaenge: erst mit Kuestenpflicht (wie Def), dann als Fallback ohne.
+    // Zwei Durchgaenge: erst mit Kuestenpflicht (wie Def), dann als Fallback ohne. Innerhalb eines Durchgangs zaehlt
+    // ein Platz ohne Wald unter dem Footprint vor jedem mit Wald (Rodung, Devlog 027): das Kontor rodet nur, wenn es
+    // an der Kueste sonst keinen Platz gibt — so bleiben Start- und Koloniekontore dort, wo sie vor der Rodung standen.
     BuildingDef d = defs[static_cast<usize>(kontorDef)];
     IVec2 best{-1, -1};
     for (int pass = 0; pass < 2 && best.x < 0; ++pass) {
@@ -294,7 +310,8 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& 
             log::warn("kontorSpot: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
             d.coast = false;
         }
-        i64 bestDist = INT64_MAX;
+        i64 bestDist[2] = {INT64_MAX, INT64_MAX}; // [0] ohne Wald, [1] mit Wald unter dem Footprint
+        IVec2 bestAt[2] = {{-1, -1}, {-1, -1}};
         for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y) {
             for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
                 if (w.at(x, y).island != island) continue;
@@ -302,12 +319,14 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& 
                 if (canPlaceDef(w, defs, d, {x, y}, player, rs.hubActive, &found) != PlaceError::None || found != island) continue;
                 const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
                 const i64 dist = cx * cx + cy * cy;
-                if (dist < bestDist) {
-                    bestDist = dist;
-                    best = {x, y};
+                const int k = footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0;
+                if (dist < bestDist[k]) {
+                    bestDist[k] = dist;
+                    bestAt[k] = {x, y};
                 }
             }
         }
+        best = bestAt[0].x >= 0 ? bestAt[0] : bestAt[1];
     }
     if (best.x < 0) return false;
     origin = best;
@@ -400,6 +419,16 @@ void payCost(World& w, const BuildingDef& d, u8 island, u8 player) {
             c.stock[static_cast<usize>(m.first)] = std::max(0, c.stock[static_cast<usize>(m.first)] - m.second);
 }
 
+bool footprintOnOwnForest(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u8 player) {
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (i32 dx = 0; dx < fp.x; ++dx) {
+            const IVec2 t{origin.x + dx, origin.y + dy};
+            if (!w.inBounds(t.x, t.y) || w.at(t.x, t.y).terrain != Terrain::Forest) continue;
+            if (coveredByResourceOwner(w, defs, t, island, player, -1, terrainBit(Terrain::Forest))) return true;
+        }
+    return false;
+}
+
 PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player) {
     if (!w.inBounds(tile.x, tile.y)) return PlaceError::OutOfBounds;
     const Tile& t = w.at(tile.x, tile.y);
@@ -408,6 +437,24 @@ PlaceError canPlantForest(const World& w, BuildingDefs defs, IVec2 tile, u8 play
     if (t.island == 0) return PlaceError::NoIsland;
     if (!coveredByResourceOwner(w, defs, tile, t.island, player, -1, terrainBit(Terrain::Forest))) return PlaceError::NoResourceOwner;
     return PlaceError::None;
+}
+
+PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player, std::span<const u8> hubActive) {
+    if (!w.inBounds(tile.x, tile.y)) return PlaceError::OutOfBounds;
+    const Tile& t = w.at(tile.x, tile.y);
+    if (t.terrain != Terrain::Forest) return PlaceError::BadTerrain;
+    if (t.building != 0 || t.roadOwner != 0) return PlaceError::Occupied;
+    if (t.island == 0) return PlaceError::NoIsland;
+    const Territory terr = territoryCheck(w, defs, t.island, player, tile, {1, 1}, hubActive);
+    if (terr == Territory::Foreign) return PlaceError::ForeignTerritory;
+    if (terr == Territory::NoOwnHub) return PlaceError::OutOfReach;
+    return PlaceError::None;
+}
+
+PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 player) {
+    RoadScratch& rs = checkScratch();
+    roadReach(w, defs, rs);
+    return canClearForest(w, defs, tile, player, rs.hubActive);
 }
 
 } // namespace anno::sim

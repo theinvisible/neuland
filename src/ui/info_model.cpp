@@ -237,14 +237,25 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
     const sim::PlaceError err = sim::canPlace(snap.world, bd, def, tile, player, snap.hubActive);
     const sim::BuildingDef& d = defs.buildings()[def];
     if (err != sim::PlaceError::None) return {fmt("Bauplatz: %s", sim::placeErrorName(err)), Tone::Warn};
-    if (d.resource.active()) return {fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, d, tile, player)), Tone::Ok};
-    return {"Bauplatz frei", Tone::Ok};
+    int forest = 0; // Rodung: Wald unter dem Footprint wird beim Setzen Gras
+    for (i32 dy = 0; dy < d.footprint.y; ++dy)
+        for (i32 dx = 0; dx < d.footprint.x; ++dx)
+            if (snap.world.inBounds(tile.x + dx, tile.y + dy) && snap.world.at(tile.x + dx, tile.y + dy).terrain == sim::Terrain::Forest) ++forest;
+    std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, d, tile, player)) : std::string("Bauplatz frei");
+    if (forest > 0) text += fmt(" · rodet %d Wald-Tile%s", forest, forest == 1 ? "" : "s");
+    return {text, Tone::Ok};
 }
 
 InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player) {
     if (!snap.world.inBounds(tile.x, tile.y)) return {"Wald pflanzen: ausserhalb", Tone::Dim};
     const sim::PlaceError err = sim::canPlantForest(snap.world, defs.buildingDefs(), tile, player);
     return err == sim::PlaceError::None ? InfoLine{"Wald pflanzen: möglich", Tone::Ok} : InfoLine{fmt("Wald pflanzen: %s", sim::placeErrorName(err)), Tone::Warn};
+}
+
+InfoLine clearLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player) {
+    if (!snap.world.inBounds(tile.x, tile.y)) return {"Roden: ausserhalb", Tone::Dim};
+    const sim::PlaceError err = sim::canClearForest(snap.world, defs.buildingDefs(), tile, player, snap.hubActive);
+    return err == sim::PlaceError::None ? InfoLine{"Roden: möglich", Tone::Ok} : InfoLine{fmt("Roden: %s", sim::placeErrorName(err)), Tone::Warn};
 }
 
 InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, IVec2 tile) {

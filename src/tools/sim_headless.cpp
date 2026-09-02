@@ -364,10 +364,11 @@ int main(int argc, char** argv) {
             const sim::AiState& st = world.aiState(p);
             const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(st.profile) : nullptr;
             const sim::AiPartyStats& ps = sim::simStats().ai[p - 1];
-            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu\n",
+            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu, Wald geschont %llu\n",
                         pr ? pr->id.c_str() : "frei", st.profile.economy, st.profile.expansion, st.profile.combat, sim::aiSeaPhaseName(st.sea.phase), st.sea.island,
                         static_cast<unsigned long long>(ps.rounds), static_cast<unsigned long long>(ps.commands), static_cast<unsigned long long>(ps.placeTries),
-                        static_cast<unsigned long long>(ps.spotSamples), static_cast<unsigned long long>(ps.demolishes), static_cast<unsigned long long>(ps.seaCommands));
+                        static_cast<unsigned long long>(ps.spotSamples), static_cast<unsigned long long>(ps.demolishes), static_cast<unsigned long long>(ps.seaCommands),
+                        static_cast<unsigned long long>(ps.forestSpared));
             if (aiTiming && aiRounds[p - 1] > 0)
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
                             static_cast<unsigned long long>(aiRounds[p - 1]));

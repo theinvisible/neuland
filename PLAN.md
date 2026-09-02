@@ -747,6 +747,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **M18** | Große Karte: 512² **wählbar** (Startmenü, 160² bleibt Standard), Minimap-Downsampling, Spatial Index, Pfad-Spitzen, Speicherbudget | nein | **unverändert** (Kartenwechsel entfiel) | **v6** (Migrationsnaht, v5 lesbar) |
 | ✅ **M19** | Straßen sind keine Gebäude mehr (`Tile::roadOwner`, der alte **M12b**), eine Wahrheit in `roads.h`, Save v7 mit Migration v5/v6 | nein | **einmalig gebrochen** (`36801cf12a4f7d9b` → `1d31b5dadfe6c00f`) | **v7** (v5/v6 lesbar) |
 | ✅ **M20** | KI mit Tiefe: Profil (3 Achsen × 3 Stufen, Presets leicht/normal/schwer), Lagerbedingungen, Abriss, mehrere Inseln, KI zur See, Territorium „wer zuerst da war", Hauptmenü mit Startinsel/Gegnern | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f` → `668405b7384f2267`) | **v8** (v5/v6/v7 lesbar) |
+| ✅ **Rodung** | Zwischenschritt nach M20: Werkzeug „Roden" (`ClearForest`), Bauen auf Wald rodet den Footprint, Bauplatzsuche meidet Wald bis es keinen Platz gibt, KI rodet auf allen Stufen (`keepForest` bei normal/schwer) | nein | **einmalig gebrochen** (`668405b7384f2267` → `7c568185111f2488`; `--no-ai` unverändert) | unverändert (v8) |
 | ⬜ **M21** | Handel & Preise: Eingeborenendörfer, Kauf/Verkauf am fremden Kontor, Routen mit N Stops | nein | bricht | v9 |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
@@ -1049,6 +1050,17 @@ Entscheidungen aus der Rückfrage (Startschiff statt Kauf, kein Würfeln, „wer
 Startpaket je Partei) und Abweichungen (See-Phase vor der Versorgung, Abriss nur `NoResource`, Stufe 2 ≠ M14) im Devlog.
 Der folgende Plantext ist der Stand vor der Umsetzung.
 
+**Zwischenschritt Rodung (2026-09-02, [Devlog 027](docs/devlog/027-rodung.md)):** Wälder sind abholzbar — Werkzeug
+„Roden" (`ClearForest`, Mal-Drag, nur im eigenen Baugebiet, kostenlos) und Bauen direkt auf Wald (`canPlaceDef` wertet
+Wald als Gras, `placeBuilding`/`placeRoad` roden den Footprint). `findBuildSpot`/`findRoadRoute`/`kontorSpot` meiden Wald
+in einem ersten Durchgang und roden erst, wenn es ohne Wald keinen Platz gibt — Demo, Startkontore und `--no-ai`-Hash
+bleiben dadurch unverändert. KI: alle Stufen roden; `keepForest` (normal/schwer) schont den Wald eigener Holzfäller,
+leicht bekommt `buildRange 10` (das große Fenster wurde mit Rodung zum Vorteil). Hash mit KI einmalig gebrochen:
+`668405b7384f2267` → **`7c568185111f2488`**, `b0c665dfc0682000` → `bf14b2d2dfaded3c`, 512² `ba449de8774f3b0f` →
+`377b9fcdb21c9a09`, 4 Gegner `5852a80cb5590488` → `fb6a8b3c1e0a4b6f`; `--no-ai` **`f33badd33561cf69` unverändert**; kein
+Save-Bump (Terrain-RLE). Leicht/normal/schwer nach 90 min: 270/395/620 Steuern je Minute (M20: 324/377/461); die
+512²-Partie mit 4 Gegnern läuft mit 29 800 statt 6 900 Ticks/s, der Denkzeit-Ausreißer aus M20 ist weg. 168/168 Tests.
+
 **Sichtbar:** Ein Gegner, der seine Fehler korrigiert und über See handelt — und mehr als einer davon.
 
 Die KI (M14) baut nur: kein Abriss, keine Korrektur einer verbauten Ecke, keine Schiffe; `AiRule`
@@ -1174,7 +1186,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1294,8 +1306,7 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
   aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
-- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20: Denkzeit einer
-  Partei mit unanschließbaren Betrieben (Phase 1 sucht je Runde per BFS, 4,3 ms je Runde bei 512²), Nahrung wird bei
+- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20: Nahrung wird bei
   Bürgern knapp (`belowStock food 60`), eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
   mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet (→ **M23**)
@@ -1327,8 +1338,10 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   (hart für die aktuelle Version), echter v5-Fixture im Test. Version 4 (vor M14) bleibt abgelehnt; Format-Disziplin
   (v7, Straßen) → **M19, erledigt**: v7 seit M19 (`world.roads` als RLE, `migrate6to7` legt Straßen-Slots tot, kein Handle-Remap),
   v5 und v6 lesbar, echte Fixtures fuer beide (`tests/fixtures/v5_demo.sav`, `v6_demo.sav`)
-- Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
-  (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
+- Wald wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht (`PlantForest`). **Rodung seit
+  2026-09-02 ([Devlog 027](docs/devlog/027-rodung.md))**: Werkzeug „Roden" (`ClearForest`, nur im eigenen Baugebiet,
+  kostenlos) und Bauen direkt auf Wald (Footprint wird Gras). Bauplatz- und Kontorsuche meiden Wald, solange es Gras
+  gibt; die KI rodet auf jeder Stufe, normal/schwer schonen den Wald ihrer Holzfäller (`keepForest`). Kein Save-Bump
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist
   damit kein Engpass — der Sim-Thread aus M15 bringt gemessen **null** Performance (240 fps mit wie ohne) und ist
   Vorsorge für M16/M17, kein Fix; lohnen würde er sich erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,

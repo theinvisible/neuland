@@ -17,10 +17,10 @@ namespace anno {
 namespace data { class Defs; }
 
 // Bau-Interaktion: Auswahl im Baumenue, Ghost unter der Maus (gruen/rot), Strassen-Drag (L-Linie), Felder/Wald
-// als Mal-Drag (alle ueberfahrenen Tiles), Abriss. Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
+// als Mal-Drag (alle ueberfahrenen Tiles), Roden (Wald -> Gras, Mal-Drag), Abriss. Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
 class BuildMode {
 public:
-    enum class Mode { None, Place, Demolish, Plant, Found }; // Plant = Wald pflanzen · Found = Kontor gruenden (Schiff)
+    enum class Mode { None, Place, Demolish, Plant, Clear, Found }; // Plant = Wald pflanzen · Clear = Roden · Found = Kontor gruenden (Schiff)
 
     struct Sprites {
         const std::vector<gfx::SpriteId>* buildings = nullptr; // Index = Def-Index
@@ -30,6 +30,7 @@ public:
     void select(u16 def);
     void demolishMode();
     void plantMode();
+    void clearMode(); // Roden: Wald -> Gras im eigenen Baugebiet, Mal-Drag wie Plant (Devlog 027)
     // Kontor gruenden: Ghost = Kontor-Def, Gueltigkeit ueber sim::canFoundKontor fuer Schiff `ship` (Nr. + 1).
     void foundMode(u16 kontorDef, u16 ship);
     u16 foundShip() const { return ship_; }
@@ -53,7 +54,7 @@ public:
 private:
     void updateDragLine(IVec2 to);
     void addPaintTile(IVec2 t);
-    bool paintDrag(sim::BuildingDefs defs) const; // Mal-Drag statt L-Linie (Felder, Wald)
+    bool paintDrag(sim::BuildingDefs defs) const; // Mal-Drag statt L-Linie (Felder, Wald pflanzen, Roden)
 
     Mode mode_ = Mode::None;
     u16 def_ = 0;

@@ -43,9 +43,11 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 s
 // Insel unter der Maus: Tile/Terrain, Name, Land, Fruchtbarkeit, Status, Kapazitaet, Lager. "offenes Meer" ohne Insel.
 InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
 
-// Platzierungs-Feedback im Baumodus (eine Zeile, Ok/Warn): Bauplatz + Effizienz, Wald pflanzen, Kontor gruenden.
+// Platzierungs-Feedback im Baumodus (eine Zeile, Ok/Warn): Bauplatz + Effizienz (+ "rodet N Wald-Tiles"), Wald pflanzen,
+// Roden, Kontor gruenden.
 InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player);
 InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
+InfoLine clearLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
 InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, IVec2 tile);
 
 // Insel im Chebyshev-Radius um `tile`, auf der `player` noch kein Kontor hat (Kontor gruenden), 0 wenn keine.

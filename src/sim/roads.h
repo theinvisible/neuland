@@ -32,7 +32,8 @@ bool isRoadAt(const World& w, i32 x, i32 y);
 // Strasse von `player` — Strassennetze verschiedener Parteien sind getrennt (M12).
 bool isRoadOfAt(const World& w, i32 x, i32 y, u8 player);
 // Strasse setzen/entfernen. placeRoad prueft nur die Invarianten (innerhalb, Tile frei von Gebaeude und Strasse,
-// gueltige Partei) — Terrain, Kosten, Territorium prueft vorher canPlace mit der road-Def. false = nichts geaendert.
+// gueltige Partei) — Terrain, Kosten, Territorium prueft vorher canPlace mit der road-Def. Wald unter der Strasse wird
+// Gras (Rodung). false = nichts geaendert.
 bool placeRoad(World& w, IVec2 t, u8 owner);
 bool removeRoad(World& w, IVec2 t);
 

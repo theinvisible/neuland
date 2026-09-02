@@ -1,5 +1,5 @@
 {
-  "_comment": "Gegner-KI (M14, M20). Oberste Ebene = Grundwerte aller drei Wirtschaftsstufen; economy/expansion/combat ueberschreiben je Stufe (Index 0 = leicht, 1 = normal, 2 = schwer). presets sind benannte Achsen-Kombinationen fuer das Menue. Schwierigkeit ist nie Cheating: leicht = langsamer, hoehere Reserve, zu wenige Felder je Hof (fieldTarget), erster statt bester Bauplatz (spotSamples), kein Abriss, keine Expansion.",
+  "_comment": "Gegner-KI (M14, M20). Oberste Ebene = Grundwerte aller drei Wirtschaftsstufen; economy/expansion/combat ueberschreiben je Stufe (Index 0 = leicht, 1 = normal, 2 = schwer). presets sind benannte Achsen-Kombinationen fuer das Menue. Schwierigkeit ist nie Cheating: leicht = langsamer, hoehere Reserve, zu wenige Felder je Hof (fieldTarget), erster statt bester Bauplatz (spotSamples), kein Abriss, keine Expansion, kleines Baufenster (buildRange 10 — mit Rodung wurde das grosse Fenster zum Vorteil) und sie rodet auch den Wald ihrer eigenen Holzfaeller zu (keepForest false; normal/schwer schonen ihn).",
   "thinkTicks": 40,
   "maxPlaceTries": 400,
   "maxCommands": 14,
@@ -16,9 +16,9 @@
   },
 
   "economy": [
-    { "thinkTicks": 60, "maxCommands": 8, "reserveMoney": 400, "buildRange": 16, "fieldTarget": 60, "spotSamples": 1, "resourceCheck": false, "demolish": false },
-    { "fieldTarget": 100, "spotSamples": 2, "resourceCheck": true, "demolish": true, "demolishAfterTicks": 3000, "demolishCooldown": 6000 },
-    { "thinkTicks": 30, "maxCommands": 18, "reserveMoney": 100, "spotSamples": 4, "resourceCheck": true, "demolish": true, "demolishAfterTicks": 1800, "demolishCooldown": 6000 }
+    { "thinkTicks": 60, "maxCommands": 8, "reserveMoney": 400, "buildRange": 10, "fieldTarget": 60, "spotSamples": 1, "resourceCheck": false, "keepForest": false, "demolish": false },
+    { "fieldTarget": 100, "spotSamples": 2, "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 3000, "demolishCooldown": 6000 },
+    { "thinkTicks": 30, "maxCommands": 18, "reserveMoney": 100, "spotSamples": 4, "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 1800, "demolishCooldown": 6000 }
   ],
   "expansion": [
     { "sea": false },

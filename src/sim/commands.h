@@ -29,6 +29,12 @@ struct PlantForest {
     IVec2 tile{};
 };
 
+// Roden: Wald -> Gras auf einem Tile im eigenen Baugebiet (buildings.h: canClearForest). Kostenlos, keine Gutschrift.
+// Bauen auf Wald rodet implizit (placeBuilding/placeRoad) — dieser Command ist fuer Flaeche ohne Bauabsicht.
+struct ClearForest {
+    IVec2 tile{};
+};
+
 // Steuersatz einer Bevoelkerungsstufe in Prozent (0..200) fuer die eigene Stadt auf einer Insel,
 // IslandCity::taxRate[tier].
 struct SetTax {
@@ -70,7 +76,7 @@ struct ClearRoute {
     u16 ship = 0;
 };
 
-using Command = std::variant<PlaceBuilding, Demolish, PlantForest, SetTax, MoveShip, Transfer, FoundKontor, SetRoute, ClearRoute>;
+using Command = std::variant<PlaceBuilding, Demolish, PlantForest, ClearForest, SetTax, MoveShip, Transfer, FoundKontor, SetRoute, ClearRoute>;
 
 // Leere Command-Liste. `{}` waere zwischen den Span-Ueberladungen von step() mehrdeutig.
 inline constexpr std::span<const Command> kNoCommands{};

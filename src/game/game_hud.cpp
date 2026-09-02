@@ -336,6 +336,7 @@ void Game::gui() {
         switch (buildMode_.mode()) {
         case BuildMode::Mode::Place: d.placeText = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), d.hoverTile, localPlayer_).text; break;
         case BuildMode::Mode::Plant: d.placeText = ui::plantLine(defs_, snap(), d.hoverTile, localPlayer_).text; break;
+        case BuildMode::Mode::Clear: d.placeText = ui::clearLine(defs_, snap(), d.hoverTile, localPlayer_).text; break;
         case BuildMode::Mode::Found: d.placeText = ui::foundLine(defs_, snap(), buildMode_.foundShip(), d.hoverTile).text; break;
         default: break;
         }
@@ -346,6 +347,7 @@ void Game::gui() {
         break;
     case BuildMode::Mode::Demolish: d.modeText = "Abreissen"; break;
     case BuildMode::Mode::Plant: d.modeText = "Wald pflanzen"; break;
+    case BuildMode::Mode::Clear: d.modeText = "Roden"; break;
     case BuildMode::Mode::Found: d.modeText = fmt("Kontor gruenden (Schiff %u)", buildMode_.foundShip()); break;
     default: break;
     }
@@ -638,6 +640,10 @@ void Game::buildFeedback(usize firstNewCommand) {
             const sim::PlaceError err = sim::canPlantForest(world(), bd, pf->tile, localPlayer_);
             if (err == sim::PlaceError::None) flash(pf->tile, {1, 1}, true);
             else if (error.empty()) error = sim::placeErrorName(err);
+        } else if (const auto* cf = std::get_if<sim::ClearForest>(&c)) {
+            const sim::PlaceError err = sim::canClearForest(world(), bd, cf->tile, localPlayer_, snap().hubActive);
+            if (err == sim::PlaceError::None) flash(cf->tile, {1, 1}, false); // roter Blitz + Abriss-Klang wie beim Abreissen
+            else if (error.empty()) error = std::string("Roden: ") + sim::placeErrorName(err);
         } else if (const auto* fk = std::get_if<sim::FoundKontor>(&c)) {
             const sim::PlaceError err = sim::canFoundKontor(world(), bd, defs_.shipDefs(), defs_.nav(), fk->ship, fk->origin);
             const i32 kd = sim::kontorDefIndex(bd);
@@ -657,6 +663,7 @@ void Game::hudHelp() {
         {"WASD / Pfeile (+Shift)  Kamera · Rand des Spielfelds scrollt", ui::Tone::Normal},
         {"Mausrad / + −  Zoom · MMB/RMB ziehen  Kamera", ui::Tone::Normal},
         {"1–9  Gebäude wählen · X  Abreißen · Esc  Abbrechen/Abwählen", ui::Tone::Normal},
+        {"Bauen-Tab: Wald pflanzen / Roden (Ziehen = mehrere Tiles) · Bauen auf Wald rodet von selbst", ui::Tone::Normal},
         {"LMB  bauen / Gebäude oder Schiff wählen", ui::Tone::Normal},
         {"RMB  Baumodus abbrechen · Schiff: dorthin fahren (Kontor/Anleger = anlegen)", ui::Tone::Normal},
         {"Tab  nächstes Schiff · N  nächste Insel", ui::Tone::Normal},
@@ -915,7 +922,12 @@ void Game::hudBuildTab() {
     Rect r = hud_.row(hud_.metrics().buttonH);
     if (hud_.button("act-plant", "Wald pflanzen", {r.x, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Plant)) buildMode_.plantMode();
     hud_.tooltip({{"Gras → Wald im Radius eines Holzfällers (Ziehen = mehrere Tiles)", ui::Tone::Dim}});
-    if (hud_.button("act-demolish", "Abreißen (X)", {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
+    if (hud_.button("act-clear", "Roden", {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Clear)) buildMode_.clearMode();
+    hud_.tooltip({{"Wald → Gras im eigenen Baugebiet (Ziehen = mehrere Tiles). Kostenlos.", ui::Tone::Dim},
+                  {"Bauen auf Wald rodet von selbst — das Werkzeug ist für Fläche ohne Bauabsicht.", ui::Tone::Dim}});
+    hud_.spacing(4);
+    r = hud_.row(hud_.metrics().buttonH);
+    if (hud_.button("act-demolish", "Abreißen (X)", {r.x, r.y, content.w, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
         buildMode_.demolishMode();
     hud_.spacing(4);
     r = hud_.row(hud_.metrics().buttonH);
@@ -926,6 +938,7 @@ void Game::hudBuildTab() {
     case BuildMode::Mode::Place: hud_.labelRow("Modus: " + (buildMode_.selectedDef() < b.size() ? b[buildMode_.selectedDef()].name : std::string("?")) + " setzen"); break;
     case BuildMode::Mode::Demolish: hud_.labelRow("Modus: Abreißen"); break;
     case BuildMode::Mode::Plant: hud_.labelRow("Modus: Wald pflanzen"); break;
+    case BuildMode::Mode::Clear: hud_.labelRow("Modus: Roden"); break;
     case BuildMode::Mode::Found: hud_.labelRow(fmt("Modus: Kontor gründen (Schiff %u)", buildMode_.foundShip())); break;
     }
     if (buildMode_.active() && stickyTile_.x >= 0 && !mouseOnUi()) {
@@ -934,12 +947,13 @@ void Game::hudBuildTab() {
         switch (buildMode_.mode()) {
         case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_); break;
         case BuildMode::Mode::Plant: l = ui::plantLine(defs_, snap(), h, localPlayer_); break;
+        case BuildMode::Mode::Clear: l = ui::clearLine(defs_, snap(), h, localPlayer_); break;
         case BuildMode::Mode::Found: l = ui::foundLine(defs_, snap(), buildMode_.foundShip(), h); break;
         default: break;
         }
         if (!l.text.empty()) hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
     }
-    hud_.labelRow("LMB setzen · Ziehen: Straße, Felder, Wald", ui::col::textDim, hud_.smallPx());
+    hud_.labelRow("LMB setzen · Ziehen: Straße, Felder, Wald, Roden", ui::col::textDim, hud_.smallPx());
     hud_.labelRow("RMB/Esc abbrechen · Bauen nur im Bauradius", ui::col::textDim, hud_.smallPx());
 }
 
@@ -1357,6 +1371,7 @@ void Game::hudIslandInfo() {
         switch (buildMode_.mode()) {
         case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_); break;
         case BuildMode::Mode::Plant: l = ui::plantLine(defs_, snap(), h, localPlayer_); break;
+        case BuildMode::Mode::Clear: l = ui::clearLine(defs_, snap(), h, localPlayer_); break;
         case BuildMode::Mode::Found: l = ui::foundLine(defs_, snap(), buildMode_.foundShip(), h); break;
         default: break;
         }

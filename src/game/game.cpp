@@ -565,7 +565,7 @@ void Game::buildOverlayMask() {
     const sim::Building* selB = selectedBuilding();
     const BuildMode::Mode mode = buildMode_.mode();
     const bool selMarks = selB && selB->def < bd.size() && (bd[selB->def].hub || bd[selB->def].resource.active());
-    overlayActive_ = selMarks || mode == BuildMode::Mode::Place || mode == BuildMode::Mode::Plant;
+    overlayActive_ = selMarks || mode == BuildMode::Mode::Place || mode == BuildMode::Mode::Plant || mode == BuildMode::Mode::Clear;
     if (!overlayActive_) return;
     overlay_.assign(world().tiles.size(), 0);
     auto forRect = [&](IRect r, auto&& fn) {
@@ -622,7 +622,7 @@ void Game::buildOverlayMask() {
             if (sel.resource.active()) markResource(hv, sel.footprint, sel.resource);
         }
     }
-    if (buildMode_.mode() == BuildMode::Mode::Plant) // Wald pflanzen: Radien aller Holzfaeller
+    if (buildMode_.mode() == BuildMode::Mode::Plant || buildMode_.mode() == BuildMode::Mode::Clear) // Wald pflanzen/Roden: Radien aller Holzfaeller (welcher Wald ernaehrt wen?)
         markOwners([](const sim::BuildingDef& d, u16) { return (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) != 0; });
 }
 
@@ -762,7 +762,7 @@ void Game::prepare(gfx::Frame& f) {
         std::erase_if(effects_, [&](const Effect& e) { return realTime_ - e.t0 > kEffectSeconds; });
     }
 
-    // Minimap-Basisbild alle 2 s neu (Terrain aendert sich nur durch Wald pflanzen, Gebaeude kommen dazu)
+    // Minimap-Basisbild alle 2 s neu (Terrain aendert sich durch Wald pflanzen/roden und Bauen auf Wald, Gebaeude kommen dazu)
     if (realTime_ >= minimapNext_) {
         minimap_.rebuild(world(), defs_.buildingDefs());
         minimapNext_ = realTime_ + 2.0;

@@ -29,6 +29,12 @@ void BuildMode::plantMode() {
     dragTiles_.clear();
 }
 
+void BuildMode::clearMode() {
+    mode_ = Mode::Clear;
+    dragStart_.reset();
+    dragTiles_.clear();
+}
+
 void BuildMode::foundMode(u16 kontorDef, u16 ship) {
     mode_ = Mode::Found;
     def_ = kontorDef;
@@ -44,7 +50,7 @@ void BuildMode::cancel() {
 }
 
 bool BuildMode::paintDrag(sim::BuildingDefs defs) const {
-    return mode_ == Mode::Plant || (mode_ == Mode::Place && def_ < defs.size() && defs[def_].field);
+    return mode_ == Mode::Plant || mode_ == Mode::Clear || (mode_ == Mode::Place && def_ < defs.size() && defs[def_].field);
 }
 
 void BuildMode::hover(IVec2 tile) {
@@ -100,6 +106,14 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
             out.push_back(sim::PlantForest{tile});
         }
         break;
+    case Mode::Clear: // kein buildingAt-Filter wie beim Abriss: Wald ist Terrain, kein Gebaeude — die Sim prueft (canClearForest)
+        if (dragStart_) {
+            if (tile.x >= 0) addPaintTile(tile);
+            for (const IVec2 t : dragTiles_) out.push_back(sim::ClearForest{t});
+        } else if (tile.x >= 0) {
+            out.push_back(sim::ClearForest{tile});
+        }
+        break;
     case Mode::Found:
         if (tile.x >= 0) {
             out.push_back(sim::FoundKontor{ship_, tile}); // Sim validiert (canFoundKontor)
@@ -138,11 +152,13 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         return;
     }
 
-    if (mode_ == Mode::Plant) {
+    if (mode_ == Mode::Plant || mode_ == Mode::Clear) {
         if (sprites.cursor == gfx::kInvalidSprite) return;
         const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
+        const bool clear = mode_ == Mode::Clear;
         auto drawAt = [&](IVec2 t) {
-            const bool ok = sim::canPlantForest(snap.world, defs, t, player) == sim::PlaceError::None;
+            const bool ok = (clear ? sim::canClearForest(snap.world, defs, t, player, snap.hubActive)
+                                   : sim::canPlantForest(snap.world, defs, t, player)) == sim::PlaceError::None;
             gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);

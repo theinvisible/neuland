@@ -26,8 +26,10 @@ bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player)
 // Erwartet s.roads passend zu `w`. Die Welt aendert sich waehrend einer Suche nicht, deshalb wird die
 // Strassen-Erreichbarkeit einmal am Einstieg berechnet statt einmal je geprueftem Tile: canPlace ohne
 // Spanne faehrt intern einen kartenweiten roadReach, und `walkable` fragt es fuer jeden Nachbarn.
+// `allowForest` false: Wald-Tiles sind nicht begehbar (erster Durchgang der Suche — Strassen roden nur, wenn es ohne
+// Rodung keinen Weg gibt, siehe findBuildSpot/findRoadRoute).
 bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads) {
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest) {
     newRoads.clear();
     const usize n = w.tiles.size();
     if (n == 0) return false;
@@ -41,6 +43,7 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     auto walkable = [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
         if (isRoadOfAt(w, p.x, p.y, player)) return true;
+        if (!allowForest && w.at(p.x, p.y).terrain == Terrain::Forest) return false;
         u8 isl = 0;
         return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
     };
@@ -98,12 +101,14 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
         return false;
     }
     roadReach(w, defs, s.roads);
-    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads);
+    // Erst ohne Rodung; nur wenn es ohne Wald keinen Weg gibt, darf die Strasse durch den Wald (Rodung, Devlog 027).
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false)) return true;
+    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true);
 }
 
 bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
                    u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
-                   std::vector<IVec2>& outRoads) {
+                   std::vector<IVec2>& outRoads, bool keepForest) {
     outRoads.clear();
     if (def >= defs.size() || window.w <= 0 || window.h <= 0 || w.tiles.empty()) return false;
     const BuildingDef& d = defs[def];
@@ -116,6 +121,11 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
 
     const auto cells = static_cast<u32>(window.w) * static_cast<u32>(window.h);
     const u32 begin = startOffset % cells;
+    // Zwei Durchgaenge (Rodung, Devlog 027): der erste meidet Wald unter dem Footprint und im Strassenweg — so bleibt
+    // die Siedlung dort, wo sie vor der Rodung stand, und Wald faellt nur, wenn es ohne ihn keinen Platz gibt. Der zweite
+    // Durchgang (mit frischem maxTries-Budget) laeuft nur, wenn der erste an Wald gescheitert ist.
+    bool forestBlocked = false;
+    auto search = [&](bool allowForest) {
     u32 tried = 0;
     for (u32 k = 0; k < cells; ++k) {
         if (maxTries && tried >= maxTries) return false;
@@ -127,6 +137,14 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
         u8 isl = 0;
         if (canPlace(w, defs, def, {x, y}, player, s.roads.hubActive, false, &isl) != PlaceError::None || isl != island)
             continue;
+        if (!allowForest && footprintHasTerrain(w, {x, y}, fp, Terrain::Forest)) {
+            forestBlocked = true;
+            continue;
+        }
+        if (allowForest && keepForest && footprintOnOwnForest(w, defs, {x, y}, fp, island, player)) {
+            ++simStats().forestSpared;
+            continue;
+        }
         // Ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder zaehlen nicht)
         bool spaced = true;
         for (i32 dy = -1; dy <= fp.y && spaced && !field; ++dy)
@@ -134,11 +152,17 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
                 if (const Building* b = w.buildingAt(x + dx, y + dy); b && !defs[b->def].field) // Strassen sind seit M19 keine Gebaeude
                     spaced = false;
         if (!spaced) continue;
-        if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads)) continue;
+        if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads, allowForest)) {
+            if (!allowForest) forestBlocked = true; // vielleicht fuehrt der Weg nur durch Wald
+            continue;
+        }
         outOrigin = {x, y};
         return true;
     }
     return false;
+    };
+    if (search(false)) return true;
+    return forestBlocked && search(true);
 }
 
 } // namespace anno::sim
