@@ -1,5 +1,7 @@
 #include "sim/layout.h"
 
+#include "sim/stats.h"
+
 #include <algorithm>
 
 namespace anno::sim {
@@ -121,6 +123,7 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
         const i32 x = window.x + static_cast<i32>(c % static_cast<u32>(window.w));
         const i32 y = window.y + static_cast<i32>(c / static_cast<u32>(window.w));
         ++tried;
+        ++simStats().layoutTiles;
         u8 isl = 0;
         if (canPlace(w, defs, def, {x, y}, player, s.roads.hubActive, false, &isl) != PlaceError::None || isl != island)
             continue;

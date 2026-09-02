@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 int main(int argc, char** argv) {
     anno::AppConfig cfg;
@@ -12,6 +13,7 @@ int main(int argc, char** argv) {
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --nosound  --novsync  --map <islands.json>
+    // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "--zoom") == 0 && i + 1 < argc) {
@@ -46,6 +48,13 @@ int main(int argc, char** argv) {
             opts.syncSim = true; // Sim inline statt auf eigenem Thread: A/B-Referenz fuer Determinismus (M15)
         } else if (std::strcmp(a, "--sync-ai") == 0) {
             opts.syncAi = true;  // KI inline auf dem Sim-Thread: A/B-Referenz fuer die KI-Threads (M16)
+        } else if (std::strcmp(a, "--human-island") == 0 && i + 1 < argc) {
+            opts.humanIsland = std::atoi(argv[++i]); // Startinsel des Menschen (M20), ueberspringt das Hauptmenue
+        } else if (std::strcmp(a, "--opponent") == 0 && i + 1 < argc) {
+            // N[:easy|normal|hard] — mehrfach; ueberspringt das Hauptmenue (M20)
+            const std::string spec = argv[++i];
+            const size_t colon = spec.find(':');
+            opts.opponents.emplace_back(std::atoi(spec.substr(0, colon).c_str()), colon == std::string::npos ? std::string() : spec.substr(colon + 1));
         } else if (std::strcmp(a, "--nosound") == 0) {
             opts.noSound = true; // Ton gar nicht erst starten (Tests, stille Sichtpruefung)
         } else if (std::strcmp(a, "--novsync") == 0) {

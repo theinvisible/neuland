@@ -1,13 +1,27 @@
 #pragma once
 #include "core/types.h"
+#include "sim/world.h"
+
+#include <array>
 
 // Sim-Zaehler (M18.1): wie viel Arbeit die Suchen und Scans je Lauf tun. Reine Messung — liegt **nie** in der
 // World, geht weder in worldHash noch ins Save und ist damit hash- und save-neutral. Zaehler statt Zeiten,
 // weil sie deterministisch und plattformneutral sind und das B²-Verhalten von dispatch() direkt zeigen.
 //
 // thread_local, weil Sim- und KI-Threads eigene Laeufe haben (THREADING.md R7); wer misst, liest auf dem Thread,
-// der gerechnet hat (sim_headless, Tests). Kein <atomic>, keine Summe ueber Threads.
+// der gerechnet hat (sim_headless, Tests). Kein <atomic>, keine Summe ueber Threads. Im Spiel zaehlt deshalb
+// jeder Planer-Thread seine Partei selbst; sim_headless sieht alle, weil dort alles auf einem Thread laeuft.
 namespace anno::sim {
+
+// Arbeit einer KI-Partei (M20), Index = Partei - 1.
+struct AiPartyStats {
+    u64 rounds = 0;      // Planungsrunden (aiCommands nach nextThink)
+    u64 commands = 0;    // abgesetzte Commands
+    u64 placeTries = 0;  // in findBuildSpot geprueft Tiles waehrend ihrer Runden
+    u64 spotSamples = 0; // bewertete Kandidaten bei Bauplatzqualitaet > 1
+    u64 demolishes = 0;  // Abriss-Commands
+    u64 seaCommands = 0; // Schiffs-Commands (MoveShip/Transfer/FoundKontor/SetRoute)
+};
 
 struct SimStats {
     u64 roadReachCalls = 0;  // roadReach(): BFS ab allen Kontoren ueber die ganze Karte
@@ -19,6 +33,8 @@ struct SimStats {
     u64 producerScans = 0;   // in pickProducer betrachtete Kandidaten
     u64 consumerScans = 0;   // in hasReachableConsumer betrachtete Kandidaten
     u64 hubScans = 0;        // in pickHub betrachtete Kandidaten
+    u64 layoutTiles = 0;     // in findBuildSpot geprueft Tiles (Szenario und KI)
+    std::array<AiPartyStats, kMaxPlayers> ai{};
 };
 
 inline SimStats& simStats() {

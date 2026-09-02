@@ -5,6 +5,7 @@
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
+#include "sim/match.h"
 #include "sim/population.h"
 #include "sim/roads.h"
 #include "sim/route.h"
@@ -114,6 +115,8 @@ bool Game::init(App& app) {
     }
     shipSprites_.marker = sprites_.find("ui/move_marker");
     shipSprites_.select = overlaySprite_;
+    shipSprites_.pennant = sprites_.find("ui/pennant"); // M20: Parteifarbe am Mast
+    if (shipSprites_.pennant == gfx::kInvalidSprite) log::warn("sprite ui/pennant fehlt — Schiffe ohne Parteiwimpel");
     tierSprite_.clear();
     for (const sim::PopulationDef::Tier& t : defs_.population().tiers) {
         const gfx::SpriteId id = sprites_.find(t.sprite);
@@ -178,7 +181,9 @@ bool Game::init(App& app) {
     // Startzustand: Karte, Wirtschaft, Kontor + Anleger, Startschiff. Der Sim-Thread startet erst am Ende
     // dieser Funktion — der ganze Aufbau inklusive --skip laeuft synchron (THREADING.md §10).
     sim_.init(&defs_, localPlayer_, !opts_.noAi, !opts_.syncSim, opts_.syncAi);
-    sim_.requestReset(); // Karte, Wirtschaft, Startkontor + Anleger, Startschiff
+    // Karte, Wirtschaft, Startkontor + Anleger, Startschiff — mit --human-island/--opponent als Partie-Setup (M20)
+    if (opts_.matchGiven()) sim_.requestReset(matchFromOptions());
+    else sim_.requestReset();
     lease_ = sim_.acquire();
     sim_.setAutosaveTicks(static_cast<u64>(std::max(0, settings_.gameplay.autosaveMinutes)) * sim::kTicksPerMinute);
     scanScenarios(); // Liste fuer das Debug-Panel (F1)
@@ -188,7 +193,7 @@ bool Game::init(App& app) {
     cam_.dpiScale = app.stats().displayScale;
     if (opts_.overview || world().islands.empty()) {
         centerOn(gfx::tileToWorld(static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f));
-    } else if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor)) {
+    } else if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor)) {
         centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
     } else {
         const IRect& b = world().islands[0].bbox;
@@ -204,9 +209,19 @@ bool Game::init(App& app) {
         log::info("{} Ticks vorgespult, worldHash {:016x}", opts_.skipTicks, sim::worldHash(world()));
     }
     if (!opts_.loadFile.empty() && !loadFrom(opts_.loadFile)) log::warn("--load {} fehlgeschlagen, Spiel startet neu", opts_.loadFile);
-    // Startmenue (M18): Karte waehlen, solange nichts anderes den Start bestimmt. Die Welt der Standardkarte steht
-    // dahinter schon — "Schliessen" spielt sie einfach.
-    showMaps_ = !opts_.demo && opts_.loadFile.empty() && opts_.mapFile.empty() && opts_.skipTicks == 0 && maps_.size() > 1;
+    // Hauptmenue (M20): beim Start offen, solange nichts anderes den Start bestimmt (--demo/--load/--map/--skip/--opponent).
+    // Die Welt der Standardkarte steht dahinter schon und ist pausiert; "Neues Spiel" ersetzt sie.
+    const bool direct = opts_.demo || !opts_.loadFile.empty() || !opts_.mapFile.empty() || opts_.skipTicks > 0 || opts_.matchGiven();
+    if (direct) {
+        screen_ = Screen::Game;
+        inGame_ = true;
+    } else {
+        screen_ = Screen::Menu;
+        inGame_ = false;
+        resumeSpeed_ = opts_.speed > 0.f ? opts_.speed : 1.f;
+        sim_.setTimeScale(0.f);
+        centerOn(gfx::tileToWorld(static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f));
+    }
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
@@ -261,6 +276,10 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     lease_ = sim_.acquire(); // die neue Welt
     clearSelection();
     buildMode_.cancel();
+    // Aus dem Hauptmenue geladen (M20): die Partie laeuft ab jetzt
+    screen_ = Screen::Game;
+    inGame_ = true;
+    showSaves_ = false;
     // Die geladene Welt hat ihre eigenen Stufen. Das Vortick-Bild eicht der SimHost selbst neu, es gibt
     // also keinen Schein-Aufstieg mehr — der Cooldown deckt nur noch echte Aufstiege direkt nach dem Laden.
     levelUpMute_ = realTime_ + kLevelUpCooldown;
@@ -300,44 +319,23 @@ void Game::scanMaps() {
     log::info("karten: {} Datei(en) fuer die Kartenwahl", maps_.size());
 }
 
-// Neues Spiel auf einer anderen Karte: dieselbe Kette wie startScenario, nur ohne Szenario und mit anderer
-// Inseldefinition. Die Defs gehoeren dem Main-Thread; der Sim-Thread liest mapgen() nur im Reset — deshalb erst
-// anhalten und leerlaufen lassen, dann die Karte tauschen, dann den Reset anfordern.
-bool Game::startMap(const std::string& file) {
-    const f32 restoreSpeed = sim_.timeScale() > 0.f ? sim_.timeScale() : 1.f;
-    sim_.setTimeScale(0.f);
-    lease_.release();
-    sim_.waitIdle();
-    if (!defs_.loadIslands(file)) {
-        toast("Karte laden fehlgeschlagen: " + file, true);
-        lease_ = sim_.acquire();
-        sim_.setTimeScale(restoreSpeed);
-        return false;
+// Partie aus --human-island / --opponent (M20): Preset-IDs werden gegen ai.json aufgeloest, unbekannte -> normal.
+sim::MatchSetup Game::matchFromOptions() const {
+    sim::MatchSetup m = sim::defaultMatch(defs_.simDefs(), !opts_.noAi, defs_.mapgen().startStock);
+    if (opts_.humanIsland > 0) m.humanIsland = static_cast<u8>(std::clamp(opts_.humanIsland, 1, 255));
+    if (!opts_.opponents.empty()) {
+        m.opponents.clear();
+        for (const auto& [island, preset] : opts_.opponents) {
+            sim::AiProfile p{};
+            if (defs_.hasAi()) {
+                const sim::AiDef::Preset* pr = defs_.ai().preset(preset.empty() ? "normal" : preset);
+                if (pr) p = pr->profile;
+                else log::warn("--opponent {}: unbekanntes Preset '{}', normal", island, preset);
+            }
+            m.opponents.push_back({static_cast<u8>(std::clamp(island, 1, 255)), p});
+        }
     }
-    commands_.clear();
-    clearSelection();
-    selectedShip_ = 0;
-    buildMode_.cancel();
-    demo_ = {};
-    demoActive_ = false;
-    stockIsland_ = cityIsland_ = 1;
-    cityIslandAuto_ = 0;
-    levelUpMute_ = realTime_ + kLevelUpCooldown;
-    sim_.requestReset();
-    sim_.requestScenario(demo_, false, false); // keine Zeitleiste aus einem frueheren --demo mehr
-    sim_.waitIdle();
-    lease_ = sim_.acquire();
-    effects_.clear();
-    pendingSavePath_.clear();
-    minimapNext_ = 0.0;
-    mapName_ = defs_.mapgen().name;
-    if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor))
-        centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
-    const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
-    log::info("neues spiel auf '{}' ({}), {} Inseln, worldHash {:016x}", mapName_, size, world().islands.size(), sim::worldHash(world()));
-    toast("Neues Spiel: " + mapName_ + " (" + size + ")");
-    sim_.setTimeScale(restoreSpeed);
-    return true;
+    return m;
 }
 
 // Das Szenario geht komplett an die Sim: sie reiht die Startsiedlung ein (buildSettlement auf einer
@@ -414,7 +412,8 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
     effects_.clear();
     pendingSavePath_.clear();
     minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
-    if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor))
+    stockIsland_ = cityIsland_ = homeIsland();
+    if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor))
         centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
 
     const std::string name = std::filesystem::path(file).stem().string();
@@ -528,8 +527,8 @@ void Game::frame(f64 dt) {
             cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
         }
     }
-    // Fahrbefehl ohne Weg: einmal melden
-    if (selectedShip_ != 0 && selectedShip_ <= world().ships.size()) {
+    // Fahrbefehl ohne Weg: einmal melden — nur fuer eigene Schiffe, fremde Fahrten sind nicht unsere Meldung (M20)
+    if (selectedShip_ != 0 && selectedShip_ <= world().ships.size() && world().ships[selectedShip_ - 1].owner == localPlayer_) {
         const bool noPath = world().ships[selectedShip_ - 1].noPath;
         if (noPath && !noPathToasted_) toast("Kein Seeweg zum Ziel", true);
         noPathToasted_ = noPath;
@@ -857,12 +856,19 @@ void Game::render(gfx::Frame& f) {
 // (Land -> naechstes Wasser, eigenes Tile = Stopp; sim/ship.h orderMove).
 void Game::orderShip(IVec2 target) {
     if (selectedShip_ == 0 || selectedShip_ > world().ships.size()) return;
+    if (world().ships[selectedShip_ - 1].owner != localPlayer_) return; // fremdes Schiff: ansehen ja, befehlen nein (die Sim lehnt es ohnehin ab, M20)
     const sim::BuildingDefs bd = defs_.buildingDefs();
     if (const sim::Building* b = world().buildingAt(target.x, target.y); b && b->def < bd.size()) {
         if (bd[b->def].pier) target = b->origin;
         else if (const sim::BuildingHandle pier = sim::islandPier(world(), bd, b->island, localPlayer_)) target = world().buildings[pier].origin;
     }
     commands_.push_back(sim::MoveShip{selectedShip_, target});
+}
+
+// Heimatinsel des Spielers (aeltestes Kontor, sim/match.h); 1, solange er kein Kontor hat (frische Welt vor dem Setup).
+u8 Game::homeIsland() const {
+    const u8 h = sim::homeIslandOf(world(), localPlayer_);
+    return h ? h : u8{1};
 }
 
 } // namespace anno

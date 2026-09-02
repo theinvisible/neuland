@@ -33,6 +33,7 @@ struct PopulationDef {
     };
     std::vector<Tier> tiers;     // Index = Building::tier
     i64 startMoney = 0;
+    std::vector<GoodAmount> startStock; // Startpaket je Partei (M20): kommt beim Startkontor ins Lager der Startinsel
     i32 moveInTicks = 100;       // +1 Einwohner, wenn Grundbeduerfnisse erfuellt und Steuer <= growthMaxTax
     i32 moveOutTicks = 200;      // -1 Einwohner, wenn ein Grundbeduerfnis fehlt oder Steuer > stayMaxTax
     i32 advanceTicks = 900;      // alle Beduerfnisse erfuellt bei vollem Haus -> naechste Stufe

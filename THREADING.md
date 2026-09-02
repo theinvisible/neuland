@@ -268,7 +268,10 @@ jedem Handler gegen ihn; es gibt keinen zweiten Schreibpfad.
 
 `territoryCheck` (`sim/buildings.h`) beantwortet in *einem* Hub-Durchlauf beide Hälften: „eigener
 aktiver Hub in Reichweite?" (sonst `OutOfReach`) und „fremder in Reichweite?" (dann
-`ForeignTerritory`). Der fremde gewinnt — überlappende Baugebiete sind für beide Parteien tote Zone.
+`ForeignTerritory`). Bis M19 gewann der fremde — überlappende Baugebiete waren für beide Parteien tote Zone.
+Seit M20 gilt **„wer zuerst da war"**: unter allen aktiven Hubs, deren Radius den Footprint deckt, entscheidet der
+älteste (`Building::builtTick`, Tiebreak Handle); gehört er der Partei, darf sie bauen. Grenzen wandern damit in die
+Mitte statt zu Sperrzonen zu werden, die mit jeder Partei wachsen (Devlog 026).
 Neutrale Parteien (Eingeborenendörfer) blockieren über denselben Mechanismus, nehmen aber an Steuern
 und Unterhalt nicht teil (`Player::economic()`).
 
@@ -393,11 +396,16 @@ dessen Vorbedingung zwischen Snapshot und Anwendung wegbricht, ist folgenlos. Di
 deshalb nur `AiState::fails` und prüft in der nächsten Runde am Weltzustand nach, statt einen
 Rückkanal zu bekommen: der wäre Sim-Zustand und damit hash-relevant.
 
-### Was M14 nicht tut
+### Was M14 nicht tat — und M20 nachgeliefert hat
 
-Die KI fährt nicht zur See (kein `FoundKontor`, kein `Transfer`, keine Route), reißt nichts ab und
-plant nicht um. Sie plateaut bei Siedlern, weil Bürger Alkohol oder Tabak brauchen — das ist der
-Design-Anker aus M5/M7, nicht ein Mangel der KI.
+Die M14-KI fuhr nicht zur See (kein `FoundKontor`, kein `Transfer`, keine Route), riss nichts ab und
+plante nicht um. Sie plateaute bei Siedlern, weil Bürger Alkohol oder Tabak brauchen — der Design-Anker aus
+M5/M7. **M20** (Devlog 026) hat all das in dieselbe Form gegossen: Abriss, Bauplatzqualität, mehrere Inseln und
+ein See-Automat (`AiSea` in `AiState`, acht Phasen) erzeugen weiterhin nur Commands, planen weiterhin auf dem
+Snapshot, und der Zustand liegt weiterhin ausschließlich in `World::ai`. Neu ist ein **Profil** je Partei
+(`AiProfile`, drei Achsen × drei Stufen, Zahlen in `ai.json`) — Schwierigkeit ist Daten, nie Würfeln und nie ein
+zweiter Schreibpfad. `aiSlots`/`aiPlanFor`/`aiApply` sind unverändert die Komposition; der Headless-Schalter
+`--ai-timing` fährt genau diesen Pfad mit der Uhr um jede Planung und ist bitgleich zu `sim::step` mit KI.
 
 ## 7. Zeitmodell: feste Slots, N+1 ✅ (M16, erledigt)
 
@@ -636,6 +644,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **M15** | Sim-Thread mit eigener Uhr statt App-Akkumulator. Puffer-Ring aus 3 Snapshots + Lease, Weltwechsel als Anfragen, Command-Journal | **ja** | unverändert |
 | ✅ **M16** | KI-Threads mit Slots und Barriere (N+1). `PlayerCommand` mit `seq`, Ordnung `(tick, slot, seq)` prüfbar. Determinismustests mit 1/2/4/7 Threads | **ja** | unverändert |
 | ✅ **M19** | Straßen als `Tile::roadOwner` statt Gebäude: eine Wahrheit in `roads.h`, `placeRoad`/`removeRoad`/`placeAny`, Save v7 mit `migrate6to7`. Kein Threading-Anteil; `RoadScratch::hubActive` bleibt handle-indiziert | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f`, vorher `36801cf12a4f7d9b`) |
+| ✅ **M20** | KI mit Tiefe: Profil je Partei, Abriss, mehrere Inseln, See-Automat, Territorium „wer zuerst da war", `MatchSetup` als eine Startsequenz, Save v8. Kein Threading-Anteil; `Stats::aiThinkMsBy` misst je Partei, `--ai-timing` im Headless | nein | **einmalig gebrochen** (`668405b7384f2267`, vorher `1d31b5dadfe6c00f`) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt**, der Grundstein liegt | **ja** | unverändert |
 
 M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich

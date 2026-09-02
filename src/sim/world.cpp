@@ -36,6 +36,7 @@ u64 worldHash(const World& w) {
         h = fnv1a(&b.rot, sizeof b.rot, h);
         h = fnv1a(&b.origin.x, sizeof b.origin.x, h);
         h = fnv1a(&b.origin.y, sizeof b.origin.y, h);
+        h = fnv1a(&b.builtTick, sizeof b.builtTick, h); // M20
         h = fnv1a(&b.progress, sizeof b.progress, h);
         h = fnv1a(&status, sizeof status, h);
         h = fnv1a(&b.efficiency, sizeof b.efficiency, h);
@@ -63,6 +64,20 @@ u64 worldHash(const World& w) {
         h = fnv1a(&goal, sizeof goal, h);
         h = fnv1a(&a.goalDef, sizeof a.goalDef, h);
         h = fnv1a(&a.fails, sizeof a.fails, h);
+        // M20: Profil, See-Automat, Abriss-Gedaechtnis — in genau dieser Reihenfolge (Save v8)
+        const u8 phase = static_cast<u8>(a.sea.phase);
+        h = fnv1a(&a.profile.economy, sizeof a.profile.economy, h);
+        h = fnv1a(&a.profile.expansion, sizeof a.profile.expansion, h);
+        h = fnv1a(&a.profile.combat, sizeof a.profile.combat, h);
+        h = fnv1a(&phase, sizeof phase, h);
+        h = fnv1a(&a.sea.island, sizeof a.sea.island, h);
+        h = fnv1a(&a.sea.origin.x, sizeof a.sea.origin.x, h);
+        h = fnv1a(&a.sea.origin.y, sizeof a.sea.origin.y, h);
+        h = fnv1a(&a.sea.since, sizeof a.sea.since, h);
+        h = fnv1a(&a.sea.tries, sizeof a.sea.tries, h);
+        h = fnv1a(&a.sea.failedMask, sizeof a.sea.failedMask, h);
+        h = fnv1a(&a.lastDemolishTick, sizeof a.lastDemolishTick, h);
+        h = fnv1a(&a.lastDemolishDef, sizeof a.lastDemolishDef, h);
     }
     for (const Cart& c : w.carts) {
         const u8 state = static_cast<u8>(c.state);

@@ -84,6 +84,8 @@ public:
         // Barriere (muss ~0 sein) und wie viele Planer-Threads laufen.
         f64 aiThinkMs = 0, barrierMs = 0;
         u32 aiThreads = 0;
+        // M20: Denkzeit je Partei (Index = Partei - 1, exponentiell gemittelt) — fuer das F1-Panel.
+        std::array<f64, sim::kMaxPlayers> aiThinkMsBy{};
     };
     struct LoadResult {
         data::LoadError error = data::LoadError::None;
@@ -116,6 +118,7 @@ public:
     f32 alphaFor(f64 stamp) const;
 
     void requestReset();
+    void requestReset(const sim::MatchSetup& setup); // M20: Partie aus dem Hauptmenue (Startinsel, Gegner, Profile)
     void requestLoad(std::string path, sim::Scenario timeline);
     void requestScenario(sim::Scenario sc, bool active, bool queueSettlement);
     void runTicks(u64 n); // synchrones Vorspulen; wartet, bis der Sim-Thread durch ist
@@ -149,6 +152,8 @@ private:
         enum class Kind : u8 { Reset, Load, Scenario, RunTicks };
         Kind kind = Kind::Reset;
         std::string path;
+        sim::MatchSetup setup; // Reset: Partie-Setup (M20), nur wenn hasSetup
+        bool hasSetup = false;
         sim::Scenario scenario;
         bool scenarioActive = false;
         bool queueSettlement = false;

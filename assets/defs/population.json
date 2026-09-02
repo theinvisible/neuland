@@ -1,6 +1,7 @@
 {
   "economy": {
     "startMoney": 5000,
+    "startStock": { "wood": 100, "tools": 20, "food": 30 },
     "moveInTicks": 100,
     "moveOutTicks": 200,
     "advanceTicks": 900,

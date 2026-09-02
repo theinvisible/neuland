@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
+#include <string>
+#include <vector>
 
 // Spielereinstellungen, die einen Neustart ueberleben sollen. Liegt als kleines JSON
 // im Pref-Pfad (%APPDATA%\anno-poc\settings.json), NICHT im Savegame — Lautstaerke und
@@ -38,9 +40,22 @@ struct Gameplay {
     int uiScalePct = 0;      // HUD-Groesse: 0 = der Anzeige folgen, sonst kUiScaleMin..kUiScaleMax
 };
 
+// Zuletzt gewaehlte Partie im Hauptmenue (M20): Karte (Dateistamm), Startinsel, Gegner je Insel mit den drei Achsen.
+// Kein Spielstand — nur die Vorbelegung der Neues-Spiel-Seite.
+struct NewGame {
+    struct Opponent {
+        int island = 0;
+        int economy = 2, expansion = 2, combat = 2;
+    };
+    std::string map;         // leer = keine Vorbelegung (Default-Partie)
+    int humanIsland = 1;
+    std::vector<Opponent> opponents;
+};
+
 struct Settings {
     audio::Volumes volumes;
     Gameplay gameplay;
+    NewGame newGame;
 };
 
 // Liest settings.json. Fehlt sie oder ist sie kaputt, bleiben die uebergebenen

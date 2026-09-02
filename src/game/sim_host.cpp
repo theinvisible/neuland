@@ -5,6 +5,7 @@
 #include "sim/buildings.h"
 #include "sim/economy.h"
 #include "sim/mapgen.h"
+#include "sim/match.h"
 #include "sim/ship.h"
 
 #include <chrono>
@@ -31,20 +32,23 @@ void SimHost::init(const data::Defs* defs, u8 viewPlayer, bool ai, sim::Snapshot
 
 void SimHost::reset(sim::Snapshot& out) {
     if (!defs_) return;
+    sim::MatchSetup m = sim::defaultMatch(simDefs(), aiEnabled_, defs_->mapgen().startStock);
+    m.humanPlayer = viewPlayer_;
+    reset(m, out);
+}
+
+void SimHost::reset(const sim::MatchSetup& setup, sim::Snapshot& out) {
+    if (!defs_) return;
     sim::generateWorld(world_, defs_->mapgen());
     sim::initEconomy(world_, defs_->population());
+    // Startsequenz (M20: sim/match.h) — dieselbe wie in sim_headless und den Tests, damit Spiel und Headless
+    // bitgleich starten. Ohne KI (aiEnabled_ false) werden die Gegner des Setups nicht aufgesetzt.
     const int kontorDef = defs_->buildingIndex("kontor");
     const int pierDef = defs_->buildingIndex("pier");
-    if (kontorDef >= 0 && !world_.islands.empty())
-        sim::placeStartKontor(world_, defs_->buildingDefs(), static_cast<u16>(kontorDef),
-                              pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, viewPlayer_);
-    if (!defs_->ships().empty() && !world_.islands.empty() &&
-        !sim::placeStartShip(world_, defs_->buildingDefs(), defs_->shipDefs(), 0, 1, viewPlayer_))
-        log::warn("kein Startschiff (kein Wasser am Kontor?)");
-    // Gegner (M14): je Insel aus ai.json eine KI-Partei mit Kontor. Ohne Schiff — M14 spielt an Land.
-    if (kontorDef >= 0 && aiEnabled_) {
-        const int n = sim::setupOpponents(world_, simDefs(), static_cast<u16>(kontorDef),
-                                          pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF});
+    if (kontorDef >= 0 && !world_.islands.empty()) {
+        sim::MatchSetup m = setup;
+        if (!aiEnabled_) m.opponents.clear();
+        const int n = sim::setupMatch(world_, simDefs(), m, static_cast<u16>(kontorDef), pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF});
         if (n > 0) log::info("{} Gegner aufgesetzt", n);
     }
     queued_.clear();

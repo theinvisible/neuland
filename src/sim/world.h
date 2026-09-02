@@ -54,11 +54,34 @@ struct Player {
     bool economic() const { return kind == PlayerKind::Human || kind == PlayerKind::Ai; }
 };
 
+// Profil einer KI-Partei (M20): drei Achsen, Stufen 1..3 (0 = unbestimmt, wirkt wie 2). Die Zahlen hinter
+// einer Stufe stehen in assets/defs/ai.json (AiDef::economy/expansion); "leicht/normal/schwer" sind dort nur
+// benannte Kombinationen. Kampf ist in M20 ein Platzhalter ohne Wirkung.
+struct AiProfile {
+    u8 economy = 2;
+    u8 expansion = 2;
+    u8 combat = 2;
+    bool operator==(const AiProfile&) const = default;
+};
+
 // Gedaechtnis einer KI-Partei (M14). Liegt in der `World`, nicht im KI-Code: ohne den RNG-Zustand und das
 // laufende Ziel liesse sich ein Spielstand nicht deterministisch fortsetzen (THREADING.md §5/§6). Die KI
 // schreibt nur hier hinein — alles andere geht als Command durch dieselben Pruefungen wie beim Menschen.
-enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes };
-constexpr int kAiGoalCount = 6;
+enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes, Demolish, Sea };
+constexpr int kAiGoalCount = 8;
+
+// Zustandsautomat der Expansion zur See (M20, sim/ai.cpp Phase 5). Die Uebergaenge werden je Runde am Weltzustand
+// geprueft, nicht an einem Rueckkanal — die Sim meldet der KI nichts (THREADING.md §6).
+enum class AiSeaPhase : u8 { Idle, Loading, Sailing, Founding, Unloading, Colonizing, Trading, Failed };
+constexpr int kAiSeaPhaseCount = 8;
+struct AiSea {
+    AiSeaPhase phase = AiSeaPhase::Idle;
+    u8 island = 0;          // Zielinsel (Island::id)
+    IVec2 origin{-1, -1};   // gecachter Kontorplatz fuer FoundKontor (Tile, kein Handle — R8)
+    u64 since = 0;          // World::tick des Phasenbeginns (Timeout)
+    u8 tries = 0;           // Anlaeufe auf diese Insel
+    u64 failedMask = 0;     // Bit = Insel-ID, die als unerreichbar/ohne Platz gilt (Inseln bis 63)
+};
 
 struct AiState {
     Rng rng;           // eigener Strom je Partei (THREADING.md R6)
@@ -66,6 +89,11 @@ struct AiState {
     AiGoal goal = AiGoal::None;
     u16 goalDef = 0;   // Def-Index des aktuellen Bauziels (KEIN Handle)
     u16 fails = 0;     // Fehlversuche in Folge; darueber wird das Ziel verworfen statt ewig wiederholt
+    // --- M20, hinten angehaengt (positionale Initialisierungen in Tests bleiben gueltig) ---
+    AiProfile profile;        // Schwierigkeit dieser Partei; gehoert in die Welt, damit ein Spielstand gleich weiterspielt
+    AiSea sea;                // Expansion zur See
+    u32 lastDemolishTick = 0; // Schleifenschutz Abriss/Neubau: diese Def wird bis lastDemolishTick + Cooldown nicht gebaut
+    u16 lastDemolishDef = 0;
 };
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
@@ -126,27 +154,32 @@ constexpr int kWorkStatusCount = 7;
 // Gesetztes Gebaeude. Regeln (Footprint, Terrain, Produktion ...) stehen in sim::BuildingDef
 // (sim/buildings.h), referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.
 struct Building {
+    // Feldreihenfolge ist Packung, nicht Bedeutung (M20): die u8-Felder liegen zusammen, damit kein Padding
+    // verschenkt wird — worldHash hasht feldweise, das Save per Schluessel, die Reihenfolge ist also frei.
     u16 def = 0;    // Index in den BuildingDefs (KEIN Handle)
     u8 island = 0;  // Island::id (bei Wasser-Gebaeuden die des angrenzenden Landes)
     u8 owner = 0;   // Partei, der das Gebaeude gehoert (1-basiert); 0 nur in toten Slots
     u8 rot = 0;     // Rotation, ungenutzt
-    IVec2 origin{}; // oben-links des Footprints
+    u8 tier = 0;    // Bevoelkerung (sim/population.h), nur fuer BuildingDef::residence: Index in PopulationDef::tiers
     bool alive = false;
     u8 efficiency = 100;     // Produktionseffizienz in % aus BuildingDef::resource (Terrain statisch -> beim Setzen berechnet)
+    IVec2 origin{}; // oben-links des Footprints
     WorkStatus status = WorkStatus::None;
+    u16 residents = 0;       // Einwohner (residence); Zuzugs-/Abwanderungs-Timer laeuft in `progress`
     u32 progress = 0;        // Produktionsfortschritt in 1/kProgressScale Ticks (0 = wartet auf Inputs)
+    u32 builtTick = 0;       // World::tick beim Setzen (M20): entscheidet bei ueberlappenden Baugebieten ("wer zuerst da war")
+                             // und ist die Karenz der KI vor einem Abriss. Migrierte Staende (< v8) tragen 0.
     // Pull-Logistik (sim/logistics.h): Output landet im eigenen Puffer, Karren holen ab.
     i32 outStock = 0;                      // Ausgangspuffer (Ware = production.outputGood), max BuildingDef::buffer
     i32 outReserved = 0;                   // davon fuer unterwegs befindliche Karren reserviert
     std::array<i32, kMaxInputs> inStock{}; // Eingangspuffer je production.inputs[k] bzw. Hausvorrat je Bedarf k
-    // Bevoelkerung (sim/population.h), nur fuer BuildingDef::residence. Zuzugs-/Abwanderungs-Timer laeuft in `progress`.
-    u8 tier = 0;                           // Index in PopulationDef::tiers
-    u16 residents = 0;
     u16 unmet = 0;                         // Ticks in Folge mit unerfuelltem Grundbeduerfnis (Abstieg bei declineTicks)
     u32 advance = 0;                       // Ticks in Folge mit allen Beduerfnissen erfuellt bei vollem Haus (Aufstieg)
     std::array<u32, kMaxInputs> needAcc{}; // Verbrauchs-Akkumulator je Bedarf (1 Ware bei kNeedScale)
     BuildingHandle next = 0;               // Free-List-Verkettung (nur wenn !alive)
 };
+// 72 Byte ohne Luecke (M20; wie vor M20, damals mit 7 Byte Padding); ein neues Feld kostet, was es wiegt — der Assert macht das sichtbar.
+static_assert(sizeof(Building) == 72, "Building: Feldreihenfolge verschenkt Padding");
 
 // Karren (Sim-Zustand, gehasht): gehoert einem Hub (holt bei Betrieben im Radius ab) oder einem Verarbeiter
 // (holt Inputs direkt beim Produzenten, ersatzweise beim Insel-Lager eines Hubs). Faehrt den Strassenpfad

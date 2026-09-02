@@ -3,6 +3,7 @@
 #include "data/save.h"
 #include "sim/commands.h"
 #include "sim/ai.h"
+#include "sim/match.h"
 #include "sim/roads.h"
 #include "sim/scenario.h"
 #include "sim/snapshot.h"
@@ -38,8 +39,10 @@ public:
     // `ai` = Gegner aus ai.json aufsetzen und denken lassen (--no-ai schaltet sie ab).
     void init(const data::Defs* defs, u8 viewPlayer, bool ai, sim::Snapshot& out);
 
-    // Frische Welt: Karte, Wirtschaft, Startkontor + Anleger, Startschiff. Genau der Startzustand.
+    // Frische Welt: Karte, Wirtschaft, Startkontor + Anleger, Startschiff. Genau der Startzustand — mit der Default-Partie
+    // (Mensch Insel 1, Gegner aus ai.json) oder einem Partie-Setup aus dem Hauptmenue (M20, sim/match.h).
     void reset(sim::Snapshot& out);
+    void reset(const sim::MatchSetup& setup, sim::Snapshot& out);
 
     // Spielstand laden. Bei Fehler bleiben Welt und Snapshot unveraendert (worldFromJson tauscht erst
     // bei Erfolg), es wird also auch nicht neu veroeffentlicht.

@@ -144,18 +144,21 @@ i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
 
 Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp,
                          std::span<const u8> hubActive) {
-    bool own = false;
+    // Wer zuerst da war, bekommt das Gebiet (M20, Entscheidung 2026-09-02): unter allen aktiven Hubs, deren Radius den
+    // Footprint deckt, entscheidet der aelteste (Building::builtTick, bei Gleichstand das kleinere Handle). Gehoert er
+    // der Partei, darf sie bauen, sonst nicht. Bis M19 war der Schnitt zweier Radien fuer *beide* Parteien tote Zone —
+    // mit jeder weiteren Partei waeren die toten Zonen gewachsen. Migrierte Staende tragen builtTick 0 fuer alles, dort
+    // entscheidet das Handle; das Kontor des Menschen wird in setupMatch zuerst gesetzt und gewinnt Gleichstaende.
+    usize oldest = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& h = w.buildings[i];
         if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
         if (i >= hubActive.size() || !hubActive[i]) continue;
         if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) > defs[h.def].radius) continue;
-        // Ein fremder Hub blockiert sofort — auch wenn zusaetzlich ein eigener in Reichweite ist.
-        // Ueberlappende Baugebiete sind damit fuer beide Parteien tote Zone (bewusste Entscheidung, M12).
-        if (h.owner != player) return Territory::Foreign;
-        own = true;
+        if (oldest == 0 || h.builtTick < w.buildings[oldest].builtTick) oldest = i; // strikt: gleiches Alter -> kleineres Handle
     }
-    return own ? Territory::Ok : Territory::NoOwnHub;
+    if (oldest == 0) return Territory::NoOwnHub;
+    return w.buildings[oldest].owner == player ? Territory::Ok : Territory::Foreign;
 }
 
 Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp) {
@@ -205,6 +208,7 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
     b.owner = owner;
     b.origin = origin;
     b.alive = true;
+    b.builtTick = static_cast<u32>(w.tick); // M20: Alter fuer territoryCheck und die Abriss-Karenz der KI
 
     const BuildingDef& d = defs[def];
     b.efficiency = resourceEfficiency(w, defs, d, origin, owner);

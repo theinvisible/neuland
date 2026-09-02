@@ -53,7 +53,14 @@ deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
 bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
                  [--map assets/defs/islands_512.json] [--map-size WxH]
                  [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--fill-roads] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
+                 [--human-island N] [--opponent N[:easy|normal|hard]]... [--ai-profile <id>] [--report-all] [--csv-all out.csv] [--ai-timing]
 ```
+
+Seit M20 setzt `--human-island`/`--opponent` die Partie (Startinsel, Gegner je Insel mit Preset; ersetzt `ai.json`
+`opponents`), `--ai-profile` gibt allen Gegnern ohne eigenes Preset eines. `--report-all` druckt je Spielminute eine Zeile je
+wirtschaftender Partei (Spalte `P`), `--csv-all` je (Insel, Partei mit Kontor) eine Zeile mit Spalte `player` (das alte
+`--csv` bleibt für Vergleiche unverändert), `--ai-timing` lässt die Parteien getrennt planen wie im Spiel und misst die
+Denkzeit je Partei (bitgleich zum normalen Lauf). Die Endtabelle zeigt je KI Profil, See-Phase und Zähler.
 
 Seit M18 endet jeder Lauf mit einem Zählerblock (`sim/stats.h`: `roadReach`/`roadPath`-Aufrufe, Wasser-A*-Knoten,
 Kandidaten-Scans der Logistik), dem teuersten einzelnen Tick, dem Peak Working Set und seit M19 den belegten
@@ -271,9 +278,14 @@ und Lagerkapazität, der Rest verfällt). **Kontor gründen** (`FoundKontor{ship
 ist an Bord ⇒ Kontor + Anleger entstehen, die Insel bekommt ein eigenes Lager (leer — Baumaterial kommt per Schiff).
 Insel B (Suedgold) hat die Fruchtbarkeiten Tabak/Zuckerrohr: `farm_tobacco`/`field_tobacco`, `farm_sugar`/`field_sugar`,
 `distillery` (Zuckerrohr → Alkohol) — Siedler brauchen Alkohol **oder** Tabak für den Aufstieg zum Bürger.
-Insel C (Ostwacht) hat wie Nordland Getreide/Wolle und ist seit M14 die Heimat des KI-Gegners
-(`assets/defs/ai.json`, Feld `opponents`). Ohne Schiff kommt die KI dort bis Siedler und plateaut —
-genau am selben Handelszwang wie der Mensch.
+Insel C (Ostwacht) hat wie Nordland Getreide/Wolle und ist seit M14 die Heimat des KI-Gegners der Default-Partie
+(`assets/defs/ai.json`, Feld `opponents`). Seit M20 hat die KI ein Startschiff und einen See-Automaten: fehlt der
+höchsten bewohnten Stufe eine Aufstiegsware, die auf keiner eigenen Insel herstellbar ist, lädt sie Holz und Werkzeug,
+gründet ein Kontor auf einer Insel mit neuen Fruchtbarkeiten (Südgold), baut dort über die `where: colony`-Regeln und
+setzt eine Handelsroute — und erreicht Bürger. Ihr **Profil** (Wirtschaft/Expansion/Kampf, Stufen 1..3) kommt aus dem
+Hauptmenü oder `--opponent N:preset`; die Zahlen je Stufe stehen in `ai.json` (`economy[]`, `expansion[]`, `presets`);
+`build`-Regeln kennen `belowStock`, `minEconomy`, `where` (home/colony) und `needsInputOnIsland`. Bei überlappenden
+Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub).
 
 **Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
@@ -333,10 +345,16 @@ Footprints) über das Straßennetz zum Kontor führt — sonst Status „Keine S
 Effizienz skaliert den Fortschritt pro Tick (`progress += efficiency`, Zyklus fertig bei
 `cycleTicks × 100`). Das Insel-Lager ist ganzzahlig pro Ware (`Island::stock`), Kapazität = Summe
 `storage` aller aktiven Hubs der Insel; befüllt wird es ausschließlich von Karren (siehe Logistik).
-`assets/defs/islands.json` kann pro Insel ein `startStock` setzen; `assets/scenarios/*.json` beschreibt
-Siedlungen für `--demo` und `sim_headless`. Eine Kartendatei trägt seit M18 einen `"name"` (Menü, Spielstand);
-jede `assets/defs/islands*.json` erscheint im Startmenü „Neues Spiel — Karte wählen" (Top-Bar „+"): heute
-`islands.json` („Kleine See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
+Das Startpaket je Partei (Holz, Werkzeug, Nahrung) steht seit M20 in `assets/defs/population.json`
+(`economy.startStock`) und kommt beim Startkontor ins Lager der Startinsel — jede Insel ist als Start gleichwertig; eine
+Kartendatei darf es kartenweit überschreiben (`islands_512.json`: 130 Holz), `startStock` je Insel gibt es nicht mehr.
+`assets/scenarios/*.json` beschreibt Siedlungen für `--demo` und `sim_headless`. Eine Kartendatei trägt seit M18 einen
+`"name"`; jede `assets/defs/islands*.json` erscheint im **Hauptmenü** unter „Neues Spiel" (M20): links die Karte, rechts je
+Insel die Rolle — „Spieler" (genau eine), „frei" oder „KI Leicht/Normal/Schwer" (Klick wechselt), darunter die drei Achsen
+der fokussierten KI. Das Menü ist beim Start offen (die Welt der Standardkarte steht pausiert dahinter), Esc im Spiel
+öffnet es wieder (Weiter/Neues Spiel/Laden/Optionen/Beenden); `--demo`, `--load`, `--map`, `--skip`, `--human-island` und
+`--opponent` überspringen es. Die letzte Belegung merkt sich `settings.json` (`newGame`). Heute: `islands.json` („Kleine
+See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 
 ## Tasten & Argumente
 
@@ -349,7 +367,7 @@ jede `assets/defs/islands*.json` erscheint im Startmenü „Neues Spiel — Kart
 | Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
-| `Tab` / `N` | nächstes Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel |
+| `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
 | `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
 | `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave) |
 | `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein" und „Sound" |
@@ -357,12 +375,12 @@ jede `assets/defs/islands*.json` erscheint im Startmenü „Neues Spiel — Kart
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
 | Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
 | Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags; abschaltbar in den Einstellungen |
-| `Esc` | Offenes Fenster schließen → sonst Baumodus abbrechen → sonst Auswahl aufheben → sonst Beenden |
+| `Esc` | Offenes Fenster schließen → sonst Baumodus abbrechen → sonst Auswahl aufheben → sonst **Hauptmenü** (Pause; beenden nur dort, M20) |
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
-`--map` startet auf einer anderen Karte (statt über das Startmenü), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
+`--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -400,7 +418,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `2cfba0c918148a2e` in beiden, mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `b0c665dfc0682000` in beiden (M20; M19: `2cfba0c918148a2e`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -427,9 +445,9 @@ RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf d
 nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
 Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
 `sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Save-Version ist
-**7** (M19: Straßen als eigenes RLE-Feld `world.roads`, nicht mehr in der Gebäudeliste); Version 5 (M14–M17) und 6 (M18)
-werden über die Migrationskette gelesen (`kMinReadableVersion`, `migrate5to6` → `migrate6to7`: Straßen-Gebäude werden tote
-Slots vor der Free-List, kein Handle-Remap), der
+**8** (M20: `builtTick` je Gebäude, KI-Profil/See-Automat/Abriss-Gedächtnis je `AiState`); Version 5 (M14–M17), 6 (M18) und
+7 (M19: Straßen als RLE-Feld `world.roads`) werden über die Migrationskette gelesen (`kMinReadableVersion`, `migrate5to6` →
+`migrate6to7` → `migrate7to8`: Straßen-Gebäude werden tote Slots vor der Free-List, `builtTick` 0, Profil normal), der
 gespeicherte `worldHash` gilt dort als nicht vergleichbar und wird nur protokolliert; ältere Dateien werden mit
 „Spielstand-Version passt nicht" abgelehnt. Seit v6 stehen Kartenname und -größe im Stand (Slot-Liste zeigt sie, ein
 v5-Stand heißt „unbekannt"), die Slot-Liste wird nur beim Öffnen und nach dem Speichern neu gelesen.
@@ -458,7 +476,8 @@ Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen die alle
 Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
 M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
-M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅.
+M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
+M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

@@ -37,6 +37,18 @@ struct DebugInfo {
     // (muss ~0 sein) und wie viele Planer-Threads laufen (0 = --sync-ai).
     f64 aiThinkMs = 0, barrierMs = 0;
     u32 aiThreads = 0;
+    // M20: je KI-Partei eine Zeile — Denkzeit (EMA je Planer), Ziel und See-Phase (ASCII-Namen aus sim/ai.h),
+    // Inseln mit Kontor, Profil (Voreinstellung oder die drei Achsen).
+    struct AiParty {
+        u8 player = 0;
+        f64 thinkMs = 0;
+        const char* goal = "";
+        const char* sea = "";
+        int islands = 0;
+        sim::AiProfile profile;
+        std::string preset; // leer = frei eingestellt (laeuft durch asciiFold)
+    };
+    std::vector<AiParty> aiParties;
     // Command-Journal: damit laesst sich auch eine live gespielte Sitzung nachfahren und gegen den
     // laufenden Stand pruefen.
     u64 journalTicks = 0, journalCommands = 0;

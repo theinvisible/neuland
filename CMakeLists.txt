@@ -57,6 +57,7 @@ add_library(anno_core STATIC
     src/sim/route.cpp
     src/sim/layout.cpp
     src/sim/ai.cpp
+    src/sim/match.cpp
     src/sim/snapshot.cpp
     src/data/defs.cpp
     src/data/save.cpp
@@ -96,6 +97,7 @@ add_executable(anno
     src/game/carts.cpp
     src/game/ships.cpp
     src/game/game_hud.cpp
+    src/game/game_menu.cpp
     src/game/minimap.cpp
     src/ui/debug_panel.cpp
     src/ui/hud.cpp

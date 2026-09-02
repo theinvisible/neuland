@@ -4,10 +4,12 @@
 #include "core/log.h"
 #include "core/utf8.h"
 #include "platform/paths.h"
+#include "sim/ai.h"
 #include "sim/economy.h"
 #include "sim/population.h"
 #include "sim/production.h"
 #include "sim/route.h"
+#include "ui/party_colors.h"
 #include "sim/ship.h"
 #include "ui/debug_panel.h"
 #include "ui/info_model.h"
@@ -45,7 +47,7 @@ f32 Game::uiScale() const {
     return app_->stats().displayScale;
 }
 
-bool Game::mouseOnUi() const { return hud_.wantsMouse() || (showDebug_ && ImGui::GetIO().WantCaptureMouse); }
+bool Game::mouseOnUi() const { return screen_ != Screen::Game || hud_.wantsMouse() || (showDebug_ && ImGui::GetIO().WantCaptureMouse); }
 
 Vec2 Game::viewCenterPx() const {
     const Rect& v = hud_.layout().viewport;
@@ -59,7 +61,14 @@ void Game::centerOn(Vec2 world) {
 }
 
 // Das Tempo gehoert seit M15 der Sim-Uhr, nicht mehr dem Akkumulator im Render-Loop.
-void Game::setTimeScale(f32 s) { sim_.setTimeScale(s); }
+// Im Menue steht die Sim (M20): ein Tempo-Wunsch wird gemerkt und beim "Weiter" angewendet.
+void Game::setTimeScale(f32 s) {
+    if (screen_ != Screen::Game) {
+        if (s > 0.f) resumeSpeed_ = s;
+        s = 0.f;
+    }
+    sim_.setTimeScale(s);
+}
 
 void Game::toast(std::string text, bool warn) {
     if (warn) log::warn("{}", text);
@@ -96,7 +105,15 @@ void Game::focusNextIsland() {
 
 void Game::selectNextShip() {
     if (world().ships.empty()) return;
-    selectedShip_ = static_cast<u16>(selectedShip_ % world().ships.size() + 1);
+    // Nur eigene Schiffe (M20: die Gegner haben welche); ab dem gewaehlten weiterzaehlen, einmal herum
+    const usize n = world().ships.size();
+    u16 next = 0;
+    for (usize step = 1; step <= n && next == 0; ++step) {
+        const usize i = (static_cast<usize>(selectedShip_) + step - 1) % n; // selectedShip_ ist Nr. + 1
+        if (world().ships[i].owner == localPlayer_) next = static_cast<u16>(i + 1);
+    }
+    if (next == 0) return;
+    selectedShip_ = next;
     selected_ = 0;
     showInfoTab();
     const Vec2 p = ShipRenderer::position(world().ships[selectedShip_ - 1], defs_.shipDefs(), tickAlpha_);
@@ -113,6 +130,8 @@ void Game::event(const SDL_Event& e) {
         if (e.key.repeat) break;
         if (e.key.key == SDLK_F1) { showDebug_ = !showDebug_; break; }
         if (showDebug_ && io.WantCaptureKeyboard) break; // Debug-Panel hat ein Textfeld o.ae. im Fokus
+        // Im Menue (M20) gelten nur Esc, Hilfe, Optionen und Schnellladen — keine Kamera-, Bau- oder Schiffstasten
+        if (screen_ != Screen::Game && e.key.key != SDLK_ESCAPE && e.key.key != SDLK_H && e.key.key != SDLK_O && e.key.key != SDLK_F9) break;
         const std::vector<u16> order = BuildMode::menuOrder(defs_);
         const f32 ts = sim_.timeScale();
         switch (e.key.key) {
@@ -126,11 +145,13 @@ void Game::event(const SDL_Event& e) {
             break;
         }
         case SDLK_ESCAPE:
-            // Erst die schwebenden Fenster, dann Baumodus, dann Auswahl, dann beenden.
-            if (showHelp_ || showSaves_ || showSettings_ || showMaps_) closeOverlays();
+            // Erst die schwebenden Fenster, dann Baumodus, dann Auswahl, dann ins Hauptmenue (M20; beenden nur dort).
+            if (showHelp_ || showSaves_ || showSettings_) closeOverlays();
+            else if (screen_ == Screen::NewGame) screen_ = Screen::Menu;
+            else if (screen_ == Screen::Menu) resumeGame();
             else if (buildMode_.active()) buildMode_.cancel();
             else if (selected_ != 0 || selectedShip_ != 0) clearSelection();
-            else app_->requestQuit();
+            else openMenu();
             break;
         case SDLK_H: {
             const bool open = !showHelp_;
@@ -177,7 +198,7 @@ void Game::event(const SDL_Event& e) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         const int btn = e.button.button == SDL_BUTTON_LEFT ? 0 : (e.button.button == SDL_BUTTON_MIDDLE ? 1 : 2);
         if (hud_.onMouseDown(btn, mousePx_)) break; // HUD hat die Taste (bis zum Loslassen)
-        if (debugMouse) break;
+        if (debugMouse || screen_ != Screen::Game) break;
         if (e.button.button == SDL_BUTTON_LEFT) buildMode_.leftDown(hoveredTile(), defs_.buildingDefs());
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
             dragging_ = true;
@@ -226,7 +247,7 @@ void Game::event(const SDL_Event& e) {
     }
     case SDL_EVENT_MOUSE_WHEEL: {
         if (hud_.onWheel(e.wheel.y, mousePx_)) break;
-        if (debugMouse) break;
+        if (debugMouse || screen_ != Screen::Game) break;
         const int dir = e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
         if (dir != 0) cam_.zoomAt(cam_.zoomLevel + dir, mousePx_, app_->stats().pixelWidth, app_->stats().pixelHeight);
         break;
@@ -271,6 +292,20 @@ void Game::gui() {
     d.aiThinkMs = simStats.aiThinkMs;
     d.barrierMs = simStats.barrierMs;
     d.aiThreads = simStats.aiThreads;
+    // M20: eine Zeile je KI-Partei — Denkzeit, Ziel, See-Phase, Inseln, Profil
+    for (u8 p = 1; p <= sim::kMaxPlayers; ++p) {
+        if (world().player(p).kind != sim::PlayerKind::Ai) continue;
+        const sim::AiState& st = world().aiState(p);
+        ui::DebugInfo::AiParty a;
+        a.player = p;
+        a.thinkMs = simStats.aiThinkMsBy[p - 1];
+        a.goal = sim::aiGoalName(st.goal);
+        a.sea = sim::aiSeaPhaseName(st.sea.phase);
+        for (const sim::Island& isl : world().islands) a.islands += isl.city(p).kontor != 0;
+        a.profile = st.profile;
+        if (const sim::AiDef::Preset* pr = defs_.hasAi() ? defs_.ai().presetFor(st.profile) : nullptr) a.preset = pr->name;
+        d.aiParties.push_back(std::move(a));
+    }
     d.overlayMs = timings_.overlay;
     d.tilesMs = timings_.tiles;
     d.hudMs = timings_.hud;
@@ -340,60 +375,21 @@ void Game::gui() {
 
 void Game::buildHud(const gfx::Frame& f) {
     hud_.beginFrame(f.width, f.height, uiScale(), uiScale());
-    hudTopBar();
-    hudSidebar();
+    fbSize_ = {static_cast<f32>(f.width), static_cast<f32>(f.height)};
+    if (screen_ == Screen::Game) {
+        hudTopBar();
+        hudSidebar();
+    } else { // Hauptmenue (M20): abgedunkelte Welt, darueber das Menue bzw. die Neues-Spiel-Seite
+        hudMenuBackdrop();
+        if (screen_ == Screen::Menu) hudMainMenu();
+        else hudNewGamePanel();
+    }
     if (showSettings_) hudSettingsPanel();
     if (showSaves_) hudSavePanel();
-    if (showMaps_) hudMapPanel();
     if (showHelp_) hudHelp();
     hud_.endFrame();
 }
 
-// Kartenwahl (M18): eine Zeile je islands*.json aus assets/defs — Name, Groesse, Inselzahl, "Spielen".
-void Game::hudMapPanel() {
-    const ui::HudLayout& L = hud_.layout();
-    const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
-    const f32 rowH = hud_.s(34);
-    const usize rows = std::max<usize>(1, maps_.size());
-    const f32 h = pad * 2 + hud_.s(28) + hud_.s(20) + rowH * static_cast<f32>(rows) + hud_.s(8) + hud_.s(28);
-    const Rect box{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h};
-    hud_.beginOverlay();
-    hud_.panel(box);
-    hud_.blockMouse(box);
-    hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
-    Rect r = hud_.row(28);
-    hud_.text("Neues Spiel — Karte wählen", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
-    r = hud_.row(20);
-    hud_.text(fmt("Aktuell: %s %dx%d", mapName_.c_str(), world().size.x, world().size.y), r.x, r.y, hud_.smallPx(), ui::col::textDim);
-    const f32 bw = hud_.s(84), bh = hud_.s(24);
-    if (maps_.empty()) {
-        r = hud_.row(34);
-        hud_.text("keine Karten in assets/defs gefunden (islands*.json)", r.x, r.y, hud_.bodyPx(), ui::col::textWarn);
-    }
-    for (usize i = 0; i < maps_.size(); ++i) {
-        const data::Defs::MapInfo& m = maps_[i];
-        r = hud_.row(34);
-        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
-        hud_.text(m.name, r.x, ty, hud_.bodyPx(), ui::col::text);
-        hud_.text(fmt("%dx%d · %d Inseln", m.size.x, m.size.y, m.islands), r.x + hud_.s(170), ty, hud_.smallPx(), ui::col::textDim);
-        char id[32];
-        std::snprintf(id, sizeof id, "map-play#%zu", i);
-        const f32 by = r.y + std::round((r.h - bh) * 0.5f);
-        if (hud_.button(id, "Spielen", {r.right() - bw, by, bw, bh})) {
-            if (startMap(m.path)) showMaps_ = false;
-        }
-    }
-    hud_.spacing(8);
-    r = hud_.row(28);
-    const f32 half = std::round((r.w - hud_.s(8)) * 0.5f);
-    if (hud_.button("maps-load", "Laden…", {r.x, r.y, half, hud_.s(28)})) {
-        closeOverlays();
-        showSaves_ = true;
-        slotInfoNext_ = 0.0;
-    }
-    if (hud_.button("maps-close", "Schließen", {r.x + half + hud_.s(8), r.y, half, hud_.s(28)})) showMaps_ = false;
-    hud_.endOverlay();
-}
 
 void Game::hudSavePanel() {
     // Slot-Infos lesen: nur wenn "schmutzig" (Panel geoeffnet, gespeichert) — saveInfo dekodiert die ganze CBOR-Payload,
@@ -407,7 +403,9 @@ void Game::hudSavePanel() {
     const f32 rowH = hud_.s(30);
     // Titel + 5 Slots + Schliessen. Der Ton sitzt seit dem Einstellungen-Fenster nicht mehr hier.
     const f32 h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(8) + hud_.s(28);
-    const Rect box{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h};
+    // Im Spiel unter der Top-Bar rechts; im Hauptmenue (M20) zentriert, dort gibt es keine Top-Bar
+    const Rect box = screen_ == Screen::Game ? Rect{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h}
+                                             : Rect{std::round((fbSize_.x - w) * 0.5f), std::round((fbSize_.y - h) * 0.5f), w, h};
     hud_.beginOverlay();
     hud_.panel(box);
     hud_.blockMouse(box);
@@ -459,7 +457,7 @@ void Game::hudSavePanel() {
 
 // Schliesst alle schwebenden Fenster; `keep` (Zeiger auf eines der Flags) bleibt stehen.
 void Game::closeOverlays(bool* keep) {
-    for (bool* f : {&showSettings_, &showSaves_, &showHelp_, &showMaps_})
+    for (bool* f : {&showSettings_, &showSaves_, &showHelp_})
         if (f != keep) *f = false;
 }
 
@@ -695,22 +693,23 @@ void Game::hudMinimap() {
     hud_.image(minimap_.region(), map, gfx::kWhite, ui::Layer::Icon);
     const IVec2 size = minimap_.size();
     const sim::BuildingDefs bd = defs_.buildingDefs();
-    // Kontore als kleine Quadrate: eigene gold, fremde rot. Fog-of-War gibt es nicht, also darf man die
-    // Gegner sehen (M14) — ohne das waere ihre Stadt auf der Minimap unsichtbar.
+    // Kontore als kleine Quadrate in der Parteifarbe (M20, ui/party_colors.h; bis M19 nur eigen gold / fremd rot).
+    // Fog-of-War gibt es nicht, also darf man die Gegner sehen (M14) — ohne das waere ihre Stadt unsichtbar.
     const f32 dot = std::max(2.f, hud_.s(3));
     for (const sim::Island& isl : world().islands)
         for (u8 p = 1; p <= sim::kMaxPlayers; ++p)
             if (const sim::Building* k = world().building(isl.city(p).kontor)) {
                 const Vec2 c = ui::tileToMinimap(map, size, toVec2(k->origin) + Vec2{1.5f, 1.5f});
-                hud_.fill({c.x - dot, c.y - dot, dot * 2, dot * 2}, p == localPlayer_ ? ui::col::gold : ui::col::rival,
-                          ui::Layer::Text);
+                hud_.fill({c.x - dot, c.y - dot, dot * 2, dot * 2}, ui::partyColor(p), ui::Layer::Text);
             }
     for (usize i = 0; i < world().ships.size(); ++i) {
         const sim::Ship& sh = world().ships[i];
         const Vec2 tp = ShipRenderer::position(sh, defs_.shipDefs(), tickAlpha_);
         const Vec2 p = ui::tileToMinimap(map, size, tp);
-        hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, static_cast<u16>(i + 1) == selectedShip_ ? ui::col::textTitle : gfx::kWhite, ui::Layer::Text);
-        if (sh.route.active) { // Route als gepunktete Linie zwischen den Anlegern
+        const bool sel = static_cast<u16>(i + 1) == selectedShip_;
+        if (sel) hud_.fill({p.x - dot - 1.f, p.y - dot - 1.f, dot * 2 + 2.f, dot * 2 + 2.f}, ui::col::textTitle, ui::Layer::Text); // Rahmen
+        hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, ui::partyColor(sh.owner), ui::Layer::Text);
+        if (sh.route.active && sh.owner == localPlayer_) { // eigene Route als gepunktete Linie zwischen den Anlegern
             const sim::BuildingHandle pa = sim::islandPier(world(), bd, sh.route.stops[0].island, localPlayer_), pb = sim::islandPier(world(), bd, sh.route.stops[1].island, localPlayer_);
             if (pa && pb)
                 hud_.dots(ui::tileToMinimap(map, size, toVec2(world().buildings[pa].origin)), ui::tileToMinimap(map, size, toVec2(world().buildings[pb].origin)),
@@ -810,11 +809,7 @@ void Game::hudTopBar() {
     }
     hud_.tooltip({{"Einstellungen (O)", ui::Tone::Normal}, {"Allgemein und Sound", ui::Tone::Dim}});
     rx -= gap;
-    if (rightButton("tb-new", gfx::kInvalidSprite, "+", true, showMaps_)) {
-        const bool open = !showMaps_;
-        closeOverlays();
-        showMaps_ = open;
-    }
+    if (rightButton("tb-new", gfx::kInvalidSprite, "+", true, false)) openMenu(); // Hauptmenue (M20; auch Esc)
     hud_.tooltip({{"Neues Spiel: Karte wählen", ui::Tone::Normal}, {"Standardkarte oder eine grosse Karte (512x512)", ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, showSaves_)) {
@@ -1128,6 +1123,10 @@ void Game::hudShipInfo() {
     const sim::Ship& s = world().ships[selectedShip_ - 1];
     const sim::ShipDef* d = s.def < defs_.ships().size() ? &defs_.ships()[s.def] : nullptr;
     const sim::BuildingDefs bd = defs_.buildingDefs();
+    // Fremde Schiffe (M20): ansehen ja (kein Fog-of-War), befehlen nein — Umladen, Route, Gruenden und Fahrbefehle
+    // gibt es nur fuer eigene. Die Sim lehnt fremde Befehle ohnehin ab (commands.cpp ownShip); das HUD zeigt sie
+    // gar nicht erst an, wie beim Abriss-Knopf fremder Gebaeude.
+    const bool mine = s.owner == localPlayer_;
     hud_.infoLines(ui::shipInfoLines(defs_, snap(), selectedShip_));
     hud_.spacing(4);
 
@@ -1149,7 +1148,7 @@ void Game::hudShipInfo() {
     }
 
     // Umladen am Kontor-Anleger
-    const u8 island = sim::dockedIsland(world(), bd, s);
+    const u8 island = mine ? sim::dockedIsland(world(), bd, s) : u8{0};
     if (island != 0 && d) {
         const sim::Island& isl = world().islands[island - 1];
         const i32 cap = snap().islandCapacity(island);
@@ -1187,7 +1186,7 @@ void Game::hudShipInfo() {
     }
 
     // Handelsroute (M9): Entwurf je Schiff, zwei Stops mit Laden/Entladen je Ware
-    if (d) {
+    if (d && mine) {
         if (routeDraftShip_ != selectedShip_) {
             routeDraft_ = s.route;
             routeDraftShip_ = selectedShip_;
@@ -1301,7 +1300,7 @@ void Game::hudShipInfo() {
     // Kontor gruenden
     const i32 kontorDef = sim::kontorDefIndex(bd);
     const IVec2 t = sim::posTile(s.pos);
-    if (s.state != sim::ShipState::Moving && kontorDef >= 0) {
+    if (mine && s.state != sim::ShipState::Moving && kontorDef >= 0) {
         if (const u8 near = ui::unsettledIslandNear(snap(), t, defs_.nav().foundRadius, localPlayer_); near != 0) {
             const sim::BuildingDef& kd = bd[static_cast<usize>(kontorDef)];
             hud_.spacing(4);
@@ -1322,9 +1321,13 @@ void Game::hudShipInfo() {
     const Rect content = hud_.content();
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), third = std::floor((content.w - 2 * bgap) / 3.f);
     const Rect r = hud_.row(hud_.metrics().buttonH);
+    if (!mine) {
+        if (hud_.button("s-close", "Schließen", {r.x, r.y, r.w, bh})) clearSelection();
+        return;
+    }
     if (hud_.button("s-stop", "Stopp", {r.x, r.y, third, bh})) orderShip(t);
-    if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) { // Anleger der Heimatinsel (1)
-        if (const sim::BuildingHandle pier = sim::islandPier(world(), bd, 1, localPlayer_)) orderShip(world().buildings[pier].origin);
+    if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) { // Anleger der Heimatinsel (M20: nicht mehr fest 1)
+        if (const sim::BuildingHandle pier = sim::islandPier(world(), bd, homeIsland(), localPlayer_)) orderShip(world().buildings[pier].origin);
     }
     if (hud_.button("s-close", "Schließen", {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
 }

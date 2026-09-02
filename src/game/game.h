@@ -15,6 +15,7 @@
 #include "platform/app.h"
 #include "platform/settings.h"
 #include "sim/commands.h"
+#include "sim/match.h"
 #include "sim/scenario.h"
 #include "sim/world.h"
 #include "ui/hud.h"
@@ -22,6 +23,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace anno {
@@ -40,6 +42,10 @@ struct GameOptions {
     bool noAi = false;     // --no-ai: keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)
     bool syncSim = false;  // --sync-sim: Sim inline im Main-Thread statt auf eigenem Thread (A/B-Referenz, M15)
     bool syncAi = false;   // --sync-ai: KI-Parteien inline auf dem Sim-Thread planen (A/B-Referenz, M16)
+    // M20: Partie ohne Menue — --human-island N und --opponent N[:preset] (mehrfach). Aufgeloest in Game::init.
+    int humanIsland = 0;                                        // 0 = Default (Insel 1)
+    std::vector<std::pair<int, std::string>> opponents;         // (Insel, Preset-ID oder leer = normal)
+    bool matchGiven() const { return humanIsland > 0 || !opponents.empty(); }
 };
 
 class Game final : public IGame {
@@ -73,11 +79,26 @@ private:
     // Nachbauen einer Siedlung von Hand; deterministisch, derselbe Weg wie `--demo --skip`.
     bool startScenario(const std::string& file, int skipTicks);
     void scanScenarios(); // assets/scenarios/*.json einlesen (einmal beim Start)
-    // Kartenwahl (M18): assets/defs/islands*.json auflisten; neues Spiel auf einer Karte (Sim anhalten, Karte laden,
-    // Welt neu aufbauen — ohne Szenario). Die Standardkarte bleibt Default fuer --demo, sim_headless und Tests.
+    // Kartenwahl (M18): assets/defs/islands*.json auflisten. Die Standardkarte bleibt Default fuer --demo, sim_headless und Tests.
     void scanMaps();
-    bool startMap(const std::string& file);
-    void hudMapPanel(); // Startmenue "Neues Spiel — Karte waehlen", beim Start offen (ohne --demo/--load/--map/--skip)
+    // Hauptmenue (M20, game_menu.cpp): Overlay ueber einer pausierten Welt. Neues Spiel = Karte, Startinsel, Gegner je
+    // Insel mit Profil (Voreinstellung oder drei Achsen); Laden/Optionen oeffnen die bestehenden Fenster.
+    enum class Screen : u8 { Menu, NewGame, Game };
+    struct NewGameDraft {
+        usize mapIndex = 0;
+        u8 humanIsland = 1;
+        std::vector<sim::AiProfile> role; // je Insel (Index = ID - 1); economy 0 = frei (keine KI)
+        u8 focusIsland = 0;               // Insel, deren Achsen unten editiert werden
+    };
+    void openMenu();                        // Esc im Spiel / "+" in der Top-Bar: Partie pausieren, Menue zeigen
+    void resumeGame();                      // "Weiter"
+    void hudMenuBackdrop();
+    void hudMainMenu();
+    void hudNewGamePanel();
+    void draftForMap(usize mapIndex);       // Draft aus settings.json oder der Default-Partie fuer diese Karte
+    sim::MatchSetup toSetup(const NewGameDraft& d) const;
+    bool startMatch(const NewGameDraft& d); // Karte laden, Welt mit Partie-Setup neu aufbauen
+    sim::MatchSetup matchFromOptions() const; // --human-island/--opponent (Preset-IDs gegen ai.json)
     // Auswahl: lebendes Gebaeude zu selected_ (Handle-Reuse nach Abriss wird ueber origin erkannt), sonst nullptr + reset.
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
@@ -221,6 +242,7 @@ private:
     u64 debugHashTick_ = ~0ull;
     // Partei, die dieses Spiel steuert (M12). Kein Sim-Zustand — geht in SaveMeta, nicht in den worldHash.
     u8 localPlayer_ = 1;
+    u8 homeIsland() const; // Heimatinsel des Spielers (aeltestes Kontor), 1 ohne Kontor (M20)
     sim::BuildingHandle selected_ = 0; // ausgewaehltes Gebaeude (Handle), 0 = nichts
     IVec2 selectedOrigin_{};
 
@@ -233,7 +255,11 @@ private:
     std::string pendingSavePath_; // nicht leer: speichern im naechsten frame() (nach den Ticks, Commands leer)
     bool showSaves_ = false;      // Spielstand-Panel offen
     bool showSettings_ = false;   // Einstellungen-Fenster offen (O)
-    bool showMaps_ = false;       // Kartenwahl offen (M18)
+    Screen screen_ = Screen::Game; // M20: Hauptmenue-Zustand; ausserhalb von Game ist die Sim pausiert
+    bool inGame_ = false;          // eine Partie laeuft (Weiter/Esc-Rueckkehr moeglich)
+    f32 resumeSpeed_ = 1.f;        // Tempo vor dem Oeffnen des Menues
+    NewGameDraft draft_;
+    Vec2 fbSize_;                  // Framebuffer in px (buildHud) fuer Menue-Backdrop und -Zentrierung
     std::vector<data::Defs::MapInfo> maps_; // Kartenliste aus assets/defs/islands*.json
     std::string mapName_;         // Karte der laufenden Welt: aus defs_.mapgen().name, beim Laden aus SaveMeta (v5: "unbekannt")
     SettingsGroup settingsGroup_ = SettingsGroup::General;

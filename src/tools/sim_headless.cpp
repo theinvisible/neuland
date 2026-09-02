@@ -9,6 +9,7 @@
 #include "sim/layout.h"
 #include "sim/ai.h"
 #include "sim/mapgen.h"
+#include "sim/match.h"
 #include "sim/population.h"
 #include "sim/production.h"
 #include "sim/roads.h"
@@ -80,10 +81,12 @@ f64 peakWorkingSetMiB() {
 int main(int argc, char** argv) {
     std::string defsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
     std::string scenarioFile = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
-    std::string csvFile, saveFile, loadFile, mapFile;
+    std::string csvFile, csvAllFile, saveFile, loadFile, mapFile, aiProfile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
-    bool useScenario = true, quiet = false, list = false, report = false, useAi = true, fillRoads = false;
+    bool useScenario = true, quiet = false, list = false, report = false, reportAll = false, useAi = true, fillRoads = false, aiTiming = false;
+    int humanIsland = 0;
+    std::vector<std::pair<int, std::string>> opponents; // (Insel, Preset-ID oder leer)
     IVec2 sail{-1, -1}, mapSize{0, 0};
 
     for (int i = 1; i < argc; ++i) {
@@ -104,6 +107,16 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--quiet")) quiet = true;
         else if (!std::strcmp(a, "--list")) list = true;
         else if (!std::strcmp(a, "--report")) report = true;
+        else if (!std::strcmp(a, "--report-all")) report = reportAll = true;
+        else if (!std::strcmp(a, "--csv-all")) next(csvAllFile);
+        else if (!std::strcmp(a, "--ai-timing")) aiTiming = true;
+        else if (!std::strcmp(a, "--ai-profile")) next(aiProfile);
+        else if (!std::strcmp(a, "--human-island") && i + 1 < argc) humanIsland = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--opponent") && i + 1 < argc) {
+            const std::string spec = argv[++i];
+            const size_t colon = spec.find(':');
+            opponents.emplace_back(std::atoi(spec.substr(0, colon).c_str()), colon == std::string::npos ? std::string() : spec.substr(colon + 1));
+        }
         else if (!std::strcmp(a, "--fill-roads")) fillRoads = true;
         else if (!std::strcmp(a, "--sail") && i + 1 < argc) { if (std::sscanf(argv[++i], "%d,%d", &sail.x, &sail.y) != 2) { usage(); return 2; } }
         else { usage(); return !std::strcmp(a, "--help") || !std::strcmp(a, "-h") ? 0 : 2; }
@@ -135,15 +148,29 @@ int main(int argc, char** argv) {
     } else {
         sim::generateWorld(world, mapgen);
         sim::initEconomy(world, defs.population());
+        // Startsequenz wie SimHost::reset (M20: sim/match.h): Mensch auf Insel 1 mit Kontor + Schiff 1, Gegner aus ai.json.
         const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
-        if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1, 1)) {
+        sim::MatchSetup m = sim::defaultMatch(sd, useAi, mapgen.startStock);
+        if (humanIsland > 0) m.humanIsland = static_cast<u8>(std::clamp(humanIsland, 1, 255));
+        auto presetOf = [&](const std::string& id) {
+            sim::AiProfile p{};
+            if (!defs.hasAi()) return p;
+            const sim::AiDef::Preset* pr = defs.ai().preset(id.empty() ? std::string("normal") : id);
+            if (pr) return pr->profile;
+            log::warn("unbekanntes KI-Preset '{}', normal", id);
+            return p;
+        };
+        if (useAi && !opponents.empty()) {
+            m.opponents.clear();
+            for (const auto& [island, preset] : opponents) m.opponents.push_back({static_cast<u8>(std::clamp(island, 1, 255)), presetOf(preset.empty() ? aiProfile : preset)});
+        } else if (useAi && !aiProfile.empty()) {
+            for (sim::OpponentSetup& o : m.opponents) o.profile = presetOf(aiProfile);
+        }
+        if (kontor < 0 || sim::setupMatch(world, sd, m, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier)) < 0) {
             log::error("kein Startkontor");
             return 1;
         }
-        // Gegner (M14): je Insel aus ai.json eine KI-Partei mit Kontor, ohne Schiff.
-        if (useAi) sim::setupOpponents(world, sd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier));
-        const int shipDef = defs.ships().empty() ? -1 : 0;
-        ship = shipDef < 0 ? u16{0} : sim::placeStartShip(world, bd, defs.shipDefs(), static_cast<u16>(shipDef), 1);
+        ship = world.ships.empty() ? u16{0} : u16{1};
         if (!ship) log::warn("kein Startschiff");
     }
 
@@ -173,7 +200,41 @@ int main(int argc, char** argv) {
         for (const data::GoodDef& g : defs.goods()) csv << ',' << g.id;
         csv << '\n';
     }
+    std::ofstream csvAll;
+    if (!csvAllFile.empty()) { // M20: je (Insel, Partei mit Kontor) eine Zeile — das alte CSV bleibt unveraendert (Vergleiche!)
+        csvAll.open(csvAllFile);
+        if (!csvAll) {
+            log::error("kann {} nicht schreiben", csvAllFile);
+            return 1;
+        }
+        csvAll << "tick,player,island,capacity,money,residents,houses,working,idle";
+        for (const data::GoodDef& g : defs.goods()) csvAll << ',' << g.id;
+        csvAll << '\n';
+    }
+    auto writeCsvAll = [&]() {
+        if (!csvAll) return;
+        for (u8 p = 1; p <= sim::kMaxPlayers; ++p) {
+            if (!world.player(p).economic()) continue;
+            for (const sim::Island& isl : world.islands) {
+                if (!isl.city(p).kontor) continue;
+                i64 residents = 0;
+                int houses = 0, working = 0, idle = 0;
+                for (usize i = 1; i < world.buildings.size(); ++i) {
+                    const sim::Building& b = world.buildings[i];
+                    if (!b.alive || b.island != isl.id || b.owner != p || b.def >= bd.size()) continue;
+                    residents += b.residents;
+                    if (bd[b.def].residence) ++houses;
+                    if (bd[b.def].production.active()) (b.status == sim::WorkStatus::Working ? working : idle)++;
+                }
+                csvAll << world.tick << ',' << static_cast<int>(p) << ',' << static_cast<int>(isl.id) << ',' << sim::islandCapacity(world, bd, isl.id, p) << ',' << world.player(p).money << ','
+                       << residents << ',' << houses << ',' << working << ',' << idle;
+                for (usize g = 0; g < defs.goods().size(); ++g) csvAll << ',' << isl.city(p).stock[g];
+                csvAll << '\n';
+            }
+        }
+    };
     auto writeCsv = [&]() {
+        writeCsvAll();
         if (!csv) return;
         for (const sim::Island& isl : world.islands) {
             i64 residents = 0;
@@ -185,7 +246,7 @@ int main(int argc, char** argv) {
                 if (bd[b.def].residence) ++houses;
                 if (bd[b.def].production.active()) (b.status == sim::WorkStatus::Working ? working : idle)++;
             }
-            csv << world.tick << ',' << isl.id << ',' << sim::islandCapacity(world, bd, isl.id, 1) << ',' << world.player(1).money << ',' << residents << ',' << houses << ','
+            csv << world.tick << ',' << static_cast<int>(isl.id) << ',' << sim::islandCapacity(world, bd, isl.id, 1) << ',' << world.player(1).money << ',' << residents << ',' << houses << ','
                 << working << ',' << idle;
             for (usize g = 0; g < defs.goods().size(); ++g) csv << ',' << isl.city(1).stock[g];
             csv << '\n';
@@ -195,24 +256,32 @@ int main(int argc, char** argv) {
     auto reportRow = [&](bool header) {
         if (!report) return;
         if (header) {
+            if (reportAll) std::printf("%2s ", "P");
             std::printf("%6s %8s %8s", "Minute", "Gold", "+/-min");
             for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf(" %10s", defs.population().tiers[t].name.c_str());
             std::printf(" %7s %7s\n", "Haeuser", "aktiv");
             return;
         }
-        std::array<sim::TierStats, sim::kMaxTiers> st;
-        sim::tierStats(world, sd, st);
-        int houses = 0, working = 0, total = 0;
-        for (usize i = 1; i < world.buildings.size(); ++i) {
-            const sim::Building& b = world.buildings[i];
-            if (!b.alive || b.def >= bd.size()) continue;
-            if (bd[b.def].residence) ++houses;
-            if (bd[b.def].production.active()) { ++total; working += b.status == sim::WorkStatus::Working; }
+        // Ohne --report-all die alte Zeile: Gold der Partei 1, Einwohner/Haeuser ueber **alle** Parteien (Vergleichbarkeit mit
+        // frueheren Laeufen); mit --report-all eine Zeile je wirtschaftender Partei, alles nach Besitzer gefiltert (M20).
+        for (u8 p = 1; p <= (reportAll ? sim::kMaxPlayers : u8{1}); ++p) {
+            if (reportAll && !world.player(p).economic()) continue;
+            const u8 owner = reportAll ? p : u8{0};
+            std::array<sim::TierStats, sim::kMaxTiers> st;
+            sim::tierStats(world, sd, st, 0, owner);
+            int houses = 0, working = 0, total = 0;
+            for (usize i = 1; i < world.buildings.size(); ++i) {
+                const sim::Building& b = world.buildings[i];
+                if (!b.alive || b.def >= bd.size() || (owner && b.owner != owner)) continue;
+                if (bd[b.def].residence) ++houses;
+                if (bd[b.def].production.active()) { ++total; working += b.status == sim::WorkStatus::Working; }
+            }
+            const f64 net = static_cast<f64>(sim::taxPerMinuteH(world, sd, owner) - sim::upkeepPerMinuteH(world, bd, owner)) / 100.0;
+            if (reportAll) std::printf("%2u ", p);
+            std::printf("%6llu %8lld %+8.1f", static_cast<unsigned long long>(world.tick / sim::kTicksPerMinute), static_cast<long long>(world.player(p).money), net);
+            for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf(" %10d", st[t].residents);
+            std::printf(" %7d %3d/%-3d\n", houses, working, total);
         }
-        const f64 net = static_cast<f64>(sim::taxPerMinuteH(world, sd) - sim::upkeepPerMinuteH(world, bd)) / 100.0;
-        std::printf("%6llu %8lld %+8.1f", static_cast<unsigned long long>(world.tick / sim::kTicksPerMinute), static_cast<long long>(world.player(1).money), net);
-        for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf(" %10d", st[t].residents);
-        std::printf(" %7d %3d/%-3d\n", houses, working, total);
     };
     reportRow(true);
 
@@ -221,9 +290,34 @@ int main(int argc, char** argv) {
     sim::resetSimStats();
     f64 maxTickUs = 0.0;
     u64 maxTick = 0;
+    // --ai-timing (M20): der Pfad des Spiels — Parteien einzeln planen (aiPlanFor), Plaene uebernehmen, dann der Tick ohne
+    // KI-Def. Per Konstruktion bitgleich zu sim::step mit KI (M16); hier zusaetzlich die Uhr um jede Planung (messen, nie
+    // entscheiden — R5).
+    std::array<f64, sim::kMaxPlayers> aiMs{};
+    std::array<u64, sim::kMaxPlayers> aiRounds{};
+    std::vector<u8> aiSlotBuf;
+    std::vector<sim::AiPlan> aiPlans;
+    std::vector<sim::PlayerCommand> merged;
+    const sim::SimDefs sdNoAi = defs.simDefsNoAi();
     auto stepTimed = [&]() {
         const auto s0 = std::chrono::steady_clock::now();
-        sim::step(world, sd, cmds);
+        if (aiTiming && useAi) {
+            sim::aiSlots(world, sd, aiSlotBuf);
+            if (aiSlotBuf.size() > aiPlans.size()) aiPlans.resize(aiSlotBuf.size());
+            for (usize k = 0; k < aiSlotBuf.size(); ++k) {
+                const auto a0 = std::chrono::steady_clock::now();
+                sim::aiPlanFor(world, sd, aiSlotBuf[k], aiPlans[k]);
+                aiMs[aiSlotBuf[k] - 1] += std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - a0).count();
+                ++aiRounds[aiSlotBuf[k] - 1];
+            }
+            merged.clear();
+            u32 seq = 0;
+            for (const sim::Command& c : cmds) merged.push_back(sim::PlayerCommand{1, c, seq++});
+            sim::aiApply(world, std::span<const sim::AiPlan>{aiPlans.data(), aiSlotBuf.size()}, merged);
+            sim::step(world, sdNoAi, std::span<const sim::PlayerCommand>{merged});
+        } else {
+            sim::step(world, sd, cmds);
+        }
         const f64 us = std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - s0).count();
         if (us > maxTickUs) { maxTickUs = us; maxTick = world.tick; }
     };
@@ -266,6 +360,18 @@ int main(int argc, char** argv) {
         std::printf("\n== Partei %u (%s): Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", p, who,
                     static_cast<long long>(world.player(p).money), static_cast<f64>(taxH) / 100.0,
                     static_cast<f64>(upkeepH) / 100.0);
+        if (world.player(p).kind == sim::PlayerKind::Ai) { // M20: Profil, See-Automat und Arbeit der Partei
+            const sim::AiState& st = world.aiState(p);
+            const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(st.profile) : nullptr;
+            const sim::AiPartyStats& ps = sim::simStats().ai[p - 1];
+            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu\n",
+                        pr ? pr->id.c_str() : "frei", st.profile.economy, st.profile.expansion, st.profile.combat, sim::aiSeaPhaseName(st.sea.phase), st.sea.island,
+                        static_cast<unsigned long long>(ps.rounds), static_cast<unsigned long long>(ps.commands), static_cast<unsigned long long>(ps.placeTries),
+                        static_cast<unsigned long long>(ps.spotSamples), static_cast<unsigned long long>(ps.demolishes), static_cast<unsigned long long>(ps.seaCommands));
+            if (aiTiming && aiRounds[p - 1] > 0)
+                std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
+                            static_cast<unsigned long long>(aiRounds[p - 1]));
+        }
         std::array<sim::TierStats, sim::kMaxTiers> stats;
         sim::tierStats(world, sd, stats, 0, p);
         for (usize t = 0; t < defs.population().tiers.size(); ++t)

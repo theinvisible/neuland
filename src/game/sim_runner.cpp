@@ -202,6 +202,14 @@ void SimRunner::requestReset() {
     submit(std::move(r));
 }
 
+void SimRunner::requestReset(const sim::MatchSetup& setup) {
+    Request r;
+    r.kind = Request::Kind::Reset;
+    r.setup = setup;
+    r.hasSetup = true;
+    submit(std::move(r));
+}
+
 void SimRunner::requestLoad(std::string path, sim::Scenario timeline) {
     Request r;
     r.kind = Request::Kind::Load;
@@ -275,9 +283,19 @@ void SimRunner::dispatchPlanning(const sim::Snapshot& snap) {
 
     if (syncAi_) { // --sync-ai: dieselbe Rechnung, nur inline auf dem Sim-Thread
         const auto t0 = Clock::now();
-        for (usize i = 0; i < planCount_; ++i) sim::aiPlanFor(snap.world, host_.simDefs(), aiSlotBuf_[i], plans_[i]);
+        for (usize i = 0; i < planCount_; ++i) {
+            const auto ti = Clock::now();
+            sim::aiPlanFor(snap.world, host_.simDefs(), aiSlotBuf_[i], plans_[i]);
+            planners_[i].ms = std::chrono::duration<f64, std::milli>(Clock::now() - ti).count();
+            planners_[i].player = aiSlotBuf_[i];
+        }
         std::lock_guard<std::mutex> lk(mx_);
         stats_.aiThinkMs = stats_.aiThinkMs * 0.9 + std::chrono::duration<f64, std::milli>(Clock::now() - t0).count() * 0.1;
+        for (usize i = 0; i < planCount_; ++i)
+            if (sim::validPlayer(planners_[i].player)) {
+                f64& m = stats_.aiThinkMsBy[planners_[i].player - 1];
+                m = m * 0.9 + planners_[i].ms * 0.1;
+            }
         return;
     }
 
@@ -316,6 +334,11 @@ void SimRunner::collectPlans() {
     stats_.barrierMs = stats_.barrierMs * 0.9 + std::chrono::duration<f64, std::milli>(Clock::now() - t0).count() * 0.1;
     stats_.aiThinkMs = stats_.aiThinkMs * 0.9 + slowest * 0.1;
     stats_.aiThreads = static_cast<u32>(plannerCount_);
+    for (usize i = 0; i < planCount_; ++i)
+        if (sim::validPlayer(planners_[i].player)) {
+            f64& m = stats_.aiThinkMsBy[planners_[i].player - 1];
+            m = m * 0.9 + planners_[i].ms * 0.1;
+        }
 }
 
 void SimRunner::plannerLoop(usize i) {
@@ -384,7 +407,8 @@ void SimRunner::execute(Request& r) {
     switch (r.kind) {
     case Request::Kind::Reset: {
         const int slot = reserveBlocking(target);
-        host_.reset(*target);
+        if (r.hasSetup) host_.reset(r.setup, *target);
+        else host_.reset(*target);
         commitWorldChange(slot, *target, false);
         dispatchPlanning(*target); // die neue Welt braucht sofort einen Plan fuer ihren ersten Tick
         break;

@@ -12,13 +12,16 @@ namespace anno {
 
 // Zeichnet die Schiffe (World::ships): Sprite je Heading (units/<sprite>_0..7), Position zwischen zwei Ticks in Richtung
 // des naechsten Wegpunkts weitergeschoben (alpha * speedQ, gekappt auf die Restdistanz — Muster CartRenderer),
-// Zielmarker auf dem Ziel-Tile, Auswahlmarkierung unter dem gewaehlten Schiff. Kein Sim-Zustand.
+// Zielmarker auf dem Ziel-Tile, Auswahlmarkierung unter dem gewaehlten Schiff. Seit M20 traegt jedes Schiff einen
+// Wimpel in der Parteifarbe (ui/party_colors.h) und die Auswahl leuchtet in derselben Farbe — mehrere Parteien
+// haben Schiffe, und Fog-of-War gibt es nicht. Kein Sim-Zustand.
 class ShipRenderer {
 public:
     struct Sprites {
         std::array<gfx::SpriteId, 8> heading{}; // Index = Ship::heading
         gfx::SpriteId marker = gfx::kInvalidSprite;   // ui/move_marker
         gfx::SpriteId select = gfx::kInvalidSprite;   // ui/tile_overlay
+        gfx::SpriteId pennant = gfx::kInvalidSprite;  // ui/pennant — Wimpel in Parteifarbe ueber dem Mast (M20)
     };
 
     // Interpolierte Tile-Position (kontinuierlich) eines Schiffs.

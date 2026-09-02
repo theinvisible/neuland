@@ -56,20 +56,32 @@ bool Defs::load(const std::string& defsDir) {
 
 // population.json: economy-Block + tiers[] mit needs[] (goods = Alternativliste). Raten/Steuern in Hundertsteln.
 
-// ai.json: Denkintervall, Arbeitsgrenzen und die Prioritaetsliste der Gegner-KI (M14). Fehlt die Datei,
-// bleibt aiValid_ == false und es gibt schlicht keine Gegner — die KI ist nie eine Startbedingung.
-// Muss nach loadBuildings laufen (loest Gebaeude-IDs auf).
+static void parseGoodAmounts(const json& obj, const Defs& defs, const char* what, const std::string& owner,
+                             std::vector<sim::GoodAmount>& out, const char* skipKey = nullptr);
+
+// ai.json: Denkintervall, Arbeitsgrenzen und die Prioritaetsliste der Gegner-KI (M14); seit M20 dazu je Achse
+// (economy/expansion/combat) drei Stufen und benannte Voreinstellungen (presets). Fehlt die Datei, bleibt
+// aiValid_ == false und es gibt schlicht keine Gegner — die KI ist nie eine Startbedingung.
+// Muss nach loadBuildings und loadGoods laufen (loest Gebaeude- und Waren-IDs auf).
+namespace {
+u8 level3(const json& j, const char* key, int def) {
+    return static_cast<u8>(std::clamp(j.value(key, def), 1, 3));
+}
+} // namespace
+
 void Defs::loadAi(const std::string& file) {
     json j;
     ai_ = {};
     aiValid_ = false;
     if (!parseFile(file, j)) return;
-    ai_.thinkTicks = static_cast<u32>(std::max(1, j.value("thinkTicks", 40)));
-    ai_.maxPlaceTries = static_cast<u32>(std::max(1, j.value("maxPlaceTries", 400)));
-    ai_.maxCommands = static_cast<u32>(std::max(1, j.value("maxCommands", 4)));
-    ai_.reserveMoney = j.value("reserveMoney", 150ll);
-    ai_.failsBeforeGiveUp = static_cast<u16>(std::max(1, j.value("failsBeforeGiveUp", 3)));
-    ai_.buildRange = std::max(1, j.value("buildRange", 11));
+    // Grundwerte (M14, oberste Ebene) — Basis aller drei Wirtschaftsstufen
+    sim::AiEconomyDef base;
+    base.thinkTicks = static_cast<u32>(std::max(1, j.value("thinkTicks", 40)));
+    base.maxPlaceTries = static_cast<u32>(std::max(1, j.value("maxPlaceTries", 400)));
+    base.maxCommands = static_cast<u32>(std::max(1, j.value("maxCommands", 4)));
+    base.reserveMoney = j.value("reserveMoney", 150ll);
+    base.failsBeforeGiveUp = static_cast<u16>(std::max(1, j.value("failsBeforeGiveUp", 3)));
+    base.buildRange = std::max(1, j.value("buildRange", 11));
     for (const json& o : j.value("opponents", json::array())) {
         const int id = o.is_number_integer() ? o.get<int>() : 0;
         if (id >= 1 && id <= static_cast<int>(sim::kMaxPlayers)) ai_.opponents.push_back(static_cast<u8>(id));
@@ -85,10 +97,80 @@ void Defs::loadAi(const std::string& file) {
         rule.atLeast = r.value("atLeast", 0);
         rule.perHouses = r.value("perHouses", 0);
         rule.atMost = r.value("atMost", 0);
+        // M20: Bedingungen. belowStock {ware: menge} — nur der erste Eintrag zaehlt.
+        if (r.contains("belowStock")) {
+            std::vector<sim::GoodAmount> below;
+            parseGoodAmounts(r["belowStock"], *this, "belowStock", r.value("id", ""), below);
+            if (!below.empty()) { rule.belowGood = below[0].first; rule.belowAmount = below[0].second; }
+        }
+        rule.minEconomy = level3(r, "minEconomy", 1);
+        const std::string where = r.value("where", "any");
+        if (where == "home") rule.where = sim::AiRule::Where::Home;
+        else if (where == "colony") rule.where = sim::AiRule::Where::Colony;
+        else if (where != "any") log::warn("ai.json: unbekanntes where '{}' bei '{}'", where, r.value("id", ""));
+        rule.needsInputOnIsland = r.value("needsInputOnIsland", false);
         ai_.rules.push_back(rule);
     }
+
+    // Stufen: jede startet als Kopie der Grundwerte, der Block "economy": [{...},{...},{...}] ueberschreibt je Stufe.
+    // Ohne Block sind die drei Stufen identisch — ai.json von M14 verhaelt sich also unveraendert.
+    const json eco = j.value("economy", json::array());
+    for (usize k = 0; k < 3; ++k) {
+        sim::AiEconomyDef& e = ai_.economy[k];
+        e = base;
+        if (!eco.is_array() || k >= eco.size() || !eco[k].is_object()) continue;
+        const json& o = eco[k];
+        e.thinkTicks = static_cast<u32>(std::max(1, o.value("thinkTicks", static_cast<int>(e.thinkTicks))));
+        e.maxPlaceTries = static_cast<u32>(std::max(1, o.value("maxPlaceTries", static_cast<int>(e.maxPlaceTries))));
+        e.maxCommands = static_cast<u32>(std::max(1, o.value("maxCommands", static_cast<int>(e.maxCommands))));
+        e.reserveMoney = o.value("reserveMoney", e.reserveMoney);
+        e.failsBeforeGiveUp = static_cast<u16>(std::max(1, o.value("failsBeforeGiveUp", static_cast<int>(e.failsBeforeGiveUp))));
+        e.buildRange = std::max(1, o.value("buildRange", e.buildRange));
+        e.fieldTarget = static_cast<u8>(std::clamp(o.value("fieldTarget", static_cast<int>(e.fieldTarget)), 1, 100));
+        e.spotSamples = static_cast<u8>(std::clamp(o.value("spotSamples", static_cast<int>(e.spotSamples)), 1, 16));
+        e.resourceCheck = o.value("resourceCheck", e.resourceCheck);
+        e.demolish = o.value("demolish", e.demolish);
+        e.demolishAfterTicks = static_cast<u32>(std::max(0, o.value("demolishAfterTicks", static_cast<int>(e.demolishAfterTicks))));
+        e.demolishCooldown = static_cast<u32>(std::max(0, o.value("demolishCooldown", static_cast<int>(e.demolishCooldown))));
+        e.demolishPerRound = static_cast<u8>(std::clamp(o.value("demolishPerRound", static_cast<int>(e.demolishPerRound)), 0, 8));
+    }
+    const json exp = j.value("expansion", json::array());
+    for (usize k = 0; k < 3; ++k) {
+        sim::AiExpansionDef& e = ai_.expansion[k];
+        e = {};
+        if (!exp.is_array() || k >= exp.size() || !exp[k].is_object()) continue;
+        const json& o = exp[k];
+        e.sea = o.value("sea", e.sea);
+        e.maxColonies = static_cast<u8>(std::clamp(o.value("maxColonies", static_cast<int>(e.maxColonies)), 0, 7));
+        e.triggerHouses = std::max(0, o.value("triggerHouses", e.triggerHouses));
+        if (o.contains("cargo")) parseGoodAmounts(o["cargo"], *this, "cargo", "expansion", e.cargo);
+        e.routeAmount = std::max(1, o.value("routeAmount", e.routeAmount));
+        e.phaseTimeoutTicks = static_cast<u32>(std::max(1, o.value("phaseTimeoutTicks", static_cast<int>(e.phaseTimeoutTicks))));
+        e.maxTries = static_cast<u8>(std::clamp(o.value("maxTries", static_cast<int>(e.maxTries)), 1, 16));
+    }
+    // combat: Platzhalter (M20 ohne Wirkung) — der Block wird akzeptiert, aber nichts gelesen.
+
+    // Voreinstellungen: {"id": {"name": "...", "economy": 1..3, "expansion": 1..3, "combat": 1..3}}.
+    // Ohne Block gibt es easy/normal/hard als 1/2/3 auf allen Achsen.
+    if (j.contains("presets") && j["presets"].is_object()) {
+        for (const auto& [id, o] : j["presets"].items()) {
+            if (!o.is_object()) continue;
+            sim::AiDef::Preset p;
+            p.id = id;
+            p.name = o.value("name", id);
+            p.profile.economy = level3(o, "economy", 2);
+            p.profile.expansion = level3(o, "expansion", 2);
+            p.profile.combat = level3(o, "combat", 2);
+            ai_.presets.push_back(std::move(p));
+        }
+    }
+    if (ai_.presets.empty()) {
+        ai_.presets.push_back({"easy", "Leicht", {1, 1, 1}});
+        ai_.presets.push_back({"normal", "Normal", {2, 2, 2}});
+        ai_.presets.push_back({"hard", "Schwer", {3, 3, 3}});
+    }
     aiValid_ = true;
-    log::info("ai: {} Regeln, {} Gegner", ai_.rules.size(), ai_.opponents.size());
+    log::info("ai: {} Regeln, {} Gegner, {} Voreinstellungen", ai_.rules.size(), ai_.opponents.size(), ai_.presets.size());
 }
 // Setzt ausserdem Tempo/Kapazitaet der Einwohner-Karren an allen residence-Defs (muss nach loadBuildings laufen).
 bool Defs::loadPopulation(const std::string& file) {
@@ -100,6 +182,7 @@ bool Defs::loadPopulation(const std::string& file) {
     if (j.contains("economy") && j["economy"].is_object()) {
         const json& e = j["economy"];
         population_.startMoney = e.value("startMoney", 0ll);
+        if (e.contains("startStock")) parseGoodAmounts(e["startStock"], *this, "startStock", "economy", population_.startStock); // M20
         population_.moveInTicks = std::max(1, e.value("moveInTicks", 100));
         population_.moveOutTicks = std::max(1, e.value("moveOutTicks", 200));
         population_.advanceTicks = std::max(1, e.value("advanceTicks", 900));
@@ -187,7 +270,7 @@ bool Defs::loadGoods(const std::string& file) {
 
 // {"wood": 3, "tools": 1} -> Liste (Good-Index, Menge); unbekannte Waren werden mit Warnung uebersprungen.
 static void parseGoodAmounts(const json& obj, const Defs& defs, const char* what, const std::string& owner,
-                             std::vector<sim::GoodAmount>& out, const char* skipKey = nullptr) {
+                             std::vector<sim::GoodAmount>& out, const char* skipKey) {
     if (!obj.is_object()) {
         log::warn("defs: '{}' bei '{}' muss ein Objekt {{ware: menge}} sein", what, owner);
         return;
@@ -216,6 +299,16 @@ bool Defs::peekMap(const std::string& file, MapInfo& out) {
     out.size = {160, 160};
     if (j.contains("map") && j["map"].is_object()) out.size = {j["map"].value("width", 160), j["map"].value("height", 160)};
     out.islands = j.contains("islands") && j["islands"].is_array() ? static_cast<int>(j["islands"].size()) : 0;
+    out.islandList.clear();
+    if (out.islands > 0)
+        for (const json& i : j["islands"]) {
+            IslandPeek p;
+            p.name = i.is_object() ? i.value("name", std::string("?")) : std::string("?");
+            if (i.is_object() && i.contains("fertility") && i["fertility"].is_array())
+                for (const json& f : i["fertility"])
+                    if (f.is_string()) p.fertility.push_back(f.get<std::string>());
+            out.islandList.push_back(std::move(p));
+        }
     return out.islands > 0;
 }
 
@@ -225,6 +318,7 @@ bool Defs::loadIslands(const std::string& file) {
     mapgen_ = {};
     mapgen_.name = j.value("name", std::filesystem::path(file).stem().string()); // M18: Kartenname fuer Menue und Spielstand
     mapgen_.seed = j.value("seed", 1ull);
+    if (j.contains("startStock")) parseGoodAmounts(j["startStock"], *this, "startStock", mapgen_.name, mapgen_.startStock); // kartenweiter Ersatz fuer das Paket je Partei (M20)
     if (j.contains("map")) {
         mapgen_.size.x = j["map"].value("width", 160);
         mapgen_.size.y = j["map"].value("height", 160);
@@ -249,7 +343,8 @@ bool Defs::loadIslands(const std::string& file) {
                 log::warn("defs: '{}' ist nicht als fertility markiert", goods_[static_cast<usize>(idx)].id);
             def.fertilityMask |= 1u << idx;
         }
-        if (i.contains("startStock")) parseGoodAmounts(i["startStock"], *this, "startStock", def.name, def.startStock);
+        if (i.contains("startStock")) // bis M19 Insel-Eigenschaft; seit M20 gilt ein Startpaket je Partei (Karte oder population.json)
+            log::warn("defs: startStock an Insel '{}' wird seit M20 ignoriert — Startpaket je Partei steht in population.json (economy.startStock) oder kartenweit", def.name);
         mapgen_.islands.push_back(std::move(def));
     }
     log::info("defs: {} Inseln, Karte {}x{}, Seed {}", mapgen_.islands.size(), mapgen_.size.x, mapgen_.size.y,

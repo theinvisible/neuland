@@ -42,11 +42,17 @@ std::string productionText(const data::Defs& defs, const sim::BuildingDef& d) {
 const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg"};
 
 // Wem gehoert das? Erst mit Gegnern (M14) ueberhaupt eine Frage — ohne die Zeile ist im Spiel nicht zu
-// erkennen, wessen Stadt man gerade ansieht.
-std::string ownerText(const sim::World& w, u8 owner) {
+// erkennen, wessen Stadt man gerade ansieht. Seit M20 mit dem Profil der KI: Voreinstellung ("Schwer") oder,
+// wenn die Achsen frei stehen, "W3/E1/K2".
+std::string ownerText(const data::Defs& defs, const sim::World& w, u8 owner) {
     if (!sim::validPlayer(owner)) return "niemandem";
     switch (w.player(owner).kind) {
-    case sim::PlayerKind::Ai: return fmt("Gegner (Partei %u)", owner);
+    case sim::PlayerKind::Ai: {
+        const sim::AiProfile p = w.aiState(owner).profile;
+        const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(p) : nullptr;
+        if (pr) return fmt("Gegner (Partei %u, %s)", owner, pr->name.c_str());
+        return fmt("Gegner (Partei %u, W%u/E%u/K%u)", owner, p.economy, p.expansion, p.combat);
+    }
     case sim::PlayerKind::Neutral: return fmt("Eingeborenen (Partei %u)", owner);
     default: return fmt("Partei %u", owner);
     }
@@ -61,7 +67,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     const sim::BuildingDef& d = bd[b.def];
     add(out, Tone::Title, d.name);
     add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", d.footprint.x, d.footprint.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
-    if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(snap.world, b.owner));
+    if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, b.owner));
     if (d.hub) {
         int inReach = 0;
         for (usize i = 1; i < snap.world.buildings.size(); ++i) {
@@ -179,6 +185,7 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 s
     const sim::Ship& s = snap.world.ships[ship - 1];
     const sim::ShipDef* d = s.def < defs.ships().size() ? &defs.ships()[s.def] : nullptr;
     add(out, Tone::Title, fmt("%s (Schiff %u)", d ? d->name.c_str() : "?", ship));
+    if (s.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, s.owner)); // M20: fremde Schiffe
     const IVec2 t = sim::posTile(s.pos);
     add(out, Tone::Normal, fmt("Zustand: %s", sim::shipStateName(s.state)));
     add(out, Tone::Dim, fmt("Position %d/%d, Heading %u", t.x, t.y, s.heading));
@@ -192,7 +199,8 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 s
         if (s.route.timer > 0 && s.noPath) add(out, Tone::Warn, fmt("wartet (kein Weg), neuer Versuch in %u Ticks", s.route.timer));
         else if (s.route.timer > 0) add(out, Tone::Dim, fmt("Liegezeit %u Ticks", s.route.timer));
     }
-    add(out, Tone::Dim, "Rechtsklick: fahren · auf Kontor/Anleger: anlegen");
+    if (s.owner == snap.viewPlayer) add(out, Tone::Dim, "Rechtsklick: fahren · auf Kontor/Anleger: anlegen");
+    else add(out, Tone::Dim, "Fremdes Schiff: keine Befehle");
     return out;
 }
 

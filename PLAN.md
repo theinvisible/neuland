@@ -746,7 +746,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 |---|---|---|---|---|
 | ✅ **M18** | Große Karte: 512² **wählbar** (Startmenü, 160² bleibt Standard), Minimap-Downsampling, Spatial Index, Pfad-Spitzen, Speicherbudget | nein | **unverändert** (Kartenwechsel entfiel) | **v6** (Migrationsnaht, v5 lesbar) |
 | ✅ **M19** | Straßen sind keine Gebäude mehr (`Tile::roadOwner`, der alte **M12b**), eine Wahrheit in `roads.h`, Save v7 mit Migration v5/v6 | nein | **einmalig gebrochen** (`36801cf12a4f7d9b` → `1d31b5dadfe6c00f`) | **v7** (v5/v6 lesbar) |
-| ⬜ **M20** | KI mit Tiefe: Lagerbedingungen, Umplanen/Abriss, mehrere Gegner, KI zur See | nein | bricht (Stufe 2/4) | v8, falls `AiState` wächst |
+| ✅ **M20** | KI mit Tiefe: Profil (3 Achsen × 3 Stufen, Presets leicht/normal/schwer), Lagerbedingungen, Abriss, mehrere Inseln, KI zur See, Territorium „wer zuerst da war", Hauptmenü mit Startinsel/Gegnern | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f` → `668405b7384f2267`) | **v8** (v5/v6/v7 lesbar) |
 | ⬜ **M21** | Handel & Preise: Eingeborenendörfer, Kauf/Verkauf am fremden Kontor, Routen mit N Stops | nein | bricht | v9 |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
@@ -1021,7 +1021,33 @@ Sortierung gegen Wald und 2×2, Radius-Overlay über Straßen); im `--report` ne
 
 ---
 
-### ⬜ M20 — KI mit Tiefe
+### ✅ M20 — KI mit Tiefe (fertig)
+
+**Ist-Stand (2026-09-02, [Devlog 026](docs/devlog/026-m20-ki-mit-tiefe.md)):** Die KI hat ein **Profil**
+(`AiProfile {economy, expansion, combat}`, Stufen 1..3, in `AiState` — Hash und Save), die Zahlen dahinter stehen je Achse
+und Stufe in `assets/defs/ai.json` (`economy[3]`, `expansion[3]`, `combat[3]`, `presets` leicht/normal/schwer). Schwierigkeit
+ist nie Cheating: leicht = längerer Takt, höhere Reserve, `fieldTarget 60`, erster statt bester Bauplatz, kein Abriss, keine
+See. `AiRule` kennt `belowStock`/`minEconomy`/`where`/`needsInputOnIsland`, der Fruchtbarkeitsfilter kommt aus den Defs.
+**Mehrere Inseln je Partei** (Heimat = ältestes Kontor, `homeIslandOf`), **Abriss** nutzloser Betriebe mit Karenz ab
+`Building::builtTick` und Cooldown, **Bauplatzqualität** (`spotSamples`, `resourceCheck`), **See-Automat** (`AiSea`, acht
+Phasen, Auslöser „Aufstiegsbedarf auf keiner eigenen Insel herstellbar", Zielinsel nach neuen Fruchtbarkeiten,
+`FoundKontor`/`Transfer`/`SetRoute`). **Territorium „wer zuerst da war"** in `territoryCheck` (ältester deckender Hub,
+Tiebreak Handle) statt tote Zone. **`sim/match.h`**: eine Startsequenz (`MatchSetup`/`setupMatch`) für Spiel, Headless
+und Tests, Startschiff auch für die KI, **Startpaket je Partei** (`population.json economy.startStock`, kartenweit
+überschreibbar) statt `startStock` je Insel. **Save v8** (`builtTick`, `AiState.profile/sea/demolish`, `migrate7to8`),
+echte Fixtures v5/v6/v7. Spiel: **Hauptmenü** (`game/game_menu.cpp`, Overlay über pausierter Welt; Neues Spiel mit
+Karte, Startinsel, Rolle je Insel und drei Achsen; Laden/Optionen/Beenden; Esc → Menü), Parteifarben
+(`ui/party_colors.h`, Wimpel am Mast), fremde Schiffe nur ansehen, F1 je Partei; `anno --human-island/--opponent`,
+`sim_headless --opponent/--ai-profile/--report-all/--csv-all/--ai-timing`. **Hash einmalig gebrochen:**
+`1d31b5dadfe6c00f` → **`668405b7384f2267`**, `2cfba0c918148a2e` → `b0c665dfc0682000`, `981fc02dd0ce81e5` →
+`f33badd33561cf69` (konstant seit 20.2), 512² `858a2d419bc94f97` → `ba449de8774f3b0f`, neu 512² mit 4 Gegnern 60 min
+`5852a80cb5590488`; alle ×3, Debug = Release, Spiel = Headless (auch `--sync-sim --sync-ai`). `--no-ai --report`
+vorher/nachher byteidentisch. **Abnahme erfüllt:** die normale KI erreicht auf der 160er-Karte Bürger über eine Kolonie auf
+Südgold (als Test), 4 Gegner auf 512² laufen 60 Minuten dreimal bitgleich, Anti-Cheat-Test bleibt grün, Denkzeit je
+Partei gemessen (0,1–0,2 ms; 4,3 ms bei einer Partei mit unanschließbaren Betrieben — offen). 161/161 Tests (17 neu).
+Entscheidungen aus der Rückfrage (Startschiff statt Kauf, kein Würfeln, „wer zuerst" statt „nächster Hub", Menü in M20,
+Startpaket je Partei) und Abweichungen (See-Phase vor der Versorgung, Abriss nur `NoResource`, Stufe 2 ≠ M14) im Devlog.
+Der folgende Plantext ist der Stand vor der Umsetzung.
 
 **Sichtbar:** Ein Gegner, der seine Fehler korrigiert und über See handelt — und mehr als einer davon.
 
@@ -1042,10 +1068,10 @@ ist eine Liste und `setupOpponents` iteriert längst über sie — bespielt ist 
    emittiert. Erst damit kommt die KI über das Siedler-Plateau — der Design-Anker aus M5/M7 (Bürger
    brauchen Alkohol oder Tabak) gilt für sie genauso. Zustand in `AiState` ⇒ Hash + Save.
 
-**Nebenbei zu entscheiden** (Balancing, ein Einzeiler in `sim/buildings.cpp: territoryCheck`):
-überlappende Baugebiete sind heute **tote Zone** für beide Parteien. Empfehlung bei mehreren Gegnern:
-„nächster Hub gewinnt" (Grenze in der Mitte), weil tote Zonen mit jeder Partei wachsen. Bricht den
-Hash ⇒ in M20 mit erledigen, nicht danach.
+**Nebenbei zu entscheiden** (Balancing, `sim/buildings.cpp: territoryCheck`): überlappende Baugebiete waren bis M19
+**tote Zone** für beide Parteien. Empfehlung war „nächster Hub gewinnt"; **entschieden (2026-09-02): „wer zuerst da
+war"** — der älteste deckende Hub (`Building::builtTick`, Tiebreak Handle) bekommt das Gebiet. Kein Einzeiler mehr, weil
+es ein Alter am Gebäude braucht (das zugleich die Abriss-Karenz der KI und die Heimat-Bestimmung trägt). Mit M20 erledigt.
 
 **Abnahme:** eine KI erreicht Bürger und hält sie über See versorgt; 2–4 Gegner laufen 60
 Spielminuten deterministisch (dreimal derselbe Hash, `--sync-ai` identisch); der Anti-Cheat-Test aus
@@ -1148,7 +1174,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1268,10 +1294,10 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
   aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
-- **Die KI (M14) baut nur, sie plant nicht um.** (→ **M20**) Kein Abriss, keine Korrektur einer verbauten Ecke, keine
-  Schiffe — sie bleibt auf ihrer Insel und plateaut bei Siedlern. Ihre Prioritätsliste steht in
-  `assets/defs/ai.json`; `AiRule` kennt nur `atLeast`/`perHouses`/`atMost`, also keine Bedingung auf den
-  Lagerbestand. Mehrere Gegner sind vorgesehen (`opponents` ist eine Liste), aber nur einer ist bespielt
+- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20: Denkzeit einer
+  Partei mit unanschließbaren Betrieben (Phase 1 sucht je Runde per BFS, 4,3 ms je Runde bei 512²), Nahrung wird bei
+  Bürgern knapp (`belowStock food 60`), eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
+  mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet (→ **M23**)
 - Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites (→ **M23**)
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.

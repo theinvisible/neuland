@@ -2,9 +2,14 @@
 
 #include "sim/economy.h"
 #include "sim/layout.h"
+#include "sim/match.h"
 #include "sim/population.h"
+#include "sim/route.h"
+#include "sim/ship.h"
+#include "sim/stats.h"
 
 #include <algorithm>
+#include <bit>
 
 namespace anno::sim {
 
@@ -15,19 +20,15 @@ namespace {
 struct AiScratch {
     World sandbox;               // Kopie, auf der Folgebauten geprueft werden (Muster aus buildSettlement)
     LayoutScratch layout;
-    std::vector<i32> count;      // lebende eigene Gebaeude je Def auf der eigenen Insel
+    std::vector<i32> count;      // lebende eigene Gebaeude je Def auf der gerade geplanten Insel
     std::vector<IVec2> route;
+    std::vector<IVec2> bestRoute;
+    std::vector<u8> islands;     // eigene Inseln dieser Runde, in Planungsreihenfolge
+    std::vector<i32> goods;      // Waren fuer die Handelsroute der Kolonie
 };
 AiScratch& scratch() {
     static thread_local AiScratch s;
     return s;
-}
-
-// Insel, auf der `player` sein Kontor hat (M14: genau eine). 0 = keine.
-u8 homeIsland(const World& w, u8 player) {
-    for (const Island& isl : w.islands)
-        if (isl.city(player).kontor != 0) return isl.id;
-    return 0;
 }
 
 // Feld-Def, die zu diesem Hof gehoert (BuildingDef::fieldFor), -1 wenn keine.
@@ -42,45 +43,188 @@ bool affordable(const World& w, const BuildingDef& d, u8 island, u8 player, i64 
     return w.player(player).money - d.cost.money >= reserve && hasMaterials(w, d, island, player);
 }
 
+// Laesst sich `good` mit den Fruchtbarkeiten `mask` (Vereinigung ueber Inseln) ueberhaupt herstellen? Rohstoff:
+// irgendeine Def mit passender (oder keiner) Fruchtbarkeit; Verarbeiter: alle Inputs herstellbar (Tiefe begrenzt).
+bool producibleWith(BuildingDefs defs, u32 mask, i32 good, int depth = 0) {
+    if (good < 0 || depth > 4) return false;
+    for (const BuildingDef& d : defs) {
+        if (!d.production.active() || d.production.outputGood != good) continue;
+        if (d.fertilityGood >= 0 && d.fertilityGood < static_cast<i32>(kMaxGoods) && !(mask & (1u << static_cast<u32>(d.fertilityGood)))) continue;
+        bool inputsOk = true;
+        for (const GoodAmount& in : d.production.inputs)
+            if (!producibleWith(defs, mask, in.first, depth + 1)) { inputsOk = false; break; }
+        if (inputsOk) return true;
+    }
+    return false;
+}
+
+i64 bboxDist2(const IRect& a, const IRect& b) {
+    const i64 dx = (2 * a.x + a.w) - (2 * b.x + b.w), dy = (2 * a.y + a.h) - (2 * b.y + b.h);
+    return dx * dx + dy * dy;
+}
+
 } // namespace
+
+const char* aiGoalName(AiGoal g) {
+    switch (g) {
+    case AiGoal::None: return "none";
+    case AiGoal::Connect: return "connect";
+    case AiGoal::Efficiency: return "efficiency";
+    case AiGoal::Supply: return "supply";
+    case AiGoal::Housing: return "housing";
+    case AiGoal::Taxes: return "taxes";
+    case AiGoal::Demolish: return "demolish";
+    case AiGoal::Sea: return "sea";
+    }
+    return "?";
+}
+
+const char* aiSeaPhaseName(AiSeaPhase p) {
+    switch (p) {
+    case AiSeaPhase::Idle: return "idle";
+    case AiSeaPhase::Loading: return "loading";
+    case AiSeaPhase::Sailing: return "sailing";
+    case AiSeaPhase::Founding: return "founding";
+    case AiSeaPhase::Unloading: return "unloading";
+    case AiSeaPhase::Colonizing: return "colonizing";
+    case AiSeaPhase::Trading: return "trading";
+    case AiSeaPhase::Failed: return "failed";
+    }
+    return "?";
+}
+
+const AiDef::Preset* AiDef::presetFor(AiProfile p) const {
+    for (const Preset& pr : presets)
+        if (pr.profile == p) return &pr;
+    return nullptr;
+}
+
+const AiDef::Preset* AiDef::preset(std::string_view id) const {
+    for (const Preset& pr : presets)
+        if (pr.id == id) return &pr;
+    return nullptr;
+}
+
+bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof) {
+    if (r.def >= defs.size() || island == 0 || island > w.islands.size() || !validPlayer(player)) return false;
+    if (static_cast<u8>(AiDef::level(prof.economy) + 1) < r.minEconomy) return false;
+    if (r.where == AiRule::Where::Home && !homeIsland) return false;
+    if (r.where == AiRule::Where::Colony && homeIsland) return false;
+    const BuildingDef& d = defs[r.def];
+    // Fruchtbarkeit: eine Regel fuer einen Hof (oder sein Feld) gilt nur, wo die Insel sie hat — sonst wuerde
+    // place() nur NoFertility kassieren und die Regel als "gescheitert" zaehlen.
+    i32 fertility = d.fertilityGood;
+    if (fertility < 0 && d.field && d.fieldFor >= 0 && static_cast<usize>(d.fieldFor) < defs.size())
+        fertility = defs[static_cast<usize>(d.fieldFor)].fertilityGood;
+    if (fertility >= 0 && fertility < static_cast<i32>(kMaxGoods) &&
+        !(w.islands[island - 1].fertilityMask & (1u << static_cast<u32>(fertility))))
+        return false;
+    if (r.belowGood >= 0 && r.belowGood < static_cast<i32>(kMaxGoods) &&
+        w.city(island, player).stock[static_cast<usize>(r.belowGood)] >= r.belowAmount)
+        return false;
+    if (r.needsInputOnIsland && d.production.processor()) {
+        bool found = false;
+        for (usize i = 1; i < w.buildings.size() && !found; ++i) {
+            const Building& b = w.buildings[i];
+            if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
+            const BuildingDef::Production& p = defs[b.def].production;
+            if (!p.active()) continue;
+            for (const GoodAmount& in : d.production.inputs)
+                if (in.first == p.outputGood) { found = true; break; }
+        }
+        if (!found) return false;
+    }
+    return true;
+}
 
 AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std::vector<Command>& out) {
     if (!d.ai || !validPlayer(player) || w.player(player).kind != PlayerKind::Ai) return st;
     if (w.tick < st.nextThink) return st;
     const AiDef& ai = *d.ai;
-    st.nextThink = w.tick + std::max(1u, ai.thinkTicks);
+    const AiProfile prof = st.profile;
+    const AiEconomyDef& eco = ai.eco(prof);
+    const AiExpansionDef& exp = ai.exp(prof);
+    const u32 thinkTicks = std::max(1u, eco.thinkTicks);
+    st.nextThink = w.tick + thinkTicks;
 
     const BuildingDefs defs = d.buildings;
-    const u8 island = homeIsland(w, player);
-    if (island == 0) return st;
-    const Building* kontor = w.building(w.city(island, player).kontor);
-    if (!kontor) return st;
-
     AiScratch& s = scratch();
+    // Eigene Inseln (M20: mehrere). Die Heimat ist die mit dem aeltesten Kontor (homeIslandOf) — nicht die kleinste
+    // ID, sonst wuerde eine Kolonie auf einer niedrigeren Insel zur Heimat. Sie plant zuerst; damit eine Kolonie nicht
+    // verhungert, kommt sie in jeder zweiten Runde zuerst dran — deterministisch aus dem Tick, kein RNG.
+    const u8 home = homeIslandOf(w, player);
+    if (home == 0) return st;
+    s.islands.clear();
+    s.islands.push_back(home);
+    for (const Island& isl : w.islands)
+        if (isl.id != home && w.building(isl.city(player).kontor)) s.islands.push_back(isl.id);
+    if (s.islands.size() > 1 && ((w.tick / thinkTicks) % 2) == 1) std::rotate(s.islands.begin(), s.islands.begin() + 1, s.islands.end());
+
+    AiPartyStats& ps = simStats().ai[player - 1];
+    ++ps.rounds;
+    const usize outBefore = out.size();
+    const u64 triesBefore = simStats().layoutTiles;
+
     s.sandbox = w; // Folgebauten duerfen sich innerhalb einer Runde nicht ueberlappen
     const i32 roadDef = roadDefIndex(defs);
     const u16 road = roadDef >= 0 ? static_cast<u16>(roadDef) : u16{0xFFFF};
-    const i32 range = std::max(1, ai.buildRange);
-    const IRect window{kontor->origin.x - range, kontor->origin.y - range, 2 * range + 1, 2 * range + 1};
+    const i32 range = std::max(1, eco.buildRange);
     u32 emitted = 0;
+
+    // Bauplatz suchen — mit Qualitaet (M20): `spotSamples` gueltige Kandidaten ab zufaelligem Offset einsammeln
+    // (jeder weitere ab dem Tile hinter dem letzten Treffer, wie buildSettlement) und den mit dem kuerzesten
+    // Strassenweg nehmen, Tiebreak Chebyshev-Abstand zum Kontor der Insel. `spotSamples 1` ist der erste
+    // Treffer, bitgleich zu M14. `resourceCheck` verwirft Plaetze, an denen der Betrieb Effizienz 0 haette
+    // (Holzfaeller ohne Wald) — die leichte KI hat beides aus und baut dann eben Unsinn, den sie nie abreisst.
+    auto findSpot = [&](u16 def, u8 island, IRect win, bool withRoads, IVec2& origin) {
+        const auto winCells = static_cast<u32>(win.w) * static_cast<u32>(win.h);
+        if (winCells == 0) return false;
+        u32 offset = static_cast<u32>(st.rng.next() % winCells); // sonst waechst jede Siedlung von links oben
+        const u8 samples = withRoads ? std::max<u8>(1, eco.spotSamples) : u8{1};
+        const Building* kontor = w.building(w.city(island, player).kontor);
+        const IVec2 kOrigin = kontor ? kontor->origin : IVec2{win.x, win.y};
+        const IVec2 kFp = kontor && kontor->def < defs.size() ? defs[kontor->def].footprint : IVec2{1, 1};
+        bool found = false;
+        IVec2 first{-1, -1};
+        i64 bestScore = 0;
+        const u32 maxCalls = static_cast<u32>(samples) * 2; // resourceCheck-Verwerfungen begrenzen die Arbeit
+        for (u32 calls = 0, taken = 0; calls < maxCalls && taken < samples; ++calls) {
+            IVec2 cand{};
+            if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, eco.maxPlaceTries, withRoads, road,
+                               s.layout, cand, s.route))
+                break;
+            if (found && cand == first) break; // einmal herum
+            if (!found) first = cand;
+            offset = static_cast<u32>((cand.y - win.y) * win.w + (cand.x - win.x)) + 1;
+            // Nur Terrain-Ressourcen (Wald, Wasser): ein Hof hat ohne seine Felder immer 0 und bekommt sie erst danach.
+            if (eco.resourceCheck && defs[def].resource.terrainMask != 0 && resourceEfficiency(s.sandbox, defs, defs[def], cand, player) == 0)
+                continue;
+            ++taken;
+            ++ps.spotSamples;
+            const i64 score = static_cast<i64>(s.route.size()) * 1000 + footprintDistance(cand, defs[def].footprint, kOrigin, kFp);
+            if (!found || score < bestScore) {
+                found = true;
+                bestScore = score;
+                origin = cand;
+                s.bestRoute = s.route;
+            }
+        }
+        if (found) s.route = s.bestRoute;
+        return found;
+    };
 
     // Ein Gebaeude setzen: im Sandkasten pruefen und buchen, damit die naechste Entscheidung derselben
     // Runde den Platz und die Kosten schon sieht. Nach aussen geht nur der Command.
     // Gebaeude und Strassenweg sind ein *Paket*: passt der Weg nicht mehr ins Command-Budget, wird gar nicht
     // gebaut. Sonst stuende der Betrieb da und der halbe Weg dazu — Status NoRoad, und die naechste Runde
     // faengt von vorn an.
-    auto place = [&](u16 def, IRect win, bool withRoads) {
-        if (emitted >= ai.maxCommands || def >= defs.size()) return false;
-        if (!affordable(s.sandbox, defs[def], island, player, ai.reserveMoney)) return false;
-        const auto winCells = static_cast<u32>(win.w) * static_cast<u32>(win.h);
-        if (winCells == 0) return false;
-        const u32 offset = static_cast<u32>(st.rng.next() % winCells); // sonst waechst jede Siedlung von links oben
+    auto place = [&](u16 def, u8 island, IRect win, bool withRoads) {
+        if (emitted >= eco.maxCommands || def >= defs.size()) return false;
+        if (!affordable(s.sandbox, defs[def], island, player, eco.reserveMoney)) return false;
         IVec2 origin{};
-        if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, ai.maxPlaceTries, withRoads, road,
-                           s.layout, origin, s.route))
-            return false;
+        if (!findSpot(def, island, win, withRoads, origin)) return false;
         const usize needed = 1 + (withRoads ? s.route.size() : 0);
-        if (emitted + needed > ai.maxCommands) return false;
+        if (emitted + needed > eco.maxCommands) return false;
         placeAny(s.sandbox, defs, def, origin, island, player);
         payCost(s.sandbox, defs[def], island, player);
         out.push_back(PlaceBuilding{def, origin});
@@ -95,39 +239,80 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         return true;
     };
 
-    // --- 1. Anbindung: eigene Betriebe ohne Strasse ans Netz holen ------------------------------------
-    if (roadDef >= 0)
-        for (usize i = 1; i < w.buildings.size() && emitted < ai.maxCommands; ++i) {
+    // --- 0. Umplanen: nutzlose Betriebe abreissen (M20, nur mit eco.demolish) -----------------------------------
+    // Kandidat ist ein eigener Betrieb, der seit der Karenz (ab Bauzeit, Building::builtTick) ohne Ressource steht
+    // — ein Holzfaeller ohne Wald, ein Hof ohne Felder — sowie Felder, deren Hof weg ist. Kein Rueckkanal, keine
+    // Zaehler je Gebaeude: die Karenz ersetzt "seit N Ticks". Nur NoResource, nicht NotConnected — Letzteres ist
+    // meist eine unterbrochene Strasse, die Phase 1 repariert. Der Sandkasten bucht den Abriss mit, damit die
+    // Bauphase derselben Runde den Platz sieht; erstattet wird nichts (wie der Command).
+    if (eco.demolish) {
+        u32 demolished = 0;
+        for (usize i = 1; i < w.buildings.size() && emitted < eco.maxCommands && demolished < eco.demolishPerRound; ++i) {
             const Building& b = w.buildings[i];
-            if (!b.alive || b.owner != player || b.island != island || b.status != WorkStatus::NoRoad) continue;
-            if (b.def >= defs.size()) continue;
-            if (!findRoadRoute(s.sandbox, defs, road, b.origin, defs[b.def].footprint, island, player, s.layout, s.route))
+            if (!b.alive || b.owner != player || b.def >= defs.size()) continue;
+            if (!w.building(w.city(b.island, player).kontor)) continue;
+            const BuildingDef& bd = defs[b.def];
+            bool useless = false;
+            if (bd.production.active() && !bd.hub && !bd.field && !bd.residence && bd.resource.active() &&
+                b.status == WorkStatus::NoResource && w.tick - b.builtTick >= eco.demolishAfterTicks)
+                useless = true;
+            else if (bd.field && bd.fieldFor >= 0 && static_cast<usize>(bd.fieldFor) < defs.size()) {
+                const BuildingDef& farm = defs[static_cast<usize>(bd.fieldFor)];
+                bool hasFarm = false;
+                for (usize k = 1; k < w.buildings.size() && !hasFarm; ++k) {
+                    const Building& f = w.buildings[k];
+                    if (!f.alive || f.owner != player || f.island != b.island || f.def != static_cast<u16>(bd.fieldFor)) continue;
+                    if (footprintDistance(b.origin, bd.footprint, f.origin, farm.footprint) <= farm.resource.radius) hasFarm = true;
+                }
+                useless = !hasFarm;
+            }
+            if (!useless) continue;
+            demolish(s.sandbox, defs, static_cast<BuildingHandle>(i));
+            out.push_back(Demolish{b.origin});
+            ++emitted;
+            ++demolished;
+            ++ps.demolishes;
+            st.goal = AiGoal::Demolish;
+            st.lastDemolishTick = static_cast<u32>(w.tick);
+            st.lastDemolishDef = b.def;
+        }
+    }
+
+    // --- 1. Anbindung: eigene Betriebe ohne Strasse ans Netz holen (alle Inseln) -------------------------
+    if (roadDef >= 0)
+        for (usize i = 1; i < w.buildings.size() && emitted < eco.maxCommands; ++i) {
+            const Building& b = w.buildings[i];
+            if (!b.alive || b.owner != player || b.status != WorkStatus::NoRoad) continue;
+            if (b.def >= defs.size() || !w.building(w.city(b.island, player).kontor)) continue;
+            if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
+            if (!findRoadRoute(s.sandbox, defs, road, b.origin, defs[b.def].footprint, b.island, player, s.layout, s.route))
                 continue;
-            if (emitted + s.route.size() > ai.maxCommands) continue; // ganzer Weg oder keiner
+            if (emitted + s.route.size() > eco.maxCommands) continue; // ganzer Weg oder keiner
             bool paid = true;
             for (const IVec2 t : s.route) {
-                if (!affordable(s.sandbox, defs[static_cast<usize>(road)], island, player, ai.reserveMoney)) { paid = false; break; }
+                if (!affordable(s.sandbox, defs[static_cast<usize>(road)], b.island, player, eco.reserveMoney)) { paid = false; break; }
                 placeRoad(s.sandbox, t, player);
-                payCost(s.sandbox, defs[static_cast<usize>(road)], island, player);
+                payCost(s.sandbox, defs[static_cast<usize>(road)], b.island, player);
                 out.push_back(PlaceBuilding{road, t});
                 ++emitted;
             }
             if (paid) st.goal = AiGoal::Connect;
         }
 
-    // --- 2. Effizienz: Felder nachlegen, Wald pflanzen ------------------------------------------------
-    for (usize i = 1; i < w.buildings.size() && emitted < ai.maxCommands; ++i) {
+    // --- 2. Effizienz: Felder nachlegen, Wald pflanzen (alle Inseln) ----------------------------------------
+    for (usize i = 1; i < w.buildings.size() && emitted < eco.maxCommands; ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
+        if (!b.alive || b.owner != player || b.def >= defs.size()) continue;
+        if (!w.building(w.city(b.island, player).kontor) || !s.sandbox.building(static_cast<BuildingHandle>(i))) continue;
         const BuildingDef& bd = defs[b.def];
-        if (!bd.resource.active() || b.efficiency >= 100) continue;
+        if (!bd.resource.active() || b.efficiency >= eco.fieldTarget) continue;
         const IRect area = reachRect(b.origin, bd.footprint, bd.resource.radius);
         if (!bd.resource.buildingDefs.empty()) {
-            if (const i32 fd = fieldDefFor(defs, b.def); fd >= 0 && place(static_cast<u16>(fd), area, false)) st.goal = AiGoal::Efficiency;
+            if (const i32 fd = fieldDefFor(defs, b.def); fd >= 0 && place(static_cast<u16>(fd), b.island, area, false)) st.goal = AiGoal::Efficiency;
         } else if (bd.resource.terrainMask & terrainBit(Terrain::Forest)) {
             // Wald pflanzen: erstes freies Gras-Tile im Radius. Kein Bauplatz, deshalb ohne findBuildSpot.
-            for (i32 y = area.y; y < area.bottom() && emitted < ai.maxCommands; ++y)
-                for (i32 x = area.x; x < area.right() && emitted < ai.maxCommands; ++x)
+            for (i32 y = area.y; y < area.bottom() && emitted < eco.maxCommands; ++y)
+                for (i32 x = area.x; x < area.right() && emitted < eco.maxCommands; ++x)
                     if (canPlantForest(s.sandbox, defs, {x, y}, player) == PlaceError::None) {
                         s.sandbox.at(x, y).terrain = Terrain::Forest; // im Sandkasten, damit das naechste Tile weiterrueckt
                         out.push_back(PlantForest{{x, y}});
@@ -137,26 +322,244 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         }
     }
 
-    // --- 3. Versorgung und Wachstum: erste Regel, deren Zielzahl ueber der Ist-Zahl liegt --------------
-    s.count.assign(defs.size(), 0);
-    i32 houses = 0;
-    for (usize i = 1; i < w.buildings.size(); ++i) {
-        const Building& b = w.buildings[i];
-        if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
-        ++s.count[b.def];
-        if (defs[b.def].residence) ++houses;
+    // --- 2b. Zur See (M20, nur mit exp.sea): Zustandsautomat in AiState::sea -----------------------------------
+    // Laeuft vor der Versorgung, damit er am Command-Budget nicht verhungert (je Runde hoechstens eine Handvoll
+    // Befehle). Uebergaenge werden am Weltzustand der naechsten Runde geprueft, es gibt keinen Rueckkanal.
+    // Auslöser: ein Aufstiegsbedarf der hoechsten bewohnten Stufe ist auf keiner eigenen Insel herstellbar und nicht
+    // vorraetig — auf der Getreideinsel fehlt Alkohol/Tabak, auf der Tabakinsel fehlt Stoff.
+    if (exp.sea && !d.ships.empty() && d.population) {
+        u16 shipNo = 0;
+        for (usize i = 0; i < w.ships.size() && shipNo == 0; ++i)
+            if (w.ships[i].owner == player) shipNo = static_cast<u16>(i + 1);
+        if (shipNo != 0 && w.ships[shipNo - 1].def < d.ships.size()) {
+            const Ship& ship = w.ships[shipNo - 1];
+            AiSea& sea = st.sea;
+            const PopulationDef& pop = d.pop();
+            const i32 kontorDef = kontorDefIndex(defs);
+            const IVec2 kontorFp = kontorDef >= 0 ? defs[static_cast<usize>(kontorDef)].footprint : IVec2{3, 3};
+            u32 ownMask = 0;
+            for (const Island& isl : w.islands)
+                if (isl.city(player).kontor != 0) ownMask |= isl.fertilityMask;
+            // Fehlende Aufstiegswaren der hoechsten bewohnten Stufe (Heimat)
+            std::array<TierStats, kMaxTiers> tiers{};
+            tierStats(w, d, tiers, home, player);
+            int topTier = -1;
+            for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t)
+                if (tiers[t].houses > 0) topTier = static_cast<int>(t);
+            s.goods.clear(); // Waren, die eine Kolonie liefern muesste
+            i32 fullHouses = 0;
+            if (topTier >= 0) {
+                const PopulationDef::Tier& tier = pop.tiers[static_cast<usize>(topTier)];
+                for (const PopulationDef::Need& need : tier.needs) {
+                    if (!need.forAdvance) continue;
+                    bool ok = false;
+                    for (const i32 g : need.goods)
+                        if (producibleWith(defs, ownMask, g) || (g >= 0 && g < static_cast<i32>(kMaxGoods) && w.city(home, player).stock[static_cast<usize>(g)] > 0)) ok = true;
+                    if (!ok)
+                        for (const i32 g : need.goods) s.goods.push_back(g);
+                }
+                for (usize i = 1; i < w.buildings.size(); ++i) {
+                    const Building& b = w.buildings[i];
+                    if (b.alive && b.owner == player && b.island == home && b.def < defs.size() && defs[b.def].residence &&
+                        b.tier == static_cast<u8>(topTier) && b.residents >= tier.maxResidents)
+                        ++fullHouses;
+                }
+            }
+            auto emitSea = [&](Command c) {
+                out.push_back(std::move(c));
+                ++emitted;
+                ++ps.seaCommands;
+                st.goal = AiGoal::Sea;
+            };
+            auto failIsland = [&](u8 island) {
+                if (island >= 1 && island <= 63) sea.failedMask |= (u64{1} << island);
+            };
+            const bool timedOut = w.tick - sea.since > exp.phaseTimeoutTicks;
+            const usize colonies = s.islands.size() - 1;
+
+            switch (sea.phase) {
+            case AiSeaPhase::Idle: {
+                if (colonies >= exp.maxColonies || s.goods.empty() || fullHouses < exp.triggerHouses) break;
+                if (kontorDef < 0 || ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home) break;
+                if (w.player(player).money < defs[static_cast<usize>(kontorDef)].cost.money + eco.reserveMoney) break;
+                bool cargoOk = true;
+                for (const GoodAmount& g : exp.cargo)
+                    if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods) ||
+                        w.city(home, player).stock[static_cast<usize>(g.first)] + holdTotal(ship, g.first) < g.second)
+                        cargoOk = false;
+                if (!cargoOk) break;
+                // Zielinsel: ohne eigenes Kontor, nicht als gescheitert markiert, macht die fehlenden Waren herstellbar;
+                // bevorzugt die mit den meisten neuen Fruchtbarkeiten, dann die naechste, dann die kleinste ID.
+                u8 best = 0;
+                int bestScore = 0;
+                i64 bestDist = 0;
+                const IRect& homeBox = w.islands[home - 1].bbox;
+                for (const Island& isl : w.islands) {
+                    if (isl.city(player).kontor != 0 || isl.id == 0) continue;
+                    if (isl.id <= 63 && (sea.failedMask & (u64{1} << isl.id))) continue;
+                    bool helps = false;
+                    for (const i32 g : s.goods)
+                        if (producibleWith(defs, ownMask | isl.fertilityMask, g)) helps = true;
+                    if (!helps) continue;
+                    const int score = std::popcount(isl.fertilityMask & ~ownMask);
+                    const i64 dist = bboxDist2(isl.bbox, homeBox);
+                    if (best == 0 || score > bestScore || (score == bestScore && dist < bestDist)) {
+                        best = isl.id;
+                        bestScore = score;
+                        bestDist = dist;
+                    }
+                }
+                if (best == 0) break;
+                sea.island = best;
+                sea.origin = {-1, -1};
+                sea.tries = 0;
+                sea.since = w.tick;
+                sea.phase = AiSeaPhase::Loading;
+                st.goal = AiGoal::Sea;
+                break;
+            }
+            case AiSeaPhase::Loading: {
+                if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home || timedOut) { sea.phase = AiSeaPhase::Idle; break; }
+                if (holdHas(ship, exp.cargo)) {
+                    IVec2 origin, pier;
+                    if (!kontorSpot(w, defs, sea.island, player, origin, pier)) {
+                        failIsland(sea.island);
+                        sea.phase = AiSeaPhase::Idle; // Ladung bleibt an Bord und zaehlt beim naechsten Versuch
+                        break;
+                    }
+                    sea.origin = origin;
+                    sea.since = w.tick;
+                    sea.phase = AiSeaPhase::Sailing;
+                    emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin});
+                    break;
+                }
+                for (const GoodAmount& g : exp.cargo) {
+                    if (emitted >= eco.maxCommands) break;
+                    const i32 missing = g.second - holdTotal(ship, g.first);
+                    if (missing > 0) emitSea(Transfer{shipNo, g.first, missing});
+                }
+                break;
+            }
+            case AiSeaPhase::Sailing: {
+                if (ship.noPath || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Idle; break; }
+                if (ship.state == ShipState::Moving) break;
+                if (footprintDistance(posTile(ship.pos), {1, 1}, sea.origin, kontorFp) <= d.navDef().foundRadius) {
+                    sea.since = w.tick;
+                    sea.phase = AiSeaPhase::Founding;
+                    emitSea(FoundKontor{shipNo, sea.origin});
+                } else if (++sea.tries > exp.maxTries) {
+                    failIsland(sea.island);
+                    sea.phase = AiSeaPhase::Failed;
+                    sea.since = w.tick;
+                } else {
+                    emitSea(MoveShip{shipNo, sea.origin}); // angehalten, aber zu weit: noch einmal
+                }
+                break;
+            }
+            case AiSeaPhase::Founding: {
+                if (w.city(sea.island, player).kontor != 0) {
+                    sea.since = w.tick;
+                    sea.phase = AiSeaPhase::Unloading;
+                    break;
+                }
+                if (++sea.tries > exp.maxTries || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
+                IVec2 origin, pier;
+                if (!kontorSpot(w, defs, sea.island, player, origin, pier)) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
+                sea.origin = origin;
+                if (footprintDistance(posTile(ship.pos), {1, 1}, origin, kontorFp) <= d.navDef().foundRadius) emitSea(FoundKontor{shipNo, origin});
+                else { sea.phase = AiSeaPhase::Sailing; emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin}); }
+                break;
+            }
+            case AiSeaPhase::Unloading: {
+                bool empty = true;
+                for (const HoldSlot& hs : ship.hold)
+                    if (hs.good >= 0 && hs.amount > 0) {
+                        empty = false;
+                        if (emitted < eco.maxCommands && dockedIsland(w, defs, ship) == sea.island) emitSea(Transfer{shipNo, hs.good, -hs.amount});
+                    }
+                if (empty) { sea.since = w.tick; sea.phase = AiSeaPhase::Colonizing; }
+                else if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != sea.island) {
+                    if (const BuildingHandle pier = islandPier(w, defs, sea.island, player)) emitSea(MoveShip{shipNo, w.buildings[pier].origin});
+                }
+                break;
+            }
+            case AiSeaPhase::Colonizing:
+            case AiSeaPhase::Trading: {
+                if (sea.phase == AiSeaPhase::Trading && ship.route.active) break;
+                if (w.city(sea.island, player).kontor == 0) { sea.phase = AiSeaPhase::Idle; break; }
+                // Route setzen, sobald die Kolonie eine der Waren erzeugt oder vorraetig hat (die Kolonie baut ueber die
+                // where:colony-Regeln). Waren = Aufstiegsbedarf der Heimat, den die Kolonie herstellen kann.
+                const u32 colonyMask = w.islands[sea.island - 1].fertilityMask;
+                u32 homeMask = 0;
+                for (const Island& isl : w.islands)
+                    if (isl.id != sea.island && isl.city(player).kontor != 0) homeMask |= isl.fertilityMask;
+                TradeRoute route;
+                route.active = true;
+                route.stops[0].island = sea.island;
+                route.stops[1].island = home;
+                bool ready = false;
+                for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t)
+                    for (const PopulationDef::Need& need : pop.tiers[t].needs)
+                        for (const i32 g : need.goods) {
+                            if (g < 0 || g >= static_cast<i32>(kMaxGoods)) continue;
+                            if (!producibleWith(defs, colonyMask, g) || producibleWith(defs, homeMask, g)) continue;
+                            bool dup = false;
+                            for (const GoodAmount& ga : route.stops[0].goods) dup = dup || ga.first == g;
+                            if (dup) continue;
+                            route.stops[0].goods.push_back({g, exp.routeAmount});
+                            route.stops[1].goods.push_back({g, -exp.routeAmount});
+                            if (w.city(sea.island, player).stock[static_cast<usize>(g)] > 0) ready = true;
+                            for (usize i = 1; i < w.buildings.size() && !ready; ++i) {
+                                const Building& b = w.buildings[i];
+                                if (b.alive && b.owner == player && b.island == sea.island && b.def < defs.size() && defs[b.def].production.outputGood == g) ready = true;
+                            }
+                        }
+                if (!ready || route.stops[0].goods.empty()) break;
+                if (validateRoute(w, d, shipNo, route)) {
+                    sea.phase = AiSeaPhase::Trading;
+                    sea.since = w.tick;
+                    emitSea(SetRoute{shipNo, route});
+                }
+                break;
+            }
+            case AiSeaPhase::Failed:
+                if (timedOut) { sea.phase = AiSeaPhase::Idle; sea.failedMask = 0; }
+                break;
+            }
+        }
     }
-    if (emitted < ai.maxCommands) {
+
+    // --- 3. Versorgung und Wachstum: je Insel die erste Regel, deren Zielzahl ueber der Ist-Zahl liegt ------
+    // Die erste Insel, die baut oder an einer Regel haengen bleibt, beendet die Phase (wie M14 mit einer Insel);
+    // eine Insel, deren Regeln alle erfuellt oder aufgegeben sind, gibt an die naechste weiter.
+    for (const u8 island : s.islands) {
+        if (emitted >= eco.maxCommands) break;
+        const Building* kontor = w.building(w.city(island, player).kontor);
+        if (!kontor) continue;
+        const IRect window{kontor->origin.x - range, kontor->origin.y - range, 2 * range + 1, 2 * range + 1};
+        s.count.assign(defs.size(), 0);
+        i32 houses = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& b = w.buildings[i];
+            if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
+            if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
+            ++s.count[b.def];
+            if (defs[b.def].residence) ++houses;
+        }
+        bool done = false; // gebaut oder haengen geblieben
         for (const AiRule& r : ai.rules) {
-            if (r.def >= defs.size()) continue;
+            if (!ruleApplies(w, defs, r, island, player, island == home, prof)) continue;
+            // Schleifenschutz (M20): was gerade abgerissen wurde, wird eine Weile nicht wieder gebaut
+            if (st.lastDemolishTick != 0 && r.def == st.lastDemolishDef && w.tick < static_cast<u64>(st.lastDemolishTick) + eco.demolishCooldown) continue;
             i32 target = r.atLeast + (r.perHouses > 0 ? houses / r.perHouses : 0);
             if (r.atMost > 0) target = std::min(target, r.atMost);
             if (s.count[r.def] >= target) continue; // Ziel erfuellt, naechste Regel
 
-            if (place(r.def, window, true)) { // gebaut: Ziel erreicht, Runde vorbei
+            if (place(r.def, island, window, true)) { // gebaut: Ziel erreicht, Runde vorbei
                 st.goal = defs[r.def].residence ? AiGoal::Housing : AiGoal::Supply;
                 st.goalDef = r.def;
                 st.fails = 0;
+                done = true;
                 break;
             }
             // Fehlversuch — kein Geld, kein Material oder kein Platz. Kein Rueckkanal (THREADING.md §6):
@@ -165,62 +568,39 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             st.fails = (st.goalDef == r.def && st.goal != AiGoal::None) ? static_cast<u16>(st.fails + 1) : u16{1};
             st.goal = defs[r.def].residence ? AiGoal::Housing : AiGoal::Supply;
             st.goalDef = r.def;
-            if (st.fails < ai.failsBeforeGiveUp) break; // erstmal dabei bleiben (fehlt nur noch Geld)
-            st.goal = AiGoal::None;                     // aufgegeben: in dieser Runde die naechste Regel
+            if (st.fails < eco.failsBeforeGiveUp) { done = true; break; } // erstmal dabei bleiben (fehlt nur noch Geld)
+            st.goal = AiGoal::None;                                       // aufgegeben: in dieser Runde die naechste Regel
             st.goalDef = 0;
             st.fails = 0;
         }
+        if (done) break;
     }
 
-    // --- 4. Steuern: wachsen lassen, solange Platz ist; sonst kassieren --------------------------------
+    // --- 4. Steuern je Insel: wachsen lassen, solange Platz ist; sonst kassieren ----------------------------
     if (d.population) {
         const PopulationDef& pop = d.pop();
-        std::array<TierStats, kMaxTiers> tiers{};
-        tierStats(w, d, tiers, island, player);
-        for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t) {
-            if (tiers[t].houses == 0) continue;
-            // Achtung: ueber growthMaxTax waechst nicht nur niemand mehr zu, es steigt auch niemand mehr auf
-            // (population.cpp). Kassiert wird deshalb erst, wenn eine Stufe voll *und* die letzte ist.
-            const bool room = tiers[t].residents < tiers[t].houses * pop.tiers[t].maxResidents;
-            const bool canAdvance = t + 1 < pop.tiers.size();
-            const u8 want = static_cast<u8>(std::clamp(room || canAdvance ? pop.growthMaxTax : pop.stayMaxTax, 0, 200));
-            if (w.taxRateOf(island, player, static_cast<u8>(t)) == want) continue;
-            if (emitted >= ai.maxCommands) break;
-            out.push_back(SetTax{island, static_cast<u8>(t), want});
-            ++emitted;
-            st.goal = AiGoal::Taxes;
+        for (const u8 island : s.islands) {
+            std::array<TierStats, kMaxTiers> tiers{};
+            tierStats(w, d, tiers, island, player);
+            for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t) {
+                if (tiers[t].houses == 0) continue;
+                // Achtung: ueber growthMaxTax waechst nicht nur niemand mehr zu, es steigt auch niemand mehr auf
+                // (population.cpp). Kassiert wird deshalb erst, wenn eine Stufe voll *und* die letzte ist.
+                const bool room = tiers[t].residents < tiers[t].houses * pop.tiers[t].maxResidents;
+                const bool canAdvance = t + 1 < pop.tiers.size();
+                const u8 want = static_cast<u8>(std::clamp(room || canAdvance ? pop.growthMaxTax : pop.stayMaxTax, 0, 200));
+                if (w.taxRateOf(island, player, static_cast<u8>(t)) == want) continue;
+                if (emitted >= eco.maxCommands) break;
+                out.push_back(SetTax{island, static_cast<u8>(t), want});
+                ++emitted;
+                st.goal = AiGoal::Taxes;
+            }
         }
     }
 
+    ps.commands += out.size() - outBefore;
+    ps.placeTries += simStats().layoutTiles - triesBefore;
     return st;
-}
-
-int setupOpponents(World& w, const SimDefs& d, u16 kontorDef, u16 pierDef) {
-    if (!d.ai) return 0;
-    int n = 0;
-    for (const u8 island : d.ai->opponents) {
-        if (island == 0 || island > w.islands.size()) continue;
-        if (w.islands[island - 1].settled()) continue; // dort sitzt schon jemand
-        u8 slot = 0;
-        for (u8 p = 1; p <= kMaxPlayers && slot == 0; ++p)
-            if (!w.player(p).active()) slot = p;
-        if (slot == 0) break; // alle Plaetze belegt
-        w.player(slot).kind = PlayerKind::Ai;
-        w.player(slot).money = d.pop().startMoney;
-        w.player(slot).moneyAcc = 0;
-        IslandCity& from = w.city(island, 1); // Startlager der Insel geht an den, der dort anfaengt
-        IslandCity& to = w.city(island, slot);
-        to.stock = from.stock;
-        from.stock = {};
-        if (!placeStartKontor(w, d.buildings, kontorDef, pierDef, island, slot)) {
-            w.player(slot) = Player{}; // kein Platz: Partei wieder freigeben, Lager zurueck
-            from.stock = to.stock;
-            to.stock = {};
-            continue;
-        }
-        ++n;
-    }
-    return n;
 }
 
 void aiSlots(const World& w, const SimDefs& d, std::vector<u8>& out) {

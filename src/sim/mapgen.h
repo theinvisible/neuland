@@ -15,7 +15,6 @@ struct IslandGenDef {
     Vec2 center;            // relativ zur Karte, 0..1
     f32 radius = 20.f;      // in Tiles
     u32 fertilityMask = 0;
-    std::vector<std::pair<i32, i32>> startStock; // (Good-Index, Menge) — Startlager, nur sinnvoll mit Kontor
 };
 
 struct MapGenConfig {
@@ -25,6 +24,9 @@ struct MapGenConfig {
     std::vector<IslandGenDef> islands;
     f32 forestThreshold = 0.58f;   // hoeher = weniger Wald
     f32 mountainThreshold = 0.60f; // hoeher = weniger Berge
+    // Startpaket je Partei auf dieser Karte (M20), leer = das aus population.json. Frueher hing der Startvorrat an
+    // der Insel und gehoerte Partei 1 — mit freier Startinsel und Gegnern auf jeder Insel muss er der Partei folgen.
+    std::vector<GoodAmount> startStock;
 };
 
 void generateWorld(World& w, const MapGenConfig& cfg);

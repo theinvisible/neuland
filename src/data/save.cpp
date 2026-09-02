@@ -23,7 +23,8 @@ const char* const kWorkStatusIds[sim::kWorkStatusCount] = {"none", "working", "n
 const char* const kCartStateIds[sim::kCartStateCount] = {"idle", "to_source", "to_home"};
 const char* const kShipStateIds[sim::kShipStateCount] = {"idle", "moving", "docked"};
 const char* const kPlayerKindIds[sim::kPlayerKindCount] = {"none", "human", "ai", "neutral"};
-const char* const kAiGoalIds[sim::kAiGoalCount] = {"none", "connect", "efficiency", "supply", "housing", "taxes"};
+const char* const kAiGoalIds[sim::kAiGoalCount] = {"none", "connect", "efficiency", "supply", "housing", "taxes", "demolish", "sea"};
+const char* const kAiSeaPhaseIds[sim::kAiSeaPhaseCount] = {"idle", "loading", "sailing", "founding", "unloading", "colonizing", "trading", "failed"};
 
 template <int N> int idIndex(const char* const (&ids)[N], const std::string& s) {
     for (int i = 0; i < N; ++i)
@@ -160,6 +161,7 @@ template <int N> int toEnum(const char* const (&ids)[N], const json& j, const ch
 
 sim::PlayerKind toPlayerKind(const json& j) { return static_cast<sim::PlayerKind>(toEnum(kPlayerKindIds, j, "player.kind")); }
 sim::AiGoal toAiGoal(const json& j) { return static_cast<sim::AiGoal>(toEnum(kAiGoalIds, j, "ai.goal")); }
+sim::AiSeaPhase toAiSeaPhase(const json& j) { return static_cast<sim::AiSeaPhase>(toEnum(kAiSeaPhaseIds, j, "ai.sea.phase")); }
 
 // --- Tiles (RLE) -----------------------------------------------------------------------------------------------
 
@@ -309,6 +311,7 @@ json buildingJson(const SaveDefs& d, const sim::Building& b) {
     j["owner"] = b.owner;
     j["rot"] = b.rot;
     j["origin"] = ivec(b.origin);
+    j["builtTick"] = b.builtTick; // v8 (M20)
     j["efficiency"] = b.efficiency;
     j["status"] = enumJson(kWorkStatusIds, static_cast<int>(b.status));
     j["progress"] = b.progress;
@@ -337,6 +340,7 @@ sim::Building readBuilding(const SaveDefs& d, const json& j) {
     b.owner = num<u8>(j, "owner", "building");
     b.rot = num<u8>(j, "rot", "building");
     b.origin = toIVec(field(j, "origin", "building"), "building.origin");
+    b.builtTick = num<u32>(j, "builtTick", "building");
     b.efficiency = num<u8>(j, "efficiency", "building");
     b.status = static_cast<sim::WorkStatus>(toEnum(kWorkStatusIds, field(j, "status", "building"), "building.status"));
     b.progress = num<u32>(j, "progress", "building");
@@ -532,6 +536,24 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         st.goal = toAiGoal(field(aj, "goal", "ai"));
         st.goalDef = num<u16>(aj, "goalDef", "ai");
         st.fails = num<u16>(aj, "fails", "ai");
+        // v8 (M20): Profil, See-Automat, Abriss-Gedaechtnis — Pflichtfelder, migrate7to8 legt sie an
+        const json& prof = field(aj, "profile", "ai");
+        if (!prof.is_array() || prof.size() != 3) fail(LoadError::Corrupt, "ai.profile");
+        st.profile.economy = prof[0].get<u8>();
+        st.profile.expansion = prof[1].get<u8>();
+        st.profile.combat = prof[2].get<u8>();
+        const json& sea = field(aj, "sea", "ai");
+        if (!sea.is_object()) fail(LoadError::Corrupt, "ai.sea");
+        st.sea.phase = toAiSeaPhase(field(sea, "phase", "ai.sea"));
+        st.sea.island = num<u8>(sea, "island", "ai.sea");
+        st.sea.origin = toIVec(field(sea, "origin", "ai.sea"), "ai.sea.origin");
+        st.sea.since = num<u64>(sea, "since", "ai.sea");
+        st.sea.tries = num<u8>(sea, "tries", "ai.sea");
+        st.sea.failedMask = num<u64>(sea, "failed", "ai.sea");
+        const json& dem = field(aj, "demolish", "ai");
+        if (!dem.is_object()) fail(LoadError::Corrupt, "ai.demolish");
+        st.lastDemolishTick = num<u32>(dem, "tick", "ai.demolish");
+        st.lastDemolishDef = num<u16>(dem, "def", "ai.demolish");
     }
 }
 
@@ -594,13 +616,21 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
                           {"nextThink", a.nextThink},
                           {"goal", kAiGoalIds[static_cast<usize>(a.goal)]},
                           {"goalDef", a.goalDef},
-                          {"fails", a.fails}});
+                          {"fails", a.fails},
+                          {"profile", json::array({a.profile.economy, a.profile.expansion, a.profile.combat})},
+                          {"sea", json{{"phase", kAiSeaPhaseIds[static_cast<usize>(a.sea.phase)]},
+                                       {"island", a.sea.island},
+                                       {"origin", ivec(a.sea.origin)},
+                                       {"since", a.sea.since},
+                                       {"tries", a.sea.tries},
+                                       {"failed", a.sea.failedMask}}},
+                          {"demolish", json{{"tick", a.lastDemolishTick}, {"def", a.lastDemolishDef}}}});
     world["ai"] = ai;
     j["world"] = std::move(world);
     return j;
 }
 
-// --- Migrationskette (M18, M19) ---------------------------------------------------------------------------------------
+// --- Migrationskette (M18, M19, M20) ---------------------------------------------------------------------------------------
 // Jeder Schritt hebt das Dokument um genau eine Version und setzt "version" nach. Reine JSON-Transformationen vor
 // readWorld — die Strukturpruefungen dort gelten danach unveraendert.
 namespace {
@@ -645,11 +675,29 @@ void migrate6to7(json& j, const SaveDefs& d) {
     world["roads"] = roadsJson(owner);
     j["version"] = 7;
 }
+void migrate7to8(json& j) {
+    // v8 (M20): Building::builtTick (Alter fuer "wer zuerst da war" und die Abriss-Karenz) — Bestand bekommt 0, dort
+    // entscheidet bei Gleichstand das Handle; AiState traegt Profil (normal), See-Automat (idle) und Abriss-Gedaechtnis.
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate7to8: world fehlt");
+    json& world = j["world"];
+    if (!world.contains("buildings") || !world["buildings"].is_array()) fail(LoadError::Corrupt, "migrate7to8: buildings");
+    for (json& b : world["buildings"])
+        if (b.is_object() && b.contains("def")) b["builtTick"] = 0;
+    if (!world.contains("ai") || !world["ai"].is_array()) fail(LoadError::Corrupt, "migrate7to8: ai");
+    for (json& a : world["ai"]) {
+        if (!a.is_object()) fail(LoadError::Corrupt, "migrate7to8: ai-Eintrag");
+        a["profile"] = json::array({2, 2, 2});
+        a["sea"] = json{{"phase", "idle"}, {"island", 0}, {"origin", json::array({-1, -1})}, {"since", 0}, {"tries", 0}, {"failed", 0}};
+        a["demolish"] = json{{"tick", 0}, {"def", 0}};
+    }
+    j["version"] = 8;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
         case 5: migrate5to6(j); break;
         case 6: migrate6to7(j, d); break;
+        case 7: migrate7to8(j); break;
         default: break;
         }
     }

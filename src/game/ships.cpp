@@ -1,6 +1,7 @@
 #include "game/ships.h"
 
 #include "gfx/footprint_draw.h"
+#include "ui/party_colors.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,8 +42,14 @@ void ShipRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const 
         const Rect rc = spriteRect(r, cam, org, pos);
         const IVec2 tile{static_cast<i32>(std::floor(pos.x)), static_cast<i32>(std::floor(pos.y))};
         if (selected == i + 1 && sp.select != gfx::kInvalidSprite)
-            gfx::drawTileSprite(batch, lib.get(sp.select, s), cam, org, tile, gfx::rgbaPremul(255, 255, 255, 110), gfx::overlayDepth(tile));
+            gfx::drawTileSprite(batch, lib.get(sp.select, s), cam, org, tile, ui::partyOverlay(ship.owner, 130), gfx::overlayDepth(tile));
         batch.draw(r, rc.x, rc.y, gfx::kWhite, gfx::entityDepth(pos));
+        if (sp.pennant != gfx::kInvalidSprite) { // Wimpel ueber dem Mast, Parteifarbe als Tint
+            const gfx::SpriteRegion& pr = lib.get(sp.pennant, s);
+            if (pr.valid())
+                batch.draw(pr, std::round(rc.x + rc.w * 0.5f - static_cast<f32>(pr.w) * 0.5f), std::round(rc.y - static_cast<f32>(pr.h) * 0.6f),
+                           ui::partyColor(ship.owner), gfx::entityDepth(pos) + 0.001f);
+        }
         if (ship.state == sim::ShipState::Moving && ship.target.x >= 0 && sp.marker != gfx::kInvalidSprite)
             gfx::drawTileSprite(batch, lib.get(sp.marker, s), cam, org, ship.target, gfx::kWhite, gfx::overlayDepth(ship.target));
     }

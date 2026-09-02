@@ -1,16 +1,15 @@
 {
-  "_comment": "M18: grosse Karte 512x512. Zentren relativ (0..1), Radien in Tiles. Die ersten drei Inseln behalten die Lage aus islands.json (skaliert: Nordland-Suedgold ~276 Tiles statt ~85), drei weitere fuellen die See. Gegner (ai.json opponents) startet auf Insel 3.",
+  "_comment": "M18: grosse Karte 512x512. Zentren relativ (0..1), Radien in Tiles. Die ersten drei Inseln behalten die Lage aus islands.json (skaliert: Nordland-Suedgold ~276 Tiles statt ~85), drei weitere fuellen die See. Gegner (ai.json opponents) startet auf Insel 3. startStock gilt hier kartenweit je Partei (M20): mehr Holz als die Kleine See, weil die Wege laenger sind.",
   "name": "Neuland",
   "seed": 20260902,
+  "startStock": { "wood": 130, "tools": 20, "food": 30 },
   "map": { "width": 512, "height": 512 },
   "forestThreshold": 0.54,
   "mountainThreshold": 0.62,
   "islands": [
-    { "name": "Nordland", "center": [0.32, 0.30], "radius": 40, "fertility": ["grain", "wool"],
-      "startStock": { "wood": 130, "tools": 20, "food": 30 } },
+    { "name": "Nordland", "center": [0.32, 0.30], "radius": 40, "fertility": ["grain", "wool"] },
     { "name": "Suedgold", "center": [0.68, 0.70], "radius": 34, "fertility": ["tobacco", "sugar"] },
-    { "name": "Ostwacht", "center": [0.80, 0.24], "radius": 32, "fertility": ["grain", "wool"],
-      "startStock": { "wood": 100, "tools": 20, "food": 30 } },
+    { "name": "Ostwacht", "center": [0.80, 0.24], "radius": 32, "fertility": ["grain", "wool"] },
     { "name": "Westkap",  "center": [0.16, 0.70], "radius": 30, "fertility": ["tobacco", "sugar"] },
     { "name": "Mittland", "center": [0.52, 0.48], "radius": 28, "fertility": ["grain", "wool"] },
     { "name": "Suedriff", "center": [0.44, 0.86], "radius": 26, "fertility": ["tobacco", "sugar"] }

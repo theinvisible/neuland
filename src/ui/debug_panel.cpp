@@ -51,6 +51,11 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
                         info.barrierMs);
         else
             ImGui::Text("KI: inline (--sync-ai)  |  Denken %.2f ms", info.aiThinkMs);
+        // M20: eine Zeile je Partei
+        for (const DebugInfo::AiParty& a : info.aiParties)
+            ImGui::Text("KI P%u: Denken %.2f ms  |  Ziel %s  |  See %s  |  Inseln %d  |  Profil %s (W%u E%u K%u)", a.player, a.thinkMs, a.goal,
+                        a.sea, a.islands, a.preset.empty() ? "frei" : asciiFold(a.preset).c_str(), a.profile.economy, a.profile.expansion,
+                        a.profile.combat);
         // Der Beweis, dass der Thread nichts veraendert hat: dieselben Commands zu denselben Ticks in eine
         // frische Welt, Hashes vergleichen. Gilt auch fuer eine von Hand gespielte Sitzung.
         if (ImGui::Button("Replay pruefen")) act.verifyReplay = true;

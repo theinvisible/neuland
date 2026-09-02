@@ -45,9 +45,30 @@ void load(Settings& s) {
         const int ui = g.value("uiScalePct", p.uiScalePct);
         p.uiScalePct = ui <= 0 ? 0 : std::clamp(ui, kUiScaleMin, kUiScaleMax);
     }
+    // M20: zuletzt gewaehlte Partie; fehlt der Block, bleibt die Default-Partie
+    if (j.contains("newGame") && j["newGame"].is_object()) {
+        const json& n = j["newGame"];
+        NewGame& ng = s.newGame;
+        ng.map = n.value("map", std::string());
+        ng.humanIsland = std::clamp(n.value("humanIsland", 1), 1, 255);
+        ng.opponents.clear();
+        if (n.contains("opponents") && n["opponents"].is_array())
+            for (const json& o : n["opponents"]) {
+                if (!o.is_object()) continue;
+                NewGame::Opponent op;
+                op.island = std::clamp(o.value("island", 0), 0, 255);
+                op.economy = std::clamp(o.value("economy", 2), 1, 3);
+                op.expansion = std::clamp(o.value("expansion", 2), 1, 3);
+                op.combat = std::clamp(o.value("combat", 2), 1, 3);
+                if (op.island > 0) ng.opponents.push_back(op);
+            }
+    }
 }
 
 void save(const Settings& s) {
+    json opponents = json::array();
+    for (const NewGame::Opponent& o : s.newGame.opponents)
+        opponents.push_back({{"island", o.island}, {"economy", o.economy}, {"expansion", o.expansion}, {"combat", o.combat}});
     const json j = {{"volumes",
                      {{"master", s.volumes.master},
                       {"music", s.volumes.music},
@@ -57,7 +78,8 @@ void save(const Settings& s) {
                      {{"autosaveMinutes", s.gameplay.autosaveMinutes},
                       {"edgeScroll", s.gameplay.edgeScroll},
                       {"scrollSpeed", s.gameplay.scrollSpeed},
-                      {"uiScalePct", s.gameplay.uiScalePct}}}};
+                      {"uiScalePct", s.gameplay.uiScalePct}}},
+                    {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}}}};
     const std::string path = paths::cache(kFile);
     std::ofstream f(path);
     if (!f) {

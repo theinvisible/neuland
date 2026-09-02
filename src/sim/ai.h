@@ -4,38 +4,97 @@
 #include "sim/commands.h"
 #include "sim/world.h"
 
+#include <array>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
-// Gegner-KI (M14, Threads ab M16). Am Sim-Rand ist sie von einem Menschen **nicht zu unterscheiden**: sie erzeugt
-// `sim::Command`, die durch dasselbe `applyCommands` mit `canPlace`, `payCost` und `territoryCheck`
+// Gegner-KI (M14, Threads ab M16, Tiefe ab M20). Am Sim-Rand ist sie von einem Menschen **nicht zu unterscheiden**:
+// sie erzeugt `sim::Command`, die durch dasselbe `applyCommands` mit `canPlace`, `payCost` und `territoryCheck`
 // laufen. Es gibt keinen zweiten Schreibpfad, also ist "die KI darf nicht cheaten" strukturell
 // erzwungen und keine Disziplinfrage (THREADING.md §6, R3/R9).
 //
-// M14 ist eine **Aufbau-KI an Land**: Produktionsketten, Haeuser, Strassen, Felder, Wald, Steuersatz.
-// Keine Schiffe — der Gegner bleibt auf seiner Insel und plateaut bei Siedlern, weil Buerger Tabak
-// oder Alkohol brauchen und die nur ueber See zu bekommen sind (Design-Anker aus M5/M7).
+// M14 war eine **Aufbau-KI an Land**: Produktionsketten, Haeuser, Strassen, Felder, Wald, Steuersatz.
+// M20 gibt ihr ein Profil (drei Achsen, drei Stufen), mehrere Inseln, Abriss und einen Weg zur See.
+// Schwierigkeit heisst dabei **nie** Cheating oder Wuerfeln: eine leichte KI baut langsamer und trifft
+// deterministisch schlechtere Entscheidungen, deren Zahlen alle in assets/defs/ai.json stehen (Grundsatz 4).
 namespace anno::sim {
 
 // Eine Zeile der Prioritaetsliste aus assets/defs/ai.json (Grundsatz 5: Balancing ist Daten).
-// Zielzahl = atLeast + (perHouses ? Wohnhaeuser / perHouses : 0), gedeckelt auf atMost.
+// Zielzahl = atLeast + (perHouses ? Wohnhaeuser / perHouses : 0), gedeckelt auf atMost — je Insel gezaehlt.
+// Die M20-Felder sind Bedingungen, ohne die die Regel uebersprungen wird; alle Defaults = altes Verhalten.
 struct AiRule {
     u16 def = 0;       // Index in den BuildingDefs (KEIN Handle)
     i32 atLeast = 0;
     i32 perHouses = 0; // 0 = aus
     i32 atMost = 0;    // 0 = kein Deckel
+    // --- M20 ---
+    i32 belowGood = -1;   // nur wenn das Insel-Lager dieser Ware unter belowAmount liegt (-1 = immer)
+    i32 belowAmount = 0;
+    u8 minEconomy = 1;    // gilt ab dieser Wirtschaftsstufe (1..3)
+    enum class Where : u8 { Any, Home, Colony };
+    Where where = Where::Any;         // nur auf der Heimatinsel / nur auf Kolonien
+    bool needsInputOnIsland = false;  // Verarbeiter nur, wo ein eigener Betrieb einen seiner Inputs erzeugt
 };
 
-struct AiDef {
-    u32 thinkTicks = 50;      // Denkintervall; dazwischen tut die KI nichts
-    u32 maxPlaceTries = 400;  // geprueft Tiles je Platzsuche — Arbeitseinheiten, nie die Uhr (R5, §7)
-    u32 maxCommands = 4;      // Commands je Denk-Tick
-    i64 reserveMoney = 200;   // darunter wird nicht gebaut
+// Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.
+struct AiEconomyDef {
+    u32 thinkTicks = 40;       // Denkintervall; dazwischen tut die KI nichts
+    u32 maxPlaceTries = 400;   // geprueft Tiles je Platzsuche — Arbeitseinheiten, nie die Uhr (R5, §7)
+    u32 maxCommands = 14;      // Commands je Denk-Tick
+    i64 reserveMoney = 150;    // darunter wird nicht gebaut
     u16 failsBeforeGiveUp = 3;
-    i32 buildRange = 11;      // halbe Kantenlaenge des Suchfensters um das eigene Kontor
-    std::vector<AiRule> rules;
-    std::vector<u8> opponents; // Insel-IDs, auf denen beim Weltbau je eine KI-Partei entsteht
+    i32 buildRange = 11;       // halbe Kantenlaenge des Suchfensters um das eigene Kontor
+    u8 fieldTarget = 100;      // Felder nachlegen, bis die Hof-Effizienz das erreicht (leicht: "zu wenige Felder je Hof")
+    u8 spotSamples = 1;        // Bauplatzqualitaet: beste von N Kandidaten (kuerzester Strassenweg); 1 = erster Treffer
+    bool resourceCheck = false; // keinen Betrieb mit Effizienz 0 setzen (Holzfaeller ohne Wald)
+    bool demolish = false;      // Abriss-Phase aktiv
+    u32 demolishAfterTicks = 3000; // Karenz ab Bauzeit, bevor ein nutzloser Betrieb faellt
+    u32 demolishCooldown = 6000;   // so lange wird dieselbe Def nach einem Abriss nicht neu gebaut
+    u8 demolishPerRound = 1;
 };
+
+// Expansions-Achse: ob und wie die KI zur See geht.
+struct AiExpansionDef {
+    bool sea = false;
+    u8 maxColonies = 0;
+    i32 triggerHouses = 2;               // so viele volle Haeuser der hoechsten Stufe, deren Aufstiegsware fehlt
+    std::vector<GoodAmount> cargo;       // Ladung fuer die Gruendung (Kontor-Material + Aufbau)
+    i32 routeAmount = 50;                // je Ware laden/entladen auf der Handelsroute
+    u32 phaseTimeoutTicks = 6000;
+    u8 maxTries = 2;
+};
+
+// Kampf-Achse: M20 nur Platzhalter — geparst, gespeichert, angezeigt, ohne Wirkung.
+struct AiCombatDef {};
+
+struct AiDef {
+    std::vector<AiRule> rules;
+    std::vector<u8> opponents; // Insel-IDs, auf denen beim Weltbau je eine KI-Partei entsteht (Default-Partie)
+
+    // M20: je Achse drei Stufen (Index = Stufe - 1) und benannte Voreinstellungen. Die Werte von M14 (thinkTicks,
+    // maxCommands, ...) stehen nur noch hier — in ai.json auf oberster Ebene als Grundlage aller drei Stufen.
+    std::array<AiEconomyDef, 3> economy{};
+    std::array<AiExpansionDef, 3> expansion{};
+    std::array<AiCombatDef, 3> combat{};
+    struct Preset {
+        std::string id, name; // "normal", "Normal"
+        AiProfile profile;
+    };
+    std::vector<Preset> presets;
+
+    static usize level(u8 l) { return l >= 1 && l <= 3 ? l - 1 : 1; } // 0/ungueltig -> Stufe 2
+    const AiEconomyDef& eco(AiProfile p) const { return economy[level(p.economy)]; }
+    const AiExpansionDef& exp(AiProfile p) const { return expansion[level(p.expansion)]; }
+    // Voreinstellung zu einem Profil ("Normal"), nullptr wenn keine passt (frei eingestellte Achsen).
+    const Preset* presetFor(AiProfile p) const;
+    const Preset* preset(std::string_view id) const;
+};
+
+// Namen fuer Panel und Headless (ASCII).
+const char* aiGoalName(AiGoal g);
+const char* aiSeaPhaseName(AiSeaPhase p);
 
 // Eine Planungsrunde einer Partei.
 //
@@ -44,13 +103,16 @@ struct AiDef {
 // *und* denselben Folgezustand ergeben — in zwei Zeilen testbar. Genau die Form, die M16 braucht, wo ein
 // KI-Thread aus einem Snapshot ein Paar {Commands, Zustand} liefert.
 //
-// Vor `st.nextThink` passiert nichts; danach werden hoechstens `AiDef::maxCommands` Commands angehaengt.
+// Vor `st.nextThink` passiert nichts; danach werden hoechstens `AiEconomyDef::maxCommands` Commands angehaengt.
 AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std::vector<Command>& out);
 
-// Gegner aufsetzen (M14): fuer jede Insel-ID aus `AiDef::opponents` eine KI-Partei — `Player::kind = Ai`,
-// Startgeld wie der Mensch (PopulationDef::startMoney), Kontor + Anleger auf der Insel, und das Startlager
-// der Insel geht an sie (die Insel-Defs kennen keine Parteien, also bekommt es, wer dort anfaengt).
-// Nach `initEconomy` und nach dem Kontor des Menschen aufrufen. Gibt die Zahl der aufgesetzten Gegner zurueck.
+// Gilt die Regel auf dieser Insel fuer diese Partei? (M20: Lagerbedingung, Fruchtbarkeit, Heimat/Kolonie,
+// Wirtschaftsstufe, Input vor Ort.) Reine Leserei; oeffentlich, damit Tests sie einzeln pruefen koennen.
+bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof);
+
+// Gegner der Default-Partie aufsetzen (M14): fuer jede Insel-ID aus `AiDef::opponents` eine KI-Partei —
+// `Player::kind = Ai`, Startgeld wie der Mensch, Kontor + Anleger, Startlager der Insel. Kein Schiff.
+// Seit M20 ist das ein Sonderfall von `setupMatch` (sim/match.h), dort steht die ganze Startsequenz.
 int setupOpponents(World& w, const SimDefs& d, u16 kontorDef, u16 pierDef);
 
 // --- Die KI-Phase des Ticks, in drei Bausteine zerlegt (M16) -----------------------------------------

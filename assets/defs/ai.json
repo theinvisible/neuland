@@ -1,4 +1,5 @@
 {
+  "_comment": "Gegner-KI (M14, M20). Oberste Ebene = Grundwerte aller drei Wirtschaftsstufen; economy/expansion/combat ueberschreiben je Stufe (Index 0 = leicht, 1 = normal, 2 = schwer). presets sind benannte Achsen-Kombinationen fuer das Menue. Schwierigkeit ist nie Cheating: leicht = langsamer, hoehere Reserve, zu wenige Felder je Hof (fieldTarget), erster statt bester Bauplatz (spotSamples), kein Abriss, keine Expansion.",
   "thinkTicks": 40,
   "maxPlaceTries": 400,
   "maxCommands": 14,
@@ -8,16 +9,42 @@
 
   "opponents": [3],
 
+  "presets": {
+    "easy":   { "name": "Leicht", "economy": 1, "expansion": 1, "combat": 1 },
+    "normal": { "name": "Normal", "economy": 2, "expansion": 2, "combat": 2 },
+    "hard":   { "name": "Schwer", "economy": 3, "expansion": 3, "combat": 3 }
+  },
+
+  "economy": [
+    { "thinkTicks": 60, "maxCommands": 8, "reserveMoney": 400, "buildRange": 16, "fieldTarget": 60, "spotSamples": 1, "resourceCheck": false, "demolish": false },
+    { "fieldTarget": 100, "spotSamples": 2, "resourceCheck": true, "demolish": true, "demolishAfterTicks": 3000, "demolishCooldown": 6000 },
+    { "thinkTicks": 30, "maxCommands": 18, "reserveMoney": 100, "spotSamples": 4, "resourceCheck": true, "demolish": true, "demolishAfterTicks": 1800, "demolishCooldown": 6000 }
+  ],
+  "expansion": [
+    { "sea": false },
+    { "sea": true, "maxColonies": 1, "triggerHouses": 2, "cargo": { "wood": 50, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 6000, "maxTries": 2 },
+    { "sea": true, "maxColonies": 1, "triggerHouses": 1, "cargo": { "wood": 60, "tools": 9 }, "routeAmount": 50, "phaseTimeoutTicks": 4000, "maxTries": 3 }
+  ],
+  "combat": [ {}, {}, {} ],
+
   "build": [
-    { "id": "woodcutter", "atLeast": 1, "perHouses": 6, "atMost": 3 },
-    { "id": "fisher",     "atLeast": 2, "perHouses": 3, "atMost": 6 },
-    { "id": "house",      "atLeast": 2, "perHouses": 0, "atMost": 2 },
-    { "id": "farm_grain", "atLeast": 1, "perHouses": 6, "atMost": 2 },
-    { "id": "mill",       "atLeast": 1, "perHouses": 0, "atMost": 1 },
-    { "id": "bakery",     "atLeast": 1, "perHouses": 0, "atMost": 2 },
-    { "id": "farm_sheep", "atLeast": 1, "perHouses": 6, "atMost": 2 },
-    { "id": "weaver",     "atLeast": 1, "perHouses": 0, "atMost": 2 },
-    { "id": "markthaus",  "atLeast": 0, "perHouses": 5, "atMost": 2 },
-    { "id": "house",      "atLeast": 1, "perHouses": 1, "atMost": 16 }
+    { "id": "woodcutter", "atLeast": 1, "perHouses": 6, "atMost": 3, "where": "home" },
+    { "id": "fisher",     "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
+    { "id": "fisher",     "atLeast": 2, "perHouses": 3, "atMost": 6, "where": "home", "belowStock": { "food": 60 } },
+    { "id": "house",      "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
+    { "id": "farm_grain", "atLeast": 1, "perHouses": 6, "atMost": 2, "where": "home" },
+    { "id": "mill",       "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "home", "needsInputOnIsland": true },
+    { "id": "bakery",     "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "home", "needsInputOnIsland": true },
+    { "id": "farm_sheep", "atLeast": 1, "perHouses": 6, "atMost": 2, "where": "home" },
+    { "id": "weaver",     "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "home", "needsInputOnIsland": true },
+    { "id": "markthaus",  "atLeast": 0, "perHouses": 5, "atMost": 2, "where": "home", "minEconomy": 2 },
+    { "id": "house",      "atLeast": 1, "perHouses": 1, "atMost": 16, "where": "home" },
+
+    { "id": "farm_tobacco", "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
+    { "id": "farm_sugar",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
+    { "id": "distillery",   "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "needsInputOnIsland": true },
+    { "id": "farm_grain",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
+    { "id": "farm_sheep",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
+    { "id": "weaver",       "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "needsInputOnIsland": true }
   ]
 }

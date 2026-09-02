@@ -40,11 +40,17 @@ public:
     // Andere Karte (islands.json-Format) statt <defs>/islands.json — `--map` in anno und sim_headless (M18).
     // Erst nach load() rufen: die Fruchtbarkeiten werden gegen die geladenen Waren aufgeloest.
     bool loadIslands(const std::string& file);
-    // Kopfdaten einer Kartendatei ohne Def-Aufloesung (Kartenmenue, M18): Name, Groesse, Inselzahl.
+    // Kopfdaten einer Kartendatei ohne Def-Aufloesung (Kartenmenue, M18): Name, Groesse, Inselzahl; seit M20 dazu die
+    // Inselliste (Name, Fruchtbarkeits-IDs) fuer die Neues-Spiel-Seite — reines JSON-Lesen, die Karte bleibt ungeladen.
+    struct IslandPeek {
+        std::string name;
+        std::vector<std::string> fertility; // Waren-IDs wie in der Datei ("grain", "wool")
+    };
     struct MapInfo {
         std::string path, name;
         IVec2 size{};
         int islands = 0;
+        std::vector<IslandPeek> islandList;
     };
     static bool peekMap(const std::string& file, MapInfo& out);
 

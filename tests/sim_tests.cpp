@@ -9,6 +9,7 @@
 #include "sim/economy.h"
 #include "sim/logistics.h"
 #include "sim/mapgen.h"
+#include "sim/match.h"
 #include "sim/population.h"
 #include "sim/production.h"
 #include "sim/roads.h"
@@ -24,6 +25,7 @@
 #include "core/utf8.h"
 #include "audio/soundscape.h"
 #include "ui/info_model.h"
+#include "ui/party_colors.h"
 #include "ui/minimap_image.h"
 #include "game/sim_runner.h"
 #include "platform/settings.h"
@@ -454,6 +456,7 @@ TEST_CASE("buildings: startkontor steht an der kueste von nordland, anleger im w
     REQUIRE(pierDef >= 0);
 
     REQUIRE(sim::placeStartKontor(w, defs.buildingDefs(), static_cast<u16>(kontorDef), static_cast<u16>(pierDef), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     const sim::BuildingHandle h = w.islands[0].city(1).kontor;
     REQUIRE(h != 0);
     const sim::Building* k = w.building(h);
@@ -504,6 +507,7 @@ TEST_CASE("commands: replay ist deterministisch, reihenfolge zaehlt, teil-strass
     sim::World base;
     sim::generateWorld(base, defs.mapgen());
     REQUIRE(sim::placeStartKontor(base, bd, kontor, static_cast<u16>(defs.buildingIndex("pier")), 1, kP1)); // Bauradius
+    sim::giveStartStock(base, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     // Ein Platz, an dem 4x2 Tiles frei sind (Haus + zwei Strassen-Tiles rechts davon garantiert gueltig)
     IVec2 spot{-1, -1};
     for (i32 y = 0; y < base.size.y && spot.x < 0; ++y)
@@ -676,14 +680,17 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     for (const data::GoodDef& g : defs.goods())
         for (const char c : g.name) CHECK(static_cast<unsigned char>(c) < 128);
 
-    // Startlager nur auf Nordland
+    // Startpaket je Partei (M20): steht in population.json; die 160er-Karte ueberschreibt es nicht, die Welt startet leer
     REQUIRE(defs.mapgen().islands.size() == 3);
-    CHECK(defs.mapgen().islands[0].startStock.size() == 3);
-    CHECK(defs.mapgen().islands[1].startStock.empty());
+    CHECK(defs.mapgen().startStock.empty());
+    REQUIRE(defs.population().startStock.size() == 3);
+    CHECK(std::count(defs.population().startStock.begin(), defs.population().startStock.end(), sim::GoodAmount{defs.goodIndex("wood"), 100}) == 1);
     sim::World w;
     sim::generateWorld(w, defs.mapgen());
-    CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 100);
+    CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0);
     CHECK(w.islands[1].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0);
+    sim::giveStartStock(w, 1, 1, defs.population().startStock);
+    CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 100);
 
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
@@ -876,6 +883,7 @@ TEST_CASE("scenario: buildSettlement liefert gueltige, nicht ueberlappende comma
     sim::generateWorld(w, defs.mapgen());
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")),
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     const std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
@@ -904,6 +912,7 @@ TEST_CASE("production: deterministisch auf echter karte, 6000 ticks headless < 1
     sim::generateWorld(base, defs.mapgen());
     REQUIRE(sim::placeStartKontor(base, bd, static_cast<u16>(defs.buildingIndex("kontor")),
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(base, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     const std::vector<sim::Command> cmds = sim::buildSettlement(base, bd, sc);
@@ -1100,6 +1109,7 @@ TEST_CASE("scenario: demo-siedlung ist komplett per strasse angebunden") {
     sim::generateWorld(w, defs.mapgen());
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")),
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     sim::step(w, bd, sim::buildSettlement(w, bd, sc));
@@ -1117,6 +1127,7 @@ TEST_CASE("scenario: demo-siedlung ist komplett per strasse angebunden") {
     sim::World w2;
     sim::generateWorld(w2, defs.mapgen());
     sim::placeStartKontor(w2, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1);
+    sim::giveStartStock(w2, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sc.roads = false;
     sim::step(w2, bd, sim::buildSettlement(w2, bd, sc));
     for (usize i = 1; i < w2.buildings.size(); ++i)
@@ -1826,6 +1837,7 @@ TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
     sim::generateWorld(w, defs.mapgen());
     sim::initEconomy(w, defs.population());
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     CHECK(w.player(1).money == 5000);
     CHECK(w.islands[0].city(1).stock[wood] == 100);
 
@@ -1860,6 +1872,7 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
         sim::generateWorld(w, defs.mapgen());
         sim::initEconomy(w, defs.population());
         REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+        sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
         return w;
     };
     sim::Scenario sc;
@@ -2206,6 +2219,7 @@ TEST_CASE("ship: strandet nie — zufaellige ziele auf der echten karte (propert
     sim::generateWorld(w, defs.mapgen());
     const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
     REQUIRE(sim::placeStartKontor(w, sd.buildings, static_cast<u16>(kontor), static_cast<u16>(pier), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     REQUIRE(sim::placeStartShip(w, sd.buildings, sd.ships, 0, 1) == 1);
     CHECK(w.ships[0].state == sim::ShipState::Docked);
 
@@ -2589,6 +2603,7 @@ TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deter
         sim::generateWorld(w, defs.mapgen());
         sim::initEconomy(w, defs.population());
         REQUIRE(sim::placeStartKontor(w, sd.buildings, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+        sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
         REQUIRE(sim::placeStartShip(w, sd.buildings, sd.ships, 0, 1) == 1);
         std::vector<sim::Command> cmds = sim::buildSettlement(w, sd.buildings, sc);
         firstCitizen = 0; maxImport = 0; kontorBTick = 0;
@@ -2657,6 +2672,7 @@ TEST_CASE("save: round-trip auf der echten karte (demo, abriss, karren, schiff u
     sim::generateWorld(w, defs.mapgen());
     sim::initEconomy(w, defs.population());
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1) == 1);
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
@@ -3039,6 +3055,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     sim::generateWorld(w, defs.mapgen());
     sim::initEconomy(w, defs.population());
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1) == 1);
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
@@ -3796,8 +3813,9 @@ TEST_CASE("m12: bauradius gilt je partei, fremdes gebiet blockiert beide") {
     CHECK(sim::canPlace(w, defs, kHouse, {2, 6}, 2) == sim::PlaceError::ForeignTerritory);
     CHECK(sim::canPlace(w, defs, kHouse, {12, 6}, 2) == sim::PlaceError::None);
     CHECK(sim::canPlace(w, defs, kHouse, {12, 6}, 1) == sim::PlaceError::ForeignTerritory);
-    // Ueberlappung der Baugebiete ist fuer *beide* gesperrt (bewusste Entscheidung, siehe buildings.h)
-    CHECK(sim::canPlace(w, defs, kHouse, {6, 6}, 1) == sim::PlaceError::ForeignTerritory);
+    // Ueberlappung der Baugebiete: wer zuerst da war, bekommt sie (M20; bis M19 fuer beide gesperrt). Partei 1 hat
+    // ihr Kontor zuerst gesetzt (gleicher Tick -> kleineres Handle).
+    CHECK(sim::canPlace(w, defs, kHouse, {6, 6}, 1) == sim::PlaceError::None);
     CHECK(sim::canPlace(w, defs, kHouse, {6, 6}, 2) == sim::PlaceError::ForeignTerritory);
     // Ausserhalb beider Radien: kein eigener Hub
     CHECK(sim::canPlace(w, defs, kHouse, {2, 10}, 1) == sim::PlaceError::OutOfReach);
@@ -3940,9 +3958,9 @@ TEST_CASE("m12: neutrale partei blockiert baugebiet, wirtschaftet aber nicht") {
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, 1) != 0);
     REQUIRE(sim::placeBuilding(w, defs, kKontor, {9, 2}, 1, 3) != 0);
 
-    // Das Dorf blockiert wie jede andere Partei — im Dorfgebiet und in der Ueberlappung.
+    // Das Dorf blockiert wie jede andere Partei — im Dorfgebiet; die Ueberlappung gehoert dem Aelteren (M20), hier dem Menschen.
     CHECK(sim::canPlace(w, defs, kHouse, {12, 6}, 1) == sim::PlaceError::ForeignTerritory);
-    CHECK(sim::canPlace(w, defs, kHouse, {6, 6}, 1) == sim::PlaceError::ForeignTerritory);
+    CHECK(sim::canPlace(w, defs, kHouse, {6, 6}, 1) == sim::PlaceError::None);
     CHECK(sim::canPlace(w, defs, kHouse, {2, 10}, 1) == sim::PlaceError::OutOfReach); // ausserhalb aller Radien
 
     // Es zahlt aber keinen Unterhalt: nur Partei 1 rutscht ins Minus.
@@ -4133,6 +4151,7 @@ TEST_CASE("mapgen: generateWorld liefert eine frische welt, auch auf einer benut
     REQUIRE(kontorDef >= 0);
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(kontorDef),
                                   pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF}, 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1, kP1) == 1);
     run(w, defs.simDefs(), 20);
     REQUIRE(!w.ships.empty());
@@ -4366,12 +4385,14 @@ namespace {
 // Arbeitsgrenzen sichtbar werden.
 sim::AiDef makeTestAi() {
     sim::AiDef a;
-    a.thinkTicks = 10;
-    a.maxPlaceTries = 400;
-    a.maxCommands = 8;
-    a.reserveMoney = 0;
-    a.failsBeforeGiveUp = 3;
-    a.buildRange = 8;
+    for (sim::AiEconomyDef& e : a.economy) { // M20: alle drei Stufen gleich, das Profil spielt in diesen Tests keine Rolle
+        e.thinkTicks = 10;
+        e.maxPlaceTries = 400;
+        e.maxCommands = 8;
+        e.reserveMoney = 0;
+        e.failsBeforeGiveUp = 3;
+        e.buildRange = 8;
+    }
     a.rules = {{kWoodcutter, 1, 0, 2}, {kFisher, 1, 0, 2}, {kHouse, 1, 1, 6}};
     return a;
 }
@@ -4450,7 +4471,7 @@ TEST_CASE("m14: abgebrochen wird nach arbeitseinheiten, nicht nach der uhr") {
     sim::aiCommands(w, sdWide, 2, w.aiState(2), many);
 
     sim::AiDef narrow = makeTestAi();
-    narrow.maxPlaceTries = 1; // genau ein geprueftes Tile je Suche
+    for (sim::AiEconomyDef& e : narrow.economy) e.maxPlaceTries = 1; // genau ein geprueftes Tile je Suche
     sim::SimDefs sdNarrow{defs, &pop};
     sdNarrow.ai = &narrow;
     std::vector<sim::Command> few;
@@ -4460,7 +4481,7 @@ TEST_CASE("m14: abgebrochen wird nach arbeitseinheiten, nicht nach der uhr") {
     CHECK(!many.empty());
 
     sim::AiDef capped = makeTestAi();
-    capped.maxCommands = 1;
+    for (sim::AiEconomyDef& e : capped.economy) e.maxCommands = 1;
     sim::SimDefs sdCapped{defs, &pop};
     sdCapped.ai = &capped;
     std::vector<sim::Command> one;
@@ -4597,6 +4618,7 @@ TEST_CASE("m14: spielstand mitten im ki-spiel setzt identisch fort") {
     sim::initEconomy(w, defs.population());
     const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(kontor), static_cast<u16>(pier), 1, 1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     REQUIRE(sim::setupOpponents(w, sd, static_cast<u16>(kontor), static_cast<u16>(pier)) > 0);
     for (int i = 0; i < 1200; ++i) sim::step(w, sd, sim::kNoCommands);
     REQUIRE(w.aiState(2).nextThink > 0); // die KI hat wirklich gedacht
@@ -4627,18 +4649,21 @@ TEST_CASE("m14: setupOpponents setzt partei, geld, kontor und uebergibt das star
     sim::initEconomy(w, defs.population());
     const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(kontor), static_cast<u16>(pier), 1, 1));
-    const i32 startWood = w.city(target, 1).stock[static_cast<usize>(defs.goodIndex("wood"))];
-    REQUIRE(startWood > 0); // die KI-Insel bringt ein Startlager mit
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
+    CHECK(w.city(target, 1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0); // M20: kein Insel-Startlager mehr
+    const i32 startWood = 100; // Startpaket je Partei (population.json)
 
     REQUIRE(sim::setupOpponents(w, sd, static_cast<u16>(kontor), static_cast<u16>(pier)) == 1);
     CHECK(w.player(2).kind == sim::PlayerKind::Ai);
     CHECK(w.player(2).money == defs.population().startMoney);
     CHECK(w.city(target, 2).kontor != 0);
-    // Das Startlager der Insel gehoert jetzt der KI, nicht mehr Partei 1.
+    // Die KI bekommt das Startpaket auf ihrer Startinsel; Partei 1 hat dort nichts.
     CHECK(w.city(target, 2).stock[static_cast<usize>(defs.goodIndex("wood"))] == startWood);
     CHECK(w.city(target, 1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0);
-    // Kein Schiff fuer die KI — M14 spielt an Land.
-    for (const sim::Ship& s : w.ships) CHECK(s.owner != 2);
+    // M20: die KI bekommt ein Startschiff wie der Mensch (hier das einzige, der Mensch hat in diesem Test keins)
+    REQUIRE(w.ships.size() == 1);
+    CHECK(w.ships[0].owner == 2);
+    CHECK(w.aiState(2).profile == sim::AiProfile{2, 2, 2});
 
     // Zweiter Aufruf: die Insel ist besiedelt, es kommt kein weiterer Gegner dazu.
     CHECK(sim::setupOpponents(w, sd, static_cast<u16>(kontor), static_cast<u16>(pier)) == 0);
@@ -4758,6 +4783,7 @@ TEST_CASE("m15: der host tickt wie die alte hand-gefuehrte schleife (zeitleiste 
     sim::initEconomy(w, defs.population());
     const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
     REQUIRE(sim::placeStartKontor(w, defs.buildingDefs(), static_cast<u16>(kontor), static_cast<u16>(pier), 1, 1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     REQUIRE(sim::placeStartShip(w, defs.buildingDefs(), defs.shipDefs(), 0, 1, 1));
     REQUIRE(sim::setupOpponents(w, defs.simDefs(), static_cast<u16>(kontor), static_cast<u16>(pier)) > 0);
     std::vector<sim::Command> cmds = sim::buildSettlement(w, defs.buildingDefs(), sc);
@@ -5231,10 +5257,11 @@ HeadlessRun playHeadless(const data::Defs& defs, const sim::MapGenConfig& mapgen
     sim::generateWorld(w, mapgen);
     sim::initEconomy(w, defs.population());
     const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
-    REQUIRE(sim::placeStartKontor(w, bd, kontor, pier, 1, 1));
-    if (ai) sim::setupOpponents(w, sd, kontor, pier);
-    const u16 ship = sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1);
-    REQUIRE(ship == 1);
+    REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, ai, mapgen.startStock), kontor, pier) >= 0); // M20: eine Startsequenz fuer alle
+    REQUIRE(!w.ships.empty());
+    REQUIRE(w.ships[0].owner == 1); // Schiff 1 ist immer das des Menschen (setupMatch), die KI-Schiffe folgen
+    const u16 ship = 1;
+    (void)bd;
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(scenarioFile, sc));
     std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
@@ -5262,11 +5289,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "2cfba0c918148a2e"); // anno --demo --skip 9000 == sim_headless --minutes 15
-    CHECK(hex16(ai.hashEnd) == "1d31b5dadfe6c00f"); // sim_headless --minutes 30
+    CHECK(hex16(ai.hashMid) == "b0c665dfc0682000"); // anno --demo --skip 9000 == sim_headless --minutes 15 (M19: 2cfba0c918148a2e)
+    CHECK(hex16(ai.hashEnd) == "668405b7384f2267"); // sim_headless --minutes 30 (M19: 1d31b5dadfe6c00f)
     CHECK(ai.firstCitizenTick == 5723);              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "981fc02dd0ce81e5"); // sim_headless --minutes 30 --no-ai
+    CHECK(hex16(noAi.hashEnd) == "f33badd33561cf69"); // sim_headless --minutes 30 --no-ai (M19: 981fc02dd0ce81e5)
     CHECK(noAi.firstCitizenTick == 5725);            // die dokumentierte --no-ai-Abweichung (PLAN.md M19): 2 Ticks, kein Fehler
 }
 
@@ -5317,6 +5344,7 @@ TEST_CASE("m18: szenario-fenster ist daten (default = altes festes fenster), zu 
     sim::initEconomy(w, defs.population());
     REQUIRE(sim::placeStartKontor(w, defs.buildingDefs(), static_cast<u16>(defs.buildingIndex("kontor")),
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     const std::vector<sim::Command> full = sim::buildSettlement(w, defs.buildingDefs(), demo);
     sim::Scenario explicitDefault = demo;
     explicitDefault.window = {-10, -8, 21, 19};
@@ -5848,7 +5876,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "1d31b5dadfe6c00f"); // M19: vorher 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "668405b7384f2267"); // M20; M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -5919,7 +5947,7 @@ TEST_CASE("m18: save v5 wird ueber die kette migriert (worldHash nur protokollie
     // Bereich: 4 und 8 werden abgelehnt
     nlohmann::json v4 = doc, v8 = doc;
     v4["version"] = 4;
-    v8["version"] = 8;
+    v8["version"] = 9; // seit M20 ist 8 die aktuelle Version
     CHECK(data::worldFromJson(v4, saveDefs, untouched, meta) == data::LoadError::Version);
     CHECK(data::worldFromJson(v8, saveDefs, untouched, meta) == data::LoadError::Version);
 }
@@ -5949,7 +5977,7 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
     CHECK(w.islands.size() == 3);
     // Bis M18 der Hash des Schreibers (4650e9ff20b4084e). Seit M19 hashen Strassen als Tile-Bytes und die 106
     // Strassen-Slots sind tot: der migrierte Stand hat einen eigenen, festen Wert.
-    CHECK(hex16(sim::worldHash(w)) == "64f3b5ae8e27c0c2");
+    CHECK(hex16(sim::worldHash(w)) == "119263820b6f1f7a"); // M19: 64f3b5ae8e27c0c2; M20 (builtTick 0, AiState-Erweiterung): 119263820b6f1f7a
     // und er laeuft weiter wie ein frischer Stand
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
@@ -6125,7 +6153,7 @@ TEST_CASE("m19: save v7 — strassen als eigenes rle-feld, round-trip bitgleich,
     REQUIRE(sim::placeRoad(w, {22, 6}, 2));
     data::SaveMeta in;
     const nlohmann::json doc = data::worldToJson(w, saveDefs, in);
-    CHECK(doc["version"] == 7);
+    CHECK(doc["version"] == data::kSaveVersion); // war 7 (M19)
     REQUIRE(doc["world"].contains("roads"));
     const nlohmann::json& roads = doc["world"]["roads"];
     REQUIRE(roads.is_array());
@@ -6236,7 +6264,7 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
     for (const sim::Tile& t : w.tiles)
         if (t.roadOwner != 0) CHECK(t.building == 0);
     // Derselbe Weltzustand wie der migrierte v5-Fixture (gleiche Demo, gleicher Tick) — und ein fester Wert
-    CHECK(hex16(sim::worldHash(w)) == "64f3b5ae8e27c0c2");
+    CHECK(hex16(sim::worldHash(w)) == "119263820b6f1f7a"); // M19: 64f3b5ae8e27c0c2; M20 (builtTick 0, AiState-Erweiterung): 119263820b6f1f7a
 
     // Laeuft weiter und speichert als aktuelle Version rund
     const sim::SimDefs sd = defs.simDefs();
@@ -6316,4 +6344,862 @@ TEST_CASE("m19: minimap — strassen-tile ist ein tile-byte und bleibt klasse Ro
     ui::minimapClasses(w, defs, 1, img);
     CHECK(img.cls[2 * 8 + 2] == C::Road);
     CHECK(img.cls[2 * 8 + 4] == C::Grass);
+}
+
+// ===================================================================================================
+// M20 — KI mit Tiefe
+//
+// 20.1 ist hash-neutral: Regel-Praedikate mit Defaults "aus", Profil-Stufen mit Stufe 2 = M14, die eine
+// Startsequenz `setupMatch` und Zaehler. Das Gate dafuer ist `m18: referenz-hashes` (unveraendert).
+// ===================================================================================================
+
+TEST_CASE("m20: regel-praedikate — belowStock, fruchtbarkeit, heimat/kolonie, wirtschaftsstufe, input vor ort") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 20); // Insel 1 (x < 20): Getreide, Insel 2: Tabak + Zucker
+    w.player(2).kind = sim::PlayerKind::Ai;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 2) != 0);
+    w.city(1, 2).stock[gWood] = 200;
+    const sim::AiProfile normal{};
+
+    // Defaults: eine Regel ohne Bedingungen gilt ueberall
+    sim::AiRule plain{kHouse, 1, 0, 0};
+    CHECK(sim::ruleApplies(w, defs, plain, 1, 2, true, normal));
+    CHECK(sim::ruleApplies(w, defs, plain, 2, 2, false, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, plain, 0, 2, true, normal));  // keine Insel
+    CHECK_FALSE(sim::ruleApplies(w, defs, plain, 1, 0, true, normal));  // keine Partei
+    sim::AiRule bad{static_cast<u16>(defs.size()), 1, 0, 0};
+    CHECK_FALSE(sim::ruleApplies(w, defs, bad, 1, 2, true, normal));
+
+    // Lagerbedingung: nur solange der Bestand unter der Schwelle liegt
+    sim::AiRule below = plain;
+    below.belowGood = gWood;
+    below.belowAmount = 50;
+    CHECK_FALSE(sim::ruleApplies(w, defs, below, 1, 2, true, normal)); // 200 >= 50
+    w.city(1, 2).stock[gWood] = 10;
+    CHECK(sim::ruleApplies(w, defs, below, 1, 2, true, normal));
+    w.city(1, 2).stock[gWood] = 200;
+
+    // Fruchtbarkeit: Hof und sein Feld nur, wo die Insel sie hat — kein JSON-Feld noetig
+    sim::AiRule farm{kFarm, 1, 0, 0}, field{kField, 1, 0, 0}, tobacco{kTobaccoFarm, 1, 0, 0};
+    CHECK(sim::ruleApplies(w, defs, farm, 1, 2, true, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, farm, 2, 2, false, normal));
+    CHECK(sim::ruleApplies(w, defs, field, 1, 2, true, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, field, 2, 2, false, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, tobacco, 1, 2, true, normal));
+    CHECK(sim::ruleApplies(w, defs, tobacco, 2, 2, false, normal));
+
+    // Heimat / Kolonie
+    sim::AiRule home = plain, colony = plain;
+    home.where = sim::AiRule::Where::Home;
+    colony.where = sim::AiRule::Where::Colony;
+    CHECK(sim::ruleApplies(w, defs, home, 1, 2, true, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, home, 1, 2, false, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, colony, 1, 2, true, normal));
+    CHECK(sim::ruleApplies(w, defs, colony, 1, 2, false, normal));
+
+    // Wirtschaftsstufe: 0 wirkt wie 2
+    sim::AiRule pro = plain;
+    pro.minEconomy = 3;
+    CHECK_FALSE(sim::ruleApplies(w, defs, pro, 1, 2, true, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, pro, 1, 2, true, sim::AiProfile{0, 0, 0}));
+    CHECK(sim::ruleApplies(w, defs, pro, 1, 2, true, sim::AiProfile{3, 1, 1}));
+    pro.minEconomy = 2;
+    CHECK(sim::ruleApplies(w, defs, pro, 1, 2, true, normal));
+    CHECK_FALSE(sim::ruleApplies(w, defs, pro, 1, 2, true, sim::AiProfile{1, 3, 3}));
+
+    // Input vor Ort: die Muehle erst, wenn ein *eigener* Hof auf *dieser* Insel Getreide erzeugt
+    sim::AiRule mill{kMill, 1, 0, 0};
+    mill.needsInputOnIsland = true;
+    CHECK_FALSE(sim::ruleApplies(w, defs, mill, 1, 2, true, normal));
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, {8, 8}, 1, 1) != 0); // fremder Hof zaehlt nicht
+    CHECK_FALSE(sim::ruleApplies(w, defs, mill, 1, 2, true, normal));
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, {8, 12}, 1, 2) != 0);
+    CHECK(sim::ruleApplies(w, defs, mill, 1, 2, true, normal));
+    sim::AiRule house = plain;
+    house.needsInputOnIsland = true; // kein Verarbeiter: Bedingung ist wirkungslos
+    CHECK(sim::ruleApplies(w, defs, house, 2, 2, false, normal));
+}
+
+TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ueberschreiben, presets werden aufgeloest") {
+    // Die echte Datei (M20): Stufe 2 traegt die M14-Grundwerte, leicht/schwer weichen nur in den Stufenbloecken ab
+    data::Defs real;
+    REQUIRE(real.load(kDefsDir));
+    REQUIRE(real.hasAi());
+    const sim::AiDef& a = real.ai();
+    CHECK(a.economy[1].thinkTicks == 40);
+    CHECK(a.economy[1].maxCommands == 14);
+    CHECK(a.economy[1].reserveMoney == 150);
+    CHECK(a.economy[1].fieldTarget == 100);
+    CHECK(a.economy[0].thinkTicks == 60);      // leicht: langsamer, ...
+    CHECK(a.economy[0].maxCommands == 8);
+    CHECK(a.economy[0].reserveMoney == 400);
+    CHECK(a.economy[0].fieldTarget == 60);      // ... zu wenige Felder je Hof ...
+    CHECK(a.economy[0].spotSamples == 1);       // ... erster statt bester Bauplatz ...
+    CHECK_FALSE(a.economy[0].demolish);         // ... kein Abriss ...
+    CHECK_FALSE(a.expansion[0].sea);            // ... keine See
+    CHECK(a.economy[0].maxPlaceTries == 400);   // nicht ueberschrieben: Grundwert
+    CHECK(a.economy[2].thinkTicks == 30);
+    CHECK(a.economy[2].maxCommands == 18);
+    CHECK(a.economy[2].spotSamples == 4);
+    CHECK(a.expansion[1].sea);
+    CHECK(a.expansion[2].triggerHouses == 1);
+    CHECK(a.expansion[1].cargo.size() == 2);
+    REQUIRE(a.presets.size() == 3);
+    REQUIRE(a.preset("normal") != nullptr);
+    CHECK(a.preset("normal")->profile == sim::AiProfile{2, 2, 2});
+    CHECK(a.preset("easy")->profile == sim::AiProfile{1, 1, 1});
+    CHECK(a.preset("hard")->profile == sim::AiProfile{3, 3, 3});
+    CHECK(a.presetFor(sim::AiProfile{3, 3, 3}) == a.preset("hard"));
+    CHECK(a.presetFor(sim::AiProfile{1, 2, 3}) == nullptr);
+    CHECK(&a.eco(sim::AiProfile{0, 0, 0}) == &a.economy[1]);
+    CHECK(&a.eco(sim::AiProfile{3, 1, 1}) == &a.economy[2]);
+    REQUIRE(a.rules.size() == 17);
+    CHECK(a.rules[0].where == sim::AiRule::Where::Home);       // Kette der Heimat
+    CHECK(a.rules[2].belowGood == real.goodIndex("food"));       // weitere Fischer nur bei knapper Nahrung
+    CHECK(a.rules[2].belowAmount == 60);
+    CHECK(a.rules[5].needsInputOnIsland);                        // Muehle erst mit Getreide vor Ort
+    CHECK(a.rules[9].minEconomy == 2);                           // Markthaus nicht fuer die leichte KI
+    CHECK(a.rules[11].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
+    CHECK(a.rules[11].def == real.buildingIndex("farm_tobacco"));
+
+    // Kopie mit Stufenbloecken, Presets und Regel-Bedingungen — geladen ueber denselben Pfad wie das Spiel
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_m20_defs";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    fs::copy(fs::path(kDefsDir), dir, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    nlohmann::json j;
+    {
+        std::ifstream in(dir / "ai.json");
+        REQUIRE(in.good());
+        in >> j;
+    }
+    j["economy"] = nlohmann::json::array({{{"thinkTicks", 60}, {"maxCommands", 8}, {"fieldTarget", 60}},
+                                          nlohmann::json::object(),
+                                          {{"thinkTicks", 30}, {"spotSamples", 4}, {"demolish", true}, {"resourceCheck", true}}});
+    j["expansion"] = nlohmann::json::array({{{"sea", false}}, {{"sea", true}, {"maxColonies", 1}, {"cargo", {{"wood", 50}, {"tools", 8}}}},
+                                            {{"sea", true}, {"triggerHouses", 1}, {"cargo", {{"wood", 60}, {"unbekannt", 3}}}}});
+    j["presets"] = {{"easy", {{"name", "Leicht"}, {"economy", 1}, {"expansion", 1}, {"combat", 1}}},
+                    {"custom", {{"name", "Eigen"}, {"economy", 3}, {"expansion", 1}}}}; // combat fehlt -> 2
+    j["build"] = nlohmann::json::array({{{"id", "fisher"}, {"atLeast", 2}, {"belowStock", {{"food", 40}}}},
+                                        {{"id", "mill"}, {"atLeast", 1}, {"needsInputOnIsland", true}, {"minEconomy", 2}},
+                                        {{"id", "farm_tobacco"}, {"atLeast", 1}, {"where", "colony"}},
+                                        {{"id", "house"}, {"atLeast", 1}, {"where", "home"}},
+                                        {{"id", "house"}, {"atLeast", 1}, {"where", "unsinn"}, {"minEconomy", 9}}});
+    {
+        std::ofstream out(dir / "ai.json");
+        out << j.dump(1);
+    }
+    data::Defs defs;
+    REQUIRE(defs.load(dir.string()));
+    const sim::AiDef& b = defs.ai();
+    CHECK(b.economy[0].thinkTicks == 60);
+    CHECK(b.economy[0].maxCommands == 8);
+    CHECK(b.economy[0].fieldTarget == 60);
+    CHECK(b.economy[0].reserveMoney == 150); // nicht ueberschrieben: Grundwert
+    CHECK(b.economy[1].thinkTicks == 40);    // leerer Block = Grundwerte
+    CHECK(b.economy[2].thinkTicks == 30);
+    CHECK(b.economy[2].spotSamples == 4);
+    CHECK(b.economy[2].demolish);
+    CHECK(b.economy[2].resourceCheck);
+    CHECK_FALSE(b.expansion[0].sea);
+    CHECK(b.expansion[1].sea);
+    CHECK(b.expansion[1].maxColonies == 1);
+    REQUIRE(b.expansion[1].cargo.size() == 2);
+    CHECK(std::count(b.expansion[1].cargo.begin(), b.expansion[1].cargo.end(), sim::GoodAmount{defs.goodIndex("wood"), 50}) == 1); // JSON-Objekte sind alphabetisch
+    CHECK(b.expansion[2].triggerHouses == 1);
+    CHECK(b.expansion[2].cargo.size() == 1); // unbekannte Ware wird mit Warnung verworfen
+    REQUIRE(b.presets.size() == 2);
+    CHECK(b.preset("easy")->name == "Leicht");
+    CHECK(b.preset("custom")->profile == sim::AiProfile{3, 1, 2});
+    CHECK(b.preset("normal") == nullptr);
+    REQUIRE(b.rules.size() == 5);
+    CHECK(b.rules[0].belowGood == defs.goodIndex("food"));
+    CHECK(b.rules[0].belowAmount == 40);
+    CHECK(b.rules[1].needsInputOnIsland);
+    CHECK(b.rules[1].minEconomy == 2);
+    CHECK(b.rules[2].where == sim::AiRule::Where::Colony);
+    CHECK(b.rules[3].where == sim::AiRule::Where::Home);
+    CHECK(b.rules[4].where == sim::AiRule::Where::Any); // unbekannt -> any (mit Warnung)
+    CHECK(b.rules[4].minEconomy == 3);                  // geklemmt
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("m20: setupMatch — mensch auf insel 3, gegner auf insel 1: startlager, schiff 1, heimatinsel, doppelte insel") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    const auto wood = static_cast<usize>(defs.goodIndex("wood"));
+
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    sim::MatchSetup m;
+    m.humanIsland = 3;
+    m.opponents = {{1, sim::AiProfile{3, 3, 3}}};
+    REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
+    CHECK(w.player(1).kind == sim::PlayerKind::Human);
+    CHECK(w.player(2).kind == sim::PlayerKind::Ai);
+    CHECK(w.player(2).money == defs.population().startMoney);
+    CHECK(w.city(3, 1).kontor != 0);
+    CHECK(w.city(1, 2).kontor != 0);
+    CHECK(w.city(1, 1).kontor == 0);
+    CHECK(sim::homeIslandOf(w, 1) == 3);
+    CHECK(sim::homeIslandOf(w, 2) == 1);
+    CHECK(sim::homeIslandOf(w, 3) == 0);
+    CHECK(sim::homeIslandOf(w, 0) == 0);
+    // Startpaket je Partei: beide bekommen dasselbe auf ihrer Startinsel, sonst liegt nirgends etwas
+    CHECK(w.city(3, 1).stock[wood] == 100);
+    CHECK(w.city(1, 2).stock[wood] == 100);
+    CHECK(w.city(1, 1).stock[wood] == 0);
+    // Schiff 1 gehoert dem Menschen, Schiff 2 der KI; das Profil steht am Gedaechtnis der Partei
+    REQUIRE(w.ships.size() == 2);
+    CHECK(w.ships[0].owner == 1);
+    CHECK(w.ships[1].owner == 2);
+    CHECK(w.aiState(2).profile == sim::AiProfile{3, 3, 3});
+    CHECK(w.aiState(1).profile == sim::AiProfile{2, 2, 2});
+    CHECK(sim::posTile(w.ships[0].pos).x >= w.islands[2].bbox.x - 2);
+
+    // Doppelte und ungueltige Inseln: uebersprungen, Reihenfolge nach Insel-ID
+    sim::World v;
+    sim::generateWorld(v, defs.mapgen());
+    sim::initEconomy(v, defs.population());
+    sim::MatchSetup dup;
+    dup.humanIsland = 1;
+    dup.opponents = {{3, {}}, {3, {}}, {2, {}}, {0, {}}, {9, {}}, {1, {}}}; // 1 ist besiedelt (Mensch)
+    CHECK(sim::setupMatch(v, sd, dup, kontor, pier) == 2);
+    CHECK(v.player(2).kind == sim::PlayerKind::Ai);
+    CHECK(v.city(2, 2).kontor != 0); // Insel 2 zuerst (sortiert), also Partei 2
+    CHECK(v.player(3).kind == sim::PlayerKind::Ai);
+    CHECK(v.city(3, 3).kontor != 0);
+    CHECK(v.player(4).kind == sim::PlayerKind::None);
+
+    // Die Default-Partie ist der alte Aufbau: Mensch Insel 1, ein Gegner auf Insel 3, ohne KI-Schiff
+    const sim::MatchSetup def = sim::defaultMatch(sd, true);
+    CHECK(def.humanIsland == 1);
+    REQUIRE(def.opponents.size() == 1);
+    CHECK(def.opponents[0].island == 3);
+    CHECK(def.opponents[0].profile == sim::AiProfile{2, 2, 2});
+    CHECK(def.aiShips);
+    // Kartenweites Startpaket ueberschreibt das aus population.json — fuer alle Parteien gleich
+    const std::vector<sim::GoodAmount> mapStock{{defs.goodIndex("wood"), 7}};
+    CHECK(sim::defaultMatch(sd, true, mapStock).startStock == mapStock);
+    sim::World y;
+    sim::generateWorld(y, defs.mapgen());
+    sim::initEconomy(y, defs.population());
+    sim::MatchSetup ov = sim::defaultMatch(sd, true, mapStock);
+    REQUIRE(sim::setupMatch(y, sd, ov, kontor, pier) == 1);
+    CHECK(y.city(1, 1).stock[wood] == 7);
+    CHECK(y.city(3, 2).stock[wood] == 7);
+    CHECK(y.city(1, 1).stock[static_cast<usize>(defs.goodIndex("tools"))] == 0);
+    CHECK(sim::defaultMatch(sd, false).opponents.empty());
+    CHECK(sim::defaultMatch(defs.simDefsNoAi(), true).opponents.empty());
+    // Ungueltige Startinsel: -1, nichts gesetzt
+    sim::World x;
+    sim::generateWorld(x, defs.mapgen());
+    sim::MatchSetup badIsland;
+    badIsland.humanIsland = 7;
+    CHECK(sim::setupMatch(x, sd, badIsland, kontor, pier) == -1);
+    CHECK(x.buildings.size() == 1);
+}
+
+TEST_CASE("m20: sim-zaehler je partei zaehlen runden, commands und bauplaetze — und sind hash-neutral") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const sim::AiDef aiDef = makeTestAi();
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    sim::World a = makeAiWorld(defs, pop);
+    sim::World b = makeAiWorld(defs, pop);
+    sim::resetSimStats();
+    for (int i = 0; i < 200; ++i) sim::step(a, sd, sim::kNoCommands);
+    const sim::AiPartyStats ki = sim::simStats().ai[1];
+    CHECK(ki.rounds == 20); // thinkTicks 10, Tick 0..199
+    CHECK(ki.commands > 0);
+    CHECK(ki.placeTries > 0);
+    CHECK(sim::simStats().layoutTiles >= ki.placeTries);
+    const sim::AiPartyStats human = sim::simStats().ai[0];
+    CHECK(human.rounds == 0);
+    CHECK(human.commands == 0);
+    // Zaehler zuruecksetzen und noch einmal: derselbe Hash, die Zaehler sind Messung, kein Zustand
+    sim::resetSimStats();
+    for (int i = 0; i < 200; ++i) sim::step(b, sd, sim::kNoCommands);
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    CHECK(sim::simStats().ai[1].rounds == ki.rounds);
+    CHECK(sim::simStats().ai[1].commands == ki.commands);
+}
+
+TEST_CASE("m20: building ist dicht gepackt") {
+    CHECK(sizeof(sim::Building) == 72); // 68 + builtTick
+    CHECK(sizeof(sim::AiProfile) == 3);
+}
+
+TEST_CASE("m20: territorium — wer zuerst da war, bekommt das ueberlappende baugebiet; tiebreak handle; inHubReach unveraendert") {
+    const auto defs = makeTestDefs(); // Kontor 3x3 Radius 12
+    auto build = [&](u64 tickA, u64 tickB) {
+        sim::World w = makeFlatWorld(40, 20);
+        w.player(1).kind = sim::PlayerKind::Human;
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.tick = tickA;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1) != 0);  // deckt x bis 15
+        w.tick = tickB;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {14, 1}, 1, 2) != 0); // deckt x ab 2
+        w.tick = 100;
+        return w;
+    };
+    // Mensch zuerst: der Schnitt {8,8} gehoert ihm, die KI darf dort nicht — und umgekehrt bei {17,10} (nur KI in Reichweite)
+    {
+        sim::World w = build(0, 10);
+        CHECK(w.buildings[1].builtTick == 0);
+        CHECK(w.buildings[2].builtTick == 10);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 1) == sim::PlaceError::None);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 2) == sim::PlaceError::ForeignTerritory);
+        CHECK(sim::canPlace(w, defs, kHouse, {17, 10}, 2) == sim::PlaceError::None);
+        CHECK(sim::canPlace(w, defs, kHouse, {17, 10}, 1) == sim::PlaceError::ForeignTerritory); // nur der fremde Hub deckt die Stelle
+        // Anbindung bleibt eine Frage des eigenen Hubs: die KI *haette* einen Hub in Reichweite, nur bauen darf sie nicht
+        CHECK(sim::inHubReach(w, defs, 1, 2, {8, 8}, {2, 2}));
+        CHECK(sim::inHubReach(w, defs, 1, 1, {8, 8}, {2, 2}));
+        CHECK_FALSE(sim::inHubReach(w, defs, 1, 1, {17, 10}, {2, 2}));
+    }
+    // KI zuerst: dieselbe Stelle kippt zu ihr
+    {
+        sim::World w = build(10, 0);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 2) == sim::PlaceError::None);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 1) == sim::PlaceError::ForeignTerritory);
+    }
+    // Gleichstand (beide Tick 0, wie migrierte Staende): das kleinere Handle — der zuerst gesetzte — gewinnt
+    {
+        sim::World w = build(0, 0);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 1) == sim::PlaceError::None);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 2) == sim::PlaceError::ForeignTerritory);
+    }
+    // Ein juengeres Markthaus der KI im Grenzgebiet aendert nichts am Alter des Gebiets
+    {
+        sim::World w = build(0, 10);
+        w.tick = 50;
+        REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {10, 12}, 1, 2) != 0); // Radius 10, deckt {8,8}
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 1) == sim::PlaceError::None);
+        CHECK(sim::canPlace(w, defs, kHouse, {8, 8}, 2) == sim::PlaceError::ForeignTerritory);
+    }
+}
+
+TEST_CASE("m20: aiState-erweiterung und builtTick liegen im hash; positionale init bleibt gueltig") {
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(20, 10);
+    const u64 h0 = sim::worldHash(w);
+    w.aiState(3).profile.economy = 3;
+    const u64 h1 = sim::worldHash(w);
+    CHECK(h1 != h0);
+    w.aiState(3).profile.economy = 2;
+    CHECK(sim::worldHash(w) == h0);
+    w.aiState(3).sea.phase = sim::AiSeaPhase::Sailing;
+    CHECK(sim::worldHash(w) != h0);
+    w.aiState(3).sea.phase = sim::AiSeaPhase::Idle;
+    w.aiState(3).sea.failedMask = 4;
+    CHECK(sim::worldHash(w) != h0);
+    w.aiState(3).sea.failedMask = 0;
+    w.aiState(3).lastDemolishDef = 1;
+    CHECK(sim::worldHash(w) != h0);
+    w.aiState(3).lastDemolishDef = 0;
+    CHECK(sim::worldHash(w) == h0);
+    // builtTick: dasselbe Gebaeude, ein anderer Bau-Tick -> anderer Hash
+    sim::World a = w, b = w;
+    a.tick = 0;
+    b.tick = 7;
+    REQUIRE(sim::placeBuilding(a, defs, kHouse, {2, 2}, 1, 1) != 0);
+    REQUIRE(sim::placeBuilding(b, defs, kHouse, {2, 2}, 1, 1) != 0);
+    b.tick = 0;
+    CHECK(a.buildings[1].builtTick == 0);
+    CHECK(b.buildings[1].builtTick == 7);
+    CHECK(sim::worldHash(a) != sim::worldHash(b));
+    // Positionale Initialisierung der alten fuenf Felder (Muster aus den m14/m16-Tests)
+    const sim::AiState st{Rng{4242}, 999, sim::AiGoal::Housing, 3, 2};
+    CHECK(st.profile == sim::AiProfile{2, 2, 2});
+    CHECK(st.sea.phase == sim::AiSeaPhase::Idle);
+    CHECK(st.lastDemolishTick == 0);
+}
+
+TEST_CASE("m20: save v8 — builtTick und ki-gedaechtnis im round-trip, pruefungen greifen, v7 -> v8 setzt defaults") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, &pop);
+    sim::World w = makeFlatWorld(40, 12);
+    w.player(2).kind = sim::PlayerKind::Ai;
+    REQUIRE(sim::placeBuilding(w, bdefs, kKontor, {1, 1}, 1, 1) != 0);
+    w.tick = 123;
+    REQUIRE(sim::placeBuilding(w, bdefs, kHouse, {6, 6}, 1, 1) != 0);
+    sim::AiState& st = w.aiState(2);
+    st.profile = {1, 2, 3};
+    st.sea.phase = sim::AiSeaPhase::Trading;
+    st.sea.island = 2;
+    st.sea.origin = {3, 4};
+    st.sea.since = 77;
+    st.sea.tries = 1;
+    st.sea.failedMask = 5;
+    st.lastDemolishTick = 9;
+    st.lastDemolishDef = 6;
+    data::SaveMeta in;
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, in);
+    CHECK(doc["version"] == 8);
+    CHECK(doc["world"]["buildings"][2]["builtTick"] == 123);
+    CHECK(doc["world"]["ai"][1]["profile"] == nlohmann::json::array({1, 2, 3}));
+    CHECK(doc["world"]["ai"][1]["sea"]["phase"] == "trading");
+    CHECK(doc["world"]["ai"][1]["demolish"]["def"] == 6);
+
+    sim::World r;
+    data::SaveMeta meta;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK_FALSE(meta.migrated);
+    CHECK(sim::worldHash(r) == sim::worldHash(w));
+    CHECK(r.buildings[2].builtTick == 123);
+    CHECK(r.aiState(2).profile == sim::AiProfile{1, 2, 3});
+    CHECK(r.aiState(2).sea.phase == sim::AiSeaPhase::Trading);
+    CHECK(r.aiState(2).sea.origin == IVec2{3, 4});
+    CHECK(r.aiState(2).sea.failedMask == 5);
+    CHECK(r.aiState(2).lastDemolishTick == 9);
+
+    // Pruefungen: fehlende Pflichtfelder und unbekannte Phase -> Corrupt, Zielwelt unangetastet
+    sim::World untouched = makeFlatWorld(4, 4);
+    const u64 hu = sim::worldHash(untouched);
+    nlohmann::json noProfile = doc;
+    noProfile["world"]["ai"][1].erase("profile");
+    CHECK(data::worldFromJson(noProfile, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json badPhase = doc;
+    badPhase["world"]["ai"][1]["sea"]["phase"] = "ballast";
+    CHECK(data::worldFromJson(badPhase, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    nlohmann::json noBuilt = doc;
+    noBuilt["world"]["buildings"][2].erase("builtTick");
+    CHECK(data::worldFromJson(noBuilt, saveDefs, untouched, meta) == data::LoadError::Corrupt);
+    CHECK(sim::worldHash(untouched) == hu);
+
+    // v7-Dokument: ohne builtTick/profile/sea/demolish, Version 7 -> Migration legt Defaults an
+    nlohmann::json old = doc;
+    old["version"] = 7;
+    for (nlohmann::json& b : old["world"]["buildings"])
+        if (b.is_object()) b.erase("builtTick");
+    for (nlohmann::json& a : old["world"]["ai"]) {
+        a.erase("profile");
+        a.erase("sea");
+        a.erase("demolish");
+    }
+    sim::World m;
+    REQUIRE(data::worldFromJson(old, saveDefs, m, meta) == data::LoadError::None);
+    CHECK(meta.migrated);
+    CHECK(m.buildings[1].builtTick == 0);
+    CHECK(m.buildings[2].builtTick == 0);
+    CHECK(m.aiState(2).profile == sim::AiProfile{2, 2, 2});
+    CHECK(m.aiState(2).sea.phase == sim::AiSeaPhase::Idle);
+    CHECK(m.aiState(2).lastDemolishDef == 0);
+    CHECK(m.buildings[2].origin == IVec2{6, 6});
+    // Version 9 gibt es nicht
+    nlohmann::json future = doc;
+    future["version"] = 9;
+    CHECK(data::worldFromJson(future, saveDefs, untouched, meta) == data::LoadError::Version);
+}
+
+TEST_CASE("m20: echter v7-spielstand (tests/fixtures/v7_demo.sav) laedt migriert — builtTick 0, profil normal, laeuft weiter") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const std::string kV7Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v7_demo.sav";
+    const data::SaveInfo info = data::saveInfo(kV7Fixture);
+    REQUIRE(info.exists);
+    CHECK(info.version == 7);
+    CHECK(info.tick == 1800);
+    CHECK(info.mapName == "Kleine See");
+    sim::World w;
+    data::SaveMeta meta;
+    REQUIRE(data::loadGame(kV7Fixture, defs.saveDefs(), w, meta) == data::LoadError::None);
+    CHECK(meta.migrated);
+    CHECK(w.tick == 1800);
+    usize living = 0;
+    for (usize h = 1; h < w.buildings.size(); ++h)
+        if (w.buildings[h].alive) { ++living; CHECK(w.buildings[h].builtTick == 0); }
+    CHECK(living == 82);
+    for (u8 p = 1; p <= sim::kMaxPlayers; ++p) {
+        CHECK(w.aiState(p).profile == sim::AiProfile{2, 2, 2});
+        CHECK(w.aiState(p).sea.phase == sim::AiSeaPhase::Idle);
+    }
+    CHECK(w.player(2).kind == sim::PlayerKind::Ai); // der Gegner aus dem alten Stand, ohne Schiff
+    for (const sim::Ship& s : w.ships) CHECK(s.owner == 1);
+    CHECK(hex16(sim::worldHash(w)) == "eb7b159ee2354d42");
+    const sim::SimDefs sd = defs.simDefs();
+    for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
+    CHECK(w.tick == 1900);
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m20_resave.sav";
+    REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
+    CHECK(data::saveInfo(path).version == data::kSaveVersion);
+    sim::World w2;
+    data::SaveMeta m2;
+    REQUIRE(data::loadGame(path, defs.saveDefs(), w2, m2) == data::LoadError::None);
+    CHECK_FALSE(m2.migrated);
+    CHECK(sim::worldHash(w2) == sim::worldHash(w));
+    std::remove(path.c_str());
+}
+
+// --- 20.3: Verhalten -------------------------------------------------------------------------------------------
+
+namespace {
+// KI-Def fuer die Verhaltenstests: alle drei Stufen gleich, Abriss/Ressourcenpruefung schaltbar.
+sim::AiDef makeBehaviourAi(bool demolish, bool resourceCheck, u8 spotSamples) {
+    sim::AiDef a = makeTestAi();
+    for (sim::AiEconomyDef& e : a.economy) {
+        e.demolish = demolish;
+        e.demolishAfterTicks = 50;
+        e.demolishCooldown = 500;
+        e.resourceCheck = resourceCheck;
+        e.spotSamples = spotSamples;
+    }
+    return a;
+}
+} // namespace
+
+TEST_CASE("m20: abriss — betrieb ohne ressource faellt nach der karenz, verwaiste felder folgen, leicht reisst nichts ab") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const sim::AiDef aiDef = makeBehaviourAi(true, true, 1);
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    // Ein Holzfaeller der KI auf Strand: kein Wald im Radius, und auf Strand laesst sich keiner pflanzen (Phase 2 kann
+    // ihn also nicht retten — im Gras wuerde die KI einfach Wald setzen, und der Abriss kaeme nie).
+    auto world = [&] {
+        sim::World w = makeAiWorld(defs, pop);
+        for (i32 y = 6; y <= 16; ++y)
+            for (i32 x = 22; x <= 33; ++x) w.at(x, y).terrain = sim::Terrain::Beach;
+        return w;
+    };
+    sim::World w = world();
+    const sim::BuildingHandle wc = sim::placeBuilding(w, defs, kWoodcutter, {26, 10}, 1, 2);
+    REQUIRE(wc != 0);
+    CHECK(w.buildings[wc].builtTick == 0);
+    // Ein Hof mit zwei Feldern; der Hof wird von Hand abgerissen, die Felder muessen der KI dann als verwaist auffallen
+    const sim::BuildingHandle farm = sim::placeBuilding(w, defs, kFarm, {40, 14}, 1, 2);
+    REQUIRE(farm != 0);
+    const sim::BuildingHandle f1 = sim::placeBuilding(w, defs, kField, {43, 14}, 1, 2), f2 = sim::placeBuilding(w, defs, kField, {43, 15}, 1, 2);
+    REQUIRE((f1 != 0 && f2 != 0));
+
+    sim::resetSimStats();
+    for (int t = 0; t < 40; ++t) sim::step(w, sd, sim::kNoCommands); // vor der Karenz (50 Ticks): steht noch
+    CHECK(w.building(wc) != nullptr);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NoResource);
+    for (int t = 0; t < 40; ++t) sim::step(w, sd, sim::kNoCommands);
+    // Karenz vorbei, eine Denkrunde spaeter weg. Ueber das Tile pruefen: der freie Slot wird sofort wiederverwendet.
+    const sim::Building* there = w.buildingAt(26, 10);
+    CHECK((!there || there->def != kWoodcutter));
+    CHECK(sim::simStats().ai[1].demolishes >= 1);
+    CHECK(w.aiState(2).lastDemolishDef == kWoodcutter);
+    CHECK(w.aiState(2).lastDemolishTick >= 50);
+    // Verwaiste Felder: Hof weg -> die Felder fallen in den naechsten Runden (ohne Karenz, je Runde eines)
+    REQUIRE(sim::demolish(w, defs, farm));
+    for (int t = 0; t < 40; ++t) sim::step(w, sd, sim::kNoCommands);
+    const sim::Building* g1 = w.buildingAt(43, 14);
+    const sim::Building* g2 = w.buildingAt(43, 15);
+    CHECK((!g1 || g1->def != kField));
+    CHECK((!g2 || g2->def != kField));
+
+    // Leichte KI (Stufe 1 ohne Abriss): derselbe Holzfaeller bleibt stehen
+    sim::AiDef easy = aiDef;
+    easy.economy[0].demolish = false;
+    sd.ai = &easy;
+    sim::World v = world();
+    v.aiState(2).profile = {1, 1, 1};
+    const sim::BuildingHandle wc2 = sim::placeBuilding(v, defs, kWoodcutter, {26, 10}, 1, 2);
+    REQUIRE(wc2 != 0);
+    for (int t = 0; t < 200; ++t) sim::step(v, sd, sim::kNoCommands);
+    CHECK(v.building(wc2) != nullptr);
+    CHECK(v.buildings[wc2].status == sim::WorkStatus::NoResource);
+}
+
+TEST_CASE("m20: abriss-cooldown — was gerade abgerissen wurde, baut die ki eine weile nicht nach") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    sim::AiDef aiDef = makeBehaviourAi(true, true, 1);
+    aiDef.rules = {{kHouse, 1, 1, 6}}; // nur Haeuser, damit keine andere Regel die Leiter blockiert
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    sim::World w = makeAiWorld(defs, pop);
+    w.tick = 1000;
+    // Ohne Gedaechtnis: die Haus-Regel feuert (Holzfaeller/Fischer scheitern an resourceCheck bzw. Kueste, dann Haus)
+    auto housesIn = [&](const sim::AiState& st) {
+        std::vector<sim::Command> cmds;
+        sim::aiCommands(w, sd, 2, st, cmds);
+        int n = 0;
+        for (const sim::Command& c : cmds)
+            if (const auto* p = std::get_if<sim::PlaceBuilding>(&c); p && p->def == kHouse) ++n;
+        return n;
+    };
+    sim::AiState fresh = w.aiState(2);
+    fresh.nextThink = 0;
+    CHECK(housesIn(fresh) >= 1);
+    // Mit frischem Abriss eines Hauses: keine Haeuser, bis der Cooldown (500) abgelaufen ist
+    sim::AiState cooling = fresh;
+    cooling.lastDemolishTick = 900;
+    cooling.lastDemolishDef = kHouse;
+    CHECK(housesIn(cooling) == 0);
+    w.tick = 900 + 500;
+    CHECK(housesIn(cooling) >= 1);
+}
+
+TEST_CASE("m20: resourceCheck setzt keinen betrieb mit effizienz 0; bauplatzqualitaet ist deterministisch und wirkt") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    // Kleiner Waldfleck im Suchfenster (Kontor {22,14}, buildRange 8): mit resourceCheck steht der Holzfaeller daran,
+    // ohne landet er beim ersten freien Platz — und pflanzt sich den Wald spaeter selbst
+    const IRect patch{27, 7, 3, 3};
+    auto world = [&] {
+        sim::World w = makeAiWorld(defs, pop);
+        for (i32 y = patch.y; y < patch.bottom(); ++y)
+            for (i32 x = patch.x; x < patch.right(); ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+        w.city(1, 2).stock[gWood] = 2000;
+        w.player(2).money = 100000;
+        return w;
+    };
+    auto run = [&](const sim::AiDef& a, int ticks) {
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &a;
+        sim::World w = world();
+        sim::resetSimStats();
+        for (int t = 0; t < ticks; ++t) sim::step(w, sd, sim::kNoCommands);
+        return w;
+    };
+    auto nearPatch = [&](const sim::Building& b) { return sim::footprintDistance(b.origin, {2, 2}, {patch.x, patch.y}, {patch.w, patch.h}) <= 3; };
+    const sim::AiDef checked = makeBehaviourAi(false, true, 1), unchecked = makeBehaviourAi(false, false, 1);
+    {
+        sim::World w = run(checked, 400);
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i)
+            if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == kWoodcutter) { ++n; CHECK(nearPatch(w.buildings[i])); }
+        CHECK(n >= 1);
+    }
+    {
+        sim::World w = run(unchecked, 400);
+        int away = 0, n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i)
+            if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == kWoodcutter) { ++n; away += !nearPatch(w.buildings[i]); }
+        CHECK(n >= 1);
+        CHECK(away >= 1); // "schlechtere Entscheidung aus Daten": Platz ohne Wald, spaeter mit gepflanztem Wald geflickt
+    }
+    // Bauplatzqualitaet: 1 Kandidat ist der M14-Pfad; 4 Kandidaten liefern einen anderen, ebenso deterministischen Lauf
+    const sim::AiDef one = makeBehaviourAi(false, false, 1), four = makeBehaviourAi(false, false, 4);
+    const u64 h1 = sim::worldHash(run(one, 600));
+    const u64 samples1 = sim::simStats().ai[1].spotSamples;
+    const u64 h1b = sim::worldHash(run(one, 600));
+    const u64 h4 = sim::worldHash(run(four, 600));
+    const u64 samples4 = sim::simStats().ai[1].spotSamples;
+    const u64 h4b = sim::worldHash(run(four, 600));
+    CHECK(h1 == h1b);
+    CHECK(h4 == h4b);
+    CHECK(h1 != h4);
+    CHECK(samples1 > 0);
+    CHECK(samples4 > samples1); // es wurden mehrere Kandidaten je Bauplatz bewertet
+}
+
+TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route und erreicht buerger (160er-karte, 90 min)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, true), kontor, pier) == 1); // Gegner normal auf Ostwacht (3)
+    REQUIRE(w.ships.size() == 2);
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    std::vector<sim::Command> cmds = sim::buildSettlement(w, defs.buildingDefs(), sc);
+    const auto tobacco = static_cast<usize>(defs.goodIndex("tobacco")), alcohol = static_cast<usize>(defs.goodIndex("alcohol"));
+    u64 colonyTick = 0, routeTick = 0, citizenTick = 0;
+    std::vector<sim::AiSeaPhase> seen;
+    sim::resetSimStats();
+    for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
+        if (t) cmds.clear();
+        sim::timelineCommands(w, sd, sc, w.tick, 1, cmds);
+        sim::step(w, sd, cmds);
+        const sim::AiSeaPhase ph = w.aiState(2).sea.phase;
+        if (seen.empty() || seen.back() != ph) seen.push_back(ph);
+        if (!colonyTick && w.city(2, 2).kontor != 0) colonyTick = w.tick;
+        if (!routeTick && w.ships[1].route.active) routeTick = w.tick;
+        if (!citizenTick)
+            for (usize i = 1; i < w.buildings.size(); ++i)
+                if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { citizenTick = w.tick; break; }
+    }
+    // Reihenfolge der Phasen: Idle -> Loading -> Sailing -> Founding -> Unloading -> Colonizing -> Trading
+    using P = sim::AiSeaPhase;
+    const std::vector<P> expected{P::Idle, P::Loading, P::Sailing, P::Founding, P::Unloading, P::Colonizing, P::Trading};
+    CHECK(seen == expected);
+    CHECK(colonyTick > 0);
+    CHECK(routeTick > colonyTick);
+    CHECK(citizenTick > routeTick); // die Abnahme aus PLAN.md M20: eine KI erreicht Buerger und haelt sie ueber See versorgt
+    CHECK(w.aiState(2).sea.island == 2); // Suedgold: die einzige Insel mit Tabak/Zucker
+    CHECK(w.ships[1].owner == 2);
+    CHECK(w.ships[1].route.stops[0].island == 2);
+    CHECK(w.ships[1].route.stops[1].island == 3);
+    CHECK(w.city(3, 2).stock[tobacco] + w.city(3, 2).stock[alcohol] > 0);
+    CHECK(sim::homeIslandOf(w, 2) == 3); // die Kolonie (kleinere ID) ist nicht zur Heimat geworden
+    CHECK(sim::simStats().ai[1].seaCommands >= 6);
+    // Der Mensch hat sein Kontor B auf derselben Insel gegruendet (Demo-Zeitleiste) — zwei Parteien teilen sich Suedgold
+    CHECK(w.city(2, 1).kontor != 0);
+    // Kolonie: Tabak-/Zuckerfarm und Brennerei der KI, aber keine Haeuser (where: colony)
+    int farms = 0, houses = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || b.owner != 2 || b.island != 2) continue;
+        const std::string& id = defs.buildings()[b.def].id;
+        if (id == "farm_tobacco" || id == "farm_sugar" || id == "distillery") ++farms;
+        if (id == "house") ++houses;
+    }
+    CHECK(farms >= 2);
+    CHECK(houses == 0);
+}
+
+TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed faellt nach dem timeout zurueck, leicht bleibt zu hause") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    // (a) Suedgold als gescheitert markiert: es gibt kein anderes Ziel, die KI bleibt im Hafen
+    {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, true), kontor, pier) == 1);
+        w.aiState(2).sea.failedMask = u64{1} << 2;
+        for (u64 t = 0; t < 60 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(w.aiState(2).sea.phase == sim::AiSeaPhase::Idle);
+        CHECK(w.city(2, 2).kontor == 0);
+        CHECK(w.ships[1].state == sim::ShipState::Docked);
+        CHECK_FALSE(w.ships[1].route.active);
+    }
+    // (b) Failed: nach phaseTimeoutTicks wieder frei — Sperrliste geleert, der Automat laeuft weiter (Idle oder schon Loading)
+    {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, true), kontor, pier) == 1);
+        w.aiState(2).sea.phase = sim::AiSeaPhase::Failed;
+        w.aiState(2).sea.since = 0;
+        w.aiState(2).sea.failedMask = u64{1} << 2;
+        const u32 timeout = defs.ai().exp(w.aiState(2).profile).phaseTimeoutTicks;
+        for (u64 t = 0; t < timeout / 2; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(w.aiState(2).sea.phase == sim::AiSeaPhase::Failed);
+        CHECK(w.aiState(2).sea.failedMask != 0);
+        for (u64 t = 0; t < timeout / 2 + 100; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(w.aiState(2).sea.phase != sim::AiSeaPhase::Failed);
+        CHECK(w.aiState(2).sea.failedMask == 0);
+    }
+    // (c) Leichte KI (expansion 1): geht nie zur See
+    {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        sim::MatchSetup m = sim::defaultMatch(sd, true);
+        m.opponents[0].profile = {1, 1, 1};
+        REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
+        sim::resetSimStats();
+        for (u64 t = 0; t < 60 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(w.aiState(2).sea.phase == sim::AiSeaPhase::Idle);
+        CHECK(sim::simStats().ai[1].seaCommands == 0);
+        CHECK(w.city(2, 2).kontor == 0);
+    }
+}
+
+TEST_CASE("m20: profil-wirkung — leicht bleibt hinter normal und schwer zurueck (90 min), nur die see bringt buerger, jeder lauf deterministisch") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    struct Result { i32 residents = 0; i32 buildings = 0; i32 citizenHouses = 0; i64 taxH = 0; u64 hash = 0; };
+    auto run = [&](sim::AiProfile p) {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        sim::MatchSetup m = sim::defaultMatch(sd, true);
+        m.opponents[0].profile = p;
+        REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
+        for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        Result r;
+        r.hash = sim::worldHash(w);
+        r.taxH = sim::taxPerMinuteH(w, sd, 2);
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& b = w.buildings[i];
+            if (!b.alive || b.owner != 2) continue;
+            ++r.buildings;
+            r.residents += b.residents;
+            if (b.tier >= 2 && b.residents > 0) ++r.citizenHouses;
+        }
+        return r;
+    };
+    const Result easy = run({1, 1, 1}), normal = run({2, 2, 2}), hard = run({3, 3, 3});
+    // Einwohner allein taugen nicht als Mass: Buergerhaeuser fassen mehr, zahlen mehr, brauchen aber die Kolonie —
+    // die Steuerkraft ist der Vergleich, den das Profil verspricht.
+    CHECK(easy.taxH < normal.taxH);
+    CHECK(easy.taxH < hard.taxH);
+    CHECK(easy.citizenHouses == 0);   // ohne See kein Alkohol/Tabak, also keine Buerger
+    CHECK(normal.citizenHouses > 0);
+    CHECK(hard.citizenHouses > 0);
+    CHECK(normal.hash != hard.hash);
+    CHECK(run({1, 1, 1}).hash == easy.hash); // deterministisch
+    // Die Achsen wirken getrennt: Wirtschaft 3 ohne Expansion ist nicht dasselbe wie schwer
+    CHECK(run({3, 1, 1}).hash != hard.hash);
+}
+
+// --- 20.4: Parteien im Spiel (Textmodell, Farben) ---------------------------------------------------------------
+
+TEST_CASE("m20: textmodell — fremdes schiff und ki-gebaeude nennen den besitzer mit profil, eigene nicht") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    sim::MatchSetup m = sim::defaultMatch(sd, true);
+    m.opponents[0].profile = {3, 3, 3};
+    REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
+    REQUIRE(w.ships.size() == 2);
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, sd, 1, scratch, snap);
+    auto joined = [](const ui::InfoLines& lines) {
+        std::string s;
+        for (const ui::InfoLine& l : lines) s += l.text + "\n";
+        return s;
+    };
+    // Schiff 1 (Mensch): kein Besitzer-Hinweis, Fahr-Hinweis ja
+    const std::string own = joined(ui::shipInfoLines(defs, snap, 1));
+    CHECK(own.find("Gehört") == std::string::npos);
+    CHECK(own.find("Rechtsklick: fahren") != std::string::npos);
+    // Schiff 2 (KI, schwer): Besitzer mit Voreinstellung, keine Befehle
+    const std::string foreign = joined(ui::shipInfoLines(defs, snap, 2));
+    CHECK(foreign.find("Gehört Gegner (Partei 2, Schwer)") != std::string::npos);
+    CHECK(foreign.find("Fremdes Schiff: keine Befehle") != std::string::npos);
+    CHECK(foreign.find("Rechtsklick") == std::string::npos);
+    // KI-Kontor: dieselbe Zeile; frei eingestellte Achsen als W/E/K
+    const sim::BuildingHandle k2 = w.city(3, 2).kontor;
+    REQUIRE(k2 != 0);
+    const std::string kontorText = joined(ui::buildingInfoLines(defs, snap, w.buildings[k2], k2));
+    CHECK(kontorText.find("Gehört Gegner (Partei 2, Schwer)") != std::string::npos);
+    w.aiState(2).profile = {3, 1, 2};
+    sim::publish(w, sd, 1, scratch, snap);
+    const std::string custom = joined(ui::buildingInfoLines(defs, snap, w.buildings[k2], k2));
+    CHECK(custom.find("Gehört Gegner (Partei 2, W3/E1/K2)") != std::string::npos);
+    // Aus Sicht der KI (viewPlayer 2) ist ihr Schiff eigen und das des Menschen fremd
+    sim::publish(w, sd, 2, scratch, snap);
+    CHECK(joined(ui::shipInfoLines(defs, snap, 2)).find("Gehört") == std::string::npos);
+    CHECK(joined(ui::shipInfoLines(defs, snap, 1)).find("Gehört Partei 1") != std::string::npos);
+}
+
+TEST_CASE("m20: parteifarben — acht verschiedene, slot 1 gold, slot 2 das alte rot, overlay vormultipliziert") {
+    for (u8 a = 1; a <= sim::kMaxPlayers; ++a)
+        for (u8 b = static_cast<u8>(a + 1); b <= sim::kMaxPlayers; ++b) CHECK(ui::partyColor(a) != ui::partyColor(b));
+    CHECK(ui::partyColor(1) == ui::packRgba(255, 210, 90));  // col::gold
+    CHECK(ui::partyColor(2) == ui::packRgba(225, 110, 95));  // col::rival
+    CHECK(ui::partyColor(0) == ui::partyColor(2));           // ungueltig -> "fremd"
+    CHECK(ui::partyColor(9) == ui::partyColor(2));
+    const u32 ov = ui::partyOverlay(1, 128);
+    CHECK((ov >> 24) == 128);
+    CHECK((ov & 0xFF) == 255 * 128 / 255);
+    CHECK(((ov >> 8) & 0xFF) == 210 * 128 / 255);
 }
