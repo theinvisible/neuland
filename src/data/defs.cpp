@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 
 using nlohmann::json;
@@ -207,10 +208,22 @@ static void parseGoodAmounts(const json& obj, const Defs& defs, const char* what
     }
 }
 
+bool Defs::peekMap(const std::string& file, MapInfo& out) {
+    json j;
+    if (!parseFile(file, j)) return false;
+    out.path = file;
+    out.name = j.value("name", std::filesystem::path(file).stem().string());
+    out.size = {160, 160};
+    if (j.contains("map") && j["map"].is_object()) out.size = {j["map"].value("width", 160), j["map"].value("height", 160)};
+    out.islands = j.contains("islands") && j["islands"].is_array() ? static_cast<int>(j["islands"].size()) : 0;
+    return out.islands > 0;
+}
+
 bool Defs::loadIslands(const std::string& file) {
     json j;
     if (!parseFile(file, j)) return false;
     mapgen_ = {};
+    mapgen_.name = j.value("name", std::filesystem::path(file).stem().string()); // M18: Kartenname fuer Menue und Spielstand
     mapgen_.seed = j.value("seed", 1ull);
     if (j.contains("map")) {
         mapgen_.size.x = j["map"].value("width", 160);
@@ -406,6 +419,11 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
     out = {};
     out.island = static_cast<u8>(std::clamp(j.value("island", 1), 1, 255));
     out.roads = j.value("roads", true);
+    if (j.contains("window") && j["window"].is_object()) { // Bauplatz-Suchfenster relativ zum Kontor (M18)
+        const json& wj = j["window"];
+        out.window = {wj.value("x", out.window.x), wj.value("y", out.window.y), std::max(1, wj.value("w", out.window.w)),
+                      std::max(1, wj.value("h", out.window.h))};
+    }
     auto parseItems = [&](const json& arr, std::vector<sim::ScenarioItem>& items) {
         for (const json& b : arr) {
             const std::string id = b.value("id", "");
@@ -441,6 +459,11 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
             const json& b = s["build"];
             st.island = static_cast<u8>(b.value("island", out.island));
             st.roads = b.value("roads", true);
+            if (b.contains("window") && b["window"].is_object()) { // eigenes Fenster fuer diese Insel (M18)
+                const json& wj = b["window"];
+                st.window = {wj.value("x", out.window.x), wj.value("y", out.window.y), std::max(1, wj.value("w", out.window.w)),
+                             std::max(1, wj.value("h", out.window.h))};
+            }
             parseItems(b.value("buildings", json::array()), st.items);
         } else if (s.contains("route")) {
             // "route": { "stops": [ { "island": 2, "load": {"tobacco": 50}, "unload": {"wood": 20} }, { "island": 1, ... } ] }
@@ -517,6 +540,8 @@ bool Defs::loadShips(const std::string& file) {
     if (j.contains("nav") && j["nav"].is_object()) {
         nav_.coastPenalty = std::max(1, j["nav"].value("coastPenalty", 3));
         nav_.foundRadius = std::max(1, j["nav"].value("foundRadius", 4));
+        nav_.maxNodes = std::max(1, j["nav"].value("maxNodes", nav_.maxNodes));                      // M18.5: Knotengrenze der Wasser-Suche
+        nav_.waterSearchRadius = std::max(0, j["nav"].value("waterSearchRadius", nav_.waterSearchRadius)); // Ringe von nearestWater
     }
     for (const json& s : j.value("ships", json::array())) {
         sim::ShipDef def;

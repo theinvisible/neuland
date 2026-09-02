@@ -4,45 +4,42 @@
 
 namespace anno {
 
-namespace {
-struct Rgb { u8 r, g, b; };
-constexpr Rgb kTerrain[sim::kTerrainCount] = {{27, 63, 110}, {46, 111, 168}, {217, 197, 138}, {90, 160, 74}, {47, 107, 42}, {138, 138, 138}};
-constexpr Rgb kBuilding{122, 74, 43}, kRoad{176, 141, 91}, kKontor{224, 176, 64}, kField{150, 190, 70};
-
-void put(gfx::Bitmap& b, i32 x, i32 y, Rgb c) {
-    u8* p = b.pixels.data() + (static_cast<usize>(y) * b.width + static_cast<usize>(x)) * 4;
-    p[0] = c.r;
-    p[1] = c.g;
-    p[2] = c.b;
-    p[3] = 255;
+bool Minimap::init(SDL_GPUDevice* dev) {
+    dev_ = dev;
+    return atlas_.init(dev, kTex, 0);
 }
-} // namespace
 
-bool Minimap::init(SDL_GPUDevice* dev) { return atlas_.init(dev, 256, 0); }
-
-void Minimap::shutdown() { atlas_.shutdown(); }
+void Minimap::shutdown() {
+    atlas_.shutdown();
+    region_ = {};
+    size_ = {};
+}
 
 void Minimap::rebuild(const sim::World& w, sim::BuildingDefs bd) {
-    if (w.size.x <= 0 || w.size.y <= 0 || w.size.x > 256 || w.size.y > 256) return;
-    if (size_ != w.size || bmp_.pixels.empty()) {
-        size_ = w.size;
-        bmp_.width = static_cast<u32>(w.size.x);
-        bmp_.height = static_cast<u32>(w.size.y);
-        bmp_.pixels.assign(static_cast<usize>(bmp_.width) * bmp_.height * 4, 0);
-        region_ = {};
-    }
-    for (i32 y = 0; y < w.size.y; ++y)
-        for (i32 x = 0; x < w.size.x; ++x) {
-            const sim::Tile& t = w.at(x, y);
-            Rgb c = kTerrain[static_cast<usize>(t.terrain)];
-            if (const sim::Building* b = w.building(t.building); b && b->def < bd.size()) {
-                const sim::BuildingDef& d = bd[b->def];
-                c = d.kontor ? kKontor : d.road ? kRoad : d.field ? kField : kBuilding;
+    if (w.size.x <= 0 || w.size.y <= 0 || !dev_) return;
+    ui::minimapClasses(w, bd, ui::minimapBlock(w.size, static_cast<i32>(kTex)), img_);
+    const auto bw = static_cast<u32>(img_.size.x), bh = static_cast<u32>(img_.size.y);
+    if (size_ != w.size || bmp_.width != bw || bmp_.height != bh || bmp_.pixels.empty()) {
+        // Groessenwechsel (Spielstand einer anderen Karte, Kartenwahl): der Shelf-Packer kennt keine Freigabe, eine
+        // zweite Zelle passt nicht mehr auf die 256er-Seite ("minimap: Atlas voll", leere Minimap). Deshalb die
+        // Seite neu anlegen. SDL_GPU haelt die alte Textur am Leben, solange ein eingereichter Command-Buffer sie
+        // noch liest.
+        if (region_.valid()) {
+            atlas_.shutdown();
+            if (!atlas_.init(dev_, kTex, 0)) {
+                log::warn("minimap: Atlas nach Groessenwechsel nicht neu anlegbar");
+                region_ = {};
+                return;
             }
-            put(bmp_, x, y, c);
         }
+        region_ = {};
+        size_ = w.size;
+        bmp_.width = bw;
+        bmp_.height = bh;
+    }
+    ui::minimapPaint(img_, bmp_.pixels);
     if (region_.valid()) atlas_.update(region_, bmp_);
-    else if (!atlas_.add(bmp_, region_)) log::warn("minimap: Atlas voll");
+    else if (!atlas_.add(bmp_, region_)) log::warn("minimap: Atlas voll ({}x{} Bildpunkte, Block {})", bw, bh, img_.block);
 }
 
 } // namespace anno

@@ -53,6 +53,9 @@ bool Game::init(App& app) {
     log::info("Game init");
 
     if (!defs_.load(paths::asset("defs"))) return false;
+    if (!opts_.mapFile.empty() && !defs_.loadIslands(opts_.mapFile)) return false; // --map: andere Karte, gleiche Defs
+    mapName_ = defs_.mapgen().name;
+    scanMaps();
 
     raster_ = gfx::createPlutoSvgRasterizer();
     if (!sprites_.init(app.gpu().handle(), raster_.get(), paths::asset("svg"))) return false;
@@ -199,6 +202,9 @@ bool Game::init(App& app) {
         log::info("{} Ticks vorgespult, worldHash {:016x}", opts_.skipTicks, sim::worldHash(world()));
     }
     if (!opts_.loadFile.empty() && !loadFrom(opts_.loadFile)) log::warn("--load {} fehlgeschlagen, Spiel startet neu", opts_.loadFile);
+    // Startmenue (M18): Karte waehlen, solange nichts anderes den Start bestimmt. Die Welt der Standardkarte steht
+    // dahinter schon — "Schliessen" spielt sie einfach.
+    showMaps_ = !opts_.demo && opts_.loadFile.empty() && opts_.mapFile.empty() && opts_.skipTicks == 0 && maps_.size() > 1;
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
@@ -213,6 +219,7 @@ bool Game::saveTo(const std::string& p) {
     m.camY = cam_.center.y;
     m.zoomLevel = cam_.zoomLevel;
     m.timeScale = sim_.timeScale();
+    m.mapName = mapName_; // Kartengroesse schreibt save.cpp aus World::size
     const std::string name = p.substr(p.find_last_of('/') + 1);
     // Geschrieben wird aus dem gehaltenen Snapshot — der Sim-Thread tickt dabei weiter, der Snapshot
     // steht still. Genau dafuer wurde `save` in M13 auf den Snapshot umgestellt.
@@ -263,7 +270,72 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
         cam_.zoomLevel = std::clamp(r.meta.zoomLevel, 0, gfx::kZoomLevels - 1);
     }
     minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
-    toast("Geladen: Tick " + std::to_string(world().tick));
+    // Karte des Stands (M18): der Name kommt aus dem Spielstand, nicht aus den geladenen Defs — ein v5-Stand bleibt
+    // "unbekannt", geraten wird nichts. Passt er nicht zur aktiven Karte, ist das erklaerbar statt ein HashMismatch.
+    mapName_ = r.meta.mapName;
+    const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
+    toast("Geladen: " + mapName_ + " " + size + ", Tick " + std::to_string(world().tick) + (r.meta.migrated ? " (v5 migriert)" : ""));
+    if (r.meta.mapName != defs_.mapgen().name)
+        log::info("load: Spielstand von Karte '{}' ({}), aktive Kartendefinition ist '{}'", r.meta.mapName, size, defs_.mapgen().name);
+}
+
+void Game::scanMaps() {
+    maps_.clear();
+    std::error_code ec;
+    const std::filesystem::path dir = paths::asset("defs");
+    std::vector<std::string> files;
+    for (const std::filesystem::directory_entry& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file() || e.path().extension() != ".json") continue;
+        const std::string stem = e.path().stem().string();
+        if (stem.rfind("islands", 0) != 0) continue; // islands.json, islands_512.json, ...
+        files.push_back(e.path().string());
+    }
+    std::sort(files.begin(), files.end()); // stabile Reihenfolge im Menue: islands.json zuerst, dann islands_*.json
+    for (const std::string& f : files) {
+        data::Defs::MapInfo info;
+        if (data::Defs::peekMap(f, info)) maps_.push_back(std::move(info));
+    }
+    log::info("karten: {} Datei(en) fuer die Kartenwahl", maps_.size());
+}
+
+// Neues Spiel auf einer anderen Karte: dieselbe Kette wie startScenario, nur ohne Szenario und mit anderer
+// Inseldefinition. Die Defs gehoeren dem Main-Thread; der Sim-Thread liest mapgen() nur im Reset — deshalb erst
+// anhalten und leerlaufen lassen, dann die Karte tauschen, dann den Reset anfordern.
+bool Game::startMap(const std::string& file) {
+    const f32 restoreSpeed = sim_.timeScale() > 0.f ? sim_.timeScale() : 1.f;
+    sim_.setTimeScale(0.f);
+    lease_.release();
+    sim_.waitIdle();
+    if (!defs_.loadIslands(file)) {
+        toast("Karte laden fehlgeschlagen: " + file, true);
+        lease_ = sim_.acquire();
+        sim_.setTimeScale(restoreSpeed);
+        return false;
+    }
+    commands_.clear();
+    clearSelection();
+    selectedShip_ = 0;
+    buildMode_.cancel();
+    demo_ = {};
+    demoActive_ = false;
+    stockIsland_ = cityIsland_ = 1;
+    cityIslandAuto_ = 0;
+    levelUpMute_ = realTime_ + kLevelUpCooldown;
+    sim_.requestReset();
+    sim_.requestScenario(demo_, false, false); // keine Zeitleiste aus einem frueheren --demo mehr
+    sim_.waitIdle();
+    lease_ = sim_.acquire();
+    effects_.clear();
+    pendingSavePath_.clear();
+    minimapNext_ = 0.0;
+    mapName_ = defs_.mapgen().name;
+    if (const sim::Building* k = world().building(world().city(1, localPlayer_).kontor))
+        centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
+    const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
+    log::info("neues spiel auf '{}' ({}), {} Inseln, worldHash {:016x}", mapName_, size, world().islands.size(), sim::worldHash(world()));
+    toast("Neues Spiel: " + mapName_ + " (" + size + ")");
+    sim_.setTimeScale(restoreSpeed);
+    return true;
 }
 
 // Das Szenario geht komplett an die Sim: sie reiht die Startsiedlung ein (buildSettlement auf einer
@@ -276,10 +348,10 @@ void Game::queueScenario(const sim::Scenario& sc) {
     demoActive_ = !demo_.timeline.empty(); // die Sim prueft zusaetzlich, ob es ein Schiff gibt
 }
 
-// --demo: Szenario aus assets/scenarios/demo.json an die Sim geben (Siedlung laeuft im ersten Tick).
+// --demo: Szenario aus assets/scenarios/demo.json (oder --scenario <file>) an die Sim geben (Siedlung laeuft im ersten Tick).
 void Game::queueDemoSettlement() {
     sim::Scenario sc;
-    if (!defs_.loadScenario(paths::asset("scenarios/demo.json"), sc)) return;
+    if (!defs_.loadScenario(opts_.scenarioFile.empty() ? paths::asset("scenarios/demo.json") : opts_.scenarioFile, sc)) return;
     queueScenario(sc);
     log::info("demo: {} Gebaeude-Posten, {} Zeitleisten-Schritte", demo_.items.size(), demo_.timeline.size());
 }

@@ -1,5 +1,7 @@
 #include "sim/roads.h"
 
+#include "sim/stats.h"
+
 #include <algorithm>
 
 namespace anno::sim {
@@ -62,6 +64,7 @@ void forEachAdjacent(const World& w, IVec2 origin, IVec2 fp, F&& f) {
 } // namespace
 
 void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
+    ++simStats().roadReachCalls;
     s.reach.assign(w.tiles.size(), 0);
     s.hubActive.assign(w.buildings.size(), 0);
     s.queue.clear();
@@ -137,10 +140,13 @@ bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp,
         s.parent[idx] = static_cast<i32>(idx);
         s.queue.push_back(idx);
     });
+    SimStats& st = simStats();
+    ++st.roadPathCalls;
     for (usize head = 0; head < s.queue.size(); ++head) {
         const u32 idx = s.queue[head];
         const IVec2 p = tileAt(w, idx);
         if (adjacentToFootprint(p, toOrigin, toFp)) {
+            st.roadPathNodes += head + 1;
             for (u32 cur = idx;; cur = static_cast<u32>(s.parent[cur])) {
                 path.push_back(tileAt(w, cur));
                 if (static_cast<u32>(s.parent[cur]) == cur) break;
@@ -158,6 +164,7 @@ bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp,
             s.queue.push_back(qi);
         }
     }
+    st.roadPathNodes += s.queue.size(); // erfolglos: die ganze erreichbare Komponente wurde abgesucht
     return false;
 }
 

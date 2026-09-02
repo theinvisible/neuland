@@ -744,7 +744,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 
 | | Inhalt | Threads? | `worldHash` | Save |
 |---|---|---|---|---|
-| ⬜ **M18** | Große Karte: 512² als Standard, Minimap-Downsampling, Spatial Index, Pfad-Spitzen, Speicherbudget | nein | **einmalig gebrochen** (Schritt 18.8) | **v6** (Migrationsnaht) |
+| ✅ **M18** | Große Karte: 512² **wählbar** (Startmenü, 160² bleibt Standard), Minimap-Downsampling, Spatial Index, Pfad-Spitzen, Speicherbudget | nein | **unverändert** (Kartenwechsel entfiel) | **v6** (Migrationsnaht, v5 lesbar) |
 | ⬜ **M19** | Straßen sind keine Gebäude mehr (der alte **M12b**) | nein | **einmalig gebrochen** | **v7** |
 | ⬜ **M20** | KI mit Tiefe: Lagerbedingungen, Umplanen/Abriss, mehrere Gegner, KI zur See | nein | bricht (Stufe 2/4) | v8, falls `AiState` wächst |
 | ⬜ **M21** | Handel & Preise: Eingeborenendörfer, Kauf/Verkauf am fremden Kontor, Routen mit N Stops | nein | bricht | v9 |
@@ -763,7 +763,34 @@ behaupten.
 
 ---
 
-### ⬜ M18 — Große Karte: 512² spielbar, 1024² in Sicht
+### ✅ M18 — Große Karte: 512² spielbar, 1024² in Sicht (fertig)
+
+**Ist-Stand (2026-09-02, [Devlog 024](docs/devlog/024-m18-grosse-karte.md)):** Die 512²-Karte
+`assets/defs/islands_512.json` („Neuland", 6 Inseln) ist im Spiel über ein **Startmenü** wählbar
+(Top-Bar „+", beim Start offen); die 160²-Karte bleibt Standard für `--demo`, `sim_headless` und Tests —
+**Entscheidung vom 2026-09-02**, statt die Standardkarte zu wechseln. Damit gilt der Referenz-Hash durch den
+ganzen Meilenstein: `36801cf12a4f7d9b` · `--no-ai` `6fda83231bdee897` · `bed6175456f51221`, alle drei jetzt
+**als Test gepinnt** (`m18: referenz-hashes …`). Neue 512²-Referenz: `sim_headless --map islands_512.json
+--scenario demo_512.json --minutes 30` ⇒ **`d4ba66e4726a604a`**, dreimal, und bitgleich zum Spiel mit
+Sim-/KI-Thread (F1-Hash bei Tick 9119 = `sim_headless --ticks 9119`). 135/135 Tests (15 neu), Debug und
+Release warnungsfrei.
+
+Was entstand: `sim/stats.h` (thread_local Zähler, hash-neutral) und `sim_headless --map/--map-size` mit
+Zählerblock, teuerstem Tick und Peak Working Set; `anno --map/--scenario`; **Szenario-Fenster als Daten**
+(`Scenario::window`, je Build-Schritt eigenes Fenster — der Grund, warum `demo_512` überhaupt steht) und eine
+Warnung in `buildSettlement`, wenn ein Posten nicht vollständig gesetzt wird; `ui/minimap_image.*`
+(Downsampling mit Dominanzregel, SDL-frei, bitgleich bei Block 1) und ein `Minimap`, das bei Größenwechsel
+die Atlas-Seite neu anlegt; `consumerMemo` und **Spatial Index** im `ProduceScratch` (Hub-Listen mit Handle,
+16er-Gitter über Betriebe, expliziter Tiebreak, Orakel-Tests); `NavDef::maxNodes`/`waterSearchRadius` aus
+`ships.json`; Save **v6** mit `kMinReadableVersion = 5`, Migrationskette, `SaveMeta::mapName/mapSize/migrated`,
+`SaveInfo` mit Version und Karte, echter v5-Fixture (`tests/fixtures/v5_demo.sav`).
+
+Gemessen (Release): Kandidaten-Scans −96 … −99 % (Produzenten 1,94 M → 66 k), Tickzeit auf 160² dagegen
+unverändert (4,3/6,0/7,4 → 4,6/6,2/7,5 µs für start/bis_buerger/demo) — bei ~240 Gebäuden kostet der
+Indexaufbau, was die Frühausstiege sparten; der Gewinn ist asymptotisch. `consumerMemo` bringt gemessen fast
+nichts (2 123 → 2 118 `roadPath`). Publish auf 512² **0,22 ms**, Working Set +23 MiB ⇒ 18.6 `tileEpoch`
+und 18.7 Atlas-Schattenkopie **nicht gebaut** (Schwellen 1 ms / 700 MiB nicht erreicht). Teuerster Tick
+512²: der Segelbefehl mit 1,65 ms (eine A*-Suche, 7 305 Knoten). Abweichungen zum Plan unten und im Devlog.
 
 **Sichtbar:** Eine Welt mit mehreren Inseln, die sich nach Seefahrt anfühlt — und eine Minimap, die
 dabei nicht ausfällt.
@@ -1179,7 +1206,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 
 ## Offene Punkte
 
-- **Minimap fällt über 256×256 Tiles still aus.** (→ **M18.2**) `Minimap::rebuild` steigt kommentarlos aus, wenn
+- ~~Minimap fällt über 256×256 Tiles still aus~~ — **erledigt in M18.2** (`ui/minimap_image.*`: Block =
+  `ceil(max/256)`, Dominanzregel, Sichtprüfung 512² inkl. Klick). Der alte Befund: `Minimap::rebuild` stieg kommentarlos aus, wenn
   `w.size.x > 256 || w.size.y > 256` (`game/minimap.cpp:26`) — kein Log, keine Meldung, einfach keine
   Minimap. Für das 1024×1024-Ziel muss die Karte auf die 256er-Textur heruntergerechnet werden
   (Downsampling mit Dominanz-Farbe je Block statt Punktabtastung, sonst verschwinden schmale Inseln).
@@ -1189,7 +1217,9 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   setzt, friert das Nachbargebiet ein. Das ist die wörtliche Umsetzung der Vorgabe „man kann nicht im
   Baugebiet des anderen bauen". Die Alternative „nächster Hub gewinnt" (keine tote Zone, Grenze in der
   Mitte) wäre ein Einzeiler in `sim/buildings.cpp: territoryCheck` — offene Balancing-Entscheidung.
-- **Snapshot kopiert die Tiles voll** (M13/M15; → **M18.6**, nur bei Bedarf): gemessen 0,01 ms je publish bei 160×160, bei 1024² grob
+- **Snapshot kopiert die Tiles voll** (M13/M15; M18.6 **gemessen, nicht gebaut**: publish 0,03 ms bei 160², **0,22 ms
+  bei 512²**, Working Set +23 MiB — Schwelle für `tileEpoch` war 1 ms, bei 1024² erneut messen). Ursprüngliche
+  Rechnung: 0,01 ms je publish bei 160×160, bei 1024² grob
   0,4 ms. Seit M15 sind es **drei** Puffer im Ring — gemessen +0,7 MB bei 160×160, hochgerechnet ~+17 MB
   bei 1024². Dann lohnt „Tiles nur bei Änderung kopieren" (`tileEpoch` in `World`, aus `worldHash`
   ausgenommen, von `placeBuilding`/`demolish`/`PlantForest` erhöht). Bewusst noch nicht gebaut: erst
@@ -1242,16 +1272,20 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `anno_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan mit dem
   Spiel selbst bleibt offen (keine Linux-Box)
 - Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
-  ein Migrationspfad ist weiterhin nicht gebaut — Spielstände sind an die Def-Version gebunden, und der M12-Bruch
-  (Version 4) hat alle älteren Stände entwertet; Migrationsnaht → **M18.8**, Format-Disziplin → **M19**
+  Spielstände bleiben an die Def-Version gebunden (`UnknownId`). Die **Migrationsnaht steht seit M18.8**: Save v6,
+  `kMinReadableVersion = 5`, `migrateChain` vor `readWorld`, `worldHash` auf dem Migrationspfad nur protokolliert
+  (hart für die aktuelle Version), echter v5-Fixture im Test. Version 4 (vor M14) bleibt abgelehnt; Format-Disziplin
+  (v7, Straßen) → **M19**
 - Wald ist nicht bebaubar und wird nicht verbraucht (Holzfäller braucht Wald nur im Radius); pflanzen geht
   (`PlantForest`), Rodung wäre eine spätere Design-Entscheidung
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist
   damit kein Engpass — der Sim-Thread aus M15 bringt gemessen **null** Performance (240 fps mit wie ohne) und ist
   Vorsorge für M16/M17, kein Fix; lohnen würde er sich erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,
   Threading-Bewertung und die harten Grenzen (u16-Handles = 65 534 Gebäude inkl. Straßen) siehe
-  [docs/devlog/017-skalierbarkeit.md](docs/devlog/017-skalierbarkeit.md). Offen als nächster Schritt dort:
-  Spatial Index für Gebäude — `dispatch()` ist heute O(B²·T) (`sim/logistics.cpp`) → **M18.3/M18.4**
+  [docs/devlog/017-skalierbarkeit.md](docs/devlog/017-skalierbarkeit.md). Der dort offene Spatial Index ist
+  **seit M18.4 gebaut** (`ProduceScratch`: Hub-Listen + Gitter, `dispatch()` skaliert mit der lokalen Dichte
+  statt mit B); auf dieser Maschine (zweiter PC) liegt die 160²-Demo bei ~7,5 µs je Tick (~135 k Ticks/s), also
+  etwa Faktor 2 unter den Devlog-017-Zahlen — Maschine, nicht Code (HEAD-Baseline dort gemessen, Devlog 024)
 - Ohne Verbraucher ist das Lager (100/Ware) nach ~10 Minuten voll — M5 (Bevölkerung, Baukosten) ist die
   Senke; falls das nicht reicht, Kapazität/Markthaus-`storage` per JSON tunen
 - Logistik: Überschuss beim Abladen verfällt (Karren, deren Ware während der Fahrt keinen Platz mehr fand);

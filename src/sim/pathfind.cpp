@@ -1,5 +1,7 @@
 #include "sim/pathfind.h"
 
+#include "sim/stats.h"
+
 #include <algorithm>
 #include <functional>
 
@@ -33,9 +35,9 @@ bool nearLand(const World& w, i32 x, i32 y) {
     return false;
 }
 
-IVec2 nearestWater(const World& w, IVec2 t) {
+IVec2 nearestWater(const World& w, IVec2 t, i32 maxRadius) {
     if (isNavigable(w, t.x, t.y)) return t;
-    const i32 maxR = std::max(w.size.x, w.size.y);
+    const i32 maxR = std::min(std::max(w.size.x, w.size.y), std::max(0, maxRadius));
     for (i32 r = 1; r <= maxR; ++r) {
         IVec2 best{-1, -1};
         i64 bestD = 0;
@@ -53,7 +55,7 @@ IVec2 nearestWater(const World& w, IVec2 t) {
 bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavScratch& s, std::vector<IVec2>& out) {
     out.clear();
     if (!isNavigable(w, from.x, from.y)) return false;
-    to = nearestWater(w, to);
+    to = nearestWater(w, to, nav.waterSearchRadius);
     if (to.x < 0) return false;
     if (from == to) return true;
 
@@ -76,12 +78,15 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
     s.parent[start] = -1; // Abbruch beim Rueckwaerts-Einsammeln (frueher aus dem assign(-1))
     push(heuristic(from, to), start);
     bool found = false;
+    u64 nodes = 0; // geschlossene Knoten dieser Suche (SimStats, Knotengrenze)
+    const u64 maxNodes = static_cast<u64>(std::max(1, nav.maxNodes));
     while (!s.open.empty()) {
         std::pop_heap(s.open.begin(), s.open.end(), std::greater<u64>());
         const usize cur = static_cast<usize>(s.open.back() & 0xFFFFFFFFull);
         s.open.pop_back();
         if (s.closed.seen(cur)) continue; // veralteter Heap-Eintrag
         s.closed.set(cur);
+        if (++nodes > maxNodes) break; // Knotengrenze (M18.5): Spitze statt Vollsuche -> "kein Weg"
         if (cur == goal) {
             found = true;
             break;
@@ -108,6 +113,10 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
             push(ng + heuristic(nb, to), ni);
         }
     }
+    SimStats& st = simStats();
+    ++st.navSearches;
+    st.navNodes += nodes;
+    st.navMaxNodes = std::max(st.navMaxNodes, nodes);
     if (!found) return false;
 
     // Rueckwaerts einsammeln, dann zu Wegpunkten an Richtungswechseln verdichten (ohne Start, mit Ziel).

@@ -19,6 +19,7 @@ struct IslandGenDef {
 };
 
 struct MapGenConfig {
+    std::string name = "unbekannt"; // Anzeigename der Karte (islands.json "name", sonst Dateistamm); nur Meta, nie Sim-Zustand (M18)
     u64 seed = 1;
     IVec2 size{160, 160};
     std::vector<IslandGenDef> islands;

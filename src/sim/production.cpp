@@ -40,31 +40,83 @@ bool isConnected(const World& w, BuildingDefs defs, const Building& b) {
     return inHubReach(w, defs, b.island, b.owner, b.origin, d.footprint, rs.hubActive);
 }
 
-namespace {
-
-bool connectedTo(const ProduceScratch& s, const Building& b, IVec2 fp) {
-    for (const ProduceScratch::Hub& h : s.hubs)
-        if (h.island == b.island && h.owner == b.owner && footprintDistance(b.origin, fp, h.origin, h.size) <= h.radius) return true;
-    return false;
+bool hubConnected(const ProduceScratch& s, u8 island, u8 owner, IVec2 origin, IVec2 fp) {
+    bool ok = false;
+    s.forEachHub(island, owner, [&](const ProduceScratch::Hub& h) {
+        if (!ok && footprintDistance(origin, fp, h.origin, h.size) <= h.radius) ok = true;
+    });
+    return ok;
 }
 
-} // namespace
-
-void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
-    // Strassen-Erreichbarkeit (aktiviert Markthaeuser), dann aktive Hubs + Kapazitaeten — einmal pro Tick
-    roadReach(w, defs, s.roads);
-    s.hubs.clear();
+void buildIndex(const World& w, BuildingDefs defs, ProduceScratch& s) {
+    // Def-Parameter je Aufbau (O(D), nicht gecacht — Tests wechseln Defs auf demselben Thread)
+    s.maxFootprint = 1;
+    s.maxFetchRadius = 0;
+    for (const BuildingDef& d : defs) {
+        s.maxFootprint = std::max({s.maxFootprint, d.footprint.x, d.footprint.y});
+        if (d.production.processor() && d.carts > 0) s.maxFetchRadius = std::max(s.maxFetchRadius, d.fetchRadius);
+    }
+    // Hub-Listen: Schluesselraum (islands+1) x (kMaxPlayers+1); Gitter: Zellen ueber die Karte
+    s.hubIslands = w.islands.size();
+    const usize hubKeys = (s.hubIslands + 1) * (kMaxPlayers + 1);
+    s.hubStart.assign(hubKeys + 1, 0);
+    s.hubsOther.clear();
     s.capacity.assign((w.islands.size() + 1) * kMaxPlayers, 0);
+    ProduceScratch::Grid& g = s.grid;
+    g.worldSize = w.size;
+    g.cellsX = (w.size.x + ProduceScratch::Grid::kCell - 1) / ProduceScratch::Grid::kCell;
+    g.cellsY = (w.size.y + ProduceScratch::Grid::kCell - 1) / ProduceScratch::Grid::kCell;
+    const usize cells = static_cast<usize>(std::max(0, g.cellsX)) * static_cast<usize>(std::max(0, g.cellsY));
+    g.cellStart.assign(cells + 1, 0);
+    g.buildingsAtBuild = w.buildings.size();
+    auto hubKey = [&](const Building& b) -> usize {
+        if (b.island > s.hubIslands || b.owner > kMaxPlayers) return hubKeys; // ausserhalb: hubsOther
+        return static_cast<usize>(b.island) * (kMaxPlayers + 1) + b.owner;
+    };
+    auto cellOf = [&](const Building& b) -> usize {
+        const i32 cx = std::clamp(b.origin.x, 0, w.size.x - 1) / ProduceScratch::Grid::kCell;
+        const i32 cy = std::clamp(b.origin.y, 0, w.size.y - 1) / ProduceScratch::Grid::kCell;
+        return static_cast<usize>(cy) * static_cast<usize>(g.cellsX) + static_cast<usize>(cx);
+    };
+    auto isActiveHub = [&](usize i, const BuildingDef& d) { return d.hub && i < s.roads.hubActive.size() && s.roads.hubActive[i]; };
+    // Zaehlpass
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (!b.alive || b.def >= defs.size() || !defs[b.def].hub || !s.roads.hubActive[i]) continue;
+        if (!b.alive || b.def >= defs.size()) continue;
         const BuildingDef& d = defs[b.def];
-        s.hubs.push_back({b.island, b.owner, b.origin, d.footprint, d.radius});
-        if (validPlayer(b.owner)) {
-            const usize ci = static_cast<usize>(b.island) * kMaxPlayers + b.owner - 1;
-            if (ci < s.capacity.size()) s.capacity[ci] += d.storage;
+        if (isActiveHub(i, d)) {
+            if (const usize k = hubKey(b); k < hubKeys) ++s.hubStart[k + 1];
+            if (validPlayer(b.owner)) {
+                const usize ci = static_cast<usize>(b.island) * kMaxPlayers + b.owner - 1;
+                if (ci < s.capacity.size()) s.capacity[ci] += d.storage;
+            }
         }
+        if (d.production.active() && cells) ++g.cellStart[cellOf(b) + 1];
     }
+    for (usize k = 1; k <= hubKeys; ++k) s.hubStart[k] += s.hubStart[k - 1];
+    for (usize c = 1; c <= cells; ++c) g.cellStart[c] += g.cellStart[c - 1];
+    s.hubs.resize(s.hubStart[hubKeys]);
+    g.items.resize(g.cellStart[cells]);
+    s.hubFill.assign(s.hubStart.begin(), s.hubStart.end() - 1);
+    g.fill.assign(g.cellStart.begin(), g.cellStart.end() - 1);
+    // Fuellpass in aufsteigender Handle-Reihenfolge => je Schluessel/Zelle sortiert
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.def >= defs.size()) continue;
+        const BuildingDef& d = defs[b.def];
+        if (isActiveHub(i, d)) {
+            const ProduceScratch::Hub hub{static_cast<BuildingHandle>(i), b.island, b.owner, b.origin, d.footprint, d.radius};
+            if (const usize k = hubKey(b); k < hubKeys) s.hubs[s.hubFill[k]++] = hub;
+            else s.hubsOther.push_back(hub);
+        }
+        if (d.production.active() && cells) g.items[g.fill[cellOf(b)]++] = static_cast<BuildingHandle>(i);
+    }
+}
+
+void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
+    // Strassen-Erreichbarkeit (aktiviert Markthaeuser), dann Index: aktive Hubs, Kapazitaeten, Gitter — einmal pro Tick
+    roadReach(w, defs, s.roads);
+    buildIndex(w, defs, s);
 
     for (usize i = 1; i < w.buildings.size(); ++i) {
         Building& b = w.buildings[i];
@@ -77,7 +129,7 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
         }
         // Effizienz pro Tick: Felder/Weiden kommen und gehen, Wald wird gepflanzt
         if (d.resource.active()) b.efficiency = resourceEfficiency(w, defs, d, b.origin, b.owner);
-        if (!d.hub && !connectedTo(s, b, d.footprint)) {
+        if (!d.hub && !hubConnected(s, b.island, b.owner, b.origin, d.footprint)) {
             b.status = WorkStatus::NotConnected;
             continue;
         }

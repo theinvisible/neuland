@@ -1,4 +1,5 @@
 {
+  "name": "Kleine See",
   "seed": 20260827,
   "map": { "width": 160, "height": 160 },
   "forestThreshold": 0.54,

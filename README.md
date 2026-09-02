@@ -51,8 +51,14 @@ deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
 
 ```
 bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
+                 [--map assets/defs/islands_512.json] [--map-size WxH]
                  [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
 ```
+
+Seit M18 endet jeder Lauf mit einem Zählerblock (`sim/stats.h`: `roadReach`/`roadPath`-Aufrufe, Wasser-A*-Knoten,
+Kandidaten-Scans der Logistik), dem teuersten einzelnen Tick und dem Peak Working Set. `--map` lädt eine andere
+Inseldefinition (gleiche übrigen Defs), `--map-size` überschreibt nur die Kartengröße (Inselzentren sind relativ).
+Die 512²-Karte misst man mit `--map assets/defs/islands_512.json --scenario assets/scenarios/demo_512.json`.
 
 Lädt Defs + Karte, setzt Startkontor + Startschiff und das Szenario (Command-Liste), simuliert N Ticks
 (600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
@@ -247,6 +253,7 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 | Feld | Bedeutung |
 |---|---|
 | `nav { coastPenalty }` | Kostenfaktor für Wasser-Tiles neben Land/Kartenrand in der Pfadsuche (3 = Schiff hält sich in offenem Wasser, enge Kanäle bleiben befahrbar) |
+| `nav { maxNodes, waterSearchRadius }` | M18: Knotengrenze je A\*-Suche (danach „kein Seeweg" statt Vollsuche über den Ozean; 160² braucht max. ~1 500, 512² ~7 300) und Ringe der Suche nach dem nächsten Wasser-Tile um ein Landziel |
 | `ships[] { id, name, sprite, speed, turnTicks, holdSlots, slotCapacity }` | Schiffstyp: Sprite-Präfix (`units/ship` → `ship_0..7` je Heading), Tempo in Tiles/s, Ticks je 45°-Drehschritt, Laderaum (ab M7) |
 
 Das Startschiff (erster Typ) liegt am Anleger des Kontors (`Docked`). `MoveShip` plant per A\* (8 Richtungen, kein
@@ -269,6 +276,12 @@ genau am selben Handelszwang wie der Mensch.
 `"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Insel-Ziele werden erst beim Ausführen aufgelöst
 (Anleger der Insel; unbesiedelt: prospektiver Anleger neben dem besten Kontor-Platz). `--demo`, `sim_headless` und der
 Abnahmetest spielen dieselbe Zeitleiste ab; `demo.json` erreicht den ersten Bürger nach ~10 Spielminuten.
+
+**Bauplatz-Fenster** (M18): `"window": { "x": -10, "y": -8, "w": 21, "h": 19 }` (Default = das alte feste Fenster) legt
+fest, wo `buildSettlement` relativ zum Kontor Plätze sucht — auf großen Inseln mit Küsten-Kontor braucht es mehr,
+und ein `build`-Schritt darf ein eigenes `window` haben (Kontor B liegt oft an einer anderen Küste). Fällt ein Posten
+nicht vollständig, warnt die Sim (`szenario: 'markthaus' nur 0/1 gesetzt …`) statt zu schweigen. `demo_512.json` ist die
+Demo für `islands_512.json` (Zeitleiste auf die längere Überfahrt gestreckt).
 
 ### Bevölkerung & Geld (`assets/defs/population.json`)
 
@@ -317,7 +330,9 @@ Effizienz skaliert den Fortschritt pro Tick (`progress += efficiency`, Zyklus fe
 `cycleTicks × 100`). Das Insel-Lager ist ganzzahlig pro Ware (`Island::stock`), Kapazität = Summe
 `storage` aller aktiven Hubs der Insel; befüllt wird es ausschließlich von Karren (siehe Logistik).
 `assets/defs/islands.json` kann pro Insel ein `startStock` setzen; `assets/scenarios/*.json` beschreibt
-Siedlungen für `--demo` und `sim_headless`.
+Siedlungen für `--demo` und `sim_headless`. Eine Kartendatei trägt seit M18 einen `"name"` (Menü, Spielstand);
+jede `assets/defs/islands*.json` erscheint im Startmenü „Neues Spiel — Karte wählen" (Top-Bar „+"): heute
+`islands.json` („Kleine See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 
 ## Tasten & Argumente
 
@@ -342,7 +357,8 @@ Siedlungen für `--demo` und `sim_headless`.
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
+`--map` startet auf einer anderen Karte (statt über das Startmenü), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -406,9 +422,11 @@ RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf d
 `worldHash` gegen den gespeicherten geprüft — jede Änderung an der Datei fällt als „Prüfsumme"/„Zustands-Hash passt
 nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
 Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
-`sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Spielstände sind an
-die Save-Version gebunden (aktuell 2, seit der Handelsroute) — ältere Dateien werden mit „Spielstand-Version passt nicht"
-abgelehnt.
+`sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Save-Version ist
+**6** (M18); Version 5 (M14–M17) wird über die Migrationsnaht gelesen (`kMinReadableVersion`, `migrate5to6`), der
+gespeicherte `worldHash` gilt dort als nicht vergleichbar und wird nur protokolliert; ältere Dateien werden mit
+„Spielstand-Version passt nicht" abgelehnt. Seit v6 stehen Kartenname und -größe im Stand (Slot-Liste zeigt sie, ein
+v5-Stand heißt „unbekannt"), die Slot-Liste wird nur beim Öffnen und nach dem Speichern neu gelesen.
 
 **Handelsroute** (M9, `sim/route.*`): Im Info-Tab eines Schiffs Abschnitt „Handelsroute" — zwei Stops (Button rotiert
 durch besiedelte Inseln mit Anleger), je Ware pro Stop „–/Laden/Entladen" und eine Menge (10/25/50: bis dahin auffüllen

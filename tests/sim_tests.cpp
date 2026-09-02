@@ -7,6 +7,7 @@
 #include "sim/buildings.h"
 #include "sim/commands.h"
 #include "sim/economy.h"
+#include "sim/logistics.h"
 #include "sim/mapgen.h"
 #include "sim/population.h"
 #include "sim/production.h"
@@ -17,11 +18,13 @@
 #include "sim/ship.h"
 #include "sim/pathfind.h"
 #include "sim/route.h"
+#include "sim/stats.h"
 #include "sim/world.h"
 #include "core/rng.h"
 #include "core/utf8.h"
 #include "audio/soundscape.h"
 #include "ui/info_model.h"
+#include "ui/minimap_image.h"
 #include "game/sim_runner.h"
 #include "platform/settings.h"
 #include "ui/ui_layout.h"
@@ -1984,7 +1987,7 @@ TEST_CASE("pathfind: geradeaus, diagonal, um eine insel herum, binnensee, ziel a
     CHECK_FALSE(sim::findWaterPath(w, kTestNav, {25, 25}, {2, 2}, s, path));
     // Start auf Land ist ungueltig
     CHECK_FALSE(sim::findWaterPath(w, kTestNav, {12, 15}, {2, 2}, s, path));
-    CHECK(sim::nearestWater(w, {12, 15}) == IVec2{9, 15});
+    CHECK(sim::nearestWater(w, {12, 15}, 4096) == IVec2{9, 15});
 }
 
 TEST_CASE("pathfind: kuestenabstand als kosten — offenes wasser bevorzugt, enge kanaele befahrbar") {
@@ -2231,7 +2234,7 @@ TEST_CASE("ship: strandet nie — zufaellige ziele auf der echten karte (propert
             REQUIRE(sim::isNavigable(w, tile.x, tile.y));
         }
         REQUIRE(s.state != sim::ShipState::Moving); // angekommen innerhalb der Schranke
-        CHECK(sim::posTile(s.pos) == sim::nearestWater(w, target));
+        CHECK(sim::posTile(s.pos) == sim::nearestWater(w, target, sd.navDef().waterSearchRadius));
         totalTicks += t;
         ++trips;
     }
@@ -2731,6 +2734,12 @@ TEST_CASE("save: round-trip auf der echten karte (demo, abriss, karren, schiff u
     std::vector<u8> badVersion = bytes;
     badVersion[8] = static_cast<u8>(data::kSaveVersion + 1);
     CHECK(data::decodeSave(badVersion, back) == data::LoadError::Version);
+    badVersion[8] = static_cast<u8>(data::kMinReadableVersion - 1);
+    CHECK(data::decodeSave(badVersion, back) == data::LoadError::Version);
+    int ver = 0; // M18: die Container-Version wird durchgereicht; im lesbaren Bereich entscheidet erst worldFromJson/loadGame
+    badVersion[8] = static_cast<u8>(data::kMinReadableVersion);
+    CHECK(data::decodeSave(badVersion, back, &ver) == data::LoadError::None);
+    CHECK(ver == data::kMinReadableVersion);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
     CHECK(sec < 3.0);
 }
@@ -3993,10 +4002,11 @@ TEST_CASE("m12/m14: save v5 traegt parteien, staedte und das KI-Gedaechtnis; alt
     w.aiState(2) = sim::AiState{Rng{99}, 1234, sim::AiGoal::Supply, 7, 2};
 
     const nlohmann::json doc = data::worldToJson(w, saveDefs, {});
-    CHECK(doc["version"] == 5);
+    CHECK(doc["version"] == data::kSaveVersion); // war 5 (M14); seit M18 die Naht-Version 6, Inhalt dieses Tests unveraendert
     sim::World r;
     data::SaveMeta meta;
     REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK_FALSE(meta.migrated);
     CHECK(sim::worldHash(r) == sim::worldHash(w));
     CHECK(r.player(1).money == 4242);
     CHECK(r.player(2).money == -17);
@@ -5140,5 +5150,806 @@ TEST_CASE("m16: 1 / 2 / 4 / 7 planer-threads liefern denselben lauf wie inline")
         CHECK(run(false, 200, nullptr) == ref);       // dasselbe unter Jitter an der Barriere
         CHECK(run(false, 0, nullptr) == ref);         // zweimal ist Pflicht: ein Race kann gleich ausgehen
     }
+    std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M18: Grosse Karte — 18.1 Messbarkeit (Referenz-Hashes, Sim-Zaehler, Szenario-Fenster, --map / --map-size)
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+const std::string kIslands512 = std::string(ANNO_SOURCE_DIR) + "/assets/defs/islands_512.json";
+const std::string kDemo512 = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo_512.json";
+
+std::string hex16(u64 h) {
+    char buf[17];
+    std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+    return buf;
+}
+
+// Derselbe Aufbau wie sim_headless (src/tools/sim_headless.cpp): Karte, Startkontor Partei 1, Gegner aus ai.json,
+// Startschiff, Szenario-Siedlung im ersten Tick, Zeitleiste im Tick. `midTick` liefert zusaetzlich den Hash bei
+// einem Zwischentick (0 = keiner) — so deckt ein Lauf `--minutes 15` und `--minutes 30` zugleich ab.
+struct HeadlessRun {
+    u64 hashMid = 0, hashEnd = 0;
+    u64 firstCitizenTick = 0;
+    sim::World world;
+};
+HeadlessRun playHeadless(const data::Defs& defs, const sim::MapGenConfig& mapgen, const std::string& scenarioFile, bool ai,
+                         u64 ticks, u64 midTick) {
+    HeadlessRun r;
+    sim::World& w = r.world;
+    const sim::SimDefs sd = ai ? defs.simDefs() : defs.simDefsNoAi();
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    sim::generateWorld(w, mapgen);
+    sim::initEconomy(w, defs.population());
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    REQUIRE(sim::placeStartKontor(w, bd, kontor, pier, 1, 1));
+    if (ai) sim::setupOpponents(w, sd, kontor, pier);
+    const u16 ship = sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1);
+    REQUIRE(ship == 1);
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(scenarioFile, sc));
+    std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
+    for (u64 t = 0; t < ticks; ++t) {
+        if (t) cmds.clear();
+        sim::timelineCommands(w, sd, sc, w.tick, ship, cmds);
+        sim::step(w, sd, cmds);
+        if (!r.firstCitizenTick)
+            for (usize i = 1; i < w.buildings.size(); ++i)
+                if (w.buildings[i].alive && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { r.firstCitizenTick = w.tick; break; }
+        if (w.tick == midTick) r.hashMid = sim::worldHash(w);
+    }
+    r.hashEnd = sim::worldHash(w);
+    return r;
+}
+} // namespace
+
+// Bisher standen die drei Referenzwerte nur in PLAN.md/README; alle Hash-Tests waren relational. Ab M18 sind sie
+// gepinnt: 18.2 bis 18.7 versprechen Verhaltensgleichheit, und das ist nur pruefbar, wenn der Massstab im Test
+// steht. Bricht ein Meilenstein den Hash absichtlich (PLAN.md Verifikation 7), werden alter und neuer Wert dort
+// festgehalten und die Literale hier umgestellt — nie nebenbei.
+TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --no-ai 30 min)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    REQUIRE(defs.mapgen().size == IVec2{160, 160});
+    const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
+    CHECK(hex16(ai.hashMid) == "bed6175456f51221"); // anno --demo --skip 9000 == sim_headless --minutes 15
+    CHECK(hex16(ai.hashEnd) == "36801cf12a4f7d9b"); // sim_headless --minutes 30
+    CHECK(ai.firstCitizenTick == 5723);              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
+    const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
+    CHECK(hex16(noAi.hashEnd) == "6fda83231bdee897"); // sim_headless --minutes 30 --no-ai
+    CHECK(noAi.firstCitizenTick == 5725);            // die dokumentierte --no-ai-Abweichung (PLAN.md M19): 2 Ticks, kein Fehler
+}
+
+TEST_CASE("m18: sim-zaehler zaehlen die suchen und sind hash-neutral") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::resetSimStats();
+    const sim::SimStats zero = sim::simStats();
+    CHECK(zero.roadReachCalls == 0);
+    CHECK(zero.producerScans == 0);
+
+    const HeadlessRun a = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 600, 0);
+    const sim::SimStats st = sim::simStats();
+    CHECK(st.roadReachCalls >= 600);   // mindestens einmal je Tick (produce), dazu die Einzelabfragen
+    CHECK(st.roadPathCalls > 0);       // Karren wurden losgeschickt
+    CHECK(st.roadPathNodes >= st.roadPathCalls);
+    CHECK(st.producerScans > 0);
+    CHECK(st.consumerScans > 0);
+    CHECK(st.navSearches == 0);        // die Zeitleiste segelt erst bei Tick 1600
+    CHECK(st.navNodes == 0);
+
+    // Zaehler liegen nie in der World: Reset oder nicht, der Hash ist derselbe — und Zaehler summieren weiter.
+    const HeadlessRun b = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 600, 0);
+    CHECK(a.hashEnd == b.hashEnd);
+    CHECK(sim::simStats().roadReachCalls >= 2 * st.roadReachCalls);
+    sim::resetSimStats();
+    CHECK(sim::simStats().roadPathCalls == 0);
+}
+
+TEST_CASE("m18: szenario-fenster ist daten (default = altes festes fenster), zu klein => posten fallen aus") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario demo;
+    REQUIRE(defs.loadScenario(kDemoScenario, demo));
+    CHECK(demo.window.x == -10);
+    CHECK(demo.window.y == -8);
+    CHECK(demo.window.w == 21);
+    CHECK(demo.window.h == 19);
+    sim::Scenario big;
+    REQUIRE(defs.loadScenario(kDemo512, big));
+    CHECK(big.window.w == 41);
+    CHECK(big.window.h == 41);
+    CHECK(big.window.x == -14);
+    CHECK(big.window.y == -32);
+
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::placeStartKontor(w, defs.buildingDefs(), static_cast<u16>(defs.buildingIndex("kontor")),
+                                  static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
+    const std::vector<sim::Command> full = sim::buildSettlement(w, defs.buildingDefs(), demo);
+    sim::Scenario explicitDefault = demo;
+    explicitDefault.window = {-10, -8, 21, 19};
+    CHECK(sim::buildSettlement(w, defs.buildingDefs(), explicitDefault).size() == full.size());
+    sim::Scenario tiny = demo;
+    tiny.window = {-2, -2, 5, 5};
+    const std::vector<sim::Command> few = sim::buildSettlement(w, defs.buildingDefs(), tiny);
+    CHECK(few.size() < full.size());
+    CHECK(big.timeline.size() == demo.timeline.size()); // dieselbe Zeitleiste, nur gestreckt
+}
+
+TEST_CASE("m18: --map-size: groessere karte mit denselben relativen inseln, deterministisch") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::MapGenConfig cfg = defs.mapgen();
+    cfg.size = {512, 512};
+    sim::World a, b, small;
+    sim::generateWorld(a, cfg);
+    sim::generateWorld(b, cfg);
+    sim::generateWorld(small, defs.mapgen());
+    CHECK(a.size == IVec2{512, 512});
+    CHECK(a.tiles.size() == 512u * 512u);
+    REQUIRE(a.islands.size() == 3);
+    for (const sim::Island& isl : a.islands) CHECK(isl.landTiles > 0);
+    CHECK(sim::terrainHash(a) == sim::terrainHash(b));
+    CHECK(sim::terrainHash(a) != sim::terrainHash(small));
+    // Zentren sind relativ: Insel 1 liegt bei ~(0.32, 0.30) der Karte
+    const IRect bb = a.islands[0].bbox;
+    CHECK(bb.x < 0.32 * 512);
+    CHECK(bb.right() > 0.32 * 512);
+    CHECK(bb.y < 0.30 * 512);
+    CHECK(bb.bottom() > 0.30 * 512);
+}
+
+// Der Test muss die Zielgroesse treffen (Devlog 017): auf 512x512 muss das Szenario wirklich stehen — Kontor B
+// gegruendet, Markthaus auf Insel 1, erster Buerger — sonst misst M18 eine halbe Welt.
+TEST_CASE("m18: 512er-karte laedt, demo_512 steht vollstaendig und erreicht den ersten buerger") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    REQUIRE(defs.loadIslands(kIslands512));
+    CHECK(defs.mapgen().size == IVec2{512, 512});
+    REQUIRE(defs.mapgen().islands.size() == 6);
+    CHECK(defs.mapgen().islands[0].name == "Nordland");
+    CHECK(defs.mapgen().islands[1].name == "Suedgold");
+
+    const auto t0 = std::chrono::steady_clock::now();
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemo512, true, 15 * sim::kTicksPerMinute, 0);
+    const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
+    const sim::World& w = r.world;
+    CHECK(w.size == IVec2{512, 512});
+    CHECK(w.islands.size() == 6);
+    CHECK(w.islands[1].city(1).kontor != 0);        // Kontor B: die Ueberfahrt hat in die Zeitleiste gepasst
+    CHECK(w.player(2).kind == sim::PlayerKind::Ai); // Gegner sitzt auf Ostwacht
+    CHECK(w.islands[2].city(2).kontor != 0);
+    const int markthaus = defs.buildingIndex("markthaus");
+    int hubsIsland1 = 0, buildingsIsland2 = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive) continue;
+        if (b.island == 1 && b.owner == 1 && b.def == static_cast<u16>(markthaus)) ++hubsIsland1;
+        if (b.island == 2 && b.owner == 1 && !defs.buildings()[b.def].road) ++buildingsIsland2;
+    }
+    CHECK(hubsIsland1 == 1);
+    CHECK(buildingsIsland2 > 20); // Kontor, Anleger, 3 Betriebe, 24 Felder
+    CHECK(r.firstCitizenTick > 0);
+    CHECK(r.firstCitizenTick <= 15 * sim::kTicksPerMinute);
+    CHECK(w.ships[0].route.active);
+    INFO("512er-Demo: erster Buerger bei Tick ", r.firstCitizenTick, ", ", sec, " s");
+    CHECK(sec < 20.0);
+}
+
+// --- 18.2 Minimap-Downsampling (ui/minimap_image.h) -----------------------------------------------------------------
+
+TEST_CASE("m18: minimap — blockgroesse nach kartengroesse, block 1 bitgleich zur direktabtastung, farben wie vor m18") {
+    CHECK(ui::minimapBlock({160, 160}) == 1);
+    CHECK(ui::minimapBlock({256, 256}) == 1);
+    CHECK(ui::minimapBlock({257, 200}) == 2);
+    CHECK(ui::minimapBlock({512, 512}) == 2);
+    CHECK(ui::minimapBlock({1024, 1024}) == 4);
+    CHECK(ui::minimapBlock({4096, 4096}) == 16);
+    CHECK(ui::minimapBlock({0, 0}) == 1);
+    CHECK(ui::minimapBlock({300, 100}, 100) == 3);
+
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 600, 0); // bebaute Welt: Kontor, Strassen, Felder
+    const sim::World& w = r.world;
+    ui::MinimapImage img;
+    ui::minimapClasses(w, defs.buildingDefs(), ui::minimapBlock(w.size), img);
+    CHECK(img.block == 1);
+    CHECK(img.size == w.size);
+    REQUIRE(img.cls.size() == w.tiles.size());
+    usize mismatches = 0, kontor = 0, road = 0, field = 0, building = 0;
+    for (i32 y = 0; y < w.size.y; ++y)
+        for (i32 x = 0; x < w.size.x; ++x) {
+            const ui::MinimapClass c = img.cls[static_cast<usize>(y) * w.size.x + x];
+            if (c != ui::minimapTileClass(w, defs.buildingDefs(), x, y)) ++mismatches;
+            kontor += c == ui::MinimapClass::Kontor;
+            road += c == ui::MinimapClass::Road;
+            field += c == ui::MinimapClass::Field;
+            building += c == ui::MinimapClass::Building;
+        }
+    CHECK(mismatches == 0);
+    CHECK(kontor == 9); // ein 3x3-Kontor (Partei 1; --no-ai)
+    CHECK(road > 20);
+    CHECK(field == 24); // 12 Getreidefelder + 12 Weiden
+    CHECK(building > 20);
+
+    std::vector<u8> rgba;
+    ui::minimapPaint(img, rgba);
+    REQUIRE(rgba.size() == img.cls.size() * 4);
+    for (usize i = 0; i < img.cls.size(); i += 997) CHECK(rgba[i * 4 + 3] == 255);
+    // Farbwerte aus game/minimap.cpp vor M18
+    const ui::MinimapRgb grass = ui::minimapColor(ui::MinimapClass::Grass), k = ui::minimapColor(ui::MinimapClass::Kontor);
+    CHECK(grass.r == 90); CHECK(grass.g == 160); CHECK(grass.b == 74);
+    CHECK(k.r == 224); CHECK(k.g == 176); CHECK(k.b == 64);
+    const ui::MinimapRgb deep = ui::minimapColor(ui::MinimapClass::DeepWater);
+    CHECK(deep.r == 27); CHECK(deep.g == 63); CHECK(deep.b == 110);
+}
+
+TEST_CASE("m18: minimap — dominanzregel: landstreifen ueberlebt den 4x4-block, gebautes schlaegt land, gleichstand geregelt") {
+    const auto defs = makeTestDefs();
+    // 20x8 Wasser, Block 4 => 5x2 Bildpunkte. Wasser hat island 0, Land bekommt Insel 1.
+    sim::World w = makeFlatWorld(20, 8, sim::Terrain::Water);
+    auto land = [&](i32 x, i32 y, sim::Terrain t) { w.at(x, y).terrain = t; w.at(x, y).island = 1; };
+    // Block (0,0): ein 1-Tile-Landstreifen in Spalte 3 — 4 von 16 Tiles, verliert jede Mehrheitswahl
+    for (i32 y = 0; y < 4; ++y) land(3, y, sim::Terrain::Grass);
+    // Block (1,0): nur Wasser, Block (1,1): 8 DeepWater + 8 Water -> Water
+    for (i32 y = 4; y < 8; ++y) for (i32 x = 4; x < 6; ++x) w.at(x, y).terrain = sim::Terrain::DeepWater;
+    // Block (2,0): 8 Forest + 8 Mountain -> Mountain; Block (3,0): 8 Grass + 8 Forest -> Forest
+    for (i32 y = 0; y < 4; ++y) for (i32 x = 8; x < 12; ++x) land(x, y, x < 10 ? sim::Terrain::Forest : sim::Terrain::Mountain);
+    for (i32 y = 0; y < 4; ++y) for (i32 x = 12; x < 16; ++x) land(x, y, x < 14 ? sim::Terrain::Grass : sim::Terrain::Forest);
+    // Block (4,0): 12 Beach + 4 Grass -> Beach (Mehrheit zaehlt, wenn es keinen Gleichstand gibt)
+    for (i32 y = 0; y < 4; ++y) for (i32 x = 16; x < 20; ++x) land(x, y, x == 19 ? sim::Terrain::Grass : sim::Terrain::Beach);
+    // Bloecke (2,1), (3,1), (4,1): Land fuer Gebaeude
+    landBlock(w, {8, 4, 12, 4}, 1);
+    // (2,1): Kontor 3x3 bei 8/4 + Haus 2x2 bei 8/7? -> Haus passt nicht in 4 Zeilen; Kontor allein plus Strasse bei 11/7
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {8, 4}, 1, kP1));
+    REQUIRE(sim::placeBuilding(w, defs, kRoad, {11, 7}, 1, kP1));
+    // (3,1): Haus 2x2 bei 12/4 + Strasse bei 15/7 -> Gebaeude schlaegt Strasse
+    REQUIRE(sim::placeBuilding(w, defs, kHouse, {12, 4}, 1, kP1));
+    REQUIRE(sim::placeBuilding(w, defs, kRoad, {15, 7}, 1, kP1));
+    // (4,1): Strasse bei 16/4 + Feld bei 19/7 -> Strasse schlaegt Feld, beides schlaegt 14 Gras-Tiles
+    REQUIRE(sim::placeBuilding(w, defs, kRoad, {16, 4}, 1, kP1));
+    REQUIRE(sim::placeBuilding(w, defs, kField, {19, 7}, 1, kP1));
+
+    ui::MinimapImage img;
+    ui::minimapClasses(w, defs, 4, img);
+    REQUIRE(img.size == IVec2{5, 2});
+    using C = ui::MinimapClass;
+    CHECK(img.cls[0] == C::Grass);     // der Streifen ueberlebt
+    CHECK(img.cls[1] == C::Water);
+    CHECK(img.cls[2] == C::Mountain);  // Gleichstand -> hoehere Klasse
+    CHECK(img.cls[3] == C::Forest);
+    CHECK(img.cls[4] == C::Beach);     // Mehrheit
+    CHECK(img.cls[5] == C::Water);     // Wasser-Gleichstand -> Flachwasser
+    CHECK(img.cls[6] == C::Water);     // Block (1,1) hat 8 Deep + 8 Water: Water
+    CHECK(img.cls[7] == C::Kontor);
+    CHECK(img.cls[8] == C::Building);
+    CHECK(img.cls[9] == C::Road);
+
+    // Ungerade Kartengroesse: der letzte Block ist schmaler, nichts faellt hinten ab
+    sim::World odd = makeFlatWorld(10, 6, sim::Terrain::Water);
+    for (i32 y = 0; y < 6; ++y) { odd.at(9, y).terrain = sim::Terrain::Grass; odd.at(9, y).island = 1; }
+    ui::minimapClasses(odd, defs, 4, img);
+    REQUIRE(img.size == IVec2{3, 2});
+    CHECK(img.cls[2] == C::Grass); // Block x 8..9
+    CHECK(img.cls[5] == C::Grass);
+    CHECK(ui::minimapBlock(odd.size, 4) == 3);
+
+    // Block 1 auf derselben Welt = Direktabtastung
+    ui::minimapClasses(w, defs, 1, img);
+    REQUIRE(img.cls.size() == w.tiles.size());
+    CHECK(img.cls[static_cast<usize>(4) * 20 + 8] == C::Kontor);
+    CHECK(img.cls[3] == C::Grass);
+    CHECK(img.cls[0] == C::Water);
+}
+
+// --- 18.3 consumerMemo (sim/logistics.cpp) ---------------------------------------------------------------------------
+
+namespace {
+// Welt A: Farm {6,1} und Muehle {9,1} an einer Strasse — der Verarbeiter ist erreichbar, der Kontor holt **nicht**.
+// Welt B: dieselbe Reihenfolge (=> derselbe Farm-Handle 2), aber keine Muehle und Strasse nur bis x 7 — der Kontor holt.
+sim::World memoWorldA(sim::BuildingDefs defs) {
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
+    REQUIRE(place1(w, defs, kFarm, {6, 1}, 1) == 2);
+    placeFields(w, defs, {6, 1});
+    place1(w, defs, kMill, {9, 1}, 1);
+    for (i32 x = 4; x <= 10; ++x) placeRoad(w, defs, {x, 3});
+    return w;
+}
+sim::World memoWorldB(sim::BuildingDefs defs) {
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
+    REQUIRE(place1(w, defs, kFarm, {6, 1}, 1) == 2);
+    placeFields(w, defs, {6, 1});
+    for (i32 x = 4; x <= 7; ++x) placeRoad(w, defs, {x, 3});
+    return w;
+}
+} // namespace
+
+// Der Gegentest gegen einen Tick-gebundenen Reset: A2 fuellt bei Tick t memo[Farm] = "Verarbeiter erreichbar"; B2
+// laeuft im selben Tick auf demselben Thread (derselbe thread_local Scratch) und wuerde mit `if (memoTick != tick)`
+// den fremden Eintrag lesen — der Kontor holte dann nicht ab. Mit dem bedingungslosen Reset sind beide Laeufe
+// bitgleich zu ihren Einzellaeufen.
+TEST_CASE("m18: consumer-memo wird je runCarts zurueckgesetzt — zwei welten mit gleichen ticks im wechsel") {
+    const auto defs = makeTestDefs();
+    sim::World a = memoWorldA(defs), b = memoWorldB(defs);
+    run(a, defs, 80);
+    run(b, defs, 80);
+    REQUIRE(a.carts[0].state == sim::CartState::Idle);     // Muehle hat Vortritt
+    REQUIRE(b.carts[0].state == sim::CartState::ToSource); // kein Verarbeiter: Kontor holt
+    const u64 hA = sim::worldHash(a), hB = sim::worldHash(b);
+
+    sim::World a2 = memoWorldA(defs), b2 = memoWorldB(defs);
+    for (int t = 0; t < 80; ++t) {
+        sim::step(a2, defs, sim::kNoCommands);
+        sim::step(b2, defs, sim::kNoCommands);
+    }
+    CHECK(sim::worldHash(a2) == hA);
+    CHECK(sim::worldHash(b2) == hB);
+    CHECK(a2.carts[0].state == sim::CartState::Idle);
+    CHECK(b2.carts[0].state == sim::CartState::ToSource);
+    CHECK(hA != hB); // sonst bewiese der Test nichts
+}
+
+TEST_CASE("m18: consumer-memo ist nach runCarts dimensioniert und traegt ja/nein je produzent") {
+    const auto defs = makeTestDefs();
+    const sim::SimDefs sd{defs, nullptr};
+    sim::World a = memoWorldA(defs), b = memoWorldB(defs);
+    run(a, defs, 79); // Farm-Zyklus 80: im 80. Tick liegt das erste Getreide im Puffer und der Kontor prueft die Farm
+    run(b, defs, 79);
+    sim::ProduceScratch s;
+    sim::produce(a, defs, s);
+    sim::runCarts(a, sd, s);
+    REQUIRE(s.consumerMemo.size() == a.buildings.size());
+    CHECK(s.consumerMemo[2] == 1); // Farm: Muehle erreichbar
+    CHECK(s.consumerMemo[1] == 0); // Kontor: nie Kandidat
+    CHECK(s.consumerMemo[3] == 0); // Feld: nie Kandidat
+    sim::produce(b, defs, s);
+    sim::runCarts(b, sd, s);
+    REQUIRE(s.consumerMemo.size() == b.buildings.size()); // neu dimensioniert (B hat weniger Gebaeude)
+    CHECK(s.consumerMemo[2] == 2); // Farm: kein Verarbeiter
+    // Plausibilitaet der Zaehler auf diesem Pfad (der eigentliche Beleg fuer die Ersparnis steht im Devlog:
+    // roadPathCalls der Demo vorher/nachher bei unveraendertem Hash)
+    sim::resetSimStats();
+    sim::World c = memoWorldA(defs);
+    run(c, defs, 400);
+    CHECK(sim::simStats().roadPathCalls > 0);
+    CHECK(sim::simStats().roadPathCalls <= 400 * 4); // je Tick hoechstens Memo-Frage + 3 Karren-Wege
+}
+
+// --- 18.4 Spatial Index (production.h: Hub-Listen + Gitter) ------------------------------------------------------------
+
+namespace {
+// Orakel: die linearen Vollscans von vor M18.4, unveraendert aus logistics.cpp kopiert (erster Extremwert bei
+// aufsteigenden Handles gewinnt). Weichen Gitter und Hub-Liste davon ab, ist die Ersparnis erkauft.
+bool oracleHasReachableConsumer(const sim::World& w, sim::BuildingDefs defs, sim::ProduceScratch& s, const sim::Building& b,
+                                const sim::BuildingDef& d) {
+    const i32 good = d.production.outputGood;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& p = w.buildings[i];
+        if (!p.alive || p.island != b.island || p.owner != b.owner || p.def >= defs.size() || &p == &b) continue;
+        const sim::BuildingDef& pd = defs[p.def];
+        if (!pd.production.processor() || pd.carts <= 0) continue;
+        bool wants = false;
+        for (const sim::GoodAmount& in : pd.production.inputs) wants = wants || in.first == good;
+        if (!wants) continue;
+        if (sim::footprintDistance(p.origin, pd.footprint, b.origin, d.footprint) > pd.fetchRadius) continue;
+        if (!sim::hasRoadAccess(w, s.roads.reach, p.island, p.owner, p.origin, pd.footprint)) continue;
+        if (sim::roadPath(w, defs, p.origin, pd.footprint, b.origin, d.footprint, b.island, b.owner, s.roads, s.tmpPath)) return true;
+    }
+    return false;
+}
+sim::BuildingHandle oraclePickProducer(const sim::World& w, sim::BuildingDefs defs, sim::ProduceScratch& s, const sim::Building& home,
+                                       const sim::BuildingDef& hd, i32 radius, i32 wantGood, bool forHub) {
+    sim::BuildingHandle best = 0;
+    i32 bestAvail = 0;
+    const sim::IslandCity& city = w.city(home.island, home.owner);
+    const i32 cap = s.cap(home.island, home.owner);
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || b.island != home.island || b.owner != home.owner || b.def >= defs.size() || &b == &home) continue;
+        const sim::BuildingDef& d = defs[b.def];
+        if (!d.production.active()) continue;
+        if (wantGood >= 0 && d.production.outputGood != wantGood) continue;
+        const i32 av = b.outStock - b.outReserved;
+        if (av <= 0) continue;
+        if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) continue;
+        if (sim::footprintDistance(home.origin, hd.footprint, b.origin, d.footprint) > radius) continue;
+        if (!sim::hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) continue;
+        if (forHub && b.outStock < d.buffer && oracleHasReachableConsumer(w, defs, s, b, d)) continue;
+        if (av > bestAvail) {
+            bestAvail = av;
+            best = static_cast<sim::BuildingHandle>(i);
+        }
+    }
+    return best;
+}
+sim::BuildingHandle oraclePickHub(const sim::World& w, sim::BuildingDefs defs, const sim::ProduceScratch& s, const sim::Building& home,
+                                  const sim::BuildingDef& hd) {
+    sim::BuildingHandle best = 0;
+    i32 bestDist = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& h = w.buildings[i];
+        if (!h.alive || h.island != home.island || h.owner != home.owner || h.def >= defs.size() || !defs[h.def].hub) continue;
+        if (i >= s.roads.hubActive.size() || !s.roads.hubActive[i]) continue;
+        const i32 dist = sim::footprintDistance(home.origin, hd.footprint, h.origin, defs[h.def].footprint);
+        if (dist > defs[h.def].radius) continue;
+        if (best == 0 || dist < bestDist) {
+            best = static_cast<sim::BuildingHandle>(i);
+            bestDist = dist;
+        }
+    }
+    return best;
+}
+
+// Zufallswelt fuer den Index: 96x64 Gras (Insel 1 links, 2 rechts), je Insel ein Kontor mit Strassenachse, Markthaeuser
+// an der Achse (aktiv) und abseits (inaktiv), ~N Betriebe (2x2) und Felder verstreut, ein Teil davon Partei 2.
+sim::World indexWorld(sim::BuildingDefs defs, Rng& rng, int wanted) {
+    sim::World w = makeFlatWorld(96, 64);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, 1));
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {50, 2}, 2, 1));
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 40}, 1, 2)); // Partei 2 auf Insel 1
+    for (i32 x = 2; x < 46; ++x) placeRoad(w, defs, {x, 5});
+    for (i32 x = 50; x < 94; ++x) placeRoad(w, defs, {x, 5});
+    for (i32 y = 6; y < 60; y += 9) placeRoad(w, defs, {20, y});
+    REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {30, 6}, 1, 1));  // an der Achse: aktiv
+    REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {70, 6}, 2, 1));
+    REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {40, 30}, 1, 1)); // ohne Strasse: inaktiv
+    REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {6, 44}, 1, 2));  // Partei 2, ohne Strasse zum eigenen Kontor? (Kontor 2/40 grenzt nicht an)
+    const u16 kinds[] = {kFarm, kWoodcutter, kMill, kBakery, kDistillery, kTobaccoFarm, kSugarFarm, kField, kHouse};
+    int placed = 0;
+    for (int tries = 0; tries < wanted * 40 && placed < wanted; ++tries) {
+        const u16 def = kinds[static_cast<usize>(rng.range(0, 9))];
+        const IVec2 fp = defs[def].footprint;
+        const IVec2 o{rng.range(0, 96 - fp.x), rng.range(0, 64 - fp.y)};
+        bool free = true;
+        for (i32 dy = 0; dy < fp.y && free; ++dy)
+            for (i32 dx = 0; dx < fp.x && free; ++dx)
+                if (w.buildingAt(o.x + dx, o.y + dy)) free = false;
+        if (!free) continue;
+        const u8 island = w.at(o.x, o.y).island;
+        const u8 owner = static_cast<u8>(rng.range(0, 5) == 0 ? 2 : 1);
+        if (!sim::placeBuilding(w, defs, def, o, island, owner)) continue;
+        ++placed;
+    }
+    REQUIRE(placed == wanted);
+    return w;
+}
+} // namespace
+
+TEST_CASE("m18: gitter — kandidatenmenge ist obermenge der brute-force-treffer, jeder betrieb genau einmal") {
+    const auto defs = makeTestDefs();
+    Rng rng(42);
+    sim::World w = indexWorld(defs, rng, 160);
+    sim::ProduceScratch s;
+    sim::roadReach(w, defs, s.roads);
+    sim::buildIndex(w, defs, s);
+    CHECK(s.maxFootprint == 3);
+    CHECK(s.maxFetchRadius == 10);
+    CHECK(s.grid.built(w));
+    CHECK(s.grid.cellsX == 6);
+    CHECK(s.grid.cellsY == 4);
+
+    // Jeder lebende Betrieb genau einmal im Gitter, nichts anderes
+    std::vector<int> seen(w.buildings.size(), 0);
+    s.grid.forEachIn({0, 0, w.size.x, w.size.y}, [&](sim::BuildingHandle h) { ++seen[h]; });
+    usize active = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        const bool isActive = b.alive && b.def < defs.size() && defs[b.def].production.active();
+        active += isActive;
+        CHECK(seen[i] == (isActive ? 1 : 0));
+    }
+    CHECK(active > 60);
+    CHECK(s.grid.items.size() == active);
+
+    // Obermenge: 300 zufaellige Anfragen (Ursprung, Footprint 1..3, Radius 0..12)
+    usize gridTotal = 0, bruteTotal = 0;
+    for (int q = 0; q < 300; ++q) {
+        const IVec2 fp{rng.range(1, 4), rng.range(1, 4)};
+        const IVec2 o{rng.range(-2, 96), rng.range(-2, 64)};
+        const i32 r = rng.range(0, 13);
+        std::vector<u8> inGrid(w.buildings.size(), 0);
+        s.grid.forEachIn(s.queryRect(sim::reachRect(o, fp, r)), [&](sim::BuildingHandle h) { inGrid[h] = 1; ++gridTotal; });
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& b = w.buildings[i];
+            if (!b.alive || !defs[b.def].production.active()) continue;
+            if (sim::footprintDistance(o, fp, b.origin, defs[b.def].footprint) <= r) {
+                ++bruteTotal;
+                CHECK(inGrid[i] == 1);
+            }
+        }
+    }
+    CHECK(bruteTotal > 0);
+    CHECK(gridTotal >= bruteTotal);
+    CHECK(gridTotal < 300 * active); // und es ist wirklich eine Auswahl, kein Vollscan
+}
+
+TEST_CASE("m18: pickProducer und pickHub ueber gitter und hub-liste waehlen wie der lineare lauf (zufallsbestaende)") {
+    const auto defs = makeTestDefs();
+    Rng rng(7);
+    sim::World w = indexWorld(defs, rng, 160);
+    sim::ProduceScratch s;
+    sim::roadReach(w, defs, s.roads);
+    sim::buildIndex(w, defs, s);
+    int compared = 0, nonZero = 0;
+    for (int round = 0; round < 40; ++round) {
+        // Bestaende wuerfeln — kleiner Wertebereich, damit Gleichstaende haeufig sind
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            sim::Building& b = w.buildings[i];
+            if (!b.alive) continue;
+            b.outStock = rng.range(0, 4);
+            b.outReserved = rng.range(0, b.outStock + 1);
+            for (usize k = 0; k < sim::kMaxInputs; ++k) b.inStock[k] = rng.range(0, 5);
+        }
+        for (sim::Island& isl : w.islands)
+            for (u8 p = 1; p <= 2; ++p)
+                for (usize g = 0; g < 8; ++g) isl.city(p).stock[g] = rng.range(0, 3) == 0 ? 100 : rng.range(0, 60);
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& home = w.buildings[i];
+            if (!home.alive || home.def >= defs.size() || !sim::validPlayer(home.owner)) continue;
+            const sim::BuildingDef& hd = defs[home.def];
+            if (hd.hub) {
+                for (const bool forHub : {true, false}) {
+                    const sim::BuildingHandle a = sim::logistics_detail::pickProducer(w, defs, s, home, hd, hd.radius, -1, forHub);
+                    const sim::BuildingHandle b = oraclePickProducer(w, defs, s, home, hd, hd.radius, -1, forHub);
+                    CHECK(a == b);
+                    ++compared;
+                    nonZero += a != 0;
+                }
+            } else if (hd.production.processor() || hd.residence) {
+                for (const sim::GoodAmount& in : hd.production.inputs) {
+                    const sim::BuildingHandle a = sim::logistics_detail::pickProducer(w, defs, s, home, hd, hd.fetchRadius, in.first, false);
+                    CHECK(a == oraclePickProducer(w, defs, s, home, hd, hd.fetchRadius, in.first, false));
+                    ++compared;
+                    nonZero += a != 0;
+                }
+                const sim::BuildingHandle h = sim::logistics_detail::pickHub(w, defs, s, home, hd);
+                CHECK(h == oraclePickHub(w, defs, s, home, hd));
+                ++compared;
+                nonZero += h != 0;
+            }
+        }
+    }
+    CHECK(compared > 1000);
+    CHECK(nonZero > 100); // sonst vergleicht der Test nur Nullen
+}
+
+TEST_CASE("m18: hub-listen und hubConnected entsprechen dem linearen hubActive-lauf") {
+    const auto defs = makeTestDefs();
+    Rng rng(99);
+    sim::World w = indexWorld(defs, rng, 120);
+    sim::ProduceScratch s;
+    sim::roadReach(w, defs, s.roads);
+    sim::buildIndex(w, defs, s);
+    usize hubsTotal = 0;
+    for (u8 island = 0; island <= 2; ++island)
+        for (u8 owner = 0; owner <= 2; ++owner) {
+            std::vector<sim::BuildingHandle> list, linear;
+            s.forEachHub(island, owner, [&](const sim::ProduceScratch::Hub& h) { list.push_back(h.handle); });
+            for (usize i = 1; i < w.buildings.size(); ++i) {
+                const sim::Building& h = w.buildings[i];
+                if (h.alive && h.island == island && h.owner == owner && h.def < defs.size() && defs[h.def].hub && s.roads.hubActive[i])
+                    linear.push_back(static_cast<sim::BuildingHandle>(i));
+            }
+            CHECK(list == linear); // gleiche Menge, gleiche (aufsteigende) Reihenfolge
+            hubsTotal += list.size();
+        }
+    CHECK(hubsTotal >= 4);           // 3 Kontore + mindestens die Markthaeuser an der Achse
+    CHECK(s.hubsOther.empty());
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive) continue;
+        const IVec2 fp = defs[b.def].footprint;
+        CHECK(sim::hubConnected(s, b.island, b.owner, b.origin, fp) == sim::inHubReach(w, defs, b.island, b.owner, b.origin, fp, s.roads.hubActive));
+    }
+    // Kapazitaet wie vor M18.4: Summe der storage aktiver Hubs je (Insel, Partei)
+    CHECK(s.cap(1, 1) == sim::islandCapacity(w, defs, 1, 1, s.roads.hubActive));
+    CHECK(s.cap(2, 1) == sim::islandCapacity(w, defs, 2, 1, s.roads.hubActive));
+    CHECK(s.cap(1, 2) == sim::islandCapacity(w, defs, 1, 2, s.roads.hubActive));
+}
+
+// --- 18.5 Pfad-Spitzen: Knotengrenze und Suchradius aus ships.json -------------------------------------------------
+
+TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', suchradius begrenzt nearestWater") {
+    // Zwei Becken, getrennt durch eine Landmauer bei x = 30: von links nach rechts gibt es keinen Weg.
+    sim::World w = makeFlatWorld(60, 30, sim::Terrain::Water);
+    for (i32 y = 0; y < 30; ++y) { w.at(30, y).terrain = sim::Terrain::Grass; w.at(30, y).island = 1; }
+    sim::NavScratch s;
+    std::vector<IVec2> path;
+    sim::NavDef nav; // Defaults: keine Grenze in Reichweite
+
+    sim::resetSimStats();
+    CHECK_FALSE(sim::findWaterPath(w, nav, {5, 5}, {55, 5}, s, path));
+    const u64 full = sim::simStats().navNodes;
+    CHECK(full > 500); // die ganze linke Haelfte (30 x 30 minus Rand) wurde durchsucht
+    CHECK(sim::simStats().navMaxNodes == full);
+
+    nav.maxNodes = 50;
+    sim::resetSimStats();
+    CHECK_FALSE(sim::findWaterPath(w, nav, {5, 5}, {55, 5}, s, path));
+    CHECK(sim::simStats().navNodes <= 51); // Grenze greift: Spitze weg, Ergebnis gleich ("kein Weg")
+    CHECK(path.empty());
+
+    // Die Grenze ist Sim-Verhalten: ein existierender Weg, der mehr Knoten braucht, gilt dann ebenfalls als "kein Weg"
+    nav.maxNodes = 4'000'000;
+    REQUIRE(sim::findWaterPath(w, nav, {5, 5}, {25, 20}, s, path));
+    CHECK(!path.empty());
+    nav.maxNodes = 5;
+    CHECK_FALSE(sim::findWaterPath(w, nav, {5, 5}, {25, 20}, s, path));
+    nav.maxNodes = 4'000'000;
+
+    // nearestWater: Ziel auf der Mauer -> direkt daneben ist Wasser (Ring 1); Radius 0 findet nichts
+    CHECK(sim::nearestWater(w, {30, 15}, 48) != IVec2{-1, -1});
+    CHECK(sim::nearestWater(w, {30, 15}, 0) == IVec2{-1, -1});
+    CHECK(sim::nearestWater(w, {5, 5}, 0) == IVec2{5, 5}); // Wasser bleibt Wasser, ohne Suche
+    nav.waterSearchRadius = 0;
+    CHECK_FALSE(sim::findWaterPath(w, nav, {5, 5}, {30, 15}, s, path));
+    nav.waterSearchRadius = 1;
+    CHECK(sim::findWaterPath(w, nav, {5, 5}, {30, 15}, s, path)); // Wasser links der Mauer ist erreichbar
+
+    // Defaults aus ships.json und die Zusage "160er-Karte erreicht die Grenze nie"
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    CHECK(defs.nav().maxNodes == 120000);
+    CHECK(defs.nav().waterSearchRadius == 48);
+    sim::resetSimStats();
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
+    CHECK(hex16(r.hashEnd) == "36801cf12a4f7d9b");
+    CHECK(sim::simStats().navSearches > 0);
+    CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
+}
+
+// --- 18.8 Save v6: Migrationsnaht, Kartenname, Kartenwahl ----------------------------------------------------------
+
+namespace {
+const std::string kV5Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v5_demo.sav";
+}
+
+TEST_CASE("m18: save v5 wird nach v6 migriert (worldHash nur protokolliert), v6 bleibt hart") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, &pop);
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(w, bdefs, kKontor, {1, 1}, 1, 1) != 0);
+    w.player(1).money = 777;
+    data::SaveMeta in;
+    in.mapName = "Testsee";
+    in.mapSize = {1, 1}; // wird ignoriert: geschrieben wird World::size
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, in);
+    CHECK(doc["version"] == 6);
+    CHECK(doc["meta"]["mapName"] == "Testsee");
+    CHECK(doc["meta"]["mapSize"][0] == 40);
+    CHECK(doc["meta"]["mapSize"][1] == 12);
+
+    // v6 rund: Name und Groesse kommen zurueck, nicht migriert
+    sim::World r;
+    data::SaveMeta meta;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK_FALSE(meta.migrated);
+    CHECK(meta.mapName == "Testsee");
+    CHECK(meta.mapSize == IVec2{40, 12});
+
+    // v5-Dokument nachgestellt: Version 5, ohne die neuen meta-Felder
+    nlohmann::json old = doc;
+    old["version"] = 5;
+    old["meta"].erase("mapName");
+    old["meta"].erase("mapSize");
+    sim::World r5;
+    data::SaveMeta m5;
+    REQUIRE(data::worldFromJson(old, saveDefs, r5, m5) == data::LoadError::None);
+    CHECK(m5.migrated);
+    CHECK(m5.mapName == "unbekannt");
+    CHECK(m5.mapSize == IVec2{40, 12}); // aus world.size, nicht {0,0}
+    CHECK(sim::worldHash(r5) == sim::worldHash(w));
+    CHECK(old["version"] == 5); // das Dokument des Aufrufers bleibt unangetastet (Kopie auf dem Migrationspfad)
+
+    // Migrationspfad: Struktur greift weiter, der gespeicherte Hash aber nicht
+    nlohmann::json broken = old;
+    broken["world"]["freeHead"] = 4000;
+    sim::World untouched = makeFlatWorld(4, 4);
+    const u64 hu = sim::worldHash(untouched);
+    CHECK(data::worldFromJson(broken, saveDefs, untouched, m5) == data::LoadError::Corrupt);
+    CHECK(sim::worldHash(untouched) == hu);
+    nlohmann::json badHashOld = old;
+    badHashOld["worldHash"] = "0000000000000000";
+    sim::World r5b;
+    CHECK(data::worldFromJson(badHashOld, saveDefs, r5b, m5) == data::LoadError::None); // nicht vergleichbar, nur protokolliert
+    CHECK(m5.migrated);
+    // ... auf v6 dagegen hart wie immer
+    nlohmann::json badHashNew = doc;
+    badHashNew["worldHash"] = "0000000000000000";
+    CHECK(data::worldFromJson(badHashNew, saveDefs, untouched, meta) == data::LoadError::HashMismatch);
+    CHECK(sim::worldHash(untouched) == hu);
+    // Bereich: 4 und 7 werden abgelehnt
+    nlohmann::json v4 = doc, v7 = doc;
+    v4["version"] = 4;
+    v7["version"] = 7;
+    CHECK(data::worldFromJson(v4, saveDefs, untouched, meta) == data::LoadError::Version);
+    CHECK(data::worldFromJson(v7, saveDefs, untouched, meta) == data::LoadError::Version);
+}
+
+// Der echte Beleg fuer die Naht: ein mit dem v5-Schreiber erzeugter Stand (sim_headless --minutes 3 --save, vor dem
+// Versionswechsel eingecheckt). Er pinnt bewusst auch die Def-IDs — aendern sich buildings.json/goods.json-IDs,
+// faellt er mit UnknownId, und das ist dann eine Entscheidung, keine Ueberraschung.
+TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zeigt version und karte") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::SaveInfo info = data::saveInfo(kV5Fixture);
+    REQUIRE(info.exists);
+    CHECK(info.error == data::LoadError::None);
+    CHECK(info.version == 5);
+    CHECK(info.tick == 1800);
+    CHECK(info.mapName == "unbekannt");
+    CHECK(info.mapSize == IVec2{160, 160});
+
+    sim::World w;
+    data::SaveMeta meta;
+    REQUIRE(data::loadGame(kV5Fixture, defs.saveDefs(), w, meta) == data::LoadError::None);
+    CHECK(meta.migrated);
+    CHECK(meta.mapName == "unbekannt");
+    CHECK(meta.mapSize == IVec2{160, 160});
+    CHECK(w.tick == 1800);
+    CHECK(w.size == IVec2{160, 160});
+    CHECK(w.islands.size() == 3);
+    CHECK(hex16(sim::worldHash(w)) == "4650e9ff20b4084e"); // der Hash des Schreibers (sim_headless-Ausgabe beim Erzeugen)
+    // und er laeuft weiter wie ein frischer Stand
+    const sim::SimDefs sd = defs.simDefs();
+    for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
+    CHECK(w.tick == 1900);
+
+    // Erneut speichern schreibt v6 mit dem uebernommenen Namen "unbekannt" — nichts wird geraten
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m18_resave.sav";
+    REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
+    const data::SaveInfo again = data::saveInfo(path);
+    CHECK(again.version == data::kSaveVersion);
+    CHECK(again.mapName == "unbekannt");
+    CHECK(again.mapSize == IVec2{160, 160});
+    CHECK(again.tick == 1900);
+    sim::World w2;
+    data::SaveMeta m2;
+    REQUIRE(data::loadGame(path, defs.saveDefs(), w2, m2) == data::LoadError::None);
+    CHECK_FALSE(m2.migrated);
+    CHECK(sim::worldHash(w2) == sim::worldHash(w));
+    std::remove(path.c_str());
+}
+
+TEST_CASE("m18: container-version muss zum dokument passen; kartenname aus islands.json; peekMap") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    CHECK(defs.mapgen().name == "Kleine See");
+    data::Defs::MapInfo info;
+    REQUIRE(data::Defs::peekMap(kIslands512, info));
+    CHECK(info.name == "Neuland");
+    CHECK(info.size == IVec2{512, 512});
+    CHECK(info.islands == 6);
+    REQUIRE(data::Defs::peekMap(kDefsDir + "/islands.json", info));
+    CHECK(info.name == "Kleine See");
+    CHECK(info.size == IVec2{160, 160});
+    CHECK(info.islands == 3);
+    CHECK_FALSE(data::Defs::peekMap(kDefsDir + "/goods.json", info)); // keine Karte
+
+    // Zusammengeklebt: v6-Payload in einem Container, dessen Header 5 sagt -> Corrupt (saveInfo und loadGame)
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    data::SaveMeta meta;
+    meta.mapName = defs.mapgen().name;
+    std::vector<u8> bytes = data::encodeSave(data::worldToJson(w, defs.saveDefs(), meta));
+    bytes[8] = 5;
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m18_glued.sav";
+    {
+        std::ofstream f(path, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    CHECK(data::saveInfo(path).error == data::LoadError::Corrupt);
+    sim::World r;
+    CHECK(data::loadGame(path, defs.saveDefs(), r, meta) == data::LoadError::Corrupt);
     std::remove(path.c_str());
 }

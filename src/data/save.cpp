@@ -523,7 +523,9 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     j["meta"] = {{"demoActive", meta.demoActive},
                  {"stockIsland", meta.stockIsland},
                  {"camera", {{"x", meta.camX}, {"y", meta.camY}, {"zoom", meta.zoomLevel}}},
-                 {"timeScale", meta.timeScale}};
+                 {"timeScale", meta.timeScale},
+                 {"mapName", meta.mapName},
+                 {"mapSize", ivec(w.size)}}; // eine Quelle: die Weltgroesse, nicht der Wert des Aufrufers (M18, v6)
 
     json world;
     world["size"] = ivec(w.size);
@@ -559,21 +561,53 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     return j;
 }
 
+// --- Migrationskette (M18) ---------------------------------------------------------------------------------------
+// Jeder Schritt hebt das Dokument um genau eine Version und setzt "version" nach. Reine JSON-Transformationen vor
+// readWorld — die Strukturpruefungen dort gelten danach unveraendert.
+namespace {
+void migrate5to6(json& j) {
+    // v6: meta.mapName / meta.mapSize. Der Name ist nicht rekonstruierbar ("unbekannt"), die Groesse steht in
+    // world.size und wird beim Lesen ohnehin von dort genommen.
+    if (!j.contains("meta") || !j["meta"].is_object()) j["meta"] = json::object();
+    j["meta"]["mapName"] = "unbekannt";
+    if (j.contains("world") && j["world"].is_object() && j["world"].contains("size")) j["meta"]["mapSize"] = j["world"]["size"];
+    j["version"] = 6;
+}
+void migrateChain(json& j, int from) {
+    for (; from < kSaveVersion; ++from) {
+        switch (from) {
+        case 5: migrate5to6(j); break;
+        default: break;
+        }
+    }
+}
+} // namespace
+
 LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMeta& meta) {
     if (!j.is_object()) return LoadError::Parse;
     if (!j.contains("magic") || !j["magic"].is_string() || j["magic"].get<std::string>() != kSaveMagic) return LoadError::BadMagic;
     if (!j.contains("version") || !j["version"].is_number_integer()) return LoadError::Corrupt;
-    if (j["version"].get<int>() != kSaveVersion) {
-        log::warn("save: Version {} statt {}", j["version"].get<int>(), kSaveVersion);
+    const int version = j["version"].get<int>();
+    if (version < kMinReadableVersion || version > kSaveVersion) {
+        log::warn("save: Version {} nicht lesbar (lesbar {}..{})", version, kMinReadableVersion, kSaveVersion);
         return LoadError::Version;
+    }
+    // Migrationspfad: auf einer Kopie arbeiten — der Aufrufer behaelt sein Dokument (const), acht Testaufrufe zaehlen darauf.
+    json migratedDoc;
+    const json* doc = &j;
+    if (version < kSaveVersion) {
+        migratedDoc = j;
+        migrateChain(migratedDoc, version);
+        doc = &migratedDoc;
     }
     sim::World loaded;
     SaveMeta m;
+    m.migrated = version < kSaveVersion;
     try {
-        if (!j.contains("worldHash") || !j["worldHash"].is_string()) fail(LoadError::Corrupt, "worldHash fehlt");
-        readWorld(d, field(j, "world", "save"), loaded);
-        if (j.contains("meta") && j["meta"].is_object()) {
-            const json& mj = j["meta"];
+        if (!doc->contains("worldHash") || !(*doc)["worldHash"].is_string()) fail(LoadError::Corrupt, "worldHash fehlt");
+        readWorld(d, field(*doc, "world", "save"), loaded);
+        if (doc->contains("meta") && (*doc)["meta"].is_object()) {
+            const json& mj = (*doc)["meta"];
             m.demoActive = mj.value("demoActive", false);
             m.stockIsland = static_cast<u8>(numOr<int>(mj, "stockIsland", 1));
             m.timeScale = numOr<f32>(mj, "timeScale", 1.f);
@@ -583,12 +617,22 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
                 m.camY = numOr<f32>(c, "y", 0.f);
                 m.zoomLevel = numOr<int>(c, "zoom", -1);
             }
+            if (mj.contains("mapName") && mj["mapName"].is_string()) m.mapName = mj["mapName"].get<std::string>();
         }
-        const std::string expected = j["worldHash"].get<std::string>();
+        m.mapSize = loaded.size; // eine Quelle, auch fuer v5
+        const std::string expected = (*doc)["worldHash"].get<std::string>();
         const std::string actual = hashHex(sim::worldHash(loaded));
         if (expected != actual) {
-            log::warn("save: worldHash {} erwartet, {} geladen", expected, actual);
-            return LoadError::HashMismatch;
+            if (!m.migrated) {
+                log::warn("save: worldHash {} erwartet, {} geladen", expected, actual);
+                return LoadError::HashMismatch;
+            }
+            // Migrationspfad: der gespeicherte Hash stammt von einem aelteren Stand des Formats und gilt als nicht
+            // vergleichbar. Absicherung sind Container-Pruefsumme und die Strukturpruefungen in readWorld.
+            log::warn("save: v{} -> v{} migriert, worldHash {} statt {} — nicht vergleichbar, nur protokolliert", version,
+                      kSaveVersion, actual, expected);
+        } else if (m.migrated) {
+            log::info("save: v{} -> v{} migriert (worldHash unveraendert)", version, kSaveVersion);
         }
     } catch (const LoadFail& f) {
         log::warn("save: {} ({})", loadErrorName(f.error), f.what);
@@ -626,11 +670,12 @@ std::vector<u8> encodeSave(const json& j) {
     return out;
 }
 
-LoadError decodeSave(const std::vector<u8>& bytes, json& out) {
+LoadError decodeSave(const std::vector<u8>& bytes, json& out, int* versionOut) {
     if (bytes.size() < kHeaderSize || !std::equal(kBinaryMagic, kBinaryMagic + 8, bytes.begin())) return LoadError::BadMagic;
     const u32 version = getU32(bytes.data() + 8);
-    if (version != static_cast<u32>(kSaveVersion)) {
-        log::warn("save: Container-Version {} statt {}", version, kSaveVersion);
+    if (versionOut) *versionOut = static_cast<int>(version);
+    if (version < static_cast<u32>(kMinReadableVersion) || version > static_cast<u32>(kSaveVersion)) {
+        log::warn("save: Container-Version {} nicht lesbar (lesbar {}..{})", version, kMinReadableVersion, kSaveVersion);
         return LoadError::Version;
     }
     const u64 size = getU64(bytes.data() + 12), checksum = getU64(bytes.data() + 20);
@@ -670,13 +715,23 @@ SaveInfo saveInfo(const std::string& path) {
     info.exists = true;
     const std::vector<u8> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     json j;
-    info.error = decodeSave(bytes, j);
+    int containerVersion = 0;
+    info.error = decodeSave(bytes, j, &containerVersion);
     if (info.error != LoadError::None) return info;
-    if (!j.is_object() || !j.contains("tick") || !j["tick"].is_number_unsigned()) {
+    if (!j.is_object() || !j.contains("tick") || !j["tick"].is_number_unsigned() || !j.contains("version") || !j["version"].is_number_integer()) {
+        info.error = LoadError::Corrupt;
+        return info;
+    }
+    info.version = j["version"].get<int>();
+    if (info.version != containerVersion) { // zusammengeklebte Payload: Header sagt etwas anderes als das Dokument
         info.error = LoadError::Corrupt;
         return info;
     }
     info.tick = j["tick"].get<u64>();
+    if (j.contains("meta") && j["meta"].is_object() && j["meta"].contains("mapName") && j["meta"]["mapName"].is_string())
+        info.mapName = j["meta"]["mapName"].get<std::string>();
+    if (j.contains("world") && j["world"].is_object() && j["world"].contains("size") && j["world"]["size"].is_array() && j["world"]["size"].size() == 2)
+        info.mapSize = {j["world"]["size"][0].get<i32>(), j["world"]["size"][1].get<i32>()};
     return info;
 }
 
@@ -688,13 +743,18 @@ LoadError loadGame(const std::string& path, const SaveDefs& d, sim::World& w, Sa
     }
     const std::vector<u8> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     json j;
-    LoadError e = decodeSave(bytes, j);
+    int containerVersion = 0;
+    LoadError e = decodeSave(bytes, j, &containerVersion);
     if (e != LoadError::None) {
         log::warn("save: {} — {}", path, loadErrorName(e));
         return e;
     }
+    if (!j.is_object() || !j.contains("version") || !j["version"].is_number_integer() || j["version"].get<int>() != containerVersion) {
+        log::warn("save: {} — Container-Version {} passt nicht zum Dokument", path, containerVersion);
+        return LoadError::Corrupt;
+    }
     e = worldFromJson(j, d, w, meta);
-    if (e == LoadError::None) log::info("save: {} geladen (Tick {})", path, w.tick);
+    if (e == LoadError::None) log::info("save: {} geladen (Tick {}, Karte '{}' {}x{}{})", path, w.tick, meta.mapName, meta.mapSize.x, meta.mapSize.y, meta.migrated ? ", migriert" : "");
     return e;
 }
 

@@ -32,6 +32,8 @@ struct GameOptions {
     bool demo = false;     // Demo-Siedlung per Commands um das Kontor setzen (Sichtpruefung)
     int skipTicks = 0;     // so viele Sim-Ticks beim Start vorspulen (Sichtpruefung spaeter Zustaende, z.B. --demo --skip 2000)
     std::string loadFile;  // Spielstand beim Start laden (data/save.h)
+    std::string mapFile;   // --map: Karte (islands.json) statt assets/defs/islands.json; --size bleibt die Fenstergroesse (M18)
+    std::string scenarioFile; // --scenario: Szenario-Datei fuer --demo statt assets/scenarios/demo.json (M18)
     f32 uiScale = 0.f;     // HUD-Skalierung erzwingen (0 = displayScale des Fensters), z.B. 2 fuer 4K-Sichtpruefung
     f32 speed = 1.f;       // Start-Tempo (0 = Pause)
     bool noSound = false;  // --nosound: Audio gar nicht erst starten
@@ -71,6 +73,11 @@ private:
     // Nachbauen einer Siedlung von Hand; deterministisch, derselbe Weg wie `--demo --skip`.
     bool startScenario(const std::string& file, int skipTicks);
     void scanScenarios(); // assets/scenarios/*.json einlesen (einmal beim Start)
+    // Kartenwahl (M18): assets/defs/islands*.json auflisten; neues Spiel auf einer Karte (Sim anhalten, Karte laden,
+    // Welt neu aufbauen — ohne Szenario). Die Standardkarte bleibt Default fuer --demo, sim_headless und Tests.
+    void scanMaps();
+    bool startMap(const std::string& file);
+    void hudMapPanel(); // Startmenue "Neues Spiel — Karte waehlen", beim Start offen (ohne --demo/--load/--map/--skip)
     // Auswahl: lebendes Gebaeude zu selected_ (Handle-Reuse nach Abriss wird ueber origin erkannt), sonst nullptr + reset.
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
@@ -226,6 +233,9 @@ private:
     std::string pendingSavePath_; // nicht leer: speichern im naechsten frame() (nach den Ticks, Commands leer)
     bool showSaves_ = false;      // Spielstand-Panel offen
     bool showSettings_ = false;   // Einstellungen-Fenster offen (O)
+    bool showMaps_ = false;       // Kartenwahl offen (M18)
+    std::vector<data::Defs::MapInfo> maps_; // Kartenliste aus assets/defs/islands*.json
+    std::string mapName_;         // Karte der laufenden Welt: aus defs_.mapgen().name, beim Laden aus SaveMeta (v5: "unbekannt")
     SettingsGroup settingsGroup_ = SettingsGroup::General;
     data::SaveInfo slotInfo_[5];
     f64 slotInfoNext_ = 0.0;      // Slot-Infos hoechstens 1x je Sekunde lesen, solange das Panel offen ist

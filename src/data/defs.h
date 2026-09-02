@@ -37,6 +37,16 @@ public:
     const char* goodName(i32 index) const;
 
     const sim::MapGenConfig& mapgen() const { return mapgen_; }
+    // Andere Karte (islands.json-Format) statt <defs>/islands.json — `--map` in anno und sim_headless (M18).
+    // Erst nach load() rufen: die Fruchtbarkeiten werden gegen die geladenen Waren aufgeloest.
+    bool loadIslands(const std::string& file);
+    // Kopfdaten einer Kartendatei ohne Def-Aufloesung (Kartenmenue, M18): Name, Groesse, Inselzahl.
+    struct MapInfo {
+        std::string path, name;
+        IVec2 size{};
+        int islands = 0;
+    };
+    static bool peekMap(const std::string& file, MapInfo& out);
 
     // Gebaeude: Index in buildings() = Building::def. Sprite-Namen prueft Game::init (braucht die SpriteLibrary).
     const std::vector<sim::BuildingDef>& buildings() const { return buildings_; }
@@ -75,7 +85,6 @@ public:
 
 private:
     bool loadGoods(const std::string& file);
-    bool loadIslands(const std::string& file);
     bool loadBuildings(const std::string& file);
     bool loadPopulation(const std::string& file);
     bool loadShips(const std::string& file);

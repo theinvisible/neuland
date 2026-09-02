@@ -100,6 +100,7 @@ add_executable(anno
     src/ui/debug_panel.cpp
     src/ui/hud.cpp
     src/ui/info_model.cpp
+    src/ui/minimap_image.cpp
 )
 target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb Threads::Threads)
 set_target_properties(anno PROPERTIES
@@ -140,7 +141,7 @@ if(ANNO_BUILD_TESTS)
     # sim_host/sim_runner sind SDL-frei und werden deshalb direkt mitkompiliert — sonst waere der
     # Sim-Thread per Konstruktion untestbar (THREADING.md §9), und R10 verlangt Determinismustests
     # mit variierender Nebenlaeufigkeit. Muster wie bei ui/info_model.cpp und audio/soundscape.cpp.
-    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/audio/soundscape.cpp
+    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)
     anno_set_warnings(sim_tests)

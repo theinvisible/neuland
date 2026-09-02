@@ -15,6 +15,12 @@ namespace anno::sim {
 struct NavDef {
     i32 coastPenalty = 3; // Kostenfaktor fuer Wasser-Tiles mit Land-Nachbar (>= 1)
     i32 foundRadius = 4;  // Kontor gruenden: max. Chebyshev-Abstand Schiffs-Tile -> Kontor-Footprint (sim/ship.h)
+    // Spitzen einhegen (M18.5): eine erfolglose Suche durchkaemmt sonst den ganzen Ozean (512^2 ~250 k Tiles in
+    // *einem* Tick). Nach maxNodes geschlossenen Knoten gilt "kein Weg" (Ship::noPath, Toast "Kein Seeweg");
+    // nearestWater sucht hoechstens waterSearchRadius Ringe. Defaults so hoch, dass keine Karte sie je erreicht —
+    // die echten Werte stehen in ships.json ("nav"). Sim-Verhalten, also hash-relevant, sobald die Grenze greift.
+    i32 maxNodes = 4'000'000;
+    i32 waterSearchRadius = 4096;
 };
 
 struct NavScratch {
@@ -35,8 +41,9 @@ u8 dirIndex(i32 dx, i32 dy);
 bool isNavigable(const World& w, i32 x, i32 y);
 // Hat das Wasser-Tile einen Land-8-Nachbarn oder liegt es am Kartenrand? (Kosten-Penalty)
 bool nearLand(const World& w, i32 x, i32 y);
-// Naechstes Wasser-Tile zu `t` (Ring-Suche nach Chebyshev-Abstand, im Ring euklidisch naechstes, dann Zeilenordnung); (-1,-1) wenn keins.
-IVec2 nearestWater(const World& w, IVec2 t);
+// Naechstes Wasser-Tile zu `t` (Ring-Suche nach Chebyshev-Abstand bis maxRadius, im Ring euklidisch naechstes, dann
+// Zeilenordnung); (-1,-1) wenn keins im Radius.
+IVec2 nearestWater(const World& w, IVec2 t, i32 maxRadius);
 
 // Kuerzester Wasserweg von `from` nach `to`. Liegt `to` auf Land, wird das naechste Wasser-Tile angefahren.
 // `out` = Wegpunkte (Tile-Koordinaten) nur an Richtungswechseln, ohne `from`, mit dem Ziel als letztem Eintrag;

@@ -1,0 +1,32 @@
+{
+  "_comment": "demo.json fuer die 512er-Karte (islands_512.json): dieselbe Siedlung, Zeitleiste auf die laengere Ueberfahrt Nordland -> Suedgold (~276 Tiles, Schoner 3 Tiles/s) gestreckt. Die Gruendung von Kontor B muss im --report sichtbar sein, sonst misst man eine halbe Welt (Devlog 017).",
+  "island": 1,
+  "roads": true,
+  "window": { "x": -14, "y": -32, "w": 41, "h": 41 },
+  "buildings": [
+    { "id": "fisher", "count": 5 },
+    { "id": "house", "count": 4 },
+    { "id": "markthaus", "count": 1 },
+    { "id": "woodcutter", "count": 1 },
+    { "id": "farm_grain", "count": 1 },
+    { "id": "field_grain", "count": 12 },
+    { "id": "mill", "count": 1 },
+    { "id": "bakery", "count": 1 },
+    { "id": "farm_sheep", "count": 1 },
+    { "id": "pasture", "count": 12 },
+    { "id": "weaver", "count": 1 }
+  ],
+  "timeline": [
+    { "tick": 1500, "load":   { "wood": 50, "tools": 8 } },
+    { "tick": 1600, "sail":   { "island": 2 } },
+    { "tick": 3000, "found":  { "island": 2 } },
+    { "tick": 3100, "unload": { "wood": 50, "tools": 8 } },
+    { "tick": 3110, "build":  { "island": 2, "window": { "x": -6, "y": -6, "w": 41, "h": 41 }, "buildings": [
+        { "id": "farm_tobacco", "count": 1 }, { "id": "field_tobacco", "count": 12 },
+        { "id": "farm_sugar", "count": 1 }, { "id": "field_sugar", "count": 12 },
+        { "id": "distillery", "count": 1 } ] } },
+    { "tick": 5500, "route":  { "stops": [
+        { "island": 2, "load": { "tobacco": 50, "alcohol": 50 } },
+        { "island": 1, "unload": { "tobacco": 50, "alcohol": 50 } } ] } }
+  ]
+}

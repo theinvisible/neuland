@@ -2,6 +2,7 @@
 
 #include "sim/buildings.h"
 #include "sim/roads.h"
+#include "sim/stats.h"
 
 #include <algorithm>
 
@@ -22,19 +23,38 @@ struct Pick {
 // fetchRadius) erreichen kann? Dann laesst der Hub dem Verarbeiter den Vortritt, bis der Puffer voll ist.
 bool hasReachableConsumer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& b, const BuildingDef& d) {
     const i32 good = d.production.outputGood;
-    for (usize i = 1; i < w.buildings.size(); ++i) {
+    // Kandidaten aus dem Gitter (M18.4): der exakte Filter unten nutzt den fetchRadius des *Verbrauchers*, das
+    // Rechteck deshalb das Maximum ueber alle Verarbeiter. Ergebnis ist ein bool — die Zellenreihenfolge ist egal.
+    bool found = false;
+    u64 scanned = 0;
+    s.grid.forEachIn(s.queryRect(reachRect(b.origin, d.footprint, s.maxFetchRadius)), [&](BuildingHandle i) {
+        if (found) return;
+        ++scanned;
         const Building& p = w.buildings[i];
-        if (!p.alive || p.island != b.island || p.owner != b.owner || p.def >= defs.size() || &p == &b) continue;
+        if (!p.alive || p.island != b.island || p.owner != b.owner || p.def >= defs.size() || &p == &b) return;
         const BuildingDef& pd = defs[p.def];
-        if (!pd.production.processor() || pd.carts <= 0) continue;
+        if (!pd.production.processor() || pd.carts <= 0) return;
         bool wants = false;
         for (const GoodAmount& in : pd.production.inputs) wants = wants || in.first == good;
-        if (!wants) continue;
-        if (footprintDistance(p.origin, pd.footprint, b.origin, d.footprint) > pd.fetchRadius) continue;
-        if (!hasRoadAccess(w, s.roads.reach, p.island, p.owner, p.origin, pd.footprint)) continue;
-        if (roadPath(w, defs, p.origin, pd.footprint, b.origin, d.footprint, b.island, b.owner, s.roads, s.tmpPath)) return true;
-    }
-    return false;
+        if (!wants) return;
+        if (footprintDistance(p.origin, pd.footprint, b.origin, d.footprint) > pd.fetchRadius) return;
+        if (!hasRoadAccess(w, s.roads.reach, p.island, p.owner, p.origin, pd.footprint)) return;
+        if (roadPath(w, defs, p.origin, pd.footprint, b.origin, d.footprint, b.island, b.owner, s.roads, s.tmpPath)) found = true;
+    });
+    simStats().consumerScans += scanned;
+    return found;
+}
+
+// Memo zu hasReachableConsumer je Produzenten-Handle (M18.3). Innerhalb eines Ticks liest die Frage nur Topologie
+// (Insel, Besitzer, Def, Footprint-Abstand, s.roads.reach, Strassen-Tiles) — nichts davon aendert runCarts. Das Memo
+// ist deshalb ergebnisgleich per Konstruktion; es spart vor allem die **erfolglosen** roadPath-Suchen, die je Aufruf
+// die ganze erreichbare Strassenkomponente durchkaemmen. Ohne den Reset in runCarts (Memo leer/zu klein) faellt es
+// auf die direkte Frage zurueck.
+bool consumerReachable(const World& w, BuildingDefs defs, ProduceScratch& s, BuildingHandle h, const Building& b, const BuildingDef& d) {
+    if (h >= s.consumerMemo.size()) return hasReachableConsumer(w, defs, s, b, d);
+    u8& m = s.consumerMemo[h];
+    if (m == 0) m = hasReachableConsumer(w, defs, s, b, d) ? 1 : 2;
+    return m == 1;
 }
 
 // Betrieb mit groesstem verfuegbaren Ausgangspuffer, der `wantGood` (oder alles, -1) liefert, im Radius um `home`.
@@ -46,23 +66,29 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
     i32 bestAvail = 0;
     const IslandCity& city = w.city(home.island, home.owner);
     const i32 cap = s.cap(home.island, home.owner);
-    for (usize i = 1; i < w.buildings.size(); ++i) {
+    u64 scanned = 0;
+    // Kandidaten aus dem Gitter (M18.4), Filter unveraendert. Gleichstand explizit ueber den kleineren Handle: das
+    // ist, was der alte handle-aufsteigende Vollscan mit `av > bestAvail` implizit tat — jetzt unabhaengig von der
+    // Zellenreihenfolge.
+    s.grid.forEachIn(s.queryRect(reachRect(home.origin, hd.footprint, radius)), [&](BuildingHandle i) {
+        ++scanned;
         const Building& b = w.buildings[i];
-        if (!b.alive || b.island != home.island || b.owner != home.owner || b.def >= defs.size() || &b == &home) continue;
+        if (!b.alive || b.island != home.island || b.owner != home.owner || b.def >= defs.size() || &b == &home) return;
         const BuildingDef& d = defs[b.def];
-        if (!d.production.active()) continue;
-        if (wantGood >= 0 && d.production.outputGood != wantGood) continue;
+        if (!d.production.active()) return;
+        if (wantGood >= 0 && d.production.outputGood != wantGood) return;
         const i32 av = available(b);
-        if (av <= 0) continue;
-        if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) continue;
-        if (footprintDistance(home.origin, hd.footprint, b.origin, d.footprint) > radius) continue;
-        if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) continue;
-        if (forHub && b.outStock < d.buffer && hasReachableConsumer(w, defs, s, b, d)) continue;
-        if (av > bestAvail) {
+        if (av <= 0) return;
+        if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) return;
+        if (footprintDistance(home.origin, hd.footprint, b.origin, d.footprint) > radius) return;
+        if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) return;
+        if (forHub && b.outStock < d.buffer && consumerReachable(w, defs, s, i, b, d)) return;
+        if (av > bestAvail || (av == bestAvail && i < best)) {
             bestAvail = av;
-            best = static_cast<BuildingHandle>(i);
+            best = i;
         }
-    }
+    });
+    simStats().producerScans += scanned;
     return best;
 }
 
@@ -70,17 +96,20 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
     BuildingHandle best = 0;
     i32 bestDist = 0;
-    for (usize i = 1; i < w.buildings.size(); ++i) {
-        const Building& h = w.buildings[i];
-        if (!h.alive || h.island != home.island || h.owner != home.owner || h.def >= defs.size() || !defs[h.def].hub) continue;
-        if (i >= s.roads.hubActive.size() || !s.roads.hubActive[i]) continue;
-        const i32 dist = footprintDistance(home.origin, hd.footprint, h.origin, defs[h.def].footprint);
-        if (dist > defs[h.def].radius) continue;
-        if (best == 0 || dist < bestDist) {
-            best = static_cast<BuildingHandle>(i);
+    u64 scanned = 0;
+    // Hub-Liste (island, owner) des Ticks statt Vollscan (M18.4); Gleichstand explizit ueber den kleineren Handle.
+    s.forEachHub(home.island, home.owner, [&](const ProduceScratch::Hub& h) {
+        ++scanned;
+        const i32 dist = footprintDistance(home.origin, hd.footprint, h.origin, h.size);
+        if (dist > h.radius) return;
+        if (best == 0 || dist < bestDist || (dist == bestDist && h.handle < best)) {
+            best = h.handle;
             bestDist = dist;
         }
-    }
+    });
+    (void)w;
+    (void)defs;
+    simStats().hubScans += scanned;
     return best;
 }
 
@@ -199,6 +228,13 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
         return true;
     });
     if (s.roads.reach.size() != w.tiles.size()) roadReach(w, defs, s.roads);
+    // Index (M18.4), falls produce() auf diesem Scratch nicht lief — derselbe Groessenvergleich wie beim reach-Guard,
+    // nicht staerker: eine andere Welt gleicher Groesse und Gebaeudezahl auf demselben Thread saehe keiner von beiden.
+    if (!s.grid.built(w)) buildIndex(w, defs, s);
+    // Memo je Tick neu — **bedingungslos**, nie ueber einen Tick-Vergleich: der Scratch ist thread_local und wird von
+    // Welten mit gleichen Tick-Nummern geteilt (Sandbox-Kopien, verifyReplay, Tests). Ein `if (memoTick != w.tick)`
+    // waere exakt die Falle aus Devlog 006/017. buildings.size() aendert sich in runCarts nicht.
+    s.consumerMemo.assign(w.buildings.size(), 0);
 
     for (usize ci = 0; ci < w.carts.size(); ++ci) {
         Cart& c = w.carts[ci];
@@ -229,6 +265,16 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
         }
     }
 }
+
+namespace logistics_detail {
+BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd,
+                            i32 radius, i32 wantGood, bool forHub) {
+    return anno::sim::pickProducer(w, defs, s, home, hd, radius, wantGood, forHub);
+}
+BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
+    return anno::sim::pickHub(w, defs, s, home, hd);
+}
+} // namespace logistics_detail
 
 const char* cartStateName(CartState s) {
     switch (s) {

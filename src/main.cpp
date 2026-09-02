@@ -11,11 +11,15 @@ int main(int argc, char** argv) {
     anno::GameOptions opts;
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
-    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --nosound  --novsync
+    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --nosound  --novsync  --map <islands.json>
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "--zoom") == 0 && i + 1 < argc) {
             opts.zoomLevel = std::atoi(argv[++i]);
+        } else if (std::strcmp(a, "--map") == 0 && i + 1 < argc) {
+            opts.mapFile = argv[++i]; // andere Karte (Inseldefinition) statt assets/defs/islands.json (M18)
+        } else if (std::strcmp(a, "--scenario") == 0 && i + 1 < argc) {
+            opts.scenarioFile = argv[++i]; // Szenario fuer --demo statt assets/scenarios/demo.json (z. B. demo_512.json)
         } else if (std::strcmp(a, "--size") == 0 && i + 1 < argc) {
             int w = 0, h = 0;
             if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {

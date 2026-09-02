@@ -17,16 +17,24 @@
 // erhalten, damit der Hash vor und nach dem Laden identisch ist. Tile::building wird aus den Footprints rekonstruiert.
 namespace anno::data {
 
-constexpr int kSaveVersion = 5; // 5: KI-Gedaechtnis (World::ai) und dritte Insel (M14)
+// Versionen: 5 = KI-Gedaechtnis (World::ai) und dritte Insel (M14); 6 = Kartenname/-groesse in meta (M18) — der Inhalt
+// ist unveraendert, die Version belegt die **Migrationsnaht**: Staende ab kMinReadableVersion werden ueber
+// migrate5to6(...) gelesen, der gespeicherte worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated).
+// Fuer version == kSaveVersion bleibt die worldHash-Selbstpruefung hart.
+constexpr int kSaveVersion = 6;
+constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "anno-poc-save";
 
-// Nicht-Sim-Zustand des Spiels, der mitgespeichert wird.
+// Nicht-Sim-Zustand des Spiels, der mitgespeichert wird. Neue Felder werden **angehaengt** (positionale Init in Tests).
 struct SaveMeta {
     bool demoActive = false; // Zeitleiste aus assets/scenarios/demo.json laeuft weiter (Ticks sind absolut)
     u8 stockIsland = 1;      // im Lager-Panel gezeigte Insel
     f32 camX = 0.f, camY = 0.f;
     int zoomLevel = -1;      // -1 = nicht gesetzt
     f32 timeScale = 1.f;     // Spieltempo (0 = Pause)
+    std::string mapName = "unbekannt"; // M18 (v6): Name der Karte (islands.json "name"); v5-Staende: "unbekannt"
+    IVec2 mapSize{};                   // M18 (v6): beim Schreiben immer World::size, beim Lesen aus world.size (auch v5)
+    bool migrated = false;             // nur beim Lesen: Stand kam ueber die Migrationskette, worldHash nicht geprueft
 };
 
 // ID-Aufloesung fuer den Save: Defs-Listen + Waren-IDs (Index = Good). Tests koennen sie ohne JSON bauen.
@@ -48,7 +56,9 @@ LoadError worldFromJson(const nlohmann::json& j, const SaveDefs& defs, sim::Worl
 // Datei-Ebene: binaerer Container "ANNOSAVE" + Version + Groesse + FNV-1a-Pruefsumme + CBOR-Payload — kein Klartext,
 // Aenderungen an der Datei fallen ueber Checksum (Datei) und HashMismatch (Zustand) auf.
 std::vector<u8> encodeSave(const nlohmann::json& doc);
-LoadError decodeSave(const std::vector<u8>& bytes, nlohmann::json& out); // BadMagic / Version / Corrupt / Checksum / Parse
+// BadMagic / Version (ausserhalb [kMinReadableVersion, kSaveVersion]) / Corrupt / Checksum / Parse. `versionOut`
+// (optional) erhaelt die Container-Version — loadGame/saveInfo pruefen sie gegen die Dokument-Version.
+LoadError decodeSave(const std::vector<u8>& bytes, nlohmann::json& out, int* versionOut = nullptr);
 bool saveGame(const std::string& path, const sim::World& w, const SaveDefs& defs, const SaveMeta& meta);
 LoadError loadGame(const std::string& path, const SaveDefs& defs, sim::World& w, SaveMeta& meta);
 
@@ -57,6 +67,9 @@ struct SaveInfo {
     bool exists = false;
     LoadError error = LoadError::None; // FileNotFound, wenn !exists; sonst Container-/Versionsfehler oder None
     u64 tick = 0;
+    int version = 0;                   // M18: Dokument-Version (< kSaveVersion => wird beim Laden migriert)
+    std::string mapName = "unbekannt"; // M18: Karte des Stands (v5: "unbekannt")
+    IVec2 mapSize{};                   // M18: Kartengroesse aus world.size
 };
 SaveInfo saveInfo(const std::string& path);
 

@@ -12,6 +12,7 @@
 #include "sim/production.h"
 #include "sim/scenario.h"
 #include "sim/ship.h"
+#include "sim/stats.h"
 #include "sim/world.h"
 
 #include <array>
@@ -23,13 +24,23 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#endif
+
 using namespace anno;
 
 namespace {
 
 void usage() {
-    std::puts("sim_headless [--defs <dir>] [--scenario <json>|--no-scenario] [--minutes N | --ticks N]\n"
-              "             [--csv <file>] [--every N] [--list] [--quiet]\n"
+    std::puts("sim_headless [--defs <dir>] [--map <islands.json>] [--map-size WxH] [--scenario <json>|--no-scenario]\n"
+              "             [--minutes N | --ticks N] [--csv <file>] [--every N] [--list] [--quiet]\n"
+              "  --map <json>  Karte (Inseldefinition) statt <defs>/islands.json — z. B. islands_512.json (M18)\n"
+              "  --map-size WxH nur die Kartengroesse ueberschreiben (Inselzentren sind relativ; Scratch-/Speichermessung)\n"
               "  --minutes N   Spielminuten (600 Ticks/Minute, Tick = 0,1 s). Default 10\n"
               "  --ticks N     alternativ exakte Tick-Zahl\n"
               "  --csv <file>  pro --every Ticks eine Zeile: tick,island,capacity,<waren...>\n"
@@ -43,21 +54,40 @@ void usage() {
               "  --quiet       nur Endtabelle ausgeben");
 }
 
+// Spitzenwert des Arbeitsspeichers dieses Prozesses in MiB (0, wenn nicht ermittelbar). Nur hier im Tool —
+// anno_core bleibt frei von Plattform-APIs.
+f64 peakWorkingSetMiB() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof pmc;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) return static_cast<f64>(pmc.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    return 0.0;
+#else
+    std::ifstream f("/proc/self/status");
+    std::string line;
+    while (std::getline(f, line))
+        if (line.rfind("VmHWM:", 0) == 0) return static_cast<f64>(std::atoll(line.c_str() + 6)) / 1024.0;
+    return 0.0;
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::string defsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
     std::string scenarioFile = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
-    std::string csvFile, saveFile, loadFile;
+    std::string csvFile, saveFile, loadFile, mapFile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
     bool useScenario = true, quiet = false, list = false, report = false, useAi = true;
-    IVec2 sail{-1, -1};
+    IVec2 sail{-1, -1}, mapSize{0, 0};
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         auto next = [&](std::string& out) { if (i + 1 < argc) out = argv[++i]; };
         if (!std::strcmp(a, "--defs")) next(defsDir);
+        else if (!std::strcmp(a, "--map")) next(mapFile);
+        else if (!std::strcmp(a, "--map-size") && i + 1 < argc) { if (std::sscanf(argv[++i], "%dx%d", &mapSize.x, &mapSize.y) != 2 || mapSize.x <= 0 || mapSize.y <= 0) { usage(); return 2; } }
         else if (!std::strcmp(a, "--scenario")) next(scenarioFile);
         else if (!std::strcmp(a, "--no-scenario")) useScenario = false;
         else if (!std::strcmp(a, "--no-ai")) useAi = false;
@@ -77,6 +107,9 @@ int main(int argc, char** argv) {
 
     data::Defs defs;
     if (!defs.load(defsDir)) return 1;
+    if (!mapFile.empty() && !defs.loadIslands(mapFile)) return 1; // andere Karte, dieselben uebrigen Defs
+    sim::MapGenConfig mapgen = defs.mapgen();
+    if (mapSize.x > 0) mapgen.size = mapSize;
     const sim::BuildingDefs bd = defs.buildingDefs();
     const sim::SimDefs sd = useAi ? defs.simDefs() : defs.simDefsNoAi();
 
@@ -91,10 +124,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         ship = world.ships.empty() ? u16{0} : u16{1};
-        std::printf("geladen: %s — Tick %llu, worldHash %016llx\n", loadFile.c_str(), static_cast<unsigned long long>(world.tick),
+        std::printf("geladen: %s — Tick %llu, Karte '%s' %dx%d%s, worldHash %016llx\n", loadFile.c_str(), static_cast<unsigned long long>(world.tick),
+                    meta.mapName.c_str(), meta.mapSize.x, meta.mapSize.y, meta.migrated ? " (migriert)" : "",
                     static_cast<unsigned long long>(sim::worldHash(world)));
     } else {
-        sim::generateWorld(world, defs.mapgen());
+        sim::generateWorld(world, mapgen);
         sim::initEconomy(world, defs.population());
         const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
         if (kontor < 0 || !sim::placeStartKontor(world, bd, static_cast<u16>(kontor), pier < 0 ? u16{0xFFFF} : static_cast<u16>(pier), 1, 1)) {
@@ -177,17 +211,27 @@ int main(int argc, char** argv) {
     };
     reportRow(true);
 
-    // Nur die Tick-Schleife messen
+    // Nur die Tick-Schleife messen; dazu der teuerste einzelne Tick (M18: Spitzen sind schlimmer als Durchsatz)
+    // und die Sim-Zaehler (sim/stats.h) ab hier — Aufbau und Szenario zaehlen nicht mit.
+    sim::resetSimStats();
+    f64 maxTickUs = 0.0;
+    u64 maxTick = 0;
+    auto stepTimed = [&]() {
+        const auto s0 = std::chrono::steady_clock::now();
+        sim::step(world, sd, cmds);
+        const f64 us = std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - s0).count();
+        if (us > maxTickUs) { maxTickUs = us; maxTick = world.tick; }
+    };
     const auto t0 = std::chrono::steady_clock::now();
     if (ticks > 0) {
         if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
-        sim::step(world, sd, cmds); // Tick 1 traegt die Szenario-Commands
+        stepTimed(); // Tick 1 traegt die Szenario-Commands
         writeCsv();
     }
     for (u64 t = 1; t < ticks; ++t) {
         cmds.clear();
         if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
-        sim::step(world, sd, cmds);
+        stepTimed();
         checkCitizen();
         if (t % every == 0) writeCsv();
         if (world.tick % sim::kTicksPerMinute == 0) reportRow(false);
@@ -274,11 +318,32 @@ int main(int argc, char** argv) {
             if (h.good >= 0 && h.amount > 0) { std::printf(" %s %d", defs.goodName(h.good), h.amount); any = true; }
         std::printf("%s\n", any ? "" : " leer");
     }
+    // Sim-Zaehler (M18.1): deterministisch und plattformneutral — der Massstab fuer Memo, Index und Pfadgrenze.
+    {
+        const sim::SimStats& st = sim::simStats();
+        usize buildings = 0, roads = 0;
+        for (usize i = 1; i < world.buildings.size(); ++i) {
+            const sim::Building& b = world.buildings[i];
+            if (!b.alive || b.def >= bd.size()) continue;
+            (bd[b.def].road ? roads : buildings)++;
+        }
+        std::printf("\n== Sim-Zaehler (%llu Ticks, Karte %dx%d, %zu Gebaeude + %zu Strassen, %zu Karren, %zu Schiffe)\n",
+                    static_cast<unsigned long long>(ticks), world.size.x, world.size.y, buildings, roads, world.carts.size(), world.ships.size());
+        std::printf("  roadReach %llu  roadPath %llu (%llu Tiles)  nav %llu Suchen (%llu Knoten, max %llu)\n",
+                    static_cast<unsigned long long>(st.roadReachCalls), static_cast<unsigned long long>(st.roadPathCalls),
+                    static_cast<unsigned long long>(st.roadPathNodes), static_cast<unsigned long long>(st.navSearches),
+                    static_cast<unsigned long long>(st.navNodes), static_cast<unsigned long long>(st.navMaxNodes));
+        std::printf("  Scans: Produzenten %llu  Verbraucher %llu  Hubs %llu\n", static_cast<unsigned long long>(st.producerScans),
+                    static_cast<unsigned long long>(st.consumerScans), static_cast<unsigned long long>(st.hubScans));
+        std::printf("  teuerster Tick %llu: %.1f us  |  Peak Working Set %.1f MiB\n", static_cast<unsigned long long>(maxTick), maxTickUs,
+                    peakWorkingSetMiB());
+    }
     std::printf("\n%llu Ticks (%.1f Spielminuten) in %.3f s = %.0f Ticks/s\nworldHash %016llx\n",
                 static_cast<unsigned long long>(world.tick), static_cast<f64>(world.tick) / sim::kTicksPerMinute, sec,
                 sec > 0 ? static_cast<f64>(world.tick) / sec : 0.0, static_cast<unsigned long long>(sim::worldHash(world)));
     if (!saveFile.empty()) {
         meta.demoActive = useScenario && !sc.timeline.empty();
+        if (!loaded) meta.mapName = defs.mapgen().name; // geladene Staende behalten ihren Namen (v5: "unbekannt")
         if (!data::saveGame(saveFile, world, defs.saveDefs(), meta)) return 1;
         std::printf("gespeichert: %s\n", saveFile.c_str());
     }

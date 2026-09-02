@@ -1,5 +1,6 @@
 #include "sim/scenario.h"
 
+#include "core/log.h"
 #include "sim/layout.h"
 #include "sim/route.h"
 
@@ -22,7 +23,7 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
     // Suchfenster um das Kontor, Zeilenreihenfolge. Jedes weitere Stueck derselben Def setzt die Suche hinter
     // dem letzten Treffer fort (maxTries schneidet das Umlaufen ab) — so wandert die Siedlung nach aussen,
     // statt bei jedem Stueck wieder von vorn zu suchen.
-    const IRect window{c.x - 10, c.y - 8, 21, 19};
+    const IRect window{c.x + sc.window.x, c.y + sc.window.y, sc.window.w, sc.window.h};
     const auto cells = static_cast<u32>(window.w) * static_cast<u32>(window.h);
 
     static thread_local LayoutScratch ls; // Arbeitsspeicher, thread-gebunden (THREADING.md R7)
@@ -32,7 +33,8 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
         if (item.def >= defs.size()) continue;
         const bool field = defs[item.def].field;
         u32 from = 0;
-        for (i32 count = item.count; count > 0; --count) {
+        i32 count = item.count;
+        for (; count > 0; --count) {
             IVec2 origin{};
             if (from >= cells ||
                 !findBuildSpot(scratch, defs, item.def, sc.island, sc.player, window, from, cells - from, roads, road,
@@ -49,6 +51,11 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
                 }
             from = static_cast<u32>((origin.y - window.y) * window.w + (origin.x - window.x)) + 1;
         }
+        // Nie still ausfallen (Devlog 017, M18): ein Szenario, das nur halb steht, misst eine halbe Welt.
+        if (count > 0)
+            log::warn("szenario: '{}' nur {}/{} gesetzt (Insel {}, Fenster {}x{} ab {}/{}, Holz {} Geld {})", defs[item.def].id,
+                      item.count - count, item.count, sc.island, window.w, window.h, window.x, window.y,
+                      scratch.city(sc.island, sc.player).stock[0], scratch.player(sc.player).money);
     }
     return out;
 }
@@ -93,6 +100,7 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
             sub.player = sc.player;
             sub.island = st.island;
             sub.roads = st.roads;
+            sub.window = st.window.w > 0 ? st.window : sc.window;
             sub.items = st.items;
             const std::vector<Command> cmds = buildSettlement(w, d.buildings, sub);
             out.insert(out.end(), cmds.begin(), cmds.end());

@@ -28,6 +28,8 @@ struct TimelineStep {
     std::vector<GoodAmount> goods;   // Load/Unload (Transfer +/-)
     std::vector<ScenarioItem> items; // Build: Siedlung um das Kontor der Insel (buildSettlement)
     bool roads = true;               // Build
+    IRect window{0, 0, 0, 0};        // Build: eigenes Suchfenster (M18); w == 0 -> das des Szenarios. Kontor B liegt oft
+                                     // an einer anderen Kueste als Kontor A, das Fenster muss dann in eine andere Richtung zeigen.
     TradeRoute route;                // Route (M9): Handelsroute setzen (SetRoute, active) — Stops mit load/unload
 };
 
@@ -35,6 +37,10 @@ struct Scenario {
     u8 player = 1; // Partei, fuer die das Szenario gebaut wird (M12)
     u8 island = 1;
     bool roads = true;
+    // Suchfenster fuer Bauplaetze, relativ zum Kontor-Ursprung (M18): JSON "window": {"x","y","w","h"}. Der Default
+    // ist das bisher fest verdrahtete Fenster — bestehende Szenarien und ihre Hashes bleiben unveraendert. Grosse
+    // Inseln mit Kuesten-Kontor brauchen mehr, sonst passen nur Fischer und Haeuser hinein und der Rest faellt still aus.
+    IRect window{-10, -8, 21, 19};
     std::vector<ScenarioItem> items;
     std::vector<TimelineStep> timeline;
 };

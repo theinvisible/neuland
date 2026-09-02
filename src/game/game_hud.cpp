@@ -127,7 +127,7 @@ void Game::event(const SDL_Event& e) {
         }
         case SDLK_ESCAPE:
             // Erst die schwebenden Fenster, dann Baumodus, dann Auswahl, dann beenden.
-            if (showHelp_ || showSaves_ || showSettings_) closeOverlays();
+            if (showHelp_ || showSaves_ || showSettings_ || showMaps_) closeOverlays();
             else if (buildMode_.active()) buildMode_.cancel();
             else if (selected_ != 0 || selectedShip_ != 0) clearSelection();
             else app_->requestQuit();
@@ -343,14 +343,63 @@ void Game::buildHud(const gfx::Frame& f) {
     hudSidebar();
     if (showSettings_) hudSettingsPanel();
     if (showSaves_) hudSavePanel();
+    if (showMaps_) hudMapPanel();
     if (showHelp_) hudHelp();
     hud_.endFrame();
 }
 
+// Kartenwahl (M18): eine Zeile je islands*.json aus assets/defs — Name, Groesse, Inselzahl, "Spielen".
+void Game::hudMapPanel() {
+    const ui::HudLayout& L = hud_.layout();
+    const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
+    const f32 rowH = hud_.s(34);
+    const usize rows = std::max<usize>(1, maps_.size());
+    const f32 h = pad * 2 + hud_.s(28) + hud_.s(20) + rowH * static_cast<f32>(rows) + hud_.s(8) + hud_.s(28);
+    const Rect box{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h};
+    hud_.beginOverlay();
+    hud_.panel(box);
+    hud_.blockMouse(box);
+    hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
+    Rect r = hud_.row(28);
+    hud_.text("Neues Spiel — Karte wählen", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+    r = hud_.row(20);
+    hud_.text(fmt("Aktuell: %s %dx%d", mapName_.c_str(), world().size.x, world().size.y), r.x, r.y, hud_.smallPx(), ui::col::textDim);
+    const f32 bw = hud_.s(84), bh = hud_.s(24);
+    if (maps_.empty()) {
+        r = hud_.row(34);
+        hud_.text("keine Karten in assets/defs gefunden (islands*.json)", r.x, r.y, hud_.bodyPx(), ui::col::textWarn);
+    }
+    for (usize i = 0; i < maps_.size(); ++i) {
+        const data::Defs::MapInfo& m = maps_[i];
+        r = hud_.row(34);
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
+        hud_.text(m.name, r.x, ty, hud_.bodyPx(), ui::col::text);
+        hud_.text(fmt("%dx%d · %d Inseln", m.size.x, m.size.y, m.islands), r.x + hud_.s(170), ty, hud_.smallPx(), ui::col::textDim);
+        char id[32];
+        std::snprintf(id, sizeof id, "map-play#%zu", i);
+        const f32 by = r.y + std::round((r.h - bh) * 0.5f);
+        if (hud_.button(id, "Spielen", {r.right() - bw, by, bw, bh})) {
+            if (startMap(m.path)) showMaps_ = false;
+        }
+    }
+    hud_.spacing(8);
+    r = hud_.row(28);
+    const f32 half = std::round((r.w - hud_.s(8)) * 0.5f);
+    if (hud_.button("maps-load", "Laden…", {r.x, r.y, half, hud_.s(28)})) {
+        closeOverlays();
+        showSaves_ = true;
+        slotInfoNext_ = 0.0;
+    }
+    if (hud_.button("maps-close", "Schließen", {r.x + half + hud_.s(8), r.y, half, hud_.s(28)})) showMaps_ = false;
+    hud_.endOverlay();
+}
+
 void Game::hudSavePanel() {
-    if (realTime_ >= slotInfoNext_) { // Slot-Infos lesen (kleine Dateien), hoechstens 1x je Sekunde
+    // Slot-Infos lesen: nur wenn "schmutzig" (Panel geoeffnet, gespeichert) — saveInfo dekodiert die ganze CBOR-Payload,
+    // bei 512x512 Millisekunden je Slot, das war je Sekunde x 5 Slots zu viel (M18).
+    if (slotInfoNext_ <= 0.0) {
         for (usize i = 0; i < 5; ++i) slotInfo_[i] = data::saveInfo(paths::save(kSaveSlots[i].file));
-        slotInfoNext_ = realTime_ + 1.0;
+        slotInfoNext_ = 1.0;
     }
     const ui::HudLayout& L = hud_.layout();
     const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
@@ -368,10 +417,14 @@ void Game::hudSavePanel() {
     for (usize i = 0; i < 5; ++i) {
         r = hud_.row(30);
         const data::SaveInfo& info = slotInfo_[i];
-        std::string state;
+        std::string state, mapLine;
         if (!info.exists) state = "leer";
         else if (info.error != data::LoadError::None) state = data::loadErrorName(info.error);
-        else state = fmt("Tick %llu · %s", static_cast<unsigned long long>(info.tick), ui::clockText(info.tick).c_str());
+        else {
+            state = fmt("Tick %llu · %s", static_cast<unsigned long long>(info.tick), ui::clockText(info.tick).c_str());
+            // Karte des Stands (M18, v6); aeltere Staende werden beim Laden migriert und sagen das vorher
+            mapLine = fmt("%s %dx%d%s", info.mapName.c_str(), info.mapSize.x, info.mapSize.y, info.version < data::kSaveVersion ? " · wird migriert" : "");
+        }
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
         // Der Autosave-Slot zeigt sein eingestelltes Intervall an.
         std::string label = kSaveSlots[i].label;
@@ -380,7 +433,14 @@ void Game::hudSavePanel() {
             label = iv > 0 ? fmt("Autosave (alle %d min)", iv) : "Autosave (aus)";
         }
         hud_.text(label, r.x, ty, hud_.bodyPx(), ui::col::text);
-        hud_.text(state, r.x + hud_.s(170), ty, hud_.smallPx(), info.exists && info.error == data::LoadError::None ? ui::col::textDim : ui::col::textWarn);
+        if (mapLine.empty()) {
+            hud_.text(state, r.x + hud_.s(170), ty, hud_.smallPx(), info.exists && info.error == data::LoadError::None ? ui::col::textDim : ui::col::textWarn);
+        } else { // zwei kleine Zeilen: Tick/Uhr und Karte
+            const f32 lh = hud_.lineHeight(hud_.smallPx());
+            const f32 y0 = r.y + std::round((r.h - 2.f * lh) * 0.5f);
+            hud_.text(state, r.x + hud_.s(170), y0, hud_.smallPx(), ui::col::textDim);
+            hud_.text(mapLine, r.x + hud_.s(170), y0 + lh, hud_.smallPx(), ui::col::textDim);
+        }
         char id[32];
         std::snprintf(id, sizeof id, "slot-save#%zu", i);
         const f32 by = r.y + std::round((r.h - bh) * 0.5f);
@@ -398,7 +458,7 @@ void Game::hudSavePanel() {
 
 // Schliesst alle schwebenden Fenster; `keep` (Zeiger auf eines der Flags) bleibt stehen.
 void Game::closeOverlays(bool* keep) {
-    for (bool* f : {&showSettings_, &showSaves_, &showHelp_})
+    for (bool* f : {&showSettings_, &showSaves_, &showHelp_, &showMaps_})
         if (f != keep) *f = false;
 }
 
@@ -749,16 +809,25 @@ void Game::hudTopBar() {
     }
     hud_.tooltip({{"Einstellungen (O)", ui::Tone::Normal}, {"Allgemein und Sound", ui::Tone::Dim}});
     rx -= gap;
+    if (rightButton("tb-new", gfx::kInvalidSprite, "+", true, showMaps_)) {
+        const bool open = !showMaps_;
+        closeOverlays();
+        showMaps_ = open;
+    }
+    hud_.tooltip({{"Neues Spiel: Karte wählen", ui::Tone::Normal}, {"Standardkarte oder eine grosse Karte (512x512)", ui::Tone::Dim}});
+    rx -= gap;
     if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, showSaves_)) {
         const bool open = !showSaves_;
         closeOverlays();
         showSaves_ = open;
+        slotInfoNext_ = 0.0; // Slot-Liste beim Oeffnen frisch lesen
     }
     hud_.tooltip({{"Spielstände laden", ui::Tone::Normal}, {"F9 = Quick-Load", ui::Tone::Dim}});
     if (rightButton("tb-save", hudSprites_.iconSave, "S", true, showSaves_)) {
         const bool open = !showSaves_;
         closeOverlays();
         showSaves_ = open;
+        slotInfoNext_ = 0.0;
     }
     hud_.tooltip({{"Spielstände speichern", ui::Tone::Normal}, {"F5 = Quick-Save", ui::Tone::Dim}});
     rx -= gap;
