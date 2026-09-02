@@ -381,8 +381,12 @@ void Game::buildHud(const gfx::Frame& f) {
         hudSidebar();
     } else { // Hauptmenue (M20): abgedunkelte Welt, darueber das Menue bzw. die Neues-Spiel-Seite
         hudMenuBackdrop();
-        if (screen_ == Screen::Menu) hudMainMenu();
-        else hudNewGamePanel();
+        // Laden/Optionen/Hilfe liegen im selben Overlay-Band wie das Menue — solange eines offen ist, bleibt das
+        // Menuepanel weg (sonst scheint es durch); Schliessen bringt es zurueck, screen_ bleibt.
+        if (!(showSettings_ || showSaves_ || showHelp_)) {
+            if (screen_ == Screen::Menu) hudMainMenu();
+            else hudNewGamePanel();
+        }
     }
     if (showSettings_) hudSettingsPanel();
     if (showSaves_) hudSavePanel();
@@ -465,11 +469,13 @@ void Game::closeOverlays(bool* keep) {
 // Feste Groesse statt aufsummierter Hoehe — der rechte Inhalt wechselt je Gruppe.
 void Game::hudSettingsPanel() {
     const ui::HudLayout& L = hud_.layout();
+    // Im Spiel im freien Viewport zentriert; im Hauptmenue (M20, keine Seitenleiste) im ganzen Fenster
+    const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y};
     const f32 pad = hud_.s(12);
-    const f32 w = std::min(L.viewport.w - hud_.s(40), hud_.s(620));
-    const f32 h = std::min(L.viewport.h - hud_.s(40), hud_.s(380));
+    const f32 w = std::min(area.w - hud_.s(40), hud_.s(620));
+    const f32 h = std::min(area.h - hud_.s(40), hud_.s(380));
     if (w <= hud_.s(200) || h <= hud_.s(160)) return; // Fenster zu klein zum Anzeigen
-    const Rect box{std::round(L.viewport.x + (L.viewport.w - w) * 0.5f), std::round(L.viewport.y + (L.viewport.h - h) * 0.5f), w, h};
+    const Rect box{std::round(area.x + (area.w - w) * 0.5f), std::round(area.y + (area.h - h) * 0.5f), w, h};
     hud_.beginOverlay();
     hud_.panel(box);
     hud_.blockMouse(box);
@@ -661,9 +667,10 @@ void Game::hudHelp() {
         {"Minimap: Klick oder Ziehen springt zur Stelle", ui::Tone::Dim},
     };
     const ui::HudLayout& L = hud_.layout();
-    const f32 w = std::min(L.viewport.w - hud_.s(40), hud_.s(560)), pad = hud_.s(12);
+    const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y}; // im Menue: ganzes Fenster (M20)
+    const f32 w = std::min(area.w - hud_.s(40), hud_.s(560)), pad = hud_.s(12);
     const f32 h = hud_.s(22) * static_cast<f32>(lines.size()) + hud_.s(28 + 14) + pad * 2;
-    const Rect box{std::round(L.viewport.x + (L.viewport.w - w) * 0.5f), std::round(L.viewport.y + (L.viewport.h - h) * 0.5f), w, h};
+    const Rect box{std::round(area.x + (area.w - w) * 0.5f), std::round(area.y + (area.h - h) * 0.5f), w, h};
     hud_.beginOverlay();
     hud_.panel(box);
     hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});

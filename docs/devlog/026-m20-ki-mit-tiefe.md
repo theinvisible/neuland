@@ -190,6 +190,9 @@ braucht im Debug jetzt 60 statt 25 s — die See-Tests laufen 90 Spielminuten au
 - **pwsh und Backslash-Pfade** in `-GameArgs`: die Argumentliste zerfällt; ein Wrapper-`.ps1` mit dem Aufruf darin
   umgeht es.
 - **CSV-Inselspalte** streamte `u8` als Zeichen — seit M4 unsichtbar, weil niemand die Spalte las.
+- **Overlay-Band:** Laden/Optionen/Hilfe liegen im selben Band wie das Menüpanel, das schien durch. Solange eines offen
+  ist, zeichnet das Menü nur den Hintergrund; die Fenster zentrieren sich im Menü auf das ganze Fenster statt auf den
+  Spiel-Viewport ohne Seitenleiste.
 
 ## Abweichungen vom Plan
 
