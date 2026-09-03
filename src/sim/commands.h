@@ -76,7 +76,24 @@ struct ClearRoute {
     u16 ship = 0;
 };
 
-using Command = std::variant<PlaceBuilding, Demolish, PlantForest, ClearForest, SetTax, MoveShip, Transfer, FoundKontor, SetRoute, ClearRoute>;
+// Handelsauftrag gegen das Eingeborenendorf einer Insel (M21, sim/trade.h): schreibt IslandCity::trade[good] der eigenen
+// Stadt (0 loescht). Braucht ein eigenes Kontor auf der Insel; ob ein Dorf da ist und die Strasse anschliesst, entscheidet
+// erst die Logistik — der Auftrag darf vorher stehen.
+struct SetTrade {
+    u8 island = 0;
+    i32 good = -1;
+    i32 trade = 0;
+};
+// Schiffsauftrag an einer eigenen Werft (BuildingDef::production.ship): ein Auftrag mehr (Building::residents), Geld
+// ShipDef::costMoney sofort (darf ins Minus wie jeder Bau), Material holen die Werft-Karren, der Stapellauf folgt nach
+// cycleTicks (sim/trade.h updateTrade). Hoechstens kMaxShipOrders offen.
+struct BuildShip {
+    IVec2 origin{}; // ein Tile der Werft
+};
+constexpr u16 kMaxShipOrders = 9;
+
+using Command = std::variant<PlaceBuilding, Demolish, PlantForest, ClearForest, SetTax, MoveShip, Transfer, FoundKontor, SetRoute, ClearRoute,
+                             SetTrade, BuildShip>;
 
 // Leere Command-Liste. `{}` waere zwischen den Span-Ueberladungen von step() mehrdeutig.
 inline constexpr std::span<const Command> kNoCommands{};

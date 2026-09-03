@@ -29,8 +29,10 @@ struct LayoutScratch {
 // eine eigene Strasse. `newRoads` sind die Tiles, auf denen noch Strassen fehlen — in Reihenfolge vom
 // Gebaeude weg. Deterministisch: FIFO, feste Nachbarreihenfolge. Wald wird gemieden: erst ein Durchgang ohne
 // Wald-Tiles, dann (nur wenn noetig) einer, der durch den Wald fuehrt — die Strasse rodet ihn dann (Devlog 027).
+// `viaOwner` (M21): bestehende Strassen dieser Partei sind begehbar (nicht bebaubar) — die KI plant so ihren Anschluss
+// vom Dorf-Footprint ueber die Dorfstrassen bis an ihr eigenes Netz.
 bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads);
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, u8 viaOwner = 0);
 
 // Naechster gueltiger Platz fuer `def` im Fenster `window` (Zeilenreihenfolge, ab `startOffset` umlaufend):
 // canPlace muss zusagen, die Insel muss stimmen, ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder

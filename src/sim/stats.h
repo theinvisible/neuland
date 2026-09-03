@@ -35,6 +35,7 @@ struct SimStats {
     u64 consumerScans = 0;   // in hasReachableConsumer betrachtete Kandidaten
     u64 hubScans = 0;        // in pickHub betrachtete Kandidaten
     u64 layoutTiles = 0;     // in findBuildSpot geprueft Tiles (Szenario und KI)
+    u64 tradeBought = 0, tradeSold = 0; // M21: Einheiten, die Karren beim Dorf gekauft / ans Dorf verkauft haben
     u64 forestSpared = 0; // findBuildSpot: Kandidaten mit keepForest verworfen (je Partei: AiPartyStats::forestSpared)
     std::array<AiPartyStats, kMaxPlayers> ai{};
 };

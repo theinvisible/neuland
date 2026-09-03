@@ -54,7 +54,12 @@ bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.js
                  [--map assets/defs/islands_512.json] [--map-size WxH]
                  [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--fill-roads] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
                  [--human-island N] [--opponent N[:easy|normal|hard]]... [--ai-profile <id>] [--report-all] [--csv-all out.csv] [--ai-timing]
+                 [--village N[:profil]]... [--no-villages]
 ```
+
+Seit M21 setzt `--village N[:profil]` Eingeborenendörfer statt der Dörfer der Karte (`islands*.json` `village`), `--no-villages`
+lässt sie weg (Kontrollkarte ohne Handel). Die Endtabelle zeigt je Dorf Vorrat und angeschlossene Parteien, „Handel gesamt"
+und je Schiff die Route mit allen Stops.
 
 Seit M20 setzt `--human-island`/`--opponent` die Partie (Startinsel, Gegner je Insel mit Preset; ersetzt `ai.json`
 `opponents`), `--ai-profile` gibt allen Gegnern ohne eigenes Preset eines. `--report-all` druckt je Spielminute eine Zeile je
@@ -290,6 +295,17 @@ Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub). 
 Szenario und KI nimmt Wald erst, wenn es ohne ihn keinen Platz gibt; normal/schwer schonen dabei den Wald ihrer
 Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt später nach.
 
+**Handel & Preise (M21):** Auf Suedgold steht ein **Eingeborenendorf** (`assets/defs/trade.json`, Profil `village_south`;
+auf der 512er-Karte dazu das Hügeldorf auf Westkap). Es gehört einer neutralen Partei, verkauft und kauft feste Waren
+(Limit, Nachwuchs/Verbrauch je Minute) zu **statischen Preisen** (`goods.json` `price`, Ankauf `sellPercent` 50 %). Handel
+läuft **nur über Land**: eigenes Kontor auf der Dorfinsel (Koexistenz erlaubt, das Dorfgebiet blockiert nur sein eigenes
+Baugebiet) und eine eigene Straße bis an einen der vier Dorfstraßen-Arme. Im Dorfpanel setzt man je Ware einen Auftrag
+(„Kaufen bis Lagerstand", „Verkaufen, N behalten", Command `SetTrade`); die eigenen Hub-Karren holen die Ware am Dorf ab
+und zahlen beim Aufladen (kein Kredit), die Dorf-Karren holen Verkäufe am Kontor. Die KI (normal/schwer, `ai.json
+expansion[].trade`) baut die Anschlussstraße und kauft, was keine eigene Insel herstellt — über dieselben Commands. Die
+**Kleine Werft** (`shipyard`, Küste) baut aus 12 Holz + 8 Stoff in 300 s einen Schoner (200 Gold je Auftrag, Command
+`BuildShip`); das Material holen ihre Karren, das Schiff läuft am Wasser-Nachbarn vom Stapel.
+
 **Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
 `"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Insel-Ziele werden erst beim Ausführen aufgelöst
@@ -383,7 +399,7 @@ See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
 `anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
-`--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
+`--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -404,7 +420,8 @@ Insel unter der Kamera; Gold und eine Gesamtzeile über alle Inseln, darunter f�
 je Minute, je Stufe Häuser/versorgt/Einwohner und Steuer-Slider 0–200 % in Zehnerschritten — wirkt beim Loslassen),
 **Info** (Auswahl: Gebäude mit Footprint, Bauradius/Lager bei Hubs, Produktion, Status, Effizienz,
 Fortschrittsbalken, Puffer, Eingänge, bei Häusern Stufe/Bedürfnisse/Aufstiegsbalken, Karren-Liste und Buttons
-„Wald pflanzen"/„<Feld> anlegen"/„Abreißen"/„Schließen"; Schiff mit Zustand, Laderaum-Slots, Tabelle „Umladen" am
+„Wald pflanzen"/„<Feld> anlegen"/„Abreißen"/„Schließen"; Dorf mit Angebot/Nachfrage/Preisen, Anschluss-Status und Kauf-/
+Verkaufsreglern; Werft mit Aufträgen und „Schoner bauen"; Schiff mit Zustand, Laderaum-Slots, Tabelle „Umladen" am
 Kontor-Anleger mit +10/+50 (Lager → Schiff) und −10/alle (Schiff → Lager), Block „Unbesiedelte Insel" mit
 Materialliste und „Kontor gründen" → Ghost an der Küste, Buttons Stopp / Zum Anleger / Schließen; ohne Auswahl die
 Insel unter der Maus). Eine Auswahl wechselt auf „Info", Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der
@@ -421,7 +438,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `bf14b2d2dfaded3c` in beiden (Rodung; M20: `b0c665dfc0682000`, M19: `2cfba0c918148a2e`), mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `b78bf50b72a28f2b` in beiden (M21; Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -448,19 +465,22 @@ RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf d
 nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
 Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
 `sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Save-Version ist
-**8** (M20: `builtTick` je Gebäude, KI-Profil/See-Automat/Abriss-Gedächtnis je `AiState`); Version 5 (M14–M17), 6 (M18) und
-7 (M19: Straßen als RLE-Feld `world.roads`) werden über die Migrationskette gelesen (`kMinReadableVersion`, `migrate5to6` →
-`migrate6to7` → `migrate7to8`: Straßen-Gebäude werden tote Slots vor der Free-List, `builtTick` 0, Profil normal), der
+**9** (M21: Handelsaufträge je Stadt, Routen mit 2..8 Stops und Wartebedingung); Version 5 (M14–M17), 6 (M18), 7 (M19:
+Straßen als RLE-Feld `world.roads`) und 8 (M20: `builtTick`, KI-Profil/See-Automat) werden über die Migrationskette gelesen
+(`kMinReadableVersion`, `migrate5to6` → … → `migrate8to9`: Straßen-Gebäude werden tote Slots vor der Free-List, `builtTick` 0,
+Profil normal, leere Aufträge, keine Wartebedingung), der
 gespeicherte `worldHash` gilt dort als nicht vergleichbar und wird nur protokolliert; ältere Dateien werden mit
 „Spielstand-Version passt nicht" abgelehnt. Seit v6 stehen Kartenname und -größe im Stand (Slot-Liste zeigt sie, ein
 v5-Stand heißt „unbekannt"), die Slot-Liste wird nur beim Öffnen und nach dem Speichern neu gelesen.
 
-**Handelsroute** (M9, `sim/route.*`): Im Info-Tab eines Schiffs Abschnitt „Handelsroute" — zwei Stops (Button rotiert
-durch besiedelte Inseln mit Anleger), je Ware pro Stop „–/Laden/Entladen" und eine Menge (10/25/50: bis dahin auffüllen
-bzw. entladen), „Route starten/stoppen", „Löschen". Das Schiff pendelt selbstständig (Liegezeit 2 s je Stop, Retry nach
+**Handelsroute** (M9, `sim/route.*`; M21: 2..8 Stops): Im Info-Tab eines Schiffs Abschnitt „Handelsroute" — Stop-Liste
+(Zeile wählt den Stop, `>` schaltet die Insel weiter, `×` entfernt, „+ Stop" bis acht; aufeinanderfolgende Stops auf
+verschiedenen Inseln), je Ware des gewählten Stops „–/Laden/Entladen" mit Mengen-Regler (Fünferschritte: bis dahin auffüllen
+bzw. entladen) und „Warten bis an Bord" (Ware + Menge: das Schiff bleibt liegen und lädt nach), „Route starten/stoppen",
+„Löschen". Das Schiff pendelt selbstständig (Liegezeit 2 s je Stop, Retry nach
 5 s ohne Seeweg); ein manueller Fahrbefehl oder „Kontor gründen" stoppt die Route, die Konfiguration bleibt. Aktive
-Routen erscheinen als gepunktete Linie in der Minimap. Szenarien können eine Route per Zeitleisten-Schritt
-`{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...} }, { "island": 1, "unload": {...} } ] } }` setzen —
+Routen erscheinen als gepunkteter Rundkurs in der Minimap. Szenarien können eine Route per Zeitleisten-Schritt
+`{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` setzen —
 `demo.json` nutzt das ab Tick 4500 statt einzelner Fahrten.
 
 **Wasser & Polish** (M9): Wasser-Tiles laufen über eine zweite Pipeline (`shaders/water.frag.hlsl`: weltfeste Wellen +
@@ -480,7 +500,7 @@ Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 I
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
 M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
 M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
-M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027).
+M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅.
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

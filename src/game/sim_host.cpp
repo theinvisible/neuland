@@ -32,7 +32,7 @@ void SimHost::init(const data::Defs* defs, u8 viewPlayer, bool ai, sim::Snapshot
 
 void SimHost::reset(sim::Snapshot& out) {
     if (!defs_) return;
-    sim::MatchSetup m = sim::defaultMatch(simDefs(), aiEnabled_, defs_->mapgen().startStock);
+    sim::MatchSetup m = sim::defaultMatch(simDefs(), aiEnabled_, defs_->mapgen()); // inkl. Doerfer der Karte (M21)
     m.humanPlayer = viewPlayer_;
     reset(m, out);
 }

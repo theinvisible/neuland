@@ -50,6 +50,9 @@
       "cost": { "money": 5 }, "field": true, "for": "farm_sugar" },
     { "id": "distillery", "name": "Brennerei", "category": "verarbeitung", "footprint": [2, 2], "sprite": "buildings/distillery",
       "cost": { "money": 150, "wood": 6, "tools": 2 }, "upkeep": 8,
-      "production": { "input": { "sugar": 1 }, "output": "alcohol", "outputAmount": 1, "cycleTicks": 150 } }
+      "production": { "input": { "sugar": 1 }, "output": "alcohol", "outputAmount": 1, "cycleTicks": 150 } },
+    { "id": "shipyard", "name": "Kleine Werft", "category": "infrastruktur", "footprint": [3, 2], "sprite": "buildings/shipyard",
+      "cost": { "money": 400, "wood": 15, "tools": 4 }, "upkeep": 12, "coast": true, "inputBuffer": 12,
+      "production": { "input": { "wood": 12, "cloth": 8 }, "ship": "schooner", "cycleTicks": 3000 } }
   ]
 }

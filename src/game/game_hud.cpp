@@ -9,6 +9,7 @@
 #include "sim/population.h"
 #include "sim/production.h"
 #include "sim/route.h"
+#include "sim/trade.h"
 #include "ui/party_colors.h"
 #include "sim/ship.h"
 #include "ui/debug_panel.h"
@@ -723,11 +724,15 @@ void Game::hudMinimap() {
         const bool sel = static_cast<u16>(i + 1) == selectedShip_;
         if (sel) hud_.fill({p.x - dot - 1.f, p.y - dot - 1.f, dot * 2 + 2.f, dot * 2 + 2.f}, ui::col::textTitle, ui::Layer::Text); // Rahmen
         hud_.fill({p.x - dot, p.y - dot, dot * 2, dot * 2}, ui::partyColor(sh.owner), ui::Layer::Text);
-        if (sh.route.active && sh.owner == localPlayer_) { // eigene Route als gepunktete Linie zwischen den Anlegern
-            const sim::BuildingHandle pa = sim::islandPier(world(), bd, sh.route.stops[0].island, localPlayer_), pb = sim::islandPier(world(), bd, sh.route.stops[1].island, localPlayer_);
-            if (pa && pb)
-                hud_.dots(ui::tileToMinimap(map, size, toVec2(world().buildings[pa].origin)), ui::tileToMinimap(map, size, toVec2(world().buildings[pb].origin)),
-                          hud_.s(5), std::max(1.f, hud_.s(1.5f)), gfx::rgbaPremul(255, 235, 200, 170), ui::Layer::Text);
+        if (sh.route.active && sh.owner == localPlayer_) { // eigene Route als gepunkteter Rundkurs ueber alle Stops (M21: 2..8)
+            const usize n = sh.route.stops.size();
+            for (usize k = 0; k < n; ++k) {
+                const sim::BuildingHandle pa = sim::islandPier(world(), bd, sh.route.stops[k].island, localPlayer_);
+                const sim::BuildingHandle pb = sim::islandPier(world(), bd, sh.route.stops[(k + 1) % n].island, localPlayer_);
+                if (pa && pb && pa != pb)
+                    hud_.dots(ui::tileToMinimap(map, size, toVec2(world().buildings[pa].origin)), ui::tileToMinimap(map, size, toVec2(world().buildings[pb].origin)),
+                              hud_.s(5), std::max(1.f, hud_.s(1.5f)), gfx::rgbaPremul(255, 235, 200, 170), ui::Layer::Text);
+            }
         }
     }
     // Kamera-Rahmen: die vier Viewport-Ecken in Tile-Koordinaten (Raute im Top-Down-Bild), gepunktet
@@ -1126,6 +1131,60 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
         }
         hud_.spacing(4);
     }
+    // Eingeborenendorf (M21): Kauf-/Verkaufsauftraege je Ware — nur mit eigenem Kontor auf der Insel; ob die Strasse
+    // anschliesst, sagt der Text oben. Die Sim prueft den Auftrag (SetTrade) und handelt erst mit Anschluss.
+    if (d.village.active && b.island != 0 && world().city(b.island, localPlayer_).kontor != 0) {
+        const sim::IslandCity& city = world().city(b.island, localPlayer_);
+        const i32 cap = std::max(5, snap().islandCapacity(b.island));
+        const f32 gih = hud_.s(18), tw = hud_.s(80), sw = hud_.s(96);
+        hud_.header("Handel");
+        for (usize k = 0; k < d.village.goods.size(); ++k) {
+            const sim::BuildingDef::Village::Good& g = d.village.goods[k];
+            if (g.good < 0 || static_cast<usize>(g.good) >= sim::kMaxGoods) continue;
+            const usize gi = static_cast<usize>(g.good);
+            const Rect r = hud_.row(hud_.metrics().rowH + 4);
+            if (gi < goodIcon_.size()) hud_.icon(goodIcon_[gi], {r.x, r.y + std::round((r.h - gih) * 0.5f), gih, gih});
+            const f32 nameW = r.w - gih - hud_.s(6) - tw - sw - 2 * bgap;
+            hud_.text(font_.ellipsize(defs_.goods()[gi].name, hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
+                      r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::text);
+            char id[32];
+            std::snprintf(id, sizeof id, "vt-%zu", k);
+            const f32 x = r.right() - tw - sw - bgap;
+            const i32 t = city.trade[gi];
+            if (g.sell) { // kaufen bis Lagerstand
+                if (hud_.button(id, "Kaufen", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, t > 0))
+                    commands_.push_back(sim::SetTrade{b.island, g.good, t > 0 ? 0 : std::min(cap, 20)});
+                hud_.tooltip({{fmt("%d Gold je Einheit · Karren holen ab, bis das Lager den Zielstand hat", defs_.trade().price[gi]), ui::Tone::Dim}});
+                if (t > 0) {
+                    int v = sim::buyTargetOf(t);
+                    std::snprintf(id, sizeof id, "vta-%zu", k);
+                    if (hud_.sliderInt(id, {r.right() - sw, r.y + hud_.s(2), sw, r.h - hud_.s(4)}, v, 5, cap, 5)) commands_.push_back(sim::SetTrade{b.island, g.good, v});
+                }
+            } else { // verkaufen, N behalten
+                if (hud_.button(id, "Verkaufen", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, t < 0))
+                    commands_.push_back(sim::SetTrade{b.island, g.good, t < 0 ? 0 : sim::encodeSell(0)});
+                hud_.tooltip({{fmt("%d Gold je Einheit · die Dorf-Karren holen am Kontor ab", defs_.trade().price[gi] * defs_.trade().sellPercent / 100), ui::Tone::Dim},
+                              {"Regler: so viel bleibt im eigenen Lager", ui::Tone::Dim}});
+                if (t < 0) {
+                    int keep = sim::sellKeepOf(t);
+                    std::snprintf(id, sizeof id, "vta-%zu", k);
+                    if (hud_.sliderInt(id, {r.right() - sw, r.y + hud_.s(2), sw, r.h - hud_.s(4)}, keep, 0, cap, 5)) commands_.push_back(sim::SetTrade{b.island, g.good, sim::encodeSell(keep)});
+                }
+            }
+        }
+        hud_.spacing(4);
+    }
+    // Werft (M21): Schiffsauftrag — Geld sofort, Material holen die Werft-Karren, Stapellauf nach cycleTicks
+    if (d.production.ship >= 0 && b.owner == localPlayer_ && static_cast<usize>(d.production.ship) < defs_.ships().size()) {
+        const sim::ShipDef& sd = defs_.ships()[static_cast<usize>(d.production.ship)];
+        std::string mats;
+        for (const sim::GoodAmount& m : d.production.inputs) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, defs_.goodName(m.first));
+        const Rect r = hud_.row(hud_.metrics().buttonH);
+        if (hud_.button("b-ship", fmt("%s bauen (%d Gold)", sd.name.c_str(), sd.costMoney), {r.x, r.y, content.w, bh}, b.residents < sim::kMaxShipOrders))
+            commands_.push_back(sim::BuildShip{b.origin});
+        hud_.tooltip({{fmt("Material %s holen die Werft-Karren; %u Auftrag/Aufträge offen (max. %u)", mats.c_str(), b.residents, sim::kMaxShipOrders), ui::Tone::Dim}});
+        hud_.spacing(4);
+    }
     // Fremdes darf man nicht abreissen (M12: applyCommands verwirft es ohnehin) — der Knopf bleibt aus,
     // statt eine Aktion anzubieten, die die Sim still ablehnt.
     const bool mine = b.owner == localPlayer_;
@@ -1206,91 +1265,131 @@ void Game::hudShipInfo() {
         }
     }
 
-    // Handelsroute (M9): Entwurf je Schiff, zwei Stops mit Laden/Entladen je Ware
+    // Handelsroute (M9; M21: 2..8 Stops im Rundkurs, Wartebedingung je Stop, freie Mengen per Regler): Entwurf je Schiff
     if (d && mine) {
         if (routeDraftShip_ != selectedShip_) {
             routeDraft_ = s.route;
             routeDraftShip_ = selectedShip_;
-            if (routeDraft_.stops[0].island == 0) { // Vorbelegung: Heimat + naechste besiedelte Insel
+            routeStop_ = 0;
+            if (routeDraft_.stops.size() < 2) routeDraft_.stops.assign(2, sim::RouteStop{});
+            if (routeDraft_.stops[0].island == 0) { // Vorbelegung: die ersten beiden eigenen Inseln mit Anleger
+                usize k = 0;
                 for (const sim::Island& isl : world().islands)
-                    if (isl.city(localPlayer_).kontor && sim::islandPier(world(), bd, isl.id, localPlayer_)) {
-                        if (routeDraft_.stops[0].island == 0) routeDraft_.stops[0].island = isl.id;
-                        else if (routeDraft_.stops[1].island == 0) routeDraft_.stops[1].island = isl.id;
-                    }
+                    if (k < 2 && isl.city(localPlayer_).kontor && sim::islandPier(world(), bd, isl.id, localPlayer_)) routeDraft_.stops[k++].island = isl.id;
             }
         }
         hud_.spacing(4);
         hud_.header("Handelsroute");
-        int settled = 0;
-        for (const sim::Island& isl : world().islands) settled += (isl.city(localPlayer_).kontor && sim::islandPier(world(), bd, isl.id, localPlayer_)) ? 1 : 0;
-        if (settled < 2) {
+        std::vector<u8> ports; // eigene Inseln mit Kontor und Anleger
+        for (const sim::Island& isl : world().islands)
+            if (isl.city(localPlayer_).kontor && sim::islandPier(world(), bd, isl.id, localPlayer_)) ports.push_back(isl.id);
+        if (ports.size() < 2) {
             hud_.labelRow("Braucht zwei besiedelte Inseln mit Anleger", ui::col::textDim, hud_.smallPx());
         } else {
             const Rect content = hud_.content();
-            // Stops: Button rotiert durch die besiedelten Inseln (die andere Stop-Insel ausgenommen)
-            for (usize k = 0; k < sim::kRouteStops; ++k) {
+            auto islandName = [&](u8 id) { return id >= 1 && id <= world().islands.size() ? world().islands[id - 1].name : std::string("–"); };
+            const i32 maxHold = sim::holdSlotsUsable(*d) * d->slotCapacity;
+            if (routeStop_ >= routeDraft_.stops.size()) routeStop_ = 0;
+            // Stop-Liste: Zeile waehlt den Stop, ▸ schaltet die Insel weiter (Nachbarn ausgenommen), × entfernt ihn
+            const f32 bw = hud_.s(26), bgap = hud_.s(4);
+            for (usize k = 0; k < routeDraft_.stops.size(); ++k) {
                 const Rect r = hud_.row(hud_.metrics().rowH + 4);
-                const u8 cur = routeDraft_.stops[k].island;
-                const std::string name = cur >= 1 && cur <= world().islands.size() ? world().islands[cur - 1].name : std::string("–");
-                hud_.text(fmt("Stop %zu", k + 1), r.x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
                 char id[32];
-                std::snprintf(id, sizeof id, "rt-stop#%zu", k);
-                if (hud_.button(id, name, {r.x + hud_.s(60), r.y + hud_.s(1), content.w - hud_.s(60), r.h - hud_.s(2)})) {
-                    const u8 other = routeDraft_.stops[1 - k].island;
-                    const usize n = world().islands.size();
-                    for (usize step = 1; step <= n; ++step) {
-                        const u8 id2 = static_cast<u8>((cur - 1 + step) % n + 1);
-                        const sim::Island& isl = world().islands[id2 - 1];
-                        if (isl.city(localPlayer_).kontor && id2 != other && sim::islandPier(world(), bd, id2, localPlayer_)) { routeDraft_.stops[k].island = id2; break; }
+                std::snprintf(id, sizeof id, "rt-sel#%zu", k);
+                const f32 rowW = r.w - 2 * (bw + bgap);
+                if (hud_.selectableRow(id, {r.x, r.y, rowW, r.h}, fmt("Stop %zu: %s", k + 1, islandName(routeDraft_.stops[k].island).c_str()), routeStop_ == k)) routeStop_ = k;
+                std::snprintf(id, sizeof id, "rt-isl#%zu", k);
+                if (hud_.button(id, ">", {r.x + rowW + bgap, r.y + hud_.s(1), bw, r.h - hud_.s(2)})) {
+                    const usize n = routeDraft_.stops.size();
+                    const u8 prev = routeDraft_.stops[(k + n - 1) % n].island, next = routeDraft_.stops[(k + 1) % n].island, cur = routeDraft_.stops[k].island;
+                    usize start = 0;
+                    for (usize i = 0; i < ports.size(); ++i)
+                        if (ports[i] == cur) start = i + 1;
+                    for (usize step = 0; step < ports.size(); ++step) {
+                        const u8 cand = ports[(start + step) % ports.size()];
+                        if (cand != prev && cand != next) { routeDraft_.stops[k].island = cand; break; }
                     }
                 }
+                std::snprintf(id, sizeof id, "rt-del#%zu", k);
+                if (hud_.button(id, "×", {r.x + rowW + 2 * bgap + bw, r.y + hud_.s(1), bw, r.h - hud_.s(2)}, routeDraft_.stops.size() > 2)) {
+                    routeDraft_.stops.erase(routeDraft_.stops.begin() + static_cast<std::ptrdiff_t>(k));
+                    if (routeStop_ >= routeDraft_.stops.size()) routeStop_ = 0;
+                    break; // Liste hat sich geaendert — naechster Frame zeichnet neu
+                }
             }
-            // Waren: Bestand an einem Stop, an Bord oder schon im Entwurf
-            auto entry = [&](usize k, i32 good) -> sim::GoodAmount* {
-                for (sim::GoodAmount& g : routeDraft_.stops[k].goods)
+            {
+                const Rect r = hud_.row(hud_.metrics().buttonH);
+                if (hud_.button("rt-add", "+ Stop", {r.x, r.y, hud_.s(90), hud_.s(hud_.metrics().buttonH)}, routeDraft_.stops.size() < sim::kMaxRouteStops)) {
+                    sim::RouteStop st;
+                    const u8 last = routeDraft_.stops.back().island, first = routeDraft_.stops.front().island;
+                    for (const u8 p : ports)
+                        if (p != last && p != first) { st.island = p; break; }
+                    if (st.island == 0) st.island = ports[0] != last ? ports[0] : ports[1];
+                    routeDraft_.stops.push_back(st);
+                    routeStop_ = routeDraft_.stops.size() - 1;
+                }
+                hud_.tooltip({{"Bis zu 8 Stops im Rundkurs; aufeinanderfolgende Stops auf verschiedenen Inseln", ui::Tone::Dim}});
+            }
+            // Waren des gewaehlten Stops: – / Laden / Entladen, Menge frei (Regler, Schritt 5)
+            sim::RouteStop& stop = routeDraft_.stops[routeStop_];
+            hud_.labelRow(fmt("Stop %zu (%s): Laden / Entladen bis", routeStop_ + 1, islandName(stop.island).c_str()), ui::col::textDim, hud_.smallPx());
+            auto entry = [&](i32 good) -> sim::GoodAmount* {
+                for (sim::GoodAmount& g : stop.goods)
                     if (g.first == good) return &g;
                 return nullptr;
             };
-            const f32 gih = hud_.s(18), bw = hud_.s(58), aw = hud_.s(38), bgap = hud_.s(4);
+            const f32 gih = hud_.s(18), tw = hud_.s(64), sw = hud_.s(90);
             for (usize g = 0; g < defs_.goods().size(); ++g) {
                 const i32 gi = static_cast<i32>(g);
-                bool relevant = sim::holdTotal(s, gi) > 0 || entry(0, gi) || entry(1, gi);
-                for (usize k = 0; k < sim::kRouteStops && !relevant; ++k) {
-                    const u8 isl = routeDraft_.stops[k].island;
-                    relevant = isl >= 1 && isl <= world().islands.size() && world().city(isl, localPlayer_).stock[g] > 0;
+                bool relevant = sim::holdTotal(s, gi) > 0 || entry(gi) != nullptr;
+                for (const sim::RouteStop& st : routeDraft_.stops) {
+                    for (const sim::GoodAmount& ga : st.goods) relevant = relevant || ga.first == gi;
+                    relevant = relevant || (st.island >= 1 && st.island <= world().islands.size() && world().city(st.island, localPlayer_).stock[g] > 0);
                 }
                 if (!relevant) continue;
                 const Rect r = hud_.row(hud_.metrics().rowH + 4);
                 if (g < goodIcon_.size()) hud_.icon(goodIcon_[g], {r.x, r.y + std::round((r.h - gih) * 0.5f), gih, gih});
-                const f32 nameW = r.w - gih - hud_.s(6) - 2 * (bw + bgap) - aw;
+                const f32 nameW = r.w - gih - hud_.s(6) - tw - sw - 2 * bgap;
                 hud_.text(font_.ellipsize(defs_.goods()[g].name, hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
                           r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::text);
-                i32 magnitude = 25;
-                for (usize k = 0; k < sim::kRouteStops; ++k)
-                    if (const sim::GoodAmount* e = entry(k, gi)) magnitude = std::abs(e->second);
-                f32 x = r.right() - 2 * (bw + bgap) - aw;
-                for (usize k = 0; k < sim::kRouteStops; ++k) {
-                    const sim::GoodAmount* e = entry(k, gi);
-                    const char* label = !e ? "–" : (e->second > 0 ? "Laden" : "Entladen");
-                    char id[32];
-                    std::snprintf(id, sizeof id, "rt-g#%zu#%zu", k, g);
-                    if (hud_.button(id, label, {x, r.y + hud_.s(2), bw, r.h - hud_.s(4)}, true, e != nullptr)) { // – -> Laden -> Entladen -> –
-                        std::vector<sim::GoodAmount>& goods = routeDraft_.stops[k].goods;
-                        if (!e) goods.emplace_back(gi, magnitude);
-                        else if (e->second > 0) { for (sim::GoodAmount& ga : goods) if (ga.first == gi) ga.second = -magnitude; }
-                        else std::erase_if(goods, [gi](const sim::GoodAmount& ga) { return ga.first == gi; });
-                    }
-                    x += bw + bgap;
-                }
+                sim::GoodAmount* e = entry(gi);
                 char id[32];
-                std::snprintf(id, sizeof id, "rt-amt#%zu", g);
-                if (hud_.button(id, fmt("%d", magnitude), {x, r.y + hud_.s(2), aw, r.h - hud_.s(4)})) { // 10 -> 25 -> 50 -> 10
-                    const i32 next = magnitude >= 50 ? 10 : (magnitude >= 25 ? 50 : 25);
-                    for (usize k = 0; k < sim::kRouteStops; ++k)
-                        for (sim::GoodAmount& ga : routeDraft_.stops[k].goods)
-                            if (ga.first == gi) ga.second = ga.second > 0 ? next : -next;
+                std::snprintf(id, sizeof id, "rt-g#%zu", g);
+                const f32 x = r.right() - tw - sw - bgap;
+                if (hud_.button(id, !e ? "–" : (e->second > 0 ? "Laden" : "Entladen"), {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, e != nullptr)) { // – -> Laden -> Entladen -> –
+                    if (!e) stop.goods.emplace_back(gi, 25);
+                    else if (e->second > 0) e->second = -e->second;
+                    else std::erase_if(stop.goods, [gi](const sim::GoodAmount& ga) { return ga.first == gi; });
                 }
-                hud_.tooltip({{"Links: Stop 1, Mitte: Stop 2 — Klick wechselt – / Laden / Entladen", ui::Tone::Dim}, {"Rechts: Menge (bis dahin auffüllen bzw. entladen)", ui::Tone::Dim}});
+                if (sim::GoodAmount* ea = entry(gi)) {
+                    int amount = std::abs(ea->second);
+                    std::snprintf(id, sizeof id, "rt-amt#%zu", g);
+                    if (hud_.sliderInt(id, {r.right() - sw, r.y + hud_.s(2), sw, r.h - hud_.s(4)}, amount, 5, maxHold, 5)) ea->second = ea->second > 0 ? amount : -amount;
+                }
+            }
+            { // Wartebedingung: liegen bleiben (und nachladen), bis N einer Ladeware an Bord sind
+                const Rect r = hud_.row(hud_.metrics().rowH + 4);
+                hud_.text("Warten bis an Bord", r.x, r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::textDim);
+                const f32 x = r.right() - tw - sw - bgap;
+                if (hud_.button("rt-wait", stop.waitGood >= 0 ? defs_.goodName(stop.waitGood) : "–", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, stop.waitGood >= 0)) {
+                    i32 next = -1; // naechste Ladeware dieses Stops, nach der letzten wieder aus
+                    bool take = stop.waitGood < 0;
+                    for (const sim::GoodAmount& ga : stop.goods) {
+                        if (ga.second <= 0) continue;
+                        if (take) { next = ga.first; break; }
+                        if (ga.first == stop.waitGood) take = true;
+                    }
+                    stop.waitGood = next;
+                    if (next >= 0 && stop.waitAmount <= 0) {
+                        const sim::GoodAmount* ga = entry(next);
+                        stop.waitAmount = ga ? std::abs(ga->second) : 10;
+                    }
+                }
+                hud_.tooltip({{"Das Schiff bleibt an diesem Stop liegen und lädt nach, bis so viel von der Ware an Bord ist", ui::Tone::Dim}});
+                if (stop.waitGood >= 0) {
+                    int amount = std::clamp(stop.waitAmount, 5, maxHold);
+                    if (hud_.sliderInt("rt-waitamt", {r.right() - sw, r.y + hud_.s(2), sw, r.h - hud_.s(4)}, amount, 5, maxHold, 5)) stop.waitAmount = amount;
+                }
             }
             hud_.spacing(4);
             const char* why = nullptr;
@@ -1309,7 +1408,9 @@ void Game::hudShipInfo() {
                 commands_.push_back(sim::SetRoute{selectedShip_, check});
             }
             if (!valid && !s.route.active) hud_.tooltip({{why ? why : "ungültig", ui::Tone::Warn}});
-            if (hud_.button("rt-clear", "Löschen", {r.x + half + hud_.s(4), r.y, half, bh}, s.route.active || !routeDraft_.stops[0].goods.empty() || !routeDraft_.stops[1].goods.empty())) {
+            bool anyGoods = false;
+            for (const sim::RouteStop& st : routeDraft_.stops) anyGoods = anyGoods || !st.goods.empty();
+            if (hud_.button("rt-clear", "Löschen", {r.x + half + hud_.s(4), r.y, half, bh}, s.route.active || anyGoods)) {
                 commands_.push_back(sim::ClearRoute{selectedShip_});
                 routeDraft_ = sim::TradeRoute{};
                 routeDraftShip_ = 0;

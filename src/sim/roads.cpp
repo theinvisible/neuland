@@ -73,7 +73,7 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
     // Quellen: Kontore (immer aktiv), je Partei ein eigener Baum
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
-        if (b.alive && b.def < defs.size() && defs[b.def].hub && defs[b.def].kontor) activate(static_cast<BuildingHandle>(i));
+        if (b.alive && b.def < defs.size() && defs[b.def].hub && (defs[b.def].kontor || defs[b.def].village.active)) activate(static_cast<BuildingHandle>(i));
     }
     for (usize head = 0; head < s.queue.size(); ++head) {
         const u32 idx = s.queue[head];
@@ -112,14 +112,18 @@ bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, u8 p
 }
 
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
-              u8 player, RoadScratch& s, std::vector<IVec2>& path) {
+              u8 player, RoadScratch& s, std::vector<IVec2>& path, u8 viaOwner) {
     (void)defs; // seit M19 unbenutzt (Strasse = Tile-Byte); Signatur bleibt fuer die Aufrufer stabil
     path.clear();
     const bool useReach = s.reach.size() == w.tiles.size();
     // Begehbar sind nur erreichbare *eigene* Strassen der Insel — nicht die Footprints von Kontor/Markthaus. Trennt
     // ein Hub zwei Strassenaeste, gibt es keine direkte Verbindung: dann holt der Hub ab, und Verarbeiter bedienen
     // sich ueber den Lager-Fallback (sim/logistics.h).
-    auto walkable = [&](u32 idx) { return isRoadTile(w.tiles[idx], player) && (!useReach || s.reach[idx] == island); };
+    auto walkable = [&](u32 idx) {
+        const Tile& t = w.tiles[idx];
+        const bool road = isRoadTile(t, player) || (viaOwner != 0 && isRoadTile(t, viaOwner));
+        return road && (!useReach || s.reach[idx] == island);
+    };
     s.visited.begin(w.tiles.size());
     s.parent.resize(w.tiles.size());
     s.queue.clear();

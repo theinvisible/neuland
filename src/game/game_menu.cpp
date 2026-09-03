@@ -57,29 +57,46 @@ void Game::draftForMap(usize mapIndex) {
     draft_.mapIndex = mapIndex;
     draft_.humanIsland = 1;
     draft_.role.assign(n, sim::AiProfile{0, 0, 0});
+    draft_.village.assign(n, 0);
+    draft_.villageId.assign(n, std::string());
+    for (usize i = 0; i < n; ++i) { // M21: Doerfer der Karte als Vorbelegung
+        draft_.villageId[i] = m.islandList[i].village.empty() ? std::string("village_south") : m.islandList[i].village;
+        draft_.village[i] = !m.islandList[i].village.empty() && defs_.villageIndex(m.islandList[i].village) >= 0 ? 1 : 0;
+    }
     const sim::AiProfile normal = defs_.hasAi() && defs_.ai().preset("normal") ? defs_.ai().preset("normal")->profile : sim::AiProfile{2, 2, 2};
     const settings::NewGame& ng = settings_.newGame;
     if (ng.map == mapStem(m.path) && ng.humanIsland >= 1 && static_cast<usize>(ng.humanIsland) <= n) {
         draft_.humanIsland = static_cast<u8>(ng.humanIsland);
+        std::fill(draft_.village.begin(), draft_.village.end(), u8{0}); // gemerkte Partie: Doerfer wie zuletzt gewaehlt
+        for (const int v : ng.villages)
+            if (v >= 1 && static_cast<usize>(v) <= n && v != ng.humanIsland && defs_.villageIndex(draft_.villageId[static_cast<usize>(v - 1)]) >= 0) draft_.village[static_cast<usize>(v - 1)] = 1;
         for (const settings::NewGame::Opponent& o : ng.opponents)
-            if (o.island >= 1 && static_cast<usize>(o.island) <= n && o.island != ng.humanIsland)
+            if (o.island >= 1 && static_cast<usize>(o.island) <= n && o.island != ng.humanIsland && !draft_.village[static_cast<usize>(o.island - 1)])
                 draft_.role[static_cast<usize>(o.island - 1)] = {static_cast<u8>(std::clamp(o.economy, 1, 3)), static_cast<u8>(std::clamp(o.expansion, 1, 3)),
                                                                  static_cast<u8>(std::clamp(o.combat, 1, 3))};
         return;
     }
     if (defs_.hasAi())
         for (const u8 id : defs_.ai().opponents)
-            if (id >= 1 && id <= n && id != draft_.humanIsland) draft_.role[id - 1] = normal;
+            if (id >= 1 && id <= n && id != draft_.humanIsland && !draft_.village[id - 1]) draft_.role[id - 1] = normal;
+    if (draft_.humanIsland >= 1 && draft_.humanIsland <= n) draft_.village[draft_.humanIsland - 1] = 0;
 }
 
 sim::MatchSetup Game::toSetup(const NewGameDraft& d) const {
-    sim::MatchSetup m = sim::defaultMatch(defs_.simDefs(), !opts_.noAi, defs_.mapgen().startStock);
+    sim::MatchSetup m = sim::defaultMatch(defs_.simDefs(), !opts_.noAi, defs_.mapgen());
     m.opponents.clear();
+    m.villages.clear();
     m.humanIsland = d.humanIsland;
     m.humanPlayer = localPlayer_;
     if (!opts_.noAi)
         for (usize i = 0; i < d.role.size(); ++i)
-            if (d.role[i].economy != 0 && static_cast<u8>(i + 1) != d.humanIsland) m.opponents.push_back({static_cast<u8>(i + 1), d.role[i]});
+            if (d.role[i].economy != 0 && static_cast<u8>(i + 1) != d.humanIsland && !(i < d.village.size() && d.village[i])) m.opponents.push_back({static_cast<u8>(i + 1), d.role[i]});
+    if (!opts_.noVillages) // M21: Doerfer aus dem Entwurf (Vorbelegung: die Karte)
+        for (usize i = 0; i < d.village.size(); ++i)
+            if (d.village[i] && static_cast<u8>(i + 1) != d.humanIsland) {
+                const int vd = defs_.villageIndex(i < d.villageId.size() ? d.villageId[i] : std::string("village_south"));
+                if (vd >= 0) m.villages.push_back({static_cast<u8>(i + 1), static_cast<u16>(vd)});
+            }
     return m; // setupMatch sortiert nach Insel — die Klickreihenfolge im Menue spielt keine Rolle
 }
 
@@ -125,6 +142,8 @@ bool Game::startMatch(const NewGameDraft& d) {
     ng.humanIsland = d.humanIsland;
     ng.opponents.clear();
     for (const sim::OpponentSetup& o : setup.opponents) ng.opponents.push_back({o.island, o.profile.economy, o.profile.expansion, o.profile.combat});
+    ng.villages.clear();
+    for (const sim::VillageSetup& v : setup.villages) ng.villages.push_back(v.island);
     settingsDirty_ = true;
     screen_ = Screen::Game;
     inGame_ = true;
@@ -219,7 +238,7 @@ void Game::hudNewGamePanel() {
     hud_.beginContent({p.right.x + hud_.s(10), p.right.y + hud_.s(8), p.right.w - hud_.s(20), p.right.h - hud_.s(16)});
     if (draft_.mapIndex < maps_.size()) {
         const data::Defs::MapInfo& m = maps_[draft_.mapIndex];
-        hud_.labelRow(fmtm("Inseln auf %s — Spieler, Gegner (Klick wechselt die Rolle) oder frei", m.name.c_str()), ui::col::textDim, hud_.smallPx());
+        hud_.labelRow(fmtm("Inseln auf %s — Spieler, Gegner, Eingeborene (Klick wechselt die Rolle) oder frei", m.name.c_str()), ui::col::textDim, hud_.smallPx());
         const std::vector<sim::AiDef::Preset>* presets = defs_.hasAi() ? &defs_.ai().presets : nullptr;
         const f32 bw = hud_.s(70), rw = hud_.s(104), gap = hud_.s(4);
         const Rect content = hud_.content();
@@ -236,8 +255,9 @@ void Game::hudNewGamePanel() {
                 fert += (fert.empty() ? "" : ", ") + (g ? g->name : f);
             }
             const bool human = draft_.humanIsland == id;
-            hud_.fill({rr.x, rr.y + hud_.s(9), hud_.s(10), hud_.s(10)}, human ? ui::partyColor(localPlayer_) : (draft_.role[i].economy ? ui::partyColor(2) : ui::col::separator),
-                      ui::Layer::Icon);
+            const bool dorf = i < draft_.village.size() && draft_.village[i] != 0 && !human;
+            hud_.fill({rr.x, rr.y + hud_.s(9), hud_.s(10), hud_.s(10)},
+                      human ? ui::partyColor(localPlayer_) : (dorf ? ui::col::textOk : (draft_.role[i].economy ? ui::partyColor(2) : ui::col::separator)), ui::Layer::Icon);
             hud_.text(isl.name, rr.x + hud_.s(16), ty, hud_.bodyPx(), ui::col::text);
             hud_.text(fert, rr.x + hud_.s(16), ty + hud_.lineHeight(hud_.bodyPx()) - hud_.s(4), hud_.smallPx(), ui::col::textDim);
             char id1[32], id2[32];
@@ -247,23 +267,32 @@ void Game::hudNewGamePanel() {
             if (hud_.button(id1, "Spieler", {rr.right() - rw - gap - bw, by, bw, hud_.s(24)}, true, human) && !human) {
                 draft_.humanIsland = id;
                 draft_.role[i] = {0, 0, 0};
+                if (i < draft_.village.size()) draft_.village[i] = 0;
             }
-            // Rolle: frei -> Voreinstellungen der Reihe nach -> frei
+            // Rolle: frei -> Voreinstellungen der Reihe nach -> Eingeborene (wenn ein Dorf-Profil geladen ist) -> frei
+            const bool dorfAvailable = i < draft_.villageId.size() && defs_.villageIndex(draft_.villageId[i]) >= 0;
             std::string label = "frei";
-            if (!human && draft_.role[i].economy != 0) {
+            if (dorf) label = "Eingeborene";
+            else if (!human && draft_.role[i].economy != 0) {
                 const sim::AiDef::Preset* pr = presets ? defs_.ai().presetFor(draft_.role[i]) : nullptr;
                 label = pr ? "KI " + pr->name : "KI (eigen)";
             }
-            if (hud_.button(id2, human ? "–" : label, {rr.right() - rw, by, rw, hud_.s(24)}, !human && presets && !presets->empty(), !human && draft_.role[i].economy != 0)) {
-                usize next = 0; // Index in presets, presets->size() = frei
-                if (draft_.role[i].economy != 0) {
-                    next = presets->size();
-                    for (usize k = 0; k < presets->size(); ++k)
+            const usize nPresets = presets ? presets->size() : 0;
+            if (hud_.button(id2, human ? "–" : label, {rr.right() - rw, by, rw, hud_.s(24)}, !human && (nPresets > 0 || dorfAvailable), !human && (dorf || draft_.role[i].economy != 0))) {
+                // Zyklus-Index: 0..nPresets-1 = KI-Preset, nPresets = Eingeborene (falls verfuegbar), danach frei
+                usize next = 0;
+                if (dorf) next = nPresets + 1;
+                else if (draft_.role[i].economy != 0) {
+                    next = nPresets;
+                    for (usize k = 0; k < nPresets; ++k)
                         if ((*presets)[k].profile == draft_.role[i]) { next = k + 1; break; }
                 }
-                draft_.role[i] = next < presets->size() ? (*presets)[next].profile : sim::AiProfile{0, 0, 0};
+                if (next == nPresets && !dorfAvailable) next = nPresets + 1;
+                draft_.role[i] = next < nPresets ? (*presets)[next].profile : sim::AiProfile{0, 0, 0};
+                if (i < draft_.village.size()) draft_.village[i] = next == nPresets ? 1 : 0;
                 draft_.focusIsland = draft_.role[i].economy != 0 ? id : u8{0};
             }
+            if (dorf) hud_.tooltip({{"Eingeborenendorf: kauft und verkauft Waren an Parteien mit Kontor und Straßenanschluss", ui::Tone::Dim}});
             if (!human && draft_.role[i].economy != 0 && hud_.lastHovered()) draft_.focusIsland = id;
             hud_.spacing(2);
         }
@@ -300,9 +329,13 @@ void Game::hudNewGamePanel() {
     // Fusszeile
     hud_.beginContent({box.x + pad, bottom + hud_.s(8), w - 2 * pad, btnH});
     r = hud_.row(28);
-    int opponents = 0;
-    for (usize i = 0; i < draft_.role.size(); ++i) opponents += draft_.role[i].economy != 0 && static_cast<u8>(i + 1) != draft_.humanIsland;
-    hud_.text(fmtm("%d Gegner · Startpaket je Partei · Mensch = Partei %u", opponents, localPlayer_), r.x, r.y + hud_.s(6), hud_.smallPx(), ui::col::textDim);
+    int opponents = 0, villages = 0;
+    for (usize i = 0; i < draft_.role.size(); ++i) {
+        const bool dorf = i < draft_.village.size() && draft_.village[i] != 0;
+        opponents += draft_.role[i].economy != 0 && !dorf && static_cast<u8>(i + 1) != draft_.humanIsland;
+        villages += dorf && static_cast<u8>(i + 1) != draft_.humanIsland;
+    }
+    hud_.text(fmtm("%d Gegner · %d Dörfer · Startpaket je Partei · Mensch = Partei %u", opponents, villages, localPlayer_), r.x, r.y + hud_.s(6), hud_.smallPx(), ui::col::textDim);
     const f32 bw = hud_.s(120);
     if (hud_.button("ng-back", "Zurück", {r.right() - 2 * bw - hud_.s(8), r.y, bw, btnH})) screen_ = Screen::Menu;
     if (hud_.button("ng-start", "Starten", {r.right() - bw, r.y, bw, btnH}, !maps_.empty())) startMatch(draft_);

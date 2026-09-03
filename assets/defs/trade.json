@@ -1,0 +1,12 @@
+{
+  "_comment": "Handel mit Eingeborenendoerfern (M21). sellPercent: Anteil des goods.json-Preises, den ein Dorf beim Ankauf zahlt. villages: Dorf-Profile, aus denen je eins ein Gebaeude-Def wird (Sprite buildings/village, 3x3, Hub mit eigenem Baugebiet radius, unzerstoerbar). sells: Ware -> {limit, perMinute} = Vorrat waechst je Minute um perMinute bis limit; buys: Ware -> {limit, perMinute} = das Dorf nimmt bis limit an und verbraucht perMinute je Minute. roads: Laenge der vier Dorfstrassen-Arme (muss > radius sein, damit man ausserhalb des Dorfgebiets anschliessen kann). Welches Dorf auf welcher Insel steht, sagt islands*.json (village: id) bzw. das Hauptmenue.",
+  "sellPercent": 50,
+  "villages": [
+    { "id": "village_south", "name": "Küstendorf", "radius": 5, "roads": 6, "carts": 2,
+      "sells": { "tobacco": { "limit": 60, "perMinute": 2 }, "alcohol": { "limit": 40, "perMinute": 1 } },
+      "buys":  { "tools": { "limit": 40, "perMinute": 1 }, "cloth": { "limit": 60, "perMinute": 2 } } },
+    { "id": "village_north", "name": "Hügeldorf", "radius": 5, "roads": 6, "carts": 2,
+      "sells": { "wool": { "limit": 60, "perMinute": 2 }, "food": { "limit": 40, "perMinute": 2 } },
+      "buys":  { "tools": { "limit": 40, "perMinute": 1 }, "alcohol": { "limit": 40, "perMinute": 1 } } }
+  ]
+}

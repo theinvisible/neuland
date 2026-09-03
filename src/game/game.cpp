@@ -321,8 +321,17 @@ void Game::scanMaps() {
 
 // Partie aus --human-island / --opponent (M20): Preset-IDs werden gegen ai.json aufgeloest, unbekannte -> normal.
 sim::MatchSetup Game::matchFromOptions() const {
-    sim::MatchSetup m = sim::defaultMatch(defs_.simDefs(), !opts_.noAi, defs_.mapgen().startStock);
+    sim::MatchSetup m = sim::defaultMatch(defs_.simDefs(), !opts_.noAi, defs_.mapgen());
     if (opts_.humanIsland > 0) m.humanIsland = static_cast<u8>(std::clamp(opts_.humanIsland, 1, 255));
+    if (opts_.noVillages) m.villages.clear(); // M21
+    if (!opts_.villages.empty()) {
+        m.villages.clear();
+        for (const auto& [island, id] : opts_.villages) {
+            const int vd = defs_.villageIndex(id.empty() ? "village_south" : id);
+            if (vd < 0) { log::warn("--village {}: unbekanntes Dorf-Profil '{}'", island, id); continue; }
+            m.villages.push_back({static_cast<u8>(std::clamp(island, 1, 255)), static_cast<u16>(vd)});
+        }
+    }
     if (!opts_.opponents.empty()) {
         m.opponents.clear();
         for (const auto& [island, preset] : opts_.opponents) {
@@ -830,7 +839,7 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         gfx::SpriteId icon = gfx::kInvalidSprite;
         switch (b.status) {
         case sim::WorkStatus::NotConnected: case sim::WorkStatus::NoRoad: case sim::WorkStatus::NoResource: icon = iconError_; break;
-        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: icon = iconWarn_; break;
+        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: case sim::WorkStatus::NoOrder: icon = iconWarn_; break;
         default: break;
         }
         if (icon != gfx::kInvalidSprite) { // leicht schwebend (+-2 px), Phase je Gebaeude

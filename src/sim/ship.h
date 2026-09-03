@@ -21,6 +21,7 @@ struct ShipDef {
     i32 turnTicks = 2;    // Ticks je 45-Grad-Schritt des Headings
     i32 holdSlots = 4;    // M7
     i32 slotCapacity = 50;
+    i32 costMoney = 0;    // M21: Geld je Auftrag an der Werft (Material steht in der Werft-Def)
 };
 using ShipDefs = std::span<const ShipDef>;
 

@@ -56,6 +56,8 @@ void usage() {
               "  --save <file> Spielstand am Ende schreiben (data/save.h, JSON)\n"
               "  --load <file> Spielstand statt Neuaufbau laden (Szenario-Zeitleiste laeuft weiter, --ticks 0 = nur pruefen)\n"
               "  --no-ai       keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)\n"
+              "  --no-villages keine Eingeborenendoerfer (M21: Kontrollkarte ohne Handel)\n"
+              "  --village N[:profil]  Dorf auf Insel N (trade.json-Profil, Default village_south) statt der Doerfer der Karte; mehrfach\n"
               "  --quiet       nur Endtabelle ausgeben");
 }
 
@@ -88,6 +90,8 @@ int main(int argc, char** argv) {
     int humanIsland = 0;
     std::vector<std::pair<int, std::string>> opponents; // (Insel, Preset-ID oder leer)
     IVec2 sail{-1, -1}, mapSize{0, 0};
+    bool noVillages = false;                                   // M21: Doerfer der Karte weglassen (Kontrollkarte)
+    std::vector<std::pair<int, std::string>> villages;         // M21: --village N[:profil] ersetzt die Doerfer der Karte
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -98,6 +102,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--scenario")) next(scenarioFile);
         else if (!std::strcmp(a, "--no-scenario")) useScenario = false;
         else if (!std::strcmp(a, "--no-ai")) useAi = false;
+        else if (!std::strcmp(a, "--no-villages")) noVillages = true;
+        else if (!std::strcmp(a, "--village") && i + 1 < argc) {
+            const std::string spec = argv[++i];
+            const size_t colon = spec.find(':');
+            villages.emplace_back(std::atoi(spec.substr(0, colon).c_str()), colon == std::string::npos ? std::string() : spec.substr(colon + 1));
+        }
         else if (!std::strcmp(a, "--csv")) next(csvFile);
         else if (!std::strcmp(a, "--save")) next(saveFile);
         else if (!std::strcmp(a, "--load")) next(loadFile);
@@ -150,7 +160,16 @@ int main(int argc, char** argv) {
         sim::initEconomy(world, defs.population());
         // Startsequenz wie SimHost::reset (M20: sim/match.h): Mensch auf Insel 1 mit Kontor + Schiff 1, Gegner aus ai.json.
         const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
-        sim::MatchSetup m = sim::defaultMatch(sd, useAi, mapgen.startStock);
+        sim::MatchSetup m = sim::defaultMatch(sd, useAi, mapgen); // inkl. Doerfer der Karte (M21)
+        if (noVillages) m.villages.clear();
+        if (!villages.empty()) {
+            m.villages.clear();
+            for (const auto& [island, id] : villages) {
+                const int vd = id.empty() ? defs.villageIndex("village_south") : defs.villageIndex(id);
+                if (vd < 0) { log::warn("unbekanntes Dorf-Profil '{}'", id); continue; }
+                m.villages.push_back({static_cast<u8>(std::clamp(island, 1, 255)), static_cast<u16>(vd)});
+            }
+        }
         if (humanIsland > 0) m.humanIsland = static_cast<u8>(std::clamp(humanIsland, 1, 255));
         auto presetOf = [&](const std::string& id) {
             sim::AiProfile p{};
@@ -396,6 +415,22 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
     }
+    // Eingeborenendoerfer (M21): Vorrat und Handelsumsatz
+    for (usize i = 1; i < world.buildings.size(); ++i) {
+        const sim::Building& b = world.buildings[i];
+        if (!b.alive || b.def >= bd.size() || !bd[b.def].village.active) continue;
+        std::printf("\n== Dorf '%s' auf Insel %u (Partei %u): ", bd[b.def].name.c_str(), b.island, b.owner);
+        for (const sim::BuildingDef::Village::Good& g : bd[b.def].village.goods)
+            std::printf(" %s %s %d/%d", g.sell ? "verkauft" : "kauft", defs.goodName(g.good), world.city(b.island, b.owner).stock[static_cast<usize>(g.good)], g.limit);
+        std::printf("\n  angeschlossen:");
+        bool any = false;
+        for (u8 p = 1; p <= sim::kMaxPlayers; ++p)
+            if (world.player(p).economic() && world.city(b.island, p).kontor && sim::villageLinked(world, bd, b, p)) { std::printf(" Partei %u", p); any = true; }
+        std::printf("%s\n", any ? "" : " niemand");
+    }
+    if (sim::simStats().tradeBought || sim::simStats().tradeSold)
+        std::printf("  Handel gesamt: %llu Einheiten gekauft, %llu verkauft\n", static_cast<unsigned long long>(sim::simStats().tradeBought),
+                    static_cast<unsigned long long>(sim::simStats().tradeSold));
     // Status-Histogramm pro Def
     std::printf("\n== Gebaeude (Status)\n");
     for (usize d = 0; d < bd.size(); ++d) {
@@ -443,6 +478,15 @@ int main(int argc, char** argv) {
         for (const sim::HoldSlot& h : s.hold)
             if (h.good >= 0 && h.amount > 0) { std::printf(" %s %d", defs.goodName(h.good), h.amount); any = true; }
         std::printf("%s\n", any ? "" : " leer");
+        if (s.route.active) { // M21: Route mit allen Stops
+            std::printf("  Route:");
+            for (usize k = 0; k < s.route.stops.size(); ++k) {
+                const sim::RouteStop& st = s.route.stops[k];
+                std::printf("%s Insel %u", k == s.route.next ? " >" : " ", st.island);
+                if (st.waitGood >= 0) std::printf(" (wartet auf %s %d)", defs.goodName(st.waitGood), st.waitAmount);
+            }
+            std::printf("\n");
+        }
     }
     // Sim-Zaehler (M18.1): deterministisch und plattformneutral — der Massstab fuer Memo, Index und Pfadgrenze.
     {

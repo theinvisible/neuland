@@ -15,6 +15,8 @@ struct IslandGenDef {
     Vec2 center;            // relativ zur Karte, 0..1
     f32 radius = 20.f;      // in Tiles
     u32 fertilityMask = 0;
+    std::string village;   // M21: Dorf-Profil (trade.json id) auf dieser Insel, leer = keins
+    i32 villageDef = -1;   // aufgeloester Def-Index (data::Defs), -1 = keins
 };
 
 struct MapGenConfig {

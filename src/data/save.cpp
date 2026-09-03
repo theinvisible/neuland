@@ -19,11 +19,11 @@ namespace {
 
 // Enum-IDs (stabil, unabhaengig von den deutschen Anzeigenamen der Sim)
 const char* const kWorkStatusIds[sim::kWorkStatusCount] = {"none", "working", "not_connected", "no_road", "no_resource", "missing_input",
-                                                            "storage_full"};
+                                                            "storage_full", "no_order"};
 const char* const kCartStateIds[sim::kCartStateCount] = {"idle", "to_source", "to_home"};
 const char* const kShipStateIds[sim::kShipStateCount] = {"idle", "moving", "docked"};
 const char* const kPlayerKindIds[sim::kPlayerKindCount] = {"none", "human", "ai", "neutral"};
-const char* const kAiGoalIds[sim::kAiGoalCount] = {"none", "connect", "efficiency", "supply", "housing", "taxes", "demolish", "sea"};
+const char* const kAiGoalIds[sim::kAiGoalCount] = {"none", "connect", "efficiency", "supply", "housing", "taxes", "demolish", "sea", "trade"};
 const char* const kAiSeaPhaseIds[sim::kAiSeaPhaseCount] = {"idle", "loading", "sailing", "founding", "unloading", "colonizing", "trading", "failed"};
 
 template <int N> int idIndex(const char* const (&ids)[N], const std::string& s) {
@@ -261,6 +261,13 @@ json islandJson(const SaveDefs& d, const sim::Island& isl) {
             }
         cj["stock"] = stock;
         cj["taxRate"] = json::array({c.taxRate[0], c.taxRate[1], c.taxRate[2], c.taxRate[3]});
+        json trade = json::object(); // M21: Handelsauftraege, spaerlich
+        for (usize g = 0; g < sim::kMaxGoods; ++g)
+            if (c.trade[g] != 0) {
+                const json key = goodJson(d, static_cast<i32>(g));
+                trade[key.is_string() ? key.get<std::string>() : std::to_string(g)] = c.trade[g];
+            }
+        cj["trade"] = trade;
         cities.push_back(std::move(cj));
     }
     j["cities"] = cities;
@@ -297,6 +304,13 @@ sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
         const json& tax = field(cj, "taxRate", "island.city");
         if (!tax.is_array() || tax.size() != sim::kMaxTiers) fail(LoadError::Corrupt, "island: taxRate");
         for (usize t = 0; t < sim::kMaxTiers; ++t) c.taxRate[t] = static_cast<u8>(tax[t].get<int>());
+        const json& trade = field(cj, "trade", "island.city"); // v9
+        if (!trade.is_object()) fail(LoadError::Corrupt, "island: trade");
+        for (auto it = trade.begin(); it != trade.end(); ++it) {
+            const i32 g = toGood(d, json(it.key()), "island.trade");
+            if (g < 0 || static_cast<usize>(g) >= sim::kMaxGoods || !it.value().is_number_integer()) fail(LoadError::Corrupt, "island: trade");
+            c.trade[static_cast<usize>(g)] = it.value().get<i32>();
+        }
     }
     return isl;
 }
@@ -423,7 +437,8 @@ json shipJson(const SaveDefs& d, const sim::Ship& s) {
     for (const sim::RouteStop& st : s.route.stops) {
         json goods = json::array();
         for (const sim::GoodAmount& g : st.goods) goods.push_back(json{{"good", goodJson(d, g.first)}, {"amount", g.second}});
-        stops.push_back(json{{"island", st.island}, {"goods", goods}});
+        json wait = json{{"good", st.waitGood >= 0 ? goodJson(d, st.waitGood) : json(nullptr)}, {"amount", st.waitAmount}}; // v9
+        stops.push_back(json{{"island", st.island}, {"goods", goods}, {"wait", wait}});
     }
     route["stops"] = stops;
     j["route"] = route;
@@ -455,14 +470,20 @@ sim::Ship readShip(const SaveDefs& d, const json& j) {
     s.route.next = num<u8>(route, "next", "ship.route");
     s.route.timer = num<u16>(route, "timer", "ship.route");
     const json& stops = field(route, "stops", "ship.route");
-    if (!stops.is_array() || stops.size() != sim::kRouteStops) fail(LoadError::Corrupt, "ship.route: stops");
-    for (usize k = 0; k < sim::kRouteStops; ++k) {
+    if (!stops.is_array() || stops.size() < 2 || stops.size() > sim::kMaxRouteStops) fail(LoadError::Corrupt, "ship.route: stops"); // v9: 2..8 Stops
+    s.route.stops.assign(stops.size(), sim::RouteStop{});
+    for (usize k = 0; k < stops.size(); ++k) {
         const int island = num<int>(stops[k], "island", "ship.route.stop");
         if (island < 0 || island > 255) fail(LoadError::Corrupt, "ship.route: island");
         s.route.stops[k].island = static_cast<u8>(island);
         for (const json& g : field(stops[k], "goods", "ship.route.stop"))
             s.route.stops[k].goods.emplace_back(toGood(d, field(g, "good", "ship.route.goods"), "ship.route.goods"), num<i32>(g, "amount", "ship.route.goods"));
+        const json& wait = field(stops[k], "wait", "ship.route.stop"); // v9
+        if (!wait.is_object() || !wait.contains("good") || !wait.contains("amount")) fail(LoadError::Corrupt, "ship.route: wait");
+        s.route.stops[k].waitGood = wait["good"].is_null() ? -1 : toGood(d, wait["good"], "ship.route.wait");
+        s.route.stops[k].waitAmount = num<i32>(wait, "amount", "ship.route.wait");
     }
+    if (s.route.next > s.route.stops.size()) fail(LoadError::Corrupt, "ship.route: next");
     return s;
 }
 
@@ -630,7 +651,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     return j;
 }
 
-// --- Migrationskette (M18, M19, M20) ---------------------------------------------------------------------------------------
+// --- Migrationskette (M18, M19, M20, M21) ---------------------------------------------------------------------------------------
 // Jeder Schritt hebt das Dokument um genau eine Version und setzt "version" nach. Reine JSON-Transformationen vor
 // readWorld — die Strukturpruefungen dort gelten danach unveraendert.
 namespace {
@@ -692,12 +713,32 @@ void migrate7to8(json& j) {
     }
     j["version"] = 8;
 }
+void migrate8to9(json& j) {
+    // v9 (M21): Handelsauftraege je Stadt (leer) und Wartebedingung je Routen-Stop (keine). Die Stop-Zahl bleibt 2.
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate8to9: world fehlt");
+    json& world = j["world"];
+    if (!world.contains("islands") || !world["islands"].is_array()) fail(LoadError::Corrupt, "migrate8to9: islands");
+    for (json& isl : world["islands"]) {
+        if (!isl.is_object() || !isl.contains("cities") || !isl["cities"].is_array()) fail(LoadError::Corrupt, "migrate8to9: cities");
+        for (json& c : isl["cities"])
+            if (c.is_object()) c["trade"] = json::object();
+    }
+    if (!world.contains("ships") || !world["ships"].is_array()) fail(LoadError::Corrupt, "migrate8to9: ships");
+    for (json& s : world["ships"]) {
+        if (!s.is_object() || !s.contains("route") || !s["route"].is_object() || !s["route"].contains("stops") || !s["route"]["stops"].is_array())
+            fail(LoadError::Corrupt, "migrate8to9: route");
+        for (json& st : s["route"]["stops"])
+            if (st.is_object()) st["wait"] = json{{"good", nullptr}, {"amount", 0}};
+    }
+    j["version"] = 9;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
         case 5: migrate5to6(j); break;
         case 6: migrate6to7(j, d); break;
         case 7: migrate7to8(j); break;
+        case 8: migrate8to9(j); break;
         default: break;
         }
     }

@@ -291,7 +291,13 @@ i32 pierDefIndex(BuildingDefs defs) {
 bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier) {
     origin = pier = {-1, -1};
     const i32 kontorDef = kontorDefIndex(defs);
-    if (kontorDef < 0 || island == 0 || island > w.islands.size()) return false;
+    if (kontorDef < 0) return false;
+    return hubSpot(w, defs, static_cast<u16>(kontorDef), island, player, origin, pier);
+}
+
+bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 player, IVec2& origin, IVec2& pier) {
+    origin = pier = {-1, -1};
+    if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
     const Island& isl = w.islands[island - 1];
     const IVec2 center{isl.bbox.x + isl.bbox.w / 2, isl.bbox.y + isl.bbox.h / 2};
 

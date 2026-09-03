@@ -45,7 +45,9 @@ struct GameOptions {
     // M20: Partie ohne Menue — --human-island N und --opponent N[:preset] (mehrfach). Aufgeloest in Game::init.
     int humanIsland = 0;                                        // 0 = Default (Insel 1)
     std::vector<std::pair<int, std::string>> opponents;         // (Insel, Preset-ID oder leer = normal)
-    bool matchGiven() const { return humanIsland > 0 || !opponents.empty(); }
+    std::vector<std::pair<int, std::string>> villages;          // M21: --village N[:profil] ersetzt die Doerfer der Karte
+    bool noVillages = false;                                    // M21: --no-villages
+    bool matchGiven() const { return humanIsland > 0 || !opponents.empty() || !villages.empty(); }
 };
 
 class Game final : public IGame {
@@ -88,6 +90,8 @@ private:
         usize mapIndex = 0;
         u8 humanIsland = 1;
         std::vector<sim::AiProfile> role; // je Insel (Index = ID - 1); economy 0 = frei (keine KI)
+        std::vector<u8> village;          // M21: 1 = Eingeborenendorf auf dieser Insel (schliesst KI/Spieler dort aus)
+        std::vector<std::string> villageId; // Dorf-Profil je Insel (aus der Karte, sonst village_south)
         u8 focusIsland = 0;               // Insel, deren Achsen unten editiert werden
     };
     void openMenu();                        // Esc im Spiel / "+" in der Top-Bar: Partie pausieren, Menue zeigen
@@ -269,6 +273,7 @@ private:
     // Routen-Editor (Info-Tab, Schiff): Entwurf je ausgewaehltem Schiff
     sim::TradeRoute routeDraft_;
     u16 routeDraftShip_ = 0;
+    usize routeStop_ = 0; // M21: im Editor gewaehlter Stop
     bool dragging_ = false;
     Vec2 rmbDownPx_;
     Vec2 mousePx_;

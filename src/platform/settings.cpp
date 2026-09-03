@@ -62,6 +62,10 @@ void load(Settings& s) {
                 op.combat = std::clamp(o.value("combat", 2), 1, 3);
                 if (op.island > 0) ng.opponents.push_back(op);
             }
+        ng.villages.clear();
+        if (n.contains("villages") && n["villages"].is_array())
+            for (const json& v : n["villages"])
+                if (v.is_number_integer() && v.get<int>() > 0 && v.get<int>() <= 255) ng.villages.push_back(v.get<int>());
     }
 }
 
@@ -79,7 +83,7 @@ void save(const Settings& s) {
                       {"edgeScroll", s.gameplay.edgeScroll},
                       {"scrollSpeed", s.gameplay.scrollSpeed},
                       {"uiScalePct", s.gameplay.uiScalePct}}},
-                    {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}}}};
+                    {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}, {"villages", s.newGame.villages}}}};
     const std::string path = paths::cache(kFile);
     std::ofstream f(path);
     if (!f) {

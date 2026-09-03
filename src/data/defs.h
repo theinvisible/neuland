@@ -8,6 +8,7 @@
 #include "sim/ai.h"
 #include "sim/scenario.h"
 #include "sim/ship.h"
+#include "sim/trade.h"
 
 #include <string>
 #include <string_view>
@@ -23,6 +24,7 @@ struct GoodDef {
     std::string id;    // stabiler Bezeichner, z.B. "grain"
     std::string name;  // Anzeigename, z.B. "Getreide"
     bool fertility = false; // kann eine Insel-Fruchtbarkeit sein
+    i32 price = 0;          // M21: Kaufpreis beim Dorf je Einheit, 0 = nicht handelbar
 };
 
 // Laedt alle JSON-Definitionen aus assets/defs. Kein SDL — auch headless nutzbar.
@@ -45,6 +47,7 @@ public:
     struct IslandPeek {
         std::string name;
         std::vector<std::string> fertility; // Waren-IDs wie in der Datei ("grain", "wool")
+        std::string village;                // M21: Dorf-Profil-ID der Karte, leer = keins
     };
     struct MapInfo {
         std::string path, name;
@@ -62,9 +65,15 @@ public:
 
     // Bevoelkerung (population.json): Stufen, Beduerfnisse, Wirtschaftswerte. simDefs() buendelt alles fuer sim::step.
     const sim::PopulationDef& population() const { return population_; }
-    sim::SimDefs simDefs() const { return {buildings_, &population_, ships_, &nav_, aiValid_ ? &ai_ : nullptr}; }
+    sim::SimDefs simDefs() const { return {buildings_, &population_, ships_, &nav_, aiValid_ ? &ai_ : nullptr, &trade_}; }
     // Wie simDefs(), aber ohne Gegner (--no-ai): dieselbe Welt, nur denkt niemand.
-    sim::SimDefs simDefsNoAi() const { return {buildings_, &population_, ships_, &nav_}; }
+    sim::SimDefs simDefsNoAi() const { return {buildings_, &population_, ships_, &nav_, nullptr, &trade_}; }
+
+    // Handel (trade.json + goods.json price, M21): Preise, Verkaufsanteil. Die Dorf-Profile aus trade.json stehen als
+    // Gebaeude-Defs hinten in buildings() (village.active); fehlt die Datei, gibt es keine Doerfer und keinen Handel.
+    const sim::TradeDef& trade() const { return trade_; }
+    // Def-Index des Dorf-Profils `id`, -1 wenn unbekannt.
+    int villageIndex(std::string_view id) const;
 
     // Schiffe (ships.json): Typen + Navigationswerte. Index in ships() = Ship::def.
     const std::vector<sim::ShipDef>& ships() const { return ships_; }
@@ -96,6 +105,8 @@ private:
     bool loadShips(const std::string& file);
     void loadAi(const std::string& file);
     void loadAudio(const std::string& file);
+    void loadTrade(const std::string& file);
+    void resolveDefs(); // Werft -> Schiffstyp, Insel -> Dorf-Def (nach loadShips/loadTrade)
 
     std::vector<GoodDef> goods_;
     sim::MapGenConfig mapgen_;
@@ -106,6 +117,8 @@ private:
     sim::NavDef nav_;
     sim::AiDef ai_;
     bool aiValid_ = false;
+    sim::TradeDef trade_;
+    std::vector<std::pair<usize, std::string>> pendingShipyards_; // Werft-Def -> Schiffs-ID, aufgeloest in resolveDefs
     AudioDefs audio_;
 };
 

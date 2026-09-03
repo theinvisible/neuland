@@ -46,7 +46,8 @@ bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute&
     const Ship& s = w.ships[ship - 1];
     if (s.def >= d.ships.size()) return fail("Schiffstyp unbekannt");
     const i32 maxHold = holdSlotsUsable(d.ships[s.def]) * d.ships[s.def].slotCapacity;
-    for (usize k = 0; k < kRouteStops; ++k) {
+    if (r.stops.size() < 2 || r.stops.size() > kMaxRouteStops) return fail("2 bis 8 Stops");
+    for (usize k = 0; k < r.stops.size(); ++k) {
         const RouteStop& st = r.stops[k];
         if (st.island == 0 || st.island > w.islands.size()) return fail("Stop ohne Insel");
         if (!w.building(w.city(st.island, s.owner).kontor)) return fail("dort kein eigenes Kontor");
@@ -59,8 +60,14 @@ bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute&
             for (usize j = 0; j < i; ++j)
                 if (st.goods[j].first == g.first) return fail("Ware doppelt an einem Stop");
         }
+        if (st.waitGood >= 0) { // M21: Wartebedingung
+            if (st.waitGood >= static_cast<i32>(kMaxGoods)) return fail("unbekannte Warte-Ware");
+            if (st.waitAmount <= 0 || st.waitAmount > maxHold) return fail("Wartemenge ungueltig");
+        }
     }
-    if (r.stops[0].island == r.stops[1].island) return fail("beide Stops auf derselben Insel");
+    for (usize k = 0; k < r.stops.size(); ++k)
+        if (r.stops[k].island == r.stops[(k + 1) % r.stops.size()].island)
+            return fail(r.stops.size() == 2 ? "beide Stops auf derselben Insel" : "zwei aufeinanderfolgende Stops auf derselben Insel");
     if (why) *why = "ok";
     return true;
 }
@@ -75,7 +82,11 @@ void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
             --r.timer;
             continue;
         }
-        if (r.next >= kRouteStops) r.next = 0;
+        if (r.stops.size() < 2) { // nur aus kaputten Staenden moeglich
+            r.active = false;
+            continue;
+        }
+        if (r.next >= r.stops.size()) r.next = 0;
         const RouteStop& stop = r.stops[r.next];
         const ShipDef& def = d.ships[s.def];
         if (dockedIsland(w, d.buildings, s) == stop.island && stop.island != 0) { // am Zielstop: umschlagen
@@ -83,7 +94,13 @@ void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
                 if (g.second < 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second);
             for (const GoodAmount& g : stop.goods)
                 if (g.second > 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second - holdTotal(s, g.first));
-            r.next = static_cast<u8>((r.next + 1) % kRouteStops);
+            // M21: Wartebedingung — liegen bleiben und nach der Liegezeit erneut umschlagen, bis genug an Bord ist.
+            // Entladen wiederholt sich dabei folgenlos (die Ware ist schon von Bord), Laden fuellt nur auf.
+            if (stop.waitGood >= 0 && holdTotal(s, stop.waitGood) < stop.waitAmount) {
+                r.timer = kRouteDwellTicks;
+                continue;
+            }
+            r.next = static_cast<u8>((r.next + 1) % r.stops.size());
             r.timer = kRouteDwellTicks;
             continue;
         }

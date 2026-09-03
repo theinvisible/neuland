@@ -6,6 +6,7 @@
 #include "sim/population.h"
 #include "sim/route.h"
 #include "sim/ship.h"
+#include "sim/trade.h"
 #include "sim/stats.h"
 
 #include <algorithm>
@@ -45,6 +46,14 @@ bool affordable(const World& w, const BuildingDef& d, u8 island, u8 player, i64 
 
 // Laesst sich `good` mit den Fruchtbarkeiten `mask` (Vereinigung ueber Inseln) ueberhaupt herstellen? Rohstoff:
 // irgendeine Def mit passender (oder keiner) Fruchtbarkeit; Verarbeiter: alle Inputs herstellbar (Tiefe begrenzt).
+// Dorf auf der Insel (M21), das `good` verkauft? nullptr, wenn kein Dorf oder die Ware nicht im Angebot.
+const BuildingDef* villageSelling(const World& w, BuildingDefs defs, u8 island, i32 good) {
+    const BuildingHandle vh = villageOf(w, defs, island);
+    if (vh == 0) return nullptr;
+    const BuildingDef& vd = defs[w.buildings[vh].def];
+    return vd.village.find(good, true) ? &vd : nullptr;
+}
+
 bool producibleWith(BuildingDefs defs, u32 mask, i32 good, int depth = 0) {
     if (good < 0 || depth > 4) return false;
     for (const BuildingDef& d : defs) {
@@ -75,6 +84,7 @@ const char* aiGoalName(AiGoal g) {
     case AiGoal::Taxes: return "taxes";
     case AiGoal::Demolish: return "demolish";
     case AiGoal::Sea: return "sea";
+    case AiGoal::Trade: return "trade";
     }
     return "?";
 }
@@ -302,6 +312,51 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (paid) st.goal = AiGoal::Connect;
         }
 
+    // --- 1b. Dorfanschluss und Kaufauftraege (M21, nur mit exp.trade): je eigene Insel mit Dorf erst die Strasse
+    // vom Dorfarm zum eigenen Netz (ganzer Weg oder keiner), dann je Aufstiegsware, die das Dorf verkauft und die
+    // eigene Inselwelt nicht herstellen kann, ein Kaufauftrag. Alles ueber Commands — dieselben wie beim Menschen.
+    if (exp.trade && roadDef >= 0 && d.trade && d.population) {
+        u32 ownMask = 0;
+        for (const Island& isl : w.islands)
+            if (isl.city(player).kontor != 0) ownMask |= isl.fertilityMask;
+        for (const u8 isl : s.islands) {
+            if (emitted >= eco.maxCommands) break;
+            const BuildingHandle vh = villageOf(w, defs, isl);
+            if (vh == 0 || !w.building(w.city(isl, player).kontor)) continue;
+            const Building& village = w.buildings[vh];
+            const BuildingDef& vd = defs[village.def];
+            if (!villageLinked(s.sandbox, defs, village, player)) {
+                if (!findRoadRoute(s.sandbox, defs, road, village.origin, vd.footprint, isl, player, s.layout, s.route, village.owner)) continue;
+                if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue;
+                bool paid = true;
+                for (const IVec2 t : s.route) {
+                    if (!affordable(s.sandbox, defs[static_cast<usize>(road)], isl, player, eco.reserveMoney)) { paid = false; break; }
+                    placeRoad(s.sandbox, t, player);
+                    payCost(s.sandbox, defs[static_cast<usize>(road)], isl, player);
+                    out.push_back(PlaceBuilding{road, t});
+                    ++emitted;
+                }
+                if (paid) st.goal = AiGoal::Trade;
+                continue; // Auftraege erst, wenn die Strasse steht
+            }
+            if (w.player(player).money < eco.reserveMoney) continue;
+            const IslandCity& city = w.city(isl, player);
+            for (const BuildingDef::Village::Good& g : vd.village.goods) {
+                if (emitted >= eco.maxCommands) break;
+                if (!g.sell || g.good < 0 || g.good >= static_cast<i32>(kMaxGoods) || city.trade[static_cast<usize>(g.good)] != 0) continue;
+                if (tradePrice(d, g.good) <= 0 || producibleWith(defs, ownMask, g.good)) continue;
+                bool needed = false;
+                for (const PopulationDef::Tier& tier : d.pop().tiers)
+                    for (const PopulationDef::Need& need : tier.needs)
+                        for (const i32 ng : need.goods) needed = needed || ng == g.good;
+                if (!needed) continue;
+                out.push_back(SetTrade{isl, g.good, exp.tradeTarget});
+                ++emitted;
+                st.goal = AiGoal::Trade;
+            }
+        }
+    }
+
     // --- 2. Effizienz: Felder nachlegen, Wald pflanzen (alle Inseln) ----------------------------------------
     for (usize i = 1; i < w.buildings.size() && emitted < eco.maxCommands; ++i) {
         const Building& b = w.buildings[i];
@@ -356,8 +411,11 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 for (const PopulationDef::Need& need : tier.needs) {
                     if (!need.forAdvance) continue;
                     bool ok = false;
-                    for (const i32 g : need.goods)
+                    for (const i32 g : need.goods) {
                         if (producibleWith(defs, ownMask, g) || (g >= 0 && g < static_cast<i32>(kMaxGoods) && w.city(home, player).stock[static_cast<usize>(g)] > 0)) ok = true;
+                        if (exp.trade) // M21: ein Dorf auf einer eigenen Insel verkauft die Ware -> kaufen statt segeln
+                            for (const u8 isl : s.islands) ok = ok || villageSelling(w, defs, isl, g) != nullptr;
+                    }
                     if (!ok)
                         for (const i32 g : need.goods) s.goods.push_back(g);
                 }
@@ -400,11 +458,13 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 for (const Island& isl : w.islands) {
                     if (isl.city(player).kontor != 0 || isl.id == 0) continue;
                     if (isl.id <= 63 && (sea.failedMask & (u64{1} << isl.id))) continue;
-                    bool helps = false;
-                    for (const i32 g : s.goods)
+                    bool helps = false, sells = false;
+                    for (const i32 g : s.goods) {
                         if (producibleWith(defs, ownMask | isl.fertilityMask, g)) helps = true;
+                        if (exp.trade && villageSelling(w, defs, isl.id, g)) helps = sells = true; // M21: kaufen statt anbauen
+                    }
                     if (!helps) continue;
-                    const int score = std::popcount(isl.fertilityMask & ~ownMask);
+                    const int score = std::popcount(isl.fertilityMask & ~ownMask) + (sells ? 100 : 0);
                     const i64 dist = bboxDist2(isl.bbox, homeBox);
                     if (best == 0 || score > bestScore || (score == bestScore && dist < bestDist)) {
                         best = isl.id;
@@ -505,7 +565,8 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                     for (const PopulationDef::Need& need : pop.tiers[t].needs)
                         for (const i32 g : need.goods) {
                             if (g < 0 || g >= static_cast<i32>(kMaxGoods)) continue;
-                            if (!producibleWith(defs, colonyMask, g) || producibleWith(defs, homeMask, g)) continue;
+                            const bool colonyHas = producibleWith(defs, colonyMask, g) || (exp.trade && villageSelling(w, defs, sea.island, g));
+                            if (!colonyHas || producibleWith(defs, homeMask, g)) continue;
                             bool dup = false;
                             for (const GoodAmount& ga : route.stops[0].goods) dup = dup || ga.first == g;
                             if (dup) continue;

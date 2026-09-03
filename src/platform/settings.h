@@ -50,6 +50,7 @@ struct NewGame {
     std::string map;         // leer = keine Vorbelegung (Default-Partie)
     int humanIsland = 1;
     std::vector<Opponent> opponents;
+    std::vector<int> villages; // M21: Inseln mit Eingeborenendorf (Profil kommt aus der Karte)
 };
 
 struct Settings {

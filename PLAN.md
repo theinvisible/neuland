@@ -748,7 +748,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **M19** | Straßen sind keine Gebäude mehr (`Tile::roadOwner`, der alte **M12b**), eine Wahrheit in `roads.h`, Save v7 mit Migration v5/v6 | nein | **einmalig gebrochen** (`36801cf12a4f7d9b` → `1d31b5dadfe6c00f`) | **v7** (v5/v6 lesbar) |
 | ✅ **M20** | KI mit Tiefe: Profil (3 Achsen × 3 Stufen, Presets leicht/normal/schwer), Lagerbedingungen, Abriss, mehrere Inseln, KI zur See, Territorium „wer zuerst da war", Hauptmenü mit Startinsel/Gegnern | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f` → `668405b7384f2267`) | **v8** (v5/v6/v7 lesbar) |
 | ✅ **Rodung** | Zwischenschritt nach M20: Werkzeug „Roden" (`ClearForest`), Bauen auf Wald rodet den Footprint, Bauplatzsuche meidet Wald bis es keinen Platz gibt, KI rodet auf allen Stufen (`keepForest` bei normal/schwer) | nein | **einmalig gebrochen** (`668405b7384f2267` → `7c568185111f2488`; `--no-ai` unverändert) | unverändert (v8) |
-| ⬜ **M21** | Handel & Preise: Eingeborenendörfer, Kauf/Verkauf am fremden Kontor, Routen mit N Stops | nein | bricht | v9 |
+| ✅ **M21** | Handel & Preise: Eingeborenendörfer (neutrale Partei, Karrenhandel über Land), statische Preise, Routen mit 2..8 Stops und Wartebedingung, kleine Werft, KI kauft beim Dorf, Menürolle „Eingeborene" | nein | **einmalig gebrochen** (`7c568185111f2488` → `666513704a7ecbb1`) | **v9** (v5–v8 lesbar) |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
@@ -1092,7 +1092,28 @@ gemessen.
 
 ---
 
-### ⬜ M21 — Handel & Preise
+### ✅ M21 — Handel & Preise (fertig)
+
+**Ist-Stand (2026-09-03, [Devlog 028](docs/devlog/028-m21-handel-und-preise.md)):** Eingeborenendörfer sind Gebäude-Defs
+aus `assets/defs/trade.json` (`BuildingDef::village`: verkauft/kauft mit Limit und Nachwuchs je Minute), gehören **einer**
+neutralen Partei (Slot von oben) und stehen mit vier Dorfstraßen-Armen auf den Inseln aus `islands*.json` (`village`) bzw.
+der Menürolle „Eingeborene". Handel läuft **nur über Land und physisch**: Kontor auf der Dorfinsel + eigene Straße an einer
+Dorfstraße (`villageLinked`), Aufträge je Ware (`IslandCity::trade`, Command `SetTrade`), Hub-Karren kaufen am Dorf, Dorf-
+Karren holen Verkäufe am Kontor (`logistics.cpp: pickTrade/tradeLoad`, `roadPath(viaOwner)`), Geld beim Aufladen, kein
+Kredit, Dörfer buchen nie. Preise statisch (`goods.json price`, `trade.json sellPercent`). **Routen** mit 2..8 Stops und
+Wartebedingung je Stop (`RouteStop::waitGood/waitAmount`), Editor mit Stop-Liste und Reglern. **Kleine Werft**
+(`production.ship`, Inputs per Karren, Aufträge in `Building::residents`, Command `BuildShip`, Stapellauf in `updateTrade`).
+**KI** (`ai.json expansion[].trade`, normal/schwer): Anschlussstraße + `SetTrade` für nicht herstellbare Aufstiegswaren, See-
+Automat zählt Dörfer als Deckung und bevorzugt Dorfinseln. **Save v9** (`cities[].trade`, `route.stops` variabel mit `wait`,
+`migrate8to9`, Fixture `v8_demo.sav`). Hash einmalig gebrochen: `7c568185111f2488` → **`666513704a7ecbb1`**,
+`bf14b2d2dfaded3c` → `b78bf50b72a28f2b`, `--no-ai` `f33badd33561cf69` → `a1bc926d145a534d`, 512² `377b9fcdb21c9a09` →
+`a7982b0f44e67306`, 4 Gegner `fb6a8b3c1e0a4b6f` → `aff2f7c7678f8d59`; alle ×3, Debug = Release, Spiel = Headless (auch
+`--sync-sim --sync-ai`); `--no-villages` reproduziert die Zwischenreferenz ohne Dörfer, `--no-ai --report --csv` war nach dem
+Routen-/Auftragsschritt byteidentisch. **Abnahme erfüllt** (als Test): Handelslauf mit Karren und Dreistopp-Route mit
+Wartebedingung, Geldbilanz auf die Einheit vorgerechnet, dreimal identisch. 184/184 Tests (16 neu). Entscheidungen aus der
+Rückfrage (nur Dörfer, nachwachsender Vorrat, Koexistenz, Handel nur über Land per Karren, Werft statt Schiffskauf) und
+Abweichungen (Dorf-Karren holen Verkäufe, kein Dorfanleger, Menürolle exklusiv) im Devlog. Der folgende Plantext ist der
+Stand vor der Umsetzung.
 
 **Sichtbar:** Ein Eingeborenendorf, an dem man kaufen und verkaufen kann — und Routen, die mehr als
 zwei Stationen kennen.
@@ -1186,7 +1207,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1286,10 +1307,10 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   bei 1024². Dann lohnt „Tiles nur bei Änderung kopieren" (`tileEpoch` in `World`, aus `worldHash`
   ausgenommen, von `placeBuilding`/`demolish`/`PlantForest` erhöht). Bewusst noch nicht gebaut: erst
   messen, dann verschlanken ([THREADING.md](THREADING.md) §4/§14).
-- **Handel mit neutralen Parteien fehlt noch** (M12 liefert nur das Modell; → **M21**): der Sim kennt *keine Preise*
-  — `transferAtDock` ist reiner Tausch, `ShipDef` hat kein `cost`. Umgeschlagen wird nur am eigenen
-  Anleger einer Insel, auf der die Partei ein Kontor hat. Eingeborenen-Handel braucht zuerst ein
-  Preismodell — in M14 bewusst verschoben (Rückfrage), weil es Wirtschaft und Save noch einmal anfasst.
+- **Handel mit neutralen Parteien** (→ **M21, erledigt**): Eingeborenendörfer mit statischen Preisen, Karrenhandel über
+  Land. Offen aus M21: KI baut keine Werft und setzt keine Verkaufsaufträge; auf den Standardkarten kauft die KI selten,
+  weil ihre Kolonie neben dem Dorf dieselben Waren anbaut; mehrere Schiffe je Route (Route als Weltobjekt) bleibt ein
+  eigener Schnitt; dynamische Preise bewusst nicht.
 - **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** (→ **M18.7**) Gemessen (Release, Demo,
   160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
   dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
@@ -1316,7 +1337,7 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Inselinnere ohne Gebäude bleibt „nächstes Wasser-Tile"
 - Seehandel: manuell (Umladen +10/+50/−10/alle) **oder** per Handelsroute (M9, zwei Stops, Laden/Entladen je Ware bis
   Zielmenge). Nicht gebaut: mehr als zwei Stops, Wartebedingungen („erst wenn 50 da sind"), mehrere Schiffe je Route.
-  Der Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung; mehr Stops und Wartebedingungen → **M21**
+  Der Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung; mehr Stops und Wartebedingungen → **M21, erledigt** (2..8 Stops, `waitGood/waitAmount`)
 - Kontor B hat kein Startlager; Baumaterial muss per Schiff kommen. Ein Kontor je Insel (`Island::kontor`), Abriss des
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
 - Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das

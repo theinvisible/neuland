@@ -65,6 +65,8 @@ struct AiExpansionDef {
     i32 routeAmount = 50;                // je Ware laden/entladen auf der Handelsroute
     u32 phaseTimeoutTicks = 6000;
     u8 maxTries = 2;
+    bool trade = false;      // M21: beim Eingeborenendorf kaufen (Anschlussstrasse bauen, SetTrade setzen) statt nur Kolonie
+    i32 tradeTarget = 50;    // Kaufauftrag: Lager bis dahin fuellen
 };
 
 // Kampf-Achse: M20 nur Platzhalter — geparst, gespeichert, angezeigt, ohne Wirkung.

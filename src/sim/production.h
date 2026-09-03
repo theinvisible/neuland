@@ -120,6 +120,16 @@ struct ProduceScratch {
         const usize i = static_cast<usize>(island) * kMaxPlayers + player - 1;
         return i < capacity.size() ? capacity[i] : 0;
     }
+    // Handel (M21, sim/trade.h): Dorf je Insel (Index = Island::id, 0 = keins) und ob eine Partei ans Dorf angeschlossen
+    // ist (Index wie capacity). Beides je Tick in buildIndex **bedingungslos** neu — der Scratch ist thread_local.
+    std::vector<BuildingHandle> villages;
+    std::vector<u8> villageLink;
+    BuildingHandle village(u8 island) const { return island < villages.size() ? villages[island] : 0; }
+    bool linked(u8 island, u8 player) const {
+        if (!validPlayer(player)) return false;
+        const usize i = static_cast<usize>(island) * kMaxPlayers + player - 1;
+        return i < villageLink.size() && villageLink[i] != 0;
+    }
     RoadScratch roads;
     std::vector<IVec2> tmpPath; // Logistik: Pfad-Puffer fuer Erreichbarkeits-Checks
     // Logistik (runCarts, M18.3): hat der Produzent mit diesem Handle einen per Strasse erreichbaren Verarbeiter?

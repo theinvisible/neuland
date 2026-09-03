@@ -58,6 +58,7 @@ add_library(anno_core STATIC
     src/sim/layout.cpp
     src/sim/ai.cpp
     src/sim/match.cpp
+    src/sim/trade.cpp
     src/sim/snapshot.cpp
     src/data/defs.cpp
     src/data/save.cpp

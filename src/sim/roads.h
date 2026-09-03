@@ -42,6 +42,7 @@ bool removeRoad(World& w, IVec2 t);
 // derselben Partei*, wird das Markthaus *aktiv* und seine Nachbarstrassen werden weitere Quellen (Kette
 // Kontor -> Markthaus -> Markthaus). Ein Markthaus ohne eigene Strassenverbindung zum eigenen Kontor ist
 // inaktiv: kein Bauradius, keine Anbindung, keine Lagerkapazitaet. Fuellt s.reach und s.hubActive.
+// Eingeborenendoerfer (M21, BuildingDef::village) sind wie Kontore Quellen ihres eigenen Netzes (die Dorfstrassen).
 void roadReach(const World& w, BuildingDefs defs, RoadScratch& s);
 
 // Hat der Footprint einen 4er-Nachbarn, der eine vom eigenen Kontor erreichbare **eigene** Strasse ist?
@@ -55,7 +56,9 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
 // Kuerzester Strassenweg (BFS) von einer Strasse neben `from` zu einer Strasse neben `to` (Karren-Fahrten), nur
 // ueber erreichbare **eigene** Strassen (s.reach == island, aus roadReach) — **nicht** ueber Hub-Footprints:
 // trennt ein Kontor/Markthaus zwei Aeste, gibt es keine direkte Verbindung. `path` = Strassen-Tiles von from nach to.
+// `viaOwner` (M21, Handel): zusaetzlich begehbar sind die erreichbaren Strassen dieser Partei — Kaeufer-Karren laufen
+// ueber die Dorfstrassen bis ans Dorf, Dorf-Karren ueber die Strassen des Verkaeufers bis an sein Kontor.
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
-              u8 player, RoadScratch& s, std::vector<IVec2>& path);
+              u8 player, RoadScratch& s, std::vector<IVec2>& path, u8 viaOwner = 0);
 
 } // namespace anno::sim

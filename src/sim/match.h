@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "sim/mapgen.h"
 #include "sim/population.h"
 #include "sim/world.h"
 
@@ -17,10 +18,17 @@ struct OpponentSetup {
     AiProfile profile{}; // Stufen je Achse; Default = normal
 };
 
+// Eingeborenendorf (M21): Insel und Dorf-Def (BuildingDef::village.active). Alle Doerfer gehoeren einer neutralen Partei.
+struct VillageSetup {
+    u8 island = 0;
+    u16 def = 0;
+};
+
 struct MatchSetup {
     u8 humanIsland = 1;
     u8 humanPlayer = 1;
     std::vector<OpponentSetup> opponents; // leer = keine Gegner; Reihenfolge egal (wird nach Insel sortiert)
+    std::vector<VillageSetup> villages;   // M21: Doerfer, werden **vor** Mensch und Gegnern gesetzt (Insel aufsteigend)
     // Startpaket je Partei, kommt beim Startkontor ins Lager der Startinsel. Leer = PopulationDef::startStock;
     // eine Karte darf es ueberschreiben (MapGenConfig::startStock) — fuer alle Parteien gleich.
     std::vector<GoodAmount> startStock;
@@ -32,8 +40,17 @@ struct MatchSetup {
 // Die Default-Partie: Mensch auf Insel 1, ein Gegner je Insel aus ai.json `opponents` mit dem Preset "normal"
 // (oder ohne Gegner, wenn `ai` false ist bzw. keine KI-Def geladen wurde). `mapStock` = MapGenConfig::startStock.
 MatchSetup defaultMatch(const SimDefs& d, bool ai, std::span<const GoodAmount> mapStock = {});
+// Wie oben, dazu die Doerfer der Karte (IslandGenDef::villageDef) — der Weg fuer Spiel und sim_headless (M21).
+MatchSetup defaultMatch(const SimDefs& d, bool ai, const MapGenConfig& map);
+// Doerfer einer Karte: jede Insel mit aufgeloestem villageDef.
+std::vector<VillageSetup> villagesFromMap(const MapGenConfig& map);
+// Ein Dorf auf einer Insel (M21): neutrale Partei (Slot von oben, einer fuer alle Doerfer), Platz ueber hubSpot (weicht
+// fremden Baugebieten aus), vier Dorfstrassen-Arme (N, O, S, W) der Laenge village.roads, Startvorrat = Limit der
+// verkauften Waren. Rueckgabe: Partei-Slot, 0 wenn nichts gesetzt wurde (Insel hat schon ein Dorf, kein Platz, kein Slot).
+u8 setupVillage(World& w, const SimDefs& d, u8 island, u16 villageDef);
 
-// Nach generateWorld + initEconomy: Kontor + Anleger + Startpaket + Startschiff (Schiff Nr. 1) des Menschen, dann je
+// Nach generateWorld + initEconomy: erst die Doerfer (M21, Insel aufsteigend — so weichen die Kontore ihrem Baugebiet
+// aus und die Doerfer sind die aeltesten Hubs), dann Kontor + Anleger + Startpaket + Startschiff (Schiff Nr. 1) des Menschen, dann je
 // Gegner — Insel-ID aufsteigend — Partei (erster freier Slot), Profil, Startpaket, Kontor + Anleger, Schiff.
 // Ungueltige, doppelte oder schon besiedelte Inseln werden mit Warnung uebersprungen; scheitert das Kontor,
 // wird die Partei zurueckgerollt. Rueckgabe: Zahl der aufgesetzten Gegner, -1 wenn der Mensch kein Kontor bekam.

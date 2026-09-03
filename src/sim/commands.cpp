@@ -9,6 +9,7 @@
 #include "sim/production.h"
 #include "sim/roads.h"
 #include "sim/route.h"
+#include "sim/trade.h"
 #include "sim/ship.h"
 
 #include <algorithm>
@@ -130,7 +131,35 @@ struct Applier {
         Ship& s = w.ships[c.ship - 1];
         s.route = c.route;
         s.route.timer = 0;
-        s.route.next = dockedIsland(w, defs, s) == c.route.stops[1].island ? 1 : 0; // liegt es schon an Stop 2, dort beginnen
+        s.route.next = 0; // liegt das Schiff schon an einem Stop, dort beginnen (M21: erster Treffer in der Liste)
+        const u8 at = dockedIsland(w, defs, s);
+        for (usize k = 0; k < s.route.stops.size(); ++k)
+            if (at != 0 && s.route.stops[k].island == at) { s.route.next = static_cast<u8>(k); break; }
+    }
+
+    void operator()(const SetTrade& c) const {
+        if (c.island == 0 || c.island > w.islands.size() || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods)) return;
+        IslandCity& city = w.city(c.island, player);
+        if (!w.building(city.kontor)) {
+            log::debug("cmd SetTrade Insel {} Ware {}: Partei {} hat dort kein Kontor", c.island, c.good, player);
+            return;
+        }
+        city.trade[static_cast<usize>(c.good)] = c.trade;
+    }
+
+    void operator()(const BuildShip& c) const {
+        if (!w.inBounds(c.origin.x, c.origin.y)) return;
+        const BuildingHandle h = w.at(c.origin.x, c.origin.y).building;
+        Building* b = h != 0 && h < w.buildings.size() && w.buildings[h].alive ? &w.buildings[h] : nullptr;
+        if (!b || b->def >= defs.size() || defs[b->def].production.ship < 0) return;
+        if (b->owner != player) {
+            log::debug("cmd BuildShip @ {}/{} abgelehnt: {}", c.origin.x, c.origin.y, placeErrorName(PlaceError::NotOwner));
+            return;
+        }
+        const i32 shipDef = defs[b->def].production.ship;
+        if (static_cast<usize>(shipDef) >= sd.ships.size() || b->residents >= kMaxShipOrders) return;
+        w.player(player).money -= sd.ships[static_cast<usize>(shipDef)].costMoney;
+        ++b->residents;
     }
 
     void operator()(const ClearRoute& c) const {
@@ -177,6 +206,7 @@ void stepRest(World& w, const SimDefs& defs) {
     runCarts(w, defs, scratch);
     updatePopulation(w, defs, scratch);
     updateEconomy(w, defs);
+    updateTrade(w, defs); // M21: Dorf-Nachwuchs, Stapellaeufe
     updateShips(w, defs.buildings, defs.ships);
     updateRoutes(w, defs, routeNav);
     ++w.tick;

@@ -122,9 +122,13 @@ u64 worldHash(const World& w) {
         h = fnv1a(&routeActive, sizeof routeActive, h);
         h = fnv1a(&s.route.next, sizeof s.route.next, h);
         h = fnv1a(&s.route.timer, sizeof s.route.timer, h);
+        const u32 nStops = static_cast<u32>(s.route.stops.size()); // M21: variable Laenge — [A]+[B] != [A,B]
+        h = fnv1a(&nStops, sizeof nStops, h);
         for (const RouteStop& st : s.route.stops) {
             const u32 n = static_cast<u32>(st.goods.size());
             h = fnv1a(&st.island, sizeof st.island, h);
+            h = fnv1a(&st.waitGood, sizeof st.waitGood, h);
+            h = fnv1a(&st.waitAmount, sizeof st.waitAmount, h);
             h = fnv1a(&n, sizeof n, h);
             for (const GoodAmount& g : st.goods) {
                 h = fnv1a(&g.first, sizeof g.first, h);
@@ -141,6 +145,7 @@ u64 worldHash(const World& w) {
             h = fnv1a(&c.kontor, sizeof c.kontor, h);
             h = fnv1a(c.stock.data(), sizeof(i32) * kMaxGoods, h); // std::array<i32> hat kein Padding
             h = fnv1a(c.taxRate.data(), kMaxTiers, h);
+            h = fnv1a(c.trade.data(), sizeof(i32) * kMaxGoods, h); // M21: Handelsauftraege
         }
     }
     return h;

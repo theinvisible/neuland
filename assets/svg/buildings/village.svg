@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 144">
+  <!-- Eingeborenendorf 3x3: Dorfplatz mit drei Rundhuetten und Feuerstelle -->
+  <polygon points="96,47.75 192.75,96 96,144.75 -0.75,96" fill="#c9b27a"/>
+  <polygon points="96,62 160,94 96,126 32,94" fill="#b89f66"/>
+  <!-- Huette links -->
+  <ellipse cx="56" cy="92" rx="20" ry="10" fill="#8a6a3c"/>
+  <polygon points="36,92 56,58 76,92" fill="#a9843f"/>
+  <polygon points="42,92 56,66 70,92" fill="#c39a4a"/>
+  <rect x="52" y="82" width="8" height="10" fill="#4a3320"/>
+  <!-- Huette hinten -->
+  <ellipse cx="112" cy="72" rx="18" ry="9" fill="#8a6a3c"/>
+  <polygon points="94,72 112,42 130,72" fill="#a9843f"/>
+  <polygon points="100,72 112,50 124,72" fill="#c39a4a"/>
+  <rect x="108" y="63" width="8" height="9" fill="#4a3320"/>
+  <!-- Huette rechts -->
+  <ellipse cx="146" cy="102" rx="20" ry="10" fill="#8a6a3c"/>
+  <polygon points="126,102 146,68 166,102" fill="#a9843f"/>
+  <polygon points="132,102 146,76 160,102" fill="#c39a4a"/>
+  <rect x="142" y="92" width="8" height="10" fill="#4a3320"/>
+  <!-- Feuerstelle -->
+  <ellipse cx="98" cy="108" rx="10" ry="5" fill="#5a4a3a"/>
+  <polygon points="92,106 98,90 104,106" fill="#e0742a"/>
+  <polygon points="95,106 98,96 101,106" fill="#f5c04a"/>
+  <!-- Totem -->
+  <rect x="78" y="100" width="4" height="22" fill="#6a4a2a"/>
+  <rect x="75" y="98" width="10" height="6" fill="#8a2a2a"/>
+</svg>

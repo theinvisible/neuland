@@ -3,6 +3,7 @@
 #include "sim/buildings.h"
 #include "sim/roads.h"
 #include "sim/stats.h"
+#include "sim/trade.h"
 
 #include <algorithm>
 
@@ -152,19 +153,116 @@ Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s,
     return {};
 }
 
+// Handel (M21, sim/trade.h): Quelle ist das Insel-Lager eines **fremden** Hubs. Wirtschaftender Hub: das Dorf der Insel
+// (Kauf, groesstes Defizit gewinnt, Gleichstand kleinerer Warenindex). Dorf: das Kontor einer angeschlossenen Partei mit
+// Verkaufsauftrag (Verkauf, groesste Menge, Gleichstand kleinere Partei, dann Ware). {} wenn nichts zu holen ist.
+Pick pickTrade(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
+    const BuildingDefs defs = sd.buildings;
+    if (!sd.trade || home.island == 0 || home.island > w.islands.size()) return {};
+    const BuildingHandle vh = s.village(home.island);
+    if (vh == 0 || vh >= w.buildings.size()) return {};
+    const Building& v = w.buildings[vh];
+    if (v.def >= defs.size()) return {};
+    const BuildingDef& vd = defs[v.def];
+    Pick best;
+    if (hd.village.active) { // das Dorf holt beim Verkaeufer
+        if (&home != &v) return {};
+        i32 bestAmt = 0;
+        const IslandCity& shop = w.city(home.island, home.owner);
+        for (u8 p = 1; p <= kMaxPlayers; ++p) {
+            if (!w.player(p).economic() || !s.linked(home.island, p)) continue;
+            const IslandCity& seller = w.city(home.island, p);
+            if (!w.building(seller.kontor)) continue;
+            for (const BuildingDef::Village::Good& g : vd.village.goods) {
+                if (g.sell || g.good < 0 || g.good >= static_cast<i32>(kMaxGoods) || tradePrice(sd, g.good) <= 0) continue;
+                const i32 keep = sellKeepOf(seller.trade[static_cast<usize>(g.good)]);
+                if (keep < 0) continue;
+                const i32 amt = std::min(seller.stock[static_cast<usize>(g.good)] - keep, g.limit - shop.stock[static_cast<usize>(g.good)]);
+                if (amt <= 0) continue;
+                if (best.source == 0 || amt > bestAmt) {
+                    best = Pick{seller.kontor, true, -1, g.good};
+                    bestAmt = amt;
+                }
+            }
+        }
+        return best;
+    }
+    // wirtschaftender Hub kauft beim Dorf
+    if (!w.player(home.owner).economic() || !s.linked(home.island, home.owner)) return {};
+    const IslandCity& buyer = w.city(home.island, home.owner);
+    const IslandCity& shop = w.city(home.island, v.owner);
+    const i32 cap = s.cap(home.island, home.owner);
+    const i64 money = w.player(home.owner).money;
+    i32 bestDeficit = 0;
+    for (const BuildingDef::Village::Good& g : vd.village.goods) {
+        if (!g.sell || g.good < 0 || g.good >= static_cast<i32>(kMaxGoods)) continue;
+        const i64 price = tradePrice(sd, g.good);
+        if (price <= 0 || money < price) continue; // kein Kredit
+        const usize gi = static_cast<usize>(g.good);
+        const i32 deficit = buyTargetOf(buyer.trade[gi]) - buyer.stock[gi];
+        if (deficit <= 0 || buyer.stock[gi] >= cap || shop.stock[gi] <= 0) continue;
+        if (best.source == 0 || deficit > bestDeficit) {
+            best = Pick{vh, true, -1, g.good};
+            bestDeficit = deficit;
+        }
+    }
+    return best;
+}
+
+// Aufladen beim fremden Hub (M21): Menge klemmen, Vorrat abbuchen, Geld bei der Uebergabe. Kaeufer zahlen den vollen
+// Preis und nie auf Kredit; Verkaeufer bekommen price * sellPercent / 100 je Einheit (Summe abgerundet).
+void tradeLoad(World& w, const SimDefs& sd, Cart& c, const Building& home, const BuildingDef& hd, const Building& src) {
+    const BuildingDefs defs = sd.buildings;
+    const usize gi = static_cast<usize>(c.good);
+    i32& st = w.city(home.island, src.owner).stock[gi];
+    const i64 price = tradePrice(sd, c.good);
+    if (price <= 0) return;
+    if (!hd.village.active) { // Kauf: Heim ist ein wirtschaftender Hub, Quelle das Dorf
+        if (!defs[src.def].village.active || !w.player(home.owner).economic()) return;
+        IslandCity& buyer = w.city(home.island, home.owner);
+        i32 take = std::min({hd.cartCapacity, st, buyTargetOf(buyer.trade[gi]) - buyer.stock[gi]});
+        take = static_cast<i32>(std::min<i64>(take, w.player(home.owner).money / price));
+        if (take <= 0) return;
+        st -= take;
+        c.amount = take;
+        bookTrade(w, home.owner, src.owner, static_cast<i64>(take) * price);
+        simStats().tradeBought += static_cast<u64>(take);
+        return;
+    }
+    // Verkauf: Heim ist das Dorf, Quelle das Kontor des Verkaeufers
+    if (!w.player(src.owner).economic()) return;
+    const BuildingDef::Village::Good* vg = hd.village.find(c.good, false);
+    const i32 keep = sellKeepOf(w.city(home.island, src.owner).trade[gi]);
+    if (!vg || keep < 0) return;
+    const i32 take = std::min({hd.cartCapacity, st - keep, vg->limit - w.city(home.island, home.owner).stock[gi]});
+    if (take <= 0) return;
+    st -= take;
+    c.amount = take;
+    const i32 pct = sd.trade ? sd.trade->sellPercent : 0;
+    bookTrade(w, home.owner, src.owner, static_cast<i64>(take) * price * pct / 100);
+    simStats().tradeSold += static_cast<u64>(take);
+}
+
 void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     const BuildingDefs defs = sd.buildings;
     const Building& home = w.buildings[c.home];
     const BuildingDef& hd = defs[home.def];
     Pick p;
-    if (hd.hub) p.source = pickProducer(w, defs, s, home, hd, hd.radius, -1, true);
-    else if (hd.production.processor()) p = pickForProcessor(w, defs, s, home, hd);
+    if (hd.village.active) p = pickTrade(w, sd, s, home, hd); // Dorf: keine Betriebe, nur Handel (M21)
+    else if (hd.hub) {
+        p.source = pickProducer(w, defs, s, home, hd, hd.radius, -1, true);
+        if (p.source == 0) p = pickTrade(w, sd, s, home, hd); // Produzenten haben Vorrang, dann das Dorf (M21)
+    } else if (hd.production.processor()) {
+        if (hd.production.ship >= 0 && home.residents == 0) return; // Werft (M21): Material erst mit Auftrag, kein Horten
+        p = pickForProcessor(w, defs, s, home, hd);
+    }
     else if (hd.residence) p = pickForResident(w, sd, s, home, hd);
     if (p.source == 0) return;
 
     const Building& src = w.buildings[p.source];
     const BuildingDef& srcDef = defs[src.def];
-    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, srcDef.footprint, home.island, home.owner, s.roads, c.path)) return;
+    const u8 via = src.owner != home.owner ? src.owner : u8{0}; // Handel: ueber die Strassen der Gegenseite bis an ihr Gebaeude
+    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, srcDef.footprint, home.island, home.owner, s.roads, c.path, via)) return;
     c.source = p.source;
     c.sourceOrigin = src.origin;
     c.fromStock = p.fromStock;
@@ -180,7 +278,8 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     }
 }
 
-void load(World& w, BuildingDefs defs, Cart& c, const Building& home, const BuildingDef& hd) {
+void load(World& w, const SimDefs& sd, Cart& c, const Building& home, const BuildingDef& hd) {
+    const BuildingDefs defs = sd.buildings;
     Building* src = c.source < w.buildings.size() ? &w.buildings[c.source] : nullptr;
     const bool valid = src && src->alive && src->origin == c.sourceOrigin && src->def < defs.size();
     c.amount = 0;
@@ -189,6 +288,8 @@ void load(World& w, BuildingDefs defs, Cart& c, const Building& home, const Buil
             i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
             c.amount = std::min(hd.cartCapacity, st);
             st -= c.amount;
+        } else if (src->island == home.island && defs[src->def].hub && c.good >= 0 && static_cast<usize>(c.good) < kMaxGoods) {
+            tradeLoad(w, sd, c, home, hd, *src); // fremdes Hub-Lager = Handel (M21)
         }
     } else if (valid && defs[src->def].production.outputGood == c.good) {
         const i32 take = std::min(c.reserved, src->outStock);
@@ -207,7 +308,11 @@ void unload(World& w, const ProduceScratch& s, Cart& c, Building& home, const Bu
     if (c.amount > 0 && c.good >= 0) {
         if (hd.hub) {
             i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
-            const i32 cap = s.cap(home.island, home.owner);
+            i32 cap = s.cap(home.island, home.owner);
+            if (hd.village.active) { // Dorf (M21): nimmt je Ware nur bis zum Limit an
+                const BuildingDef::Village::Good* vg = hd.village.find(c.good, false);
+                cap = vg ? vg->limit : 0;
+            }
             st += std::clamp(cap - st, 0, c.amount);
         } else if (c.inputSlot >= 0 && static_cast<usize>(c.inputSlot) < kMaxInputs) {
             home.inStock[static_cast<usize>(c.inputSlot)] += c.amount;
@@ -247,7 +352,7 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
             break;
         case CartState::ToSource:
             c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));
-            if (c.progress >= c.total()) load(w, defs, c, home, hd);
+            if (c.progress >= c.total()) load(w, sd, c, home, hd);
             break;
         case CartState::ToHome:
             c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));

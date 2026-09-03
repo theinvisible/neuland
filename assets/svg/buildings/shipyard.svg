@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112">
+  <!-- Kleine Werft 3x2: Halle mit Slipanlage und Rumpf im Bau -->
+  <polygon points="96,31.75 160.75,64 64,112.75 -0.75,80" fill="#c9b27a"/>
+  <!-- Halle -->
+  <polygon points="20,74 60,94 60,58 20,38" fill="#a08050"/>
+  <polygon points="60,94 108,70 108,34 60,58" fill="#7a5c36"/>
+  <polygon points="60,22 108,34 60,58 20,38" fill="#5c4630"/>
+  <polygon points="20,38 60,58 60,22" fill="#4a3826"/>
+  <rect x="38" y="66" width="10" height="16" fill="#3a2a1a"/>
+  <!-- Slipanlage -->
+  <polygon points="96,88 140,66 146,70 102,92" fill="#8a7050"/>
+  <polygon points="102,92 146,70 152,74 108,96" fill="#7a6040"/>
+  <!-- Rumpf im Bau -->
+  <polygon points="100,80 136,62 138,68 104,86" fill="#9a6a3a"/>
+  <g stroke="#5a3a1a" stroke-width="1.2" fill="none">
+    <path d="M106 80 L110 74"/>
+    <path d="M114 76 L118 70"/>
+    <path d="M122 72 L126 66"/>
+    <path d="M130 68 L134 62"/>
+  </g>
+  <rect x="118" y="52" width="2" height="20" fill="#4a3a2a"/>
+  <!-- Kran -->
+  <rect x="72" y="60" width="3" height="34" fill="#5a3b25"/>
+  <path d="M73 60 L96 56" stroke="#5a3b25" stroke-width="2.5"/>
+  <path d="M96 56 L96 68" stroke="#3a2a1a" stroke-width="1"/>
+</svg>

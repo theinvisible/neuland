@@ -6,7 +6,7 @@
   "mountainThreshold": 0.62,
   "islands": [
     { "name": "Nordland", "center": [0.32, 0.30], "radius": 27, "fertility": ["grain", "wool"] },
-    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 21, "fertility": ["tobacco", "sugar"] },
+    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 21, "fertility": ["tobacco", "sugar"], "village": "village_south" },
     { "name": "Ostwacht", "center": [0.76, 0.26], "radius": 20, "fertility": ["grain", "wool"] }
   ]
 }

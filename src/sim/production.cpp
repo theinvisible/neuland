@@ -1,5 +1,7 @@
 #include "sim/production.h"
 
+#include "sim/trade.h"
+
 #include <algorithm>
 
 namespace anno::sim {
@@ -62,6 +64,8 @@ void buildIndex(const World& w, BuildingDefs defs, ProduceScratch& s) {
     s.hubStart.assign(hubKeys + 1, 0);
     s.hubsOther.clear();
     s.capacity.assign((w.islands.size() + 1) * kMaxPlayers, 0);
+    s.villages.assign(w.islands.size() + 1, 0);
+    s.villageLink.assign((w.islands.size() + 1) * kMaxPlayers, 0);
     ProduceScratch::Grid& g = s.grid;
     g.worldSize = w.size;
     g.cellsX = (w.size.x + ProduceScratch::Grid::kCell - 1) / ProduceScratch::Grid::kCell;
@@ -110,6 +114,16 @@ void buildIndex(const World& w, BuildingDefs defs, ProduceScratch& s) {
             else s.hubsOther.push_back(hub);
         }
         if (d.production.active() && cells) g.items[g.fill[cellOf(b)]++] = static_cast<BuildingHandle>(i);
+        if (d.village.active && b.island < s.villages.size() && s.villages[b.island] == 0) s.villages[b.island] = static_cast<BuildingHandle>(i);
+    }
+    // Dorfanschluss je (Insel, Partei): nur Parteien mit Kontor auf der Dorfinsel koennen angeschlossen sein
+    for (usize isl = 1; isl < s.villages.size(); ++isl) {
+        if (s.villages[isl] == 0 || isl > w.islands.size()) continue;
+        const Building& v = w.buildings[s.villages[isl]];
+        for (u8 p = 1; p <= kMaxPlayers; ++p) {
+            if (!w.player(p).economic() || w.city(static_cast<u8>(isl), p).kontor == 0) continue;
+            if (villageLinked(w, defs, s.roads, v, p)) s.villageLink[isl * kMaxPlayers + p - 1] = 1;
+        }
     }
 }
 
@@ -146,6 +160,10 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
         // das Insel-Lager fuellen/leeren nur Karren (sim/logistics.h).
         const u32 goal = static_cast<u32>(d.production.cycleTicks) * kProgressScale;
         const usize nIn = std::min(d.production.inputs.size(), kMaxInputs);
+        if (d.production.ship >= 0 && b.residents == 0) { // Werft (M21): ohne Auftrag wird nichts angefangen
+            b.status = WorkStatus::NoOrder;
+            continue;
+        }
         if (b.progress == 0) {
             bool have = true;
             for (usize k = 0; k < nIn; ++k)
@@ -157,6 +175,11 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
             for (usize k = 0; k < nIn; ++k) b.inStock[k] -= d.production.inputs[k].second;
         }
         b.progress += b.efficiency;
+        if (b.progress >= goal && d.production.ship >= 0) { // Werft: fertig, den Stapellauf macht updateTrade (kennt die ShipDefs)
+            b.progress = goal;
+            b.status = WorkStatus::Working;
+            continue;
+        }
         if (b.progress >= goal) {
             if (b.outStock + d.production.outputAmount > d.buffer) {
                 b.progress = goal;
@@ -179,6 +202,7 @@ const char* workStatusName(WorkStatus s) {
     case WorkStatus::NoResource: return "Kein Rohstoff";
     case WorkStatus::MissingInput: return "Rohstoff fehlt";
     case WorkStatus::StorageFull: return "Lager voll";
+    case WorkStatus::NoOrder: return "Kein Auftrag";
     }
     return "?";
 }

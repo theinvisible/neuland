@@ -20,11 +20,12 @@ namespace anno::data {
 // Versionen: 5 = KI-Gedaechtnis (World::ai) und dritte Insel (M14); 6 = Kartenname/-groesse in meta (M18, Inhalt
 // unveraendert, belegt die **Migrationsnaht**); 7 = Strassen sind Tile-Bytes statt Gebaeude (M19): eigenes Feld
 // world.roads (RLE-Paare owner/run), Strassen fehlen in world.buildings; 8 = Building.builtTick und AiState mit
-// profile/sea/demolish (M20: KI-Profil, Expansion zur See, Territorium "wer zuerst da war"). Staende ab
-// kMinReadableVersion werden ueber die Kette migrate5to6 -> migrate6to7 -> migrate7to8 gelesen, der gespeicherte
+// profile/sea/demolish (M20: KI-Profil, Expansion zur See, Territorium "wer zuerst da war"); 9 = Handel (M21):
+// IslandCity.trade je Stadt, Routen mit 2..8 Stops und Wartebedingung je Stop (route.stops variabel, stop.wait).
+// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate8to9 gelesen, der gespeicherte
 // worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die
 // worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 8;
+constexpr int kSaveVersion = 9;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "anno-poc-save";
 

@@ -50,6 +50,8 @@ bool Defs::load(const std::string& defsDir) {
           loadShips(defsDir + "/ships.json")))
         return false;
     loadAi(defsDir + "/ai.json"); // ohne KI-Def laeuft das Spiel ohne Gegner weiter, daher kein Abbruch
+    loadTrade(defsDir + "/trade.json"); // ohne Handels-Def keine Doerfer, kein Handel — kein Abbruch (M21)
+    resolveDefs();
     loadAudio(defsDir + "/audio.json"); // ohne Ton laeuft das Spiel weiter, daher kein Abbruch
     return true;
 }
@@ -146,6 +148,8 @@ void Defs::loadAi(const std::string& file) {
         e.triggerHouses = std::max(0, o.value("triggerHouses", e.triggerHouses));
         if (o.contains("cargo")) parseGoodAmounts(o["cargo"], *this, "cargo", "expansion", e.cargo);
         e.routeAmount = std::max(1, o.value("routeAmount", e.routeAmount));
+        e.trade = o.value("trade", e.trade);                                    // M21
+        e.tradeTarget = std::max(1, o.value("tradeTarget", e.tradeTarget));
         e.phaseTimeoutTicks = static_cast<u32>(std::max(1, o.value("phaseTimeoutTicks", static_cast<int>(e.phaseTimeoutTicks))));
         e.maxTries = static_cast<u8>(std::clamp(o.value("maxTries", static_cast<int>(e.maxTries)), 1, 16));
     }
@@ -255,6 +259,7 @@ bool Defs::loadGoods(const std::string& file) {
         def.id = g.value("id", "");
         def.name = g.value("name", def.id);
         def.fertility = g.value("fertility", false);
+        def.price = std::max(0, g.value("price", 0)); // M21
         if (def.id.empty()) {
             log::warn("defs: good ohne id in {}", file);
             continue;
@@ -305,6 +310,7 @@ bool Defs::peekMap(const std::string& file, MapInfo& out) {
         for (const json& i : j["islands"]) {
             IslandPeek p;
             p.name = i.is_object() ? i.value("name", std::string("?")) : std::string("?");
+            p.village = i.is_object() ? i.value("village", std::string()) : std::string();
             if (i.is_object() && i.contains("fertility") && i["fertility"].is_array())
                 for (const json& f : i["fertility"])
                     if (f.is_string()) p.fertility.push_back(f.get<std::string>());
@@ -334,6 +340,7 @@ bool Defs::loadIslands(const std::string& file) {
             def.center.y = i["center"][1].get<f32>();
         }
         def.radius = i.value("radius", 20.f);
+        def.village = i.value("village", ""); // M21: Dorf-Profil (trade.json), aufgeloest in resolveDefs
         for (const json& fid : i.value("fertility", json::array())) {
             const int idx = goodIndex(fid.get<std::string>());
             if (idx < 0) {
@@ -350,7 +357,96 @@ bool Defs::loadIslands(const std::string& file) {
     }
     log::info("defs: {} Inseln, Karte {}x{}, Seed {}", mapgen_.islands.size(), mapgen_.size.x, mapgen_.size.y,
               mapgen_.seed);
+    if (!buildings_.empty()) resolveDefs(); // --map nach load(): Dorf-IDs gegen die geladenen Defs aufloesen
     return !mapgen_.islands.empty();
+}
+
+// trade.json (M21): Verkaufsanteil und Dorf-Profile. Jedes Profil wird ein Gebaeude-Def (village.active) hinten in
+// buildings_ — die Def-Indizes der normalen Gebaeude bleiben unveraendert. Preise kommen aus goods.json `price`.
+void Defs::loadTrade(const std::string& file) {
+    trade_ = {};
+    for (usize g = 0; g < goods_.size() && g < sim::kMaxGoods; ++g) trade_.price[g] = goods_[g].price;
+    std::erase_if(buildings_, [](const sim::BuildingDef& d) { return d.village.active; }); // erneutes Laden
+    json j;
+    if (!parseFile(file, j)) return;
+    trade_.sellPercent = std::clamp(j.value("sellPercent", 50), 0, 100);
+    const sim::BuildingDef* tpl = buildings_.empty() ? nullptr : &buildings_[0]; // Logistik-Defaults wie alle Defs
+    for (const json& v : j.value("villages", json::array())) {
+        sim::BuildingDef def;
+        def.id = v.value("id", "");
+        if (def.id.empty() || buildingIndex(def.id) >= 0) {
+            log::warn("defs: Dorf ohne id oder mit doppelter id in {}", file);
+            continue;
+        }
+        def.name = v.value("name", def.id);
+        def.sprite = v.value("sprite", "buildings/village");
+        def.category = 0;
+        def.footprint = {3, 3};
+        def.terrainMask = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
+        def.hub = true;
+        def.indestructible = true;
+        def.buildable = false;
+        def.radius = std::max(1, v.value("radius", 5));
+        def.village.active = true;
+        def.village.roads = std::max(def.radius + 1, v.value("roads", def.radius + 1));
+        if (v.value("roads", def.radius + 1) < def.radius + 1)
+            log::warn("defs: Dorf '{}': roads muss >= radius + 1 sein — auf {} gesetzt", def.id, def.village.roads);
+        auto parseSide = [&](const char* key, bool sell) {
+            if (!v.contains(key) || !v[key].is_object()) return;
+            for (const auto& [gid, spec] : v[key].items()) {
+                const int gi = goodIndex(gid);
+                if (gi < 0 || !spec.is_object()) {
+                    log::warn("defs: Dorf '{}': unbekannte Ware oder ungueltiger Eintrag '{}' in {}", def.id, gid, key);
+                    continue;
+                }
+                sim::BuildingDef::Village::Good g;
+                g.good = gi;
+                g.sell = sell;
+                g.limit = std::max(0, spec.value("limit", 0));
+                const int perMinute = std::max(0, spec.value("perMinute", 0));
+                g.cycleTicks = perMinute > 0 ? std::max(1, static_cast<int>(sim::kTicksPerMinute) / perMinute) : 0;
+                if (perMinute > 0 && static_cast<int>(sim::kTicksPerMinute) % perMinute != 0)
+                    log::warn("defs: Dorf '{}': perMinute {} teilt {} nicht — gerundet auf alle {} Ticks", def.id, perMinute, sim::kTicksPerMinute, g.cycleTicks);
+                def.storage = std::max(def.storage, g.limit);
+                def.village.goods.push_back(g);
+            }
+        };
+        parseSide("sells", true);
+        parseSide("buys", false);
+        if (tpl) {
+            def.cartSpeed = tpl->cartSpeed;
+            def.cartCapacity = tpl->cartCapacity;
+            def.retryTicks = tpl->retryTicks;
+        }
+        def.carts = std::max(0, v.value("carts", 2));
+        buildings_.push_back(std::move(def));
+    }
+    log::info("defs: Handel — {} Doerfer, Verkauf {} %", j.value("villages", json::array()).size(), trade_.sellPercent);
+}
+
+void Defs::resolveDefs() {
+    for (const auto& [idx, id] : pendingShipyards_) {
+        if (idx >= buildings_.size()) continue;
+        const int si = shipIndex(id);
+        if (si < 0) {
+            log::warn("defs: Werft '{}': unbekannter Schiffstyp '{}' — Produktion deaktiviert", buildings_[idx].id, id);
+            buildings_[idx].production.ship = -1;
+        } else {
+            buildings_[idx].production.ship = si;
+        }
+    }
+    for (sim::IslandGenDef& isl : mapgen_.islands) {
+        isl.villageDef = -1;
+        if (isl.village.empty()) continue;
+        isl.villageDef = villageIndex(isl.village);
+        if (isl.villageDef < 0) log::warn("defs: Insel '{}': unbekanntes Dorf-Profil '{}'", isl.name, isl.village);
+    }
+}
+
+int Defs::villageIndex(std::string_view id) const {
+    for (usize i = 0; i < buildings_.size(); ++i)
+        if (buildings_[i].village.active && buildings_[i].id == id) return static_cast<int>(i);
+    return -1;
 }
 
 bool Defs::loadBuildings(const std::string& file) {
@@ -358,6 +454,7 @@ bool Defs::loadBuildings(const std::string& file) {
     if (!parseFile(file, j)) return false;
     buildings_.clear();
     categories_.clear();
+    pendingShipyards_.clear();
     for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
 
     // Logistik-Defaults (Pull-Modell): werden in jede Def kopiert, damit die Sim keine zweite Def-Quelle braucht
@@ -469,6 +566,10 @@ bool Defs::loadBuildings(const std::string& file) {
                     log::warn("defs: unbekannte Ausgangsware '{}' bei Gebaeude '{}'", out, def.id);
                 def.production.outputAmount = p.value("outputAmount", 1);
                 def.production.cycleTicks = p.value("cycleTicks", 0);
+                if (p.contains("ship") && p["ship"].is_string()) { // Werft (M21): Schiffstyp statt Ware, aufgeloest in resolveDefs
+                    pendingShipyards_.emplace_back(buildings_.size(), p["ship"].get<std::string>());
+                    def.production.ship = 0x7FFF; // Platzhalter, damit active()/processor() schon beim Laden stimmen
+                }
                 if (def.production.outputGood >= 0 && def.production.cycleTicks <= 0) {
                     log::warn("defs: 'production.cycleTicks' bei '{}' fehlt oder <= 0; Produktion deaktiviert", def.id);
                     def.production.outputGood = -1;
@@ -583,7 +684,8 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
             st.kind = K::Route;
             st.route.active = true;
             const json& stops = s["route"].value("stops", json::array());
-            for (usize k = 0; k < stops.size() && k < sim::kRouteStops; ++k) {
+            st.route.stops.assign(std::min(stops.size(), sim::kMaxRouteStops), sim::RouteStop{}); // M21: 2..8 Stops
+            for (usize k = 0; k < st.route.stops.size(); ++k) {
                 sim::RouteStop& stop = st.route.stops[k];
                 stop.island = static_cast<u8>(stops[k].value("island", 0));
                 std::vector<sim::GoodAmount> load, unload;
@@ -591,6 +693,11 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
                 if (stops[k].contains("unload")) parseGoodAmounts(stops[k]["unload"], *this, "unload", "route", unload);
                 for (const sim::GoodAmount& g : load) stop.goods.emplace_back(g.first, g.second);
                 for (const sim::GoodAmount& g : unload) stop.goods.emplace_back(g.first, -g.second);
+                if (stops[k].contains("wait") && stops[k]["wait"].is_object()) { // M21: {"wait": {"tobacco": 20}} = liegen bleiben, bis 20 an Bord
+                    std::vector<sim::GoodAmount> wait;
+                    parseGoodAmounts(stops[k]["wait"], *this, "wait", "route", wait);
+                    if (!wait.empty()) { stop.waitGood = wait[0].first; stop.waitAmount = wait[0].second; }
+                }
             }
         } else {
             log::warn("scenario: Zeitleisten-Schritt bei Tick {} ohne sail/found/load/unload/build/route", st.tick);
@@ -666,6 +773,7 @@ bool Defs::loadShips(const std::string& file) {
         def.turnTicks = std::max(1, s.value("turnTicks", 2));
         def.holdSlots = std::max(0, s.value("holdSlots", 4));
         def.slotCapacity = std::max(1, s.value("slotCapacity", 50));
+        def.costMoney = std::max(0, s.value("cost", 0)); // M21: Werft-Auftrag
         if (def.id.empty()) {
             log::warn("defs: Schiff ohne id in {}", file);
             continue;

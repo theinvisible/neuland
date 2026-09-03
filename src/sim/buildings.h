@@ -39,6 +39,25 @@ struct BuildingDef {
         i32 tiles = 1;                  // ab so vielen Tiles 100 % Effizienz; 0 Tiles = NoResource
         bool active() const { return (terrainMask != 0 || !buildingDefs.empty()) && radius > 0; }
     } resource;
+    // Eingeborenendorf (M21, sim/trade.h): Warenprofil aus trade.json. Ein Dorf ist ein Hub (eigenes Baugebiet `radius`),
+    // aber kein Kontor; sein Vorrat ist IslandCity::stock der neutralen Partei. `roads` = Laenge der vier Dorfstrassen-
+    // Arme beim Setup (>= radius + 1, damit man ausserhalb des Dorfgebiets anschliessen kann).
+    struct Village {
+        bool active = false;
+        i32 roads = 0;
+        struct Good {
+            i32 good = -1;
+            i32 limit = 0;      // sell: Vorrat waechst bis limit; buy: Dorf nimmt bis limit an
+            i32 cycleTicks = 0; // je so viele Ticks +1 (sell) bzw. -1 (buy), 0 = statisch
+            bool sell = false;
+        };
+        std::vector<Good> goods;
+        const Good* find(i32 g, bool sellSide) const {
+            for (const Good& x : goods)
+                if (x.good == g && x.sell == sellSide) return &x;
+            return nullptr;
+        }
+    } village;
     bool field = false;   // flaches 1x1-Nutztile (Feld/Weide): zaehlt fuer resource.buildingDefs eines Hofs, Szenario ohne Abstand/Strasse
     i32 fieldFor = -1;    // Def-Index des Hofs, in dessen resource.radius das Feld liegen muss (-1 = keine Bindung)
     bool residence = false; // Wohnhaus: Stufen/Beduerfnisse aus population.json (sim/population.h), Einwohner = Karren
@@ -53,7 +72,8 @@ struct BuildingDef {
         i32 outputGood = -1;            // -1 = keine Produktion
         i32 outputAmount = 0;
         i32 cycleTicks = 0;             // Ticks pro Zyklus (0,1 s je Tick)
-        bool active() const { return outputGood >= 0 && cycleTicks > 0 && outputAmount > 0; }
+        i32 ship = -1;                  // Werft (M21): Index in den ShipDefs statt einer Ware; Auftraege in Building::residents
+        bool active() const { return (outputGood >= 0 || ship >= 0) && cycleTicks > 0 && (outputAmount > 0 || ship >= 0); }
         bool processor() const { return active() && !inputs.empty(); }
     } production;
     // Pull-Logistik (sim/logistics.h). Defaults aus dem "logistics"-Block in buildings.json, per Def ueberschreibbar.
@@ -159,6 +179,8 @@ i32 pierDefIndex(BuildingDefs defs);
 // BBox-Mitte) und das Wasser-Tile des Anlegers daneben (pier = (-1,-1), wenn keiner passt). Ohne die Welt
 // zu aendern — fuer placeStartKontor und die Szenario-Zeitleiste. false, wenn kein Platz.
 bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier);
+// Dasselbe fuer eine beliebige Hub-Def (M21: Eingeborenendorf ohne Kuestenpflicht) — kontorSpot ruft es mit der Kontor-Def.
+bool hubSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IVec2& origin, IVec2& pier);
 
 // Anleger auf ein Wasser-Tile 4-adjazent zum Footprint setzen (erstes passendes). Handle, 0 wenn kein Platz.
 BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 owner);

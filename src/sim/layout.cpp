@@ -29,7 +29,7 @@ bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player)
 // `allowForest` false: Wald-Tiles sind nicht begehbar (erster Durchgang der Suche — Strassen roden nur, wenn es ohne
 // Rodung keinen Weg gibt, siehe findBuildSpot/findRoadRoute).
 bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest) {
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest, u8 viaOwner = 0) {
     newRoads.clear();
     const usize n = w.tiles.size();
     if (n == 0) return false;
@@ -42,7 +42,7 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     auto at = [&](u32 i) { return IVec2{static_cast<i32>(i % width), static_cast<i32>(i / width)}; };
     auto walkable = [&](IVec2 p) {
         if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
-        if (isRoadOfAt(w, p.x, p.y, player)) return true;
+        if (isRoadOfAt(w, p.x, p.y, player) || (viaOwner != 0 && isRoadOfAt(w, p.x, p.y, viaOwner))) return true;
         if (!allowForest && w.at(p.x, p.y).terrain == Terrain::Forest) return false;
         u8 isl = 0;
         return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
@@ -95,15 +95,15 @@ i32 roadDefIndex(BuildingDefs defs) {
 }
 
 bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads) {
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, u8 viaOwner) {
     if (w.tiles.empty()) {
         newRoads.clear();
         return false;
     }
     roadReach(w, defs, s.roads);
     // Erst ohne Rodung; nur wenn es ohne Wald keinen Weg gibt, darf die Strasse durch den Wald (Rodung, Devlog 027).
-    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false)) return true;
-    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true);
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, viaOwner)) return true;
+    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, viaOwner);
 }
 
 bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,

@@ -67,8 +67,8 @@ struct AiProfile {
 // Gedaechtnis einer KI-Partei (M14). Liegt in der `World`, nicht im KI-Code: ohne den RNG-Zustand und das
 // laufende Ziel liesse sich ein Spielstand nicht deterministisch fortsetzen (THREADING.md §5/§6). Die KI
 // schreibt nur hier hinein — alles andere geht als Command durch dieselben Pruefungen wie beim Menschen.
-enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes, Demolish, Sea };
-constexpr int kAiGoalCount = 8;
+enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes, Demolish, Sea, Trade };
+constexpr int kAiGoalCount = 9;
 
 // Zustandsautomat der Expansion zur See (M20, sim/ai.cpp Phase 5). Die Uebergaenge werden je Runde am Weltzustand
 // geprueft, nicht an einem Rueckkanal — die Sim meldet der KI nichts (THREADING.md §6).
@@ -117,6 +117,9 @@ struct IslandCity {
     // Steuersatz je Bevoelkerungsstufe in Prozent (Command SetTax).
     std::array<u8, kMaxTiers> taxRate{100, 100, 100, 100};
     BuildingHandle kontor = 0;          // Kontor dieser Partei auf dieser Insel, 0 = keins
+    // Handelsauftrag je Ware gegen das Eingeborenendorf dieser Insel (M21, Command SetTrade, sim/trade.h):
+    // 0 = keiner, > 0 = kaufen, bis das eigene Lager diesen Bestand hat, < 0 = verkaufen, bis (-t-1) bleiben.
+    std::array<i32, kMaxGoods> trade{};
 };
 
 struct Island {
@@ -148,8 +151,9 @@ enum class WorkStatus : u8 {
     NoResource,   // z.B. Holzfaeller ohne Wald im Radius
     MissingInput,
     StorageFull,
+    NoOrder,      // Werft ohne Auftrag (M21)
 };
-constexpr int kWorkStatusCount = 7;
+constexpr int kWorkStatusCount = 8;
 
 // Gesetztes Gebaeude. Regeln (Footprint, Terrain, Produktion ...) stehen in sim::BuildingDef
 // (sim/buildings.h), referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.
@@ -165,7 +169,7 @@ struct Building {
     u8 efficiency = 100;     // Produktionseffizienz in % aus BuildingDef::resource (Terrain statisch -> beim Setzen berechnet)
     IVec2 origin{}; // oben-links des Footprints
     WorkStatus status = WorkStatus::None;
-    u16 residents = 0;       // Einwohner (residence); Zuzugs-/Abwanderungs-Timer laeuft in `progress`
+    u16 residents = 0;       // Einwohner (residence); Zuzugs-/Abwanderungs-Timer laeuft in `progress`. Werft (M21): offene Auftraege
     u32 progress = 0;        // Produktionsfortschritt in 1/kProgressScale Ticks (0 = wartet auf Inputs)
     u32 builtTick = 0;       // World::tick beim Setzen (M20): entscheidet bei ueberlappenden Baugebieten ("wer zuerst da war")
                              // und ist die Karenz der KI vor einem Abriss. Migrierte Staende (< v8) tragen 0.
@@ -217,18 +221,22 @@ struct HoldSlot {
 
 using GoodAmount = std::pair<i32, i32>; // (Good-Index, Menge)
 
-// Handelsroute (M9, sim/route.h): Pendelverkehr zwischen zwei Kontor-Anlegern. goods wie Command Transfer:
-// amount > 0 = "an Bord auffuellen bis amount", amount < 0 = "bis |amount| ins Insel-Lager entladen".
-constexpr usize kRouteStops = 2;
+// Handelsroute (M9, sim/route.h): Rundkurs ueber 2..kMaxRouteStops Kontor-Anleger (M21: vorher fest zwei). goods wie
+// Command Transfer: amount > 0 = "an Bord auffuellen bis amount", amount < 0 = "bis |amount| ins Insel-Lager entladen".
+// Je Stop eine Wartebedingung: waitGood >= 0 heisst "liegen bleiben (und nachladen), bis waitAmount davon an Bord sind".
+constexpr usize kRouteStops = 2;     // Default-Laenge einer neuen Route (Editor, KI, Tests)
+constexpr usize kMaxRouteStops = 8;
 constexpr u16 kRouteDwellTicks = 20; // Liegezeit am Anleger nach dem Umschlag (2 s)
 constexpr u16 kRouteRetryTicks = 50; // Wartezeit nach erfolglosem Fahrbefehl (kein Weg)
 struct RouteStop {
     u8 island = 0;                 // Island::id, 0 = nicht gesetzt
     std::vector<GoodAmount> goods; // je Ware hoechstens ein Eintrag
+    i32 waitGood = -1;             // M21: -1 = keine Wartebedingung
+    i32 waitAmount = 0;
 };
 struct TradeRoute {
     bool active = false;
-    std::array<RouteStop, kRouteStops> stops{};
+    std::vector<RouteStop> stops = std::vector<RouteStop>(kRouteStops); // 2..kMaxRouteStops (validateRoute)
     u8 next = 0;   // Index des Stops, der als naechstes angefahren/abgefertigt wird
     u16 timer = 0; // Restticks Liegezeit (Docked) bzw. Retry-Wartezeit (Idle/noPath)
 };

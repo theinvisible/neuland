@@ -5,6 +5,7 @@
 #include "sim/population.h"
 #include "sim/production.h"
 #include "sim/ship.h"
+#include "sim/trade.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -68,7 +69,29 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     add(out, Tone::Title, d.name);
     add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", d.footprint.x, d.footprint.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
     if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, b.owner));
-    if (d.hub) {
+    if (d.village.active) { // Eingeborenendorf (M21): Angebot, Nachfrage, Anschluss, eigene Auftraege
+        const sim::IslandCity& shop = snap.world.city(b.island, b.owner);
+        const sim::TradeDef& tr = defs.trade();
+        add(out, Tone::Normal, fmt("Eingeborenendorf · Dorfgebiet Radius %d", d.radius));
+        add(out, Tone::Normal, "Verkauft:");
+        for (const sim::BuildingDef::Village::Good& g : d.village.goods)
+            if (g.sell && g.good >= 0 && static_cast<usize>(g.good) < sim::kMaxGoods)
+                add(out, Tone::Normal, fmt("  %s  %d Gold · Vorrat %d/%d", defs.goodName(g.good), tr.price[static_cast<usize>(g.good)], shop.stock[static_cast<usize>(g.good)], g.limit));
+        add(out, Tone::Normal, "Kauft:");
+        for (const sim::BuildingDef::Village::Good& g : d.village.goods)
+            if (!g.sell && g.good >= 0 && static_cast<usize>(g.good) < sim::kMaxGoods)
+                add(out, Tone::Normal, fmt("  %s  %d Gold · Platz %d/%d", defs.goodName(g.good), tr.price[static_cast<usize>(g.good)] * tr.sellPercent / 100,
+                                           g.limit - shop.stock[static_cast<usize>(g.good)], g.limit));
+        const sim::IslandCity& mine = snap.world.city(b.island, snap.viewPlayer);
+        if (!snap.world.building(mine.kontor)) add(out, Tone::Warn, "Kein eigenes Kontor auf dieser Insel — kein Handel");
+        else if (sim::villageLinked(snap.world, bd, b, snap.viewPlayer)) add(out, Tone::Ok, "Straße angeschlossen — Karren handeln");
+        else add(out, Tone::Warn, fmt("Keine Straße zur Dorfstraße (die Dorfarme reichen %d Tiles weit)", d.village.roads));
+        for (usize g = 0; g < sim::kMaxGoods && g < defs.goods().size(); ++g) {
+            if (mine.trade[g] > 0) add(out, Tone::Ok, fmt("Auftrag: kaufe %s bis Lager %d", defs.goodName(static_cast<i32>(g)), mine.trade[g]));
+            else if (mine.trade[g] < 0) add(out, Tone::Ok, fmt("Auftrag: verkaufe %s, %d bleiben", defs.goodName(static_cast<i32>(g)), sim::sellKeepOf(mine.trade[g])));
+        }
+    }
+    if (d.hub && !d.village.active) {
         int inReach = 0;
         for (usize i = 1; i < snap.world.buildings.size(); ++i) {
             const sim::Building& o = snap.world.buildings[i];
@@ -85,7 +108,16 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
         }
         add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive)));
     }
-    if (d.production.active()) {
+    if (d.production.active() && d.production.ship >= 0) { // Werft (M21): Auftraege statt Ausgangspuffer
+        const sim::ShipDef* sd = static_cast<usize>(d.production.ship) < defs.ships().size() ? &defs.ships()[static_cast<usize>(d.production.ship)] : nullptr;
+        add(out, Tone::Normal, fmt("Baut: %s aus %s in %.0f s", sd ? sd->name.c_str() : "?", inputsText(defs, d).c_str(), static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds));
+        add(out, b.residents > 0 ? Tone::Ok : Tone::Warn, fmt("Aufträge: %u  (Status: %s)", b.residents, sim::workStatusName(b.status)));
+        const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
+        add(out, Tone::Normal, "Stapellauf", goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
+        for (usize k = 0; k < d.production.inputs.size() && k < sim::kMaxInputs; ++k)
+            add(out, b.inStock[k] >= d.production.inputs[k].second ? Tone::Normal : Tone::Warn, fmt("Eingang: %d/%d %s", b.inStock[k], d.production.inputs[k].second, defs.goodName(d.production.inputs[k].first)));
+        if (sd) add(out, Tone::Dim, fmt("%d Gold je Auftrag · Material holen die Werft-Karren", sd->costMoney));
+    } else if (d.production.active()) {
         add(out, Tone::Normal, productionText(defs, d));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
         if (d.resource.active())
@@ -194,8 +226,13 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 s
     if (d) add(out, Tone::Dim, fmt("Tempo %.1f Tiles/s", static_cast<f64>(d->speedQ) / sim::kPosScale / sim::kTickSeconds));
     if (s.route.active) {
         auto name = [&](u8 isl) { return isl >= 1 && isl <= snap.world.islands.size() ? snap.world.islands[isl - 1].name : std::string("?"); };
-        add(out, Tone::Ok, fmt("Route: %s ⇄ %s · nächster Stop %s", name(s.route.stops[0].island).c_str(), name(s.route.stops[1].island).c_str(),
-                               name(s.route.stops[s.route.next % sim::kRouteStops].island).c_str()));
+        std::string chain; // M21: 2..8 Stops
+        for (const sim::RouteStop& st : s.route.stops) chain += (chain.empty() ? "" : " → ") + name(st.island);
+        const usize n = std::max<usize>(1, s.route.stops.size());
+        const sim::RouteStop& nextStop = s.route.stops[s.route.next % n];
+        add(out, Tone::Ok, fmt("Route: %s · nächster Stop %s", chain.c_str(), name(nextStop.island).c_str()));
+        if (nextStop.waitGood >= 0 && s.state == sim::ShipState::Docked && sim::dockedIsland(snap.world, defs.buildingDefs(), s) == nextStop.island)
+            add(out, Tone::Dim, fmt("wartet auf %s (%d/%d an Bord)", defs.goodName(nextStop.waitGood), sim::holdTotal(s, nextStop.waitGood), nextStop.waitAmount));
         if (s.route.timer > 0 && s.noPath) add(out, Tone::Warn, fmt("wartet (kein Weg), neuer Versuch in %u Ticks", s.route.timer));
         else if (s.route.timer > 0) add(out, Tone::Dim, fmt("Liegezeit %u Ticks", s.route.timer));
     }
