@@ -121,10 +121,15 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     } else if (d.production.active()) {
         add(out, Tone::Normal, productionText(defs, d));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
-        if (d.resource.active())
-            add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn,
-                fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, sim::countResourceTiles(snap.world, bd, b.origin, d.footprint, d.resource, b.owner),
-                    d.resource.tiles, d.resource.radius));
+        if (d.resource.active()) {
+            // Beansprucht, nicht bloss vorhanden: der Arbeitsradius ist unteilbar, aeltere Betriebe derselben Art
+            // haben ihren Teil schon weg. Sonst stuende hier "Effizienz 25 % (30/12 Tiles)".
+            const i32 mine = sim::claimedResourceTiles(snap.world, bd, handle);
+            const i32 all = sim::countResourceTiles(snap.world, bd, b.origin, d.footprint, d.resource, b.owner);
+            std::string line = fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, mine, d.resource.tiles, d.resource.radius);
+            if (all > mine) line += fmt(" · %d an ältere Betriebe", all - mine);
+            add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn, line);
+        }
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
         add(out, Tone::Normal, "Fortschritt", goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
         add(out, Tone::Normal, fmt("Puffer: %d/%d %s%s", b.outStock, d.buffer, defs.goodName(d.production.outputGood), b.outReserved > 0 ? "  (Karren unterwegs)" : ""));
@@ -288,7 +293,7 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
             if (m.first >= 0 && static_cast<usize>(m.first) < defs.goods().size()) cost += fmt(", %d %s", m.second, defs.goods()[static_cast<usize>(m.first)].name.c_str());
         return {fmt("Brücke möglich · %s", cost.c_str()), Tone::Ok};
     }
-    std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, d, tile, player)) : std::string("Bauplatz frei");
+    std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, def, tile, player)) : std::string("Bauplatz frei");
     if (forest > 0) text += fmt(" · rodet %d Wald-Tile%s", forest, forest == 1 ? "" : "s");
     return {text, Tone::Ok};
 }

@@ -131,6 +131,10 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
     // Strassen-Erreichbarkeit (aktiviert Markthaeuser), dann Index: aktive Hubs, Kapazitaeten, Gitter — einmal pro Tick
     roadReach(w, defs, s.roads);
     buildIndex(w, defs, s);
+    // Ansprueche auf Ressourcen-Tiles: unteilbarer Arbeitsradius, wer zuerst gebaut hat nimmt zuerst
+    // (sim/buildings.h). Einmal fuer alle Betriebe — Felder kommen und gehen, Wald wird gepflanzt und gerodet,
+    // und ein Abriss gibt die Tiles des Aelteren hier von selbst wieder frei.
+    resolveResourceClaims(w, defs);
 
     for (usize i = 1; i < w.buildings.size(); ++i) {
         Building& b = w.buildings[i];
@@ -142,8 +146,8 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
             b.status = d.hub && !s.roads.hubActive[i] ? WorkStatus::NoRoad : WorkStatus::None;
             continue;
         }
-        // Effizienz pro Tick: Felder/Weiden kommen und gehen, Wald wird gepflanzt
-        if (d.resource.active()) b.efficiency = resourceEfficiency(w, defs, d, b.origin, b.owner);
+        // Effizienz kommt aus resolveResourceClaims oben — einmal fuer alle, weil sich die Betriebe
+        // gegenseitig Tiles wegnehmen und das kein Gebaeude fuer sich allein entscheiden kann.
         if (!d.hub && !hubConnected(s, b.island, b.owner, b.origin, d.footprint)) {
             b.status = WorkStatus::NotConnected;
             continue;

@@ -1042,8 +1042,11 @@ TEST_CASE("production: effizienz skaliert den ausstoss") {
     run(w0, defs, 120);
     CHECK(w0.buildings[wc0].status == sim::WorkStatus::NoResource);
     CHECK(w0.islands[0].city(1).stock[gWood] == 0);
-    // Vorschau-Helfer liefert dasselbe wie das gesetzte Gebaeude
-    CHECK(sim::resourceEfficiency(w, defs, defs[kWoodcutter], {4, 4}, kP1) == 50);
+    // Vorschau-Helfer liefert dasselbe wie das gesetzte Gebaeude — fuer den Betrieb selbst gefragt, sonst
+    // gilt der Holzfaeller, der dort schon steht, als aelterer Anspruchsteller (Devlog 031).
+    CHECK(sim::resourceEfficiencyOf(w, defs, wc) == 50);
+    // Und genau das ist die neue Regel: ein *Neubau* daneben bekommt nichts mehr, das Tile ist weg.
+    CHECK(sim::resourceEfficiency(w, defs, kWoodcutter, {4, 4}, kP1) == 0);
 }
 
 TEST_CASE("buildings: felder nur im radius des hofs, effizienz folgt den feldern pro tick") {
@@ -1360,7 +1363,11 @@ TEST_CASE("logistics: lager voll -> ueberschuss verfaellt, lager laeuft nie uebe
     auto defs = makeTestDefs();
     defs[kKontor].storage = 3;
     sim::World w = makeFlatWorld(40, 12);
-    w.at(5, 8).terrain = sim::Terrain::Forest; // in Radius 3 beider Holzfaeller
+    // Je ein eigenes Waldtile: (5,8) liegt im Radius beider, (9,8) nur im Radius von wc2 (x 3..10 gegen x 1..8).
+    // Seit Devlog 031 ist der Arbeitsradius unteilbar — mit nur einem Tile bekaeme wc2 nichts, und dieser Test
+    // handelt vom vollen Lager, nicht von der Effizienz. Beide sollen also produzieren.
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    w.at(9, 8).terrain = sim::Terrain::Forest;
     place1(w, defs, kKontor, {1, 1}, 1);
     const sim::BuildingHandle wc1 = place1(w, defs, kWoodcutter, {4, 4}, 1);
     const sim::BuildingHandle wc2 = place1(w, defs, kWoodcutter, {6, 4}, 1);
@@ -5297,8 +5304,8 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "ad9589c38247ee11"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Bautakt, Devlog 030; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "7c959a3dfb186abc"); // sim_headless --minutes 30 (KI-Bautakt, Devlog 030; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "25c0d277dc175a44"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Arbeitsradius, Devlog 031; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "8c9e4b56a5662e4f"); // sim_headless --minutes 30 (Arbeitsradius, Devlog 031; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
     CHECK(hex16(noAi.hashEnd) == "7c36550235d6c541"); // sim_headless --minutes 30 --no-ai (Fluesse+Bruecken; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
@@ -5884,7 +5891,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "7c959a3dfb186abc"); // KI-Bautakt (Devlog 030); Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "8c9e4b56a5662e4f"); // Arbeitsradius (Devlog 031); KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -8796,4 +8803,138 @@ TEST_CASE("fluss: textmodell, minimap und save — 'Fluss', 'Brücke möglich', 
     CHECK(sim::isBridgeAt(r, 8, 2));
     CHECK(sim::isBridgeAt(r, 9, 2));
     CHECK(!sim::isBridgeAt(r, 7, 2));
+}
+
+// --- Arbeitsradius unteilbar (Devlog 031) --------------------------------------------------------------------
+// Ein Ressourcen-Tile zaehlt nur fuer *einen* Betrieb: fuer den, der zuerst gebaut hat. Es konkurrieren nur
+// gleiche Defs, und jeder belegt nur so viele Tiles, wie er fuer 100 % braucht.
+
+TEST_CASE("arbeitsradius: gleiche def teilt nicht — wer zuerst gebaut hat, nimmt das tile") {
+    auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest; // im Radius 3 beider Holzfaeller, tiles == 1
+    place1(w, defs, kKontor, {1, 1}, 1);
+    const sim::BuildingHandle wc1 = place1(w, defs, kWoodcutter, {4, 4}, 1);
+    const sim::BuildingHandle wc2 = place1(w, defs, kWoodcutter, {6, 4}, 1);
+    for (i32 x = 4; x <= 7; ++x) placeRoad(w, defs, {x, 3});
+    CHECK(w.buildings[wc1].efficiency == 100);
+    CHECK(w.buildings[wc2].efficiency == 0);
+    run(w, defs, 120);
+    CHECK(w.buildings[wc1].status == sim::WorkStatus::Working);
+    CHECK(w.buildings[wc2].status == sim::WorkStatus::NoResource); // der Juengere steht ohne Rohstoff da
+    // Gegenprobe: dreht man das Alter, dreht sich das Ergebnis
+    w.buildings[wc2].builtTick = 0;
+    w.buildings[wc1].builtTick = 5;
+    run(w, defs, 1);
+    CHECK(w.buildings[wc1].efficiency == 0);
+    CHECK(w.buildings[wc2].efficiency == 100);
+}
+
+TEST_CASE("arbeitsradius: es wird nur genommen, was fuer 100 % reicht — der ueberschuss bleibt liegen") {
+    auto defs = makeTestDefs();
+    defs[kWoodcutter].resource.tiles = 2; // 2 Waldtiles = 100 %
+    sim::World w = makeFlatWorld(40, 12);
+    // Fuenf Waldtiles in der gemeinsamen Zeile y=8: beide Radien decken x 3..8 ab
+    for (i32 x = 3; x <= 7; ++x) w.at(x, 8).terrain = sim::Terrain::Forest;
+    place1(w, defs, kKontor, {1, 1}, 1);
+    const sim::BuildingHandle a = place1(w, defs, kWoodcutter, {4, 4}, 1);
+    const sim::BuildingHandle b = place1(w, defs, kWoodcutter, {6, 4}, 1);
+    // Der Aeltere nimmt genau 2 und laesst 3 liegen — der Juengere findet also noch seine 2.
+    CHECK(w.buildings[a].efficiency == 100);
+    CHECK(w.buildings[b].efficiency == 100);
+    CHECK(sim::claimedResourceTiles(w, defs, a) == 2);
+    CHECK(sim::claimedResourceTiles(w, defs, b) == 2);
+    // Ein dritter bekommt nur noch das letzte Tile: 1 von 2 = 50 %
+    const sim::BuildingHandle c = place1(w, defs, kWoodcutter, {8, 4}, 1);
+    CHECK(w.buildings[c].efficiency == 50);
+    CHECK(w.buildings[a].efficiency == 100); // und die Aelteren bleiben unberuehrt
+    CHECK(w.buildings[b].efficiency == 100);
+}
+
+TEST_CASE("arbeitsradius: ein neubau senkt die effizienz eines aelteren nie") {
+    auto defs = makeTestDefs();
+    defs[kWoodcutter].resource.tiles = 4;
+    sim::World w = makeFlatWorld(40, 12);
+    for (i32 x = 3; x <= 8; ++x) w.at(x, 8).terrain = sim::Terrain::Forest;
+    place1(w, defs, kKontor, {1, 1}, 1);
+    const sim::BuildingHandle old = place1(w, defs, kWoodcutter, {4, 4}, 1);
+    run(w, defs, 5);
+    const u8 before = w.buildings[old].efficiency;
+    CHECK(before > 0);
+    const sim::BuildingHandle fresh = place1(w, defs, kWoodcutter, {6, 4}, 1); // spaeterer builtTick
+    run(w, defs, 1);
+    CHECK(w.buildings[old].efficiency == before); // die Strafe trifft den Neubau, nicht den Bestand
+    CHECK(w.buildings[fresh].efficiency < before);
+    // Faellt der Aeltere, ruecken seine Tiles im naechsten Tick an den Juengeren
+    sim::demolish(w, defs, old);
+    run(w, defs, 1);
+    CHECK(w.buildings[fresh].efficiency == before);
+}
+
+TEST_CASE("arbeitsradius: kein mindestabstand — bauen bleibt erlaubt, nur die effizienz sinkt") {
+    auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    place1(w, defs, kKontor, {1, 1}, 1);
+    place1(w, defs, kWoodcutter, {4, 4}, 1);
+    // Direkt daneben, mitten im fremden Arbeitsradius: die Bauregel sagt trotzdem ja (Anforderung 3)
+    CHECK(canPlace1(w, defs, kWoodcutter, {6, 4}) == sim::PlaceError::None);
+    // ... und die Vorschau sagt ehrlich, dass es nichts bringt
+    CHECK(sim::resourceEfficiency(w, defs, kWoodcutter, {6, 4}, kP1) == 0);
+}
+
+TEST_CASE("arbeitsradius: hoefe teilen ihre felder, aeltester zuerst") {
+    auto defs = makeTestDefs();
+    defs[kFarm].resource.tiles = 2;
+    sim::World w = makeFlatWorld(40, 16);
+    place1(w, defs, kKontor, {1, 1}, 1);
+    const sim::BuildingHandle f1 = place1(w, defs, kFarm, {6, 6}, 1);
+    const sim::BuildingHandle f2 = place1(w, defs, kFarm, {9, 6}, 1);
+    // Drei Felder in der Ueberlappung (Radius 3 um beide Hoefe)
+    for (i32 x = 8; x <= 10; ++x) place1(w, defs, kField, {x, 9}, 1);
+    run(w, defs, 1);
+    CHECK(w.buildings[f1].efficiency == 100); // nimmt 2 von 3
+    CHECK(w.buildings[f2].efficiency == 50);  // bekommt das letzte
+    // Ein Feld in der Ueberlappung bleibt setzbar — die Regel verbietet nichts
+    CHECK(canPlace1(w, defs, kField, {8, 8}) == sim::PlaceError::None);
+}
+
+TEST_CASE("arbeitsradius: fremde partei konkurriert um wald und wasser, aber nie um felder") {
+    auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    w.at(5, 8).terrain = sim::Terrain::Forest;
+    // Zwei Parteien, beide mit Kontor auf derselben Insel (Territorium hier nicht das Thema)
+    w.player(1).kind = sim::PlayerKind::Human;
+    w.player(2).kind = sim::PlayerKind::Human;
+    sim::placeBuilding(w, defs, kKontor, {1, 1}, 1, 1);
+    const sim::BuildingHandle mine = sim::placeBuilding(w, defs, kWoodcutter, {4, 4}, 1, 1);
+    const sim::BuildingHandle theirs = sim::placeBuilding(w, defs, kWoodcutter, {6, 4}, 1, 2);
+    CHECK(w.buildings[mine].efficiency == 100);
+    CHECK(w.buildings[theirs].efficiency == 0); // Wald gehoert niemandem: wer zuerst da war, gewinnt
+}
+
+TEST_CASE("arbeitsradius: vorschau und gesetzter betrieb sagen dasselbe") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, false), kontor, pier) == 0); // Startkontore, keine KI
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
+    sim::step(w, sd, cmds);
+    for (u64 t = 0; t < 600; ++t) sim::step(w, sd, sim::kNoCommands);
+    int checked = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || b.def >= bd.size() || !bd[b.def].resource.active()) continue;
+        // Was das Panel zeigt, muss zu dem passen, was der Tick-Durchgang geschrieben hat
+        CHECK(b.efficiency == sim::resourceEfficiencyOf(w, bd, static_cast<sim::BuildingHandle>(i)));
+        ++checked;
+    }
+    CHECK(checked >= 5);
 }

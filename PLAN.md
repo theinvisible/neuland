@@ -751,6 +751,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **M21** | Handel & Preise: Eingeborenendörfer (neutrale Partei, Karrenhandel über Land), statische Preise, Routen mit 2..8 Stops und Wartebedingung, kleine Werft, KI kauft beim Dorf, Menürolle „Eingeborene" | nein | **einmalig gebrochen** (`7c568185111f2488` → `666513704a7ecbb1`) | **v9** (v5–v8 lesbar) |
 | ✅ **Flüsse** | Zwischenschritt nach M21 ([Devlog 029](docs/devlog/029-fluesse-und-bruecken.md)): `Terrain::River` vom Berg zum Meer (1–2 Tiles breit, große Inseln zwei), Brücke = Straße auf Fluss (`bridge`-Kosten, Ufer-Regel), Wegsuche brückt nur ohne Alternative, `hubSpot` meidet Mündungen, `--no-rivers` | nein | **einmalig gebrochen** (`666513704a7ecbb1` → `a842243a1ecb0c9a`; `--no-rivers` = M21) | unverändert (v9, Terrain-RLE kennt `river`) |
 | ✅ **KI-Tempo** | Zwischenschritt nach den Flüssen ([Devlog 030](docs/devlog/030-ki-bautakt.md)): die Gegner-KI baut über alle drei Stufen langsamer — `thinkTicks` 60/40/30 → **120/80/60** in `ai.json`, nichts sonst. Der Aufbau war nach 2–4 Spielminuten fertig und damit kein Wettlauf; jetzt braucht er 3–6 | nein | **einmalig gebrochen** (`a842243a1ecb0c9a` → `7c959a3dfb186abc`; `--no-ai` unverändert) | unverändert (v9) |
+| ✅ **Arbeitsradius** | Zwischenschritt nach dem KI-Bautakt ([Devlog 031](docs/devlog/031-arbeitsradius.md)): gleiche Produktionsgebäude teilen ihren `resource.radius` nicht mehr — wer zuerst gebaut hat (`builtTick`, dann Handle, wie `territoryCheck`), beansprucht so viele Tiles, wie er für 100 % braucht (`resource.tiles`), der Rest bleibt für die Jüngeren liegen. **Kein Mindestabstand, keine neue Bauregel**: die Strafe ist allein die Effizienz | nein | **einmalig gebrochen** (`7c959a3dfb186abc` → `8c9e4b56a5662e4f`; `--no-ai` unverändert) | unverändert (v9) |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
@@ -1171,6 +1172,34 @@ keinen — der halbe Takt kann den Automaten also nicht in `Failed` drücken. Ha
 **`--no-ai` unverändert `7c36550235d6c541`** und `firstCitizenTick` 5751/5753 unverändert — der Beleg, dass nur die KI
 sich bewegt hat. Alle vier Pfade bitgleich (Spiel mit Threads, `--sync-sim`, `--sync-ai`, beide), Debug = Release,
 Spiel = Headless. Kein Save-Bump (Def-Daten). 192/192 Tests. Offen: 512² nicht neu vermessen (von keinem Test gepinnt).
+
+**Zwischenschritt Arbeitsradius (2026-09-03, [Devlog 031](docs/devlog/031-arbeitsradius.md)):** Der `resource.radius` war
+teilbar — zwei Fischer Schulter an Schulter zählten dieselben Wassertiles und liefen **beide** mit 100 %, zwei
+Getreidefarmen übereinander ernteten dieselben zwölf Felder doppelt. Jetzt wird ein Ressourcen-Tile **beansprucht**:
+`resolveResourceClaims` (`sim/buildings.h`) läuft einmal je Tick aus `produce()`, gruppiert die Betriebe **nach Def**
+(nur gleiche konkurrieren, ein Holzfäller nimmt keinem Fischer etwas weg) und lässt sie in der Reihenfolge
+`(builtTick, Handle)` — dieselbe Rangfolge wie `territoryCheck` — je bis zu `resource.tiles` freie Tiles nehmen. Wer
+zuerst gebaut hat, nimmt zuerst; der Überschuss bleibt liegen, eine große Bucht trägt also weiter zwei Fischer.
+**Kein Mindestabstand und keine neue `PlaceError`** — Bauen bleibt überall erlaubt, die Strafe ist allein die
+Effizienz. Parteiübergreifend: Wald und Wasser gehören niemandem, ein fremder älterer Betrieb nimmt die Tiles
+genauso; eigene Felder sieht ohnehin nur ihr Besitzer (der `owner`-Filter aus M12 bleibt). Weil ein Neubau immer der
+jüngste ist, **senkt er die Effizienz eines bestehenden Betriebs nie** — die Strafe trifft den Neubau, und ein Abriss
+gibt die Tiles im nächsten Tick von selbst frei. Kein neues Feld in `Building` (`sizeof` bleibt 72), kein Save-Bump;
+der Anspruchslauf arbeitet auf einem `thread_local` Gitter mit Epochen-Stempel statt auf Weltzustand.
+**Anzeige:** das Panel nennt jetzt die *beanspruchten* Tiles und, wenn welche fehlen, „N an ältere Betriebe"; das
+Radius-Overlay tönt nur noch grün, was der Betrieb wirklich bekommt, und der Ghost zeigt die Effizienz **vor** dem
+Bauen. **Balancing: keine Delle.** Die Demo-Siedlung ist unberührt (4 Fischer weiter je 100 %, Nahrung 78, erster
+Bürger Tick 5753, `--no-ai`-Hash **unverändert**) — ein Fischer braucht nur 12 der ~40 Wassertiles seines Radius, und
+die 512er-Karte hält ihre 5 Fischer ebenfalls bei 100 % (erster Bürger 12,2 min). Getroffen wird genau der Missbrauch:
+die zweite Tabakfarm der KI auf denselben Feldern fällt auf 75 %. KI-Steuern je Minute nach 90 min 270 / 343 / 544
+(vorher 270 / 430 / 586), Reihenfolge leicht < normal < schwer erhalten, **0 Abrisse** auf allen Stufen (kein
+Bau-/Abriss-Pendeln). Der teuerste Tick sinkt von 340 auf **310 µs**: der Abbruch bei `resource.tiles` spart Scans.
+Hash einmalig gebrochen: `7c959a3dfb186abc` → **`8c9e4b56a5662e4f`** (30 min), `25c0d277dc175a44` neu für 15 min;
+**`--no-ai` `7c36550235d6c541` und `firstCitizenTick` 5751/5753 unverändert.** Alle vier Pfade bitgleich (Spiel mit
+Threads, `--sync-sim`, `--sync-ai`, beide), Debug = Release, Spiel = Headless. 199/199 Tests (7 neue `arbeitsradius:`).
+Offen: Reihenfolge innerhalb des Radius ist Zeilen-Ordnung, nicht „nächstes Tile zuerst"; `resourceCheck` der KI
+verwirft nur Effizienz 0, nicht „zu wenig".
+Spiel = Headless. Kein Save-Bump (Def-Daten). 192/192 Tests. Offen: 512² nicht neu vermessen (von keinem Test gepinnt).
 (`terrain`/`resource.terrain` `river` reichen), Demo setzt 4/5 Fischer und 11/12 Weiden.
 
 ---
@@ -1241,7 +1270,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse und KI-Bautakt als Zwischenschritte nach M21; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt und Arbeitsradius als Zwischenschritte nach M21; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt

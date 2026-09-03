@@ -211,7 +211,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (!found) first = cand;
             offset = static_cast<u32>((cand.y - win.y) * win.w + (cand.x - win.x)) + 1;
             // Nur Terrain-Ressourcen (Wald, Wasser): ein Hof hat ohne seine Felder immer 0 und bekommt sie erst danach.
-            if (eco.resourceCheck && defs[def].resource.terrainMask != 0 && resourceEfficiency(s.sandbox, defs, defs[def], cand, player) == 0)
+            if (eco.resourceCheck && defs[def].resource.terrainMask != 0 && resourceEfficiency(s.sandbox, defs, def, cand, player) == 0)
                 continue;
             ++taken;
             ++ps.spotSamples;

@@ -603,6 +603,20 @@ void Game::buildOverlayMask() {
                 o |= kOvHit;
         });
     };
+    // Wie markResource, aber gruen nur, was dieser Betrieb wirklich **beansprucht**: der Arbeitsradius ist
+    // unteilbar, aeltere Betriebe derselben Art haben ihren Teil schon weg (sim/buildings.h). `self` 0 = Neubau,
+    // also die Ghost-Vorschau. Ohne das zeigte das Overlay Tiles als gezaehlt, die dem Nachbarn gehoeren.
+    std::vector<IVec2> claimed;
+    auto markClaimed = [&](IVec2 origin, u16 def, u8 owner, sim::BuildingHandle self) {
+        const sim::BuildingDef& d = bd[def];
+        forRect(sim::reachRect(origin, d.footprint, d.resource.radius), [&](i32 x, i32 y, u8& o) {
+            if (x >= origin.x && x < origin.x + d.footprint.x && y >= origin.y && y < origin.y + d.footprint.y) return;
+            o |= kOvArea;
+        });
+        sim::claimedResourceTileList(world(), bd, def, origin, owner, self, claimed);
+        for (const IVec2 t : claimed)
+            if (world().inBounds(t.x, t.y)) overlay_[static_cast<usize>(t.y) * world().size.x + t.x] |= kOvHit;
+    };
     // Alle Betriebe, die `pred` erfuellen, mit ihrem Rohstoff-Radius markieren (Felder/Wald: wo darf ich hin?)
     auto markOwners = [&](auto&& pred) {
         for (usize i = 1; i < world().buildings.size(); ++i) {
@@ -617,7 +631,7 @@ void Game::buildOverlayMask() {
     if (selMarks) {
         const sim::BuildingDef& d = bd[selB->def];
         if (d.hub && snap().hubIsActive(selected_)) markReach(selB->origin, d.footprint, d.radius, selB->island);
-        if (d.resource.active()) markResource(selB->origin, d.footprint, d.resource);
+        if (d.resource.active()) markClaimed(selB->origin, selB->def, selB->owner, selected_);
     }
     if (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() < bd.size()) {
         for (usize i = 1; i < world().buildings.size(); ++i) {
@@ -631,7 +645,7 @@ void Game::buildOverlayMask() {
         const IVec2 hv = mouseOnUi() ? IVec2{-1, -1} : hoveredTile();
         if (hv.x >= 0) {
             if (sel.hub) markReach(hv, sel.footprint, sel.radius, world().at(hv.x, hv.y).island);
-            if (sel.resource.active()) markResource(hv, sel.footprint, sel.resource);
+            if (sel.resource.active()) markClaimed(hv, buildMode_.selectedDef(), snap().viewPlayer, 0);
         }
     }
     if (buildMode_.mode() == BuildMode::Mode::Plant || buildMode_.mode() == BuildMode::Mode::Clear) // Wald pflanzen/Roden: Radien aller Holzfaeller (welcher Wald ernaehrt wen?)

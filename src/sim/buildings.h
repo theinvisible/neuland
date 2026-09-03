@@ -197,9 +197,37 @@ BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 
 i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint, const BuildingDef::Resource& res,
                        u8 player);
 
-// Effizienz in % fuer Def `d` an `origin`: 100 ohne resource, sonst clamp(count*100/tiles, 1, 100), 0 bei keinem Tile.
-// Wird pro Tick neu berechnet (produce), weil Felder gebaut/abgerissen und Wald gepflanzt werden kann.
-u8 resourceEfficiency(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 player);
+// Der Arbeitsradius ist **unteilbar**: ein Ressourcen-Tile zaehlt nur fuer *einen* Betrieb, und zwar fuer den, der
+// **zuerst gebaut** hat — Rangfolge (Building::builtTick, Handle), dieselbe, mit der territoryCheck ueberlappende
+// Baugebiete entscheidet. Es konkurrieren nur **gleiche Defs** (Fischer gegen Fischer), und jeder belegt nur so viele
+// Tiles, wie er fuer 100 % braucht (resource.tiles) — der Ueberschuss bleibt fuer den Nachbarn frei. Wald und Wasser
+// gehoeren niemandem, hier zaehlt also auch ein fremder Betrieb; eigene Felder/Weiden sieht ohnehin nur ihr Besitzer.
+//
+// Loest die Ansprueche **aller** Betriebe mit resource-Block in einem Durchgang und schreibt Building::efficiency.
+// Einmal pro Tick aus produce() — Felder kommen und gehen, Wald wird gepflanzt und gerodet, und ein Abriss gibt die
+// Tiles des Aelteren im naechsten Tick von selbst frei.
+void resolveResourceClaims(World& w, BuildingDefs defs);
+
+// Wie viele Tiles koennte ein Betrieb der Def `def` an `origin` beanspruchen? `self` ist sein Handle bzw. **0 fuer
+// einen Neubau** (der ist immer der juengste und bekommt genau die freien Tiles) — das ist die Ghost-Vorschau.
+i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self);
+
+// Wie viele Tiles beansprucht der bestehende Betrieb `h`? Fuer das Panel, damit die angezeigte Tile-Zahl zur
+// Effizienz daneben passt. Aendert die Welt nicht.
+i32 claimedResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h);
+
+// Dieselbe Frage mit den Tiles selbst — fuer das Radius-Overlay, das nur gruen toenen darf, was der Betrieb
+// wirklich bekommt. `self` 0 = Neubau an `origin` (Ghost).
+void claimedResourceTileList(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self,
+                             std::vector<IVec2>& out);
+
+// Effizienz in % fuer einen **Neubau** der Def `def` an `origin`: 100 ohne resource, sonst
+// clamp(beanspruchte*100/tiles, 1, 100), 0 wenn kein Tile mehr frei ist (-> WorkStatus::NoResource).
+u8 resourceEfficiency(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player);
+
+// Effizienz des **bestehenden** Betriebs `h` (Panel, placeBuilding): wie resourceEfficiency, aber mit seinem eigenen
+// Rang in der Reihenfolge — juengere Nachbarn nehmen ihm nichts weg.
+u8 resourceEfficiencyOf(const World& w, BuildingDefs defs, BuildingHandle h);
 
 // Liegt `tile` im resource-Radius eines lebenden Gebaeudes **von `player`** auf der Insel, das als "Besitzer"
 // passt: Def == ownerDef (Felder: der Hof) oder resource.terrainMask & ownerTerrain != 0 (Wald pflanzen:
