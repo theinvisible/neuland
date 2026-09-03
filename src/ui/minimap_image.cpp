@@ -13,22 +13,24 @@ constexpr MinimapRgb kColors[kClassCount] = {
     {90, 160, 74},   // Grass
     {47, 107, 42},   // Forest
     {138, 138, 138}, // Mountain
+    {70, 140, 200},  // River
     {150, 190, 70},  // Field
     {176, 141, 91},  // Road
     {122, 74, 43},   // Building
     {224, 176, 64},  // Kontor
 };
 static_assert(static_cast<usize>(MinimapClass::Mountain) == static_cast<usize>(sim::Terrain::Mountain), "Terrain-Klassen in sim::Terrain-Reihenfolge");
-static_assert(sim::kTerrainCount == 6, "minimap_image: Terrain-Tabelle nachziehen");
+static_assert(static_cast<usize>(MinimapClass::River) == static_cast<usize>(sim::Terrain::River), "Terrain-Klassen in sim::Terrain-Reihenfolge");
+static_assert(sim::kTerrainCount == 7, "minimap_image: Terrain-Tabelle nachziehen");
 
 // Dominanzregel ueber die Zaehler eines Blocks (Kommentar in minimap_image.h).
 MinimapClass dominant(const u32 (&count)[kClassCount]) {
     // (1) Gebautes, hoechste Prioritaet zuerst
     for (usize c = kClassCount; c-- > static_cast<usize>(MinimapClass::Field);)
         if (count[c]) return static_cast<MinimapClass>(c);
-    // (2) Land: haeufigste Klasse, Gleichstand zur hoeheren Klasse (Mountain > Forest > Grass > Beach)
+    // (2) Land: haeufigste Klasse, Gleichstand zur hoeheren Klasse (River > Mountain > Forest > Grass > Beach)
     usize best = kClassCount;
-    for (usize c = static_cast<usize>(MinimapClass::Beach); c <= static_cast<usize>(MinimapClass::Mountain); ++c)
+    for (usize c = static_cast<usize>(MinimapClass::Beach); c <= static_cast<usize>(MinimapClass::River); ++c)
         if (count[c] && (best == kClassCount || count[c] >= count[best])) best = c;
     if (best != kClassCount) return static_cast<MinimapClass>(best);
     // (3) Wasser: Gleichstand -> Water
@@ -54,7 +56,7 @@ MinimapClass minimapTileClass(const sim::World& w, sim::BuildingDefs bd, i32 x, 
         if (d.field) return MinimapClass::Field;
         return MinimapClass::Building;
     }
-    return static_cast<MinimapClass>(std::min(static_cast<usize>(t.terrain), static_cast<usize>(MinimapClass::Mountain)));
+    return static_cast<MinimapClass>(std::min(static_cast<usize>(t.terrain), static_cast<usize>(MinimapClass::River)));
 }
 
 void minimapClasses(const sim::World& w, sim::BuildingDefs bd, i32 block, MinimapImage& out) {

@@ -749,6 +749,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **M20** | KI mit Tiefe: Profil (3 Achsen × 3 Stufen, Presets leicht/normal/schwer), Lagerbedingungen, Abriss, mehrere Inseln, KI zur See, Territorium „wer zuerst da war", Hauptmenü mit Startinsel/Gegnern | nein | **einmalig gebrochen** (`1d31b5dadfe6c00f` → `668405b7384f2267`) | **v8** (v5/v6/v7 lesbar) |
 | ✅ **Rodung** | Zwischenschritt nach M20: Werkzeug „Roden" (`ClearForest`), Bauen auf Wald rodet den Footprint, Bauplatzsuche meidet Wald bis es keinen Platz gibt, KI rodet auf allen Stufen (`keepForest` bei normal/schwer) | nein | **einmalig gebrochen** (`668405b7384f2267` → `7c568185111f2488`; `--no-ai` unverändert) | unverändert (v8) |
 | ✅ **M21** | Handel & Preise: Eingeborenendörfer (neutrale Partei, Karrenhandel über Land), statische Preise, Routen mit 2..8 Stops und Wartebedingung, kleine Werft, KI kauft beim Dorf, Menürolle „Eingeborene" | nein | **einmalig gebrochen** (`7c568185111f2488` → `666513704a7ecbb1`) | **v9** (v5–v8 lesbar) |
+| ✅ **Flüsse** | Zwischenschritt nach M21 ([Devlog 029](docs/devlog/029-fluesse-und-bruecken.md)): `Terrain::River` vom Berg zum Meer (1–2 Tiles breit, große Inseln zwei), Brücke = Straße auf Fluss (`bridge`-Kosten, Ufer-Regel), Wegsuche brückt nur ohne Alternative, `hubSpot` meidet Mündungen, `--no-rivers` | nein | **einmalig gebrochen** (`666513704a7ecbb1` → `a842243a1ecb0c9a`; `--no-rivers` = M21) | unverändert (v9, Terrain-RLE kennt `river`) |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
@@ -1139,6 +1140,19 @@ ausgenommen, wird aber **nirgends erzeugt** — es gibt kein `setupNatives`.
 **Abnahme:** ein Handelslauf zum Dorf ist über eine Route mit ≥3 Stops fahrbar, die Geldbilanz stimmt
 auf vorgerechnete Beträge, Determinismus dreimal identisch.
 
+**Zwischenschritt Flüsse und Brücken (2026-09-03, [Devlog 029](docs/devlog/029-fluesse-und-bruecken.md)):** siebtes
+Terrain `River`, hinten im Enum (`isLand` true, `isWater` false — kein Schiff, keine Küste, Insel-ID bleibt). `carveRivers`
+im Mapgen: Quelle am reliefhöchsten Berg (ohne Berg entsteht ein 3×3-Massiv), deterministischer Abstieg nach außen mit
+Mäander-Rauschen, Unterlauf zwei Tiles breit; `rivers` je Insel (Loader-Default `radius >= twoRiversRadius ? 2 : 1`).
+Brücke ohne eigenen Def und ohne Zustand: Straße auf Fluss, `bridge {money 40, wood 3}` an der Straßen-Def, Ufer-Regel
+`hasBank`, `costAt`/`payCost` mit Ursprung. `findRoadRoute`/`findBuildSpot` brücken erst, wenn ohne Fluss kein Weg ist
+(`hitRiver`), die KI jeder Stufe über dieselbe Suche. `hubSpot` meidet Fluss im Umkreis 5 — Flüsse laufen zur nächsten
+Küste, genau dorthin setzte `kontorSpot` das Kontor. HUD reißt jetzt auch eigene Straßen/Brücken ab (Lücke aus
+Devlog 027). Hash einmalig gebrochen: `666513704a7ecbb1` → **`a842243a1ecb0c9a`**, `b78bf50b72a28f2b` → `04064303312fd940`,
+`--no-ai` `a1bc926d145a534d` → `7c36550235d6c541`, 512² `aff2f7c7678f8d59` → `24742b3e7ab3d393`; `--no-rivers` reproduziert
+alle M21-Werte. Kein Save-Bump (Terrain-RLE, `"river"`). 192/192 Tests, 8 neue `fluss:`. Offen: Gebäude am Fluss
+(`terrain`/`resource.terrain` `river` reichen), Demo setzt 4/5 Fischer und 11/12 Weiden.
+
 ---
 
 ### ⬜ M22 — Bedienung: die fehlenden Widgets
@@ -1207,7 +1221,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse als Zwischenschritt nach M21; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1363,6 +1377,9 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   2026-09-02 ([Devlog 027](docs/devlog/027-rodung.md))**: Werkzeug „Roden" (`ClearForest`, nur im eigenen Baugebiet,
   kostenlos) und Bauen direkt auf Wald (Footprint wird Gras). Bauplatz- und Kontorsuche meiden Wald, solange es Gras
   gibt; die KI rodet auf jeder Stufe, normal/schwer schonen den Wald ihrer Holzfäller (`keepForest`). Kein Save-Bump
+- **Flüsse seit 2026-09-03 ([Devlog 029](docs/devlog/029-fluesse-und-bruecken.md))**: `Terrain::River` vom Berg zum
+  Meer, Brücke = Straße auf Fluss (40 Gold + 3 Holz, Ufer-Regel), nicht schiffbar, kein Save-Bump. Offen: Gebäude, die
+  Flüsse nutzen — `terrain: ["river"]` bzw. `resource.terrain: ["river"]` genügen, die Sim kennt das Terrain
 - Sim-Tempo: **288 k Ticks/s im Release** (~3,4 µs je Tick, ~29 000× Echtzeit), ~17 k im Debug. Der Sim-Tick ist
   damit kein Engpass — der Sim-Thread aus M15 bringt gemessen **null** Performance (240 fps mit wie ohne) und ist
   Vorsorge für M16/M17, kein Fix; lohnen würde er sich erst ab ~30 ms je Tick. Skalierungsanalyse für 1024×1024,

@@ -62,6 +62,8 @@ int main(int argc, char** argv) {
             opts.villages.emplace_back(std::atoi(spec.substr(0, colon).c_str()), colon == std::string::npos ? std::string() : spec.substr(colon + 1));
         } else if (std::strcmp(a, "--no-villages") == 0) {
             opts.noVillages = true; // keine Eingeborenendoerfer (M21)
+        } else if (std::strcmp(a, "--no-rivers") == 0) {
+            opts.noRivers = true; // keine Fluesse (Devlog 029: Kontrollkarte, Referenzhashes bis M21)
         } else if (std::strcmp(a, "--nosound") == 0) {
             opts.noSound = true; // Ton gar nicht erst starten (Tests, stille Sichtpruefung)
         } else if (std::strcmp(a, "--novsync") == 0) {

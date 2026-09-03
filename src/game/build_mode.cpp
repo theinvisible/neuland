@@ -1,6 +1,7 @@
 #include "game/build_mode.h"
 
 #include "data/defs.h"
+#include "sim/roads.h"
 #include "gfx/footprint_draw.h"
 
 
@@ -96,7 +97,8 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
         }
         break;
     case Mode::Demolish:
-        if (tile.x >= 0 && snap.world.buildingAt(tile.x, tile.y)) out.push_back(sim::Demolish{tile});
+        // Gebaeude oder eigene Strasse/Bruecke (Devlog 029 schliesst die Luecke aus Devlog 027: die Sim konnte Strassen seit M19 abreissen)
+        if (tile.x >= 0 && (snap.world.buildingAt(tile.x, tile.y) || sim::isRoadOfAt(snap.world, tile.x, tile.y, snap.viewPlayer))) out.push_back(sim::Demolish{tile});
         break;
     case Mode::Plant:
         if (dragStart_) {
@@ -142,7 +144,11 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
 
     if (mode_ == Mode::Demolish) {
         const sim::Building* b = snap.world.buildingAt(hover_.x, hover_.y);
-        if (!b || sprites.cursor == gfx::kInvalidSprite) return;
+        if (sprites.cursor == gfx::kInvalidSprite) return;
+        if (!b) { // eigene Strasse/Bruecke (Devlog 029)
+            if (sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player)) gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, hover_, gfx::kGhostBad, gfx::kGhostDepth);
+            return;
+        }
         const sim::BuildingDef& d = defs[b->def];
         const u32 color = d.indestructible ? gfx::rgbaPremul(200, 200, 200, 120) : gfx::kGhostBad;
         const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);

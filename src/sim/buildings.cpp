@@ -48,6 +48,8 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
             // placeRoad). Berg bleibt gesperrt, reine Wasser-Defs (Anleger) unberuehrt.
             const Terrain eff = (t.terrain == Terrain::Forest && (d.terrainMask & terrainBit(Terrain::Grass))) ? Terrain::Grass : t.terrain;
             if (!(d.terrainMask & terrainBit(eff))) return PlaceError::BadTerrain;
+            // Bruecke (Devlog 029): River steht nur bei Strassen mit bridge in der Maske; Ufer-Regel siehe hasBank
+            if (isRiver(t.terrain) && !hasBank(w, p, t.island)) return PlaceError::NoBank;
             if (t.building != 0 || t.roadOwner != 0) return PlaceError::Occupied; // Gebaeude oder Strasse (M19)
             if (isLand(t.terrain)) {
                 if (island == 0) island = t.island;
@@ -77,7 +79,7 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
     if (terr == Territory::Foreign) return PlaceError::ForeignTerritory;
     if (d.buildable && terr == Territory::NoOwnHub) return PlaceError::OutOfReach;
     // Baumaterial zuletzt (Geometrie-Fehler haben Vorrang im Ghost-Text)
-    if (d.buildable && !hasMaterials(w, d, island, player)) return PlaceError::NoMaterials;
+    if (d.buildable && !hasMaterials(w, d, island, player, origin)) return PlaceError::NoMaterials;
     if (islandOut) *islandOut = island;
     return PlaceError::None;
 }
@@ -106,6 +108,23 @@ bool footprintHasTerrain(const World& w, IVec2 origin, IVec2 fp, Terrain t) {
     return false;
 }
 
+bool hasBank(const World& w, IVec2 p, u8 island) {
+    auto bank = [&](IVec2 q) {
+        if (!w.inBounds(q.x, q.y)) return false;
+        const Tile& t = w.at(q.x, q.y);
+        return t.island == island && isLand(t.terrain) && !isRiver(t.terrain);
+    };
+    for (const IVec2 n : kNeighbors4)
+        if (bank(p + n)) return true;
+    for (const IVec2 n : kNeighbors4) {
+        const IVec2 q = p + n;
+        if (!w.inBounds(q.x, q.y) || !isRiver(w.at(q.x, q.y).terrain) || w.at(q.x, q.y).island != island) continue;
+        for (const IVec2 m : kNeighbors4)
+            if (bank(q + m)) return true;
+    }
+    return false;
+}
+
 const char* placeErrorName(PlaceError e) {
     switch (e) {
     case PlaceError::None: return "ok";
@@ -125,6 +144,7 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::IslandSettled: return "hier steht schon ein eigenes Kontor";
     case PlaceError::ShipTooFar: return "Schiff zu weit weg";
     case PlaceError::NotOwner: return "gehört einer anderen Partei";
+    case PlaceError::NoBank: return "Brücke braucht ein Ufer";
     }
     return "?";
 }
@@ -295,6 +315,16 @@ bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& 
     return hubSpot(w, defs, static_cast<u16>(kontorDef), island, player, origin, pier);
 }
 
+// Fluss im Umkreis kRiverKeepOut um den Footprint (nur Tiles dieser Insel) — Devlog 029, siehe hubSpot.
+constexpr i32 kRiverKeepOut = 5;
+bool riverNear(const World& w, IVec2 origin, IVec2 fp, u8 island) {
+    const IRect r = reachRect(origin, fp, kRiverKeepOut);
+    for (i32 y = std::max(0, r.y); y < std::min(w.size.y, r.bottom()); ++y)
+        for (i32 x = std::max(0, r.x); x < std::min(w.size.x, r.right()); ++x)
+            if (w.at(x, y).island == island && isRiver(w.at(x, y).terrain)) return true;
+    return false;
+}
+
 bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 player, IVec2& origin, IVec2& pier) {
     origin = pier = {-1, -1};
     if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
@@ -309,6 +339,10 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
     // Zwei Durchgaenge: erst mit Kuestenpflicht (wie Def), dann als Fallback ohne. Innerhalb eines Durchgangs zaehlt
     // ein Platz ohne Wald unter dem Footprint vor jedem mit Wald (Rodung, Devlog 027): das Kontor rodet nur, wenn es
     // an der Kueste sonst keinen Platz gibt — so bleiben Start- und Koloniekontore dort, wo sie vor der Rodung standen.
+    // Fluesse (Devlog 029): ein Platz ohne Fluss im Umkreis kRiverKeepOut zaehlt vor jedem an einer Muendung. Fluesse
+    // laufen zur naechsten Kueste, und genau dort (kuestennaechster Punkt zur Inselmitte) laege sonst das Kontor — die
+    // Siedlung waere von der ersten Minute an geteilt und jede zweite Strasse eine Bruecke. Ohne Fluss auf der Insel
+    // aendert die Regel nichts (Kontrollkarte --no-rivers).
     BuildingDef d = defs[static_cast<usize>(kontorDef)];
     IVec2 best{-1, -1};
     for (int pass = 0; pass < 2 && best.x < 0; ++pass) {
@@ -316,8 +350,8 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
             log::warn("kontorSpot: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
             d.coast = false;
         }
-        i64 bestDist[2] = {INT64_MAX, INT64_MAX}; // [0] ohne Wald, [1] mit Wald unter dem Footprint
-        IVec2 bestAt[2] = {{-1, -1}, {-1, -1}};
+        i64 bestDist[4] = {INT64_MAX, INT64_MAX, INT64_MAX, INT64_MAX}; // Bit 0: Wald unter dem Footprint, Bit 1: Fluss im Umkreis
+        IVec2 bestAt[4] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
         for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y) {
             for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
                 if (w.at(x, y).island != island) continue;
@@ -325,14 +359,14 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
                 if (canPlaceDef(w, defs, d, {x, y}, player, rs.hubActive, &found) != PlaceError::None || found != island) continue;
                 const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
                 const i64 dist = cx * cx + cy * cy;
-                const int k = footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0;
+                const int k = (footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0) + (riverNear(w, {x, y}, d.footprint, island) ? 2 : 0);
                 if (dist < bestDist[k]) {
                     bestDist[k] = dist;
                     bestAt[k] = {x, y};
                 }
             }
         }
-        best = bestAt[0].x >= 0 ? bestAt[0] : bestAt[1];
+        for (int k = 0; k < 4 && best.x < 0; ++k) best = bestAt[k];
     }
     if (best.x < 0) return false;
     origin = best;
@@ -407,20 +441,26 @@ bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 is
     return false;
 }
 
-bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player) {
-    if (island == 0 || island > w.islands.size() || !validPlayer(player)) return d.cost.materials.empty();
+const BuildingDef::Cost& costAt(const World& w, const BuildingDef& d, IVec2 origin) {
+    return d.bridge && w.inBounds(origin.x, origin.y) && isRiver(w.at(origin.x, origin.y).terrain) ? d.bridgeCost : d.cost;
+}
+
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin) {
+    const BuildingDef::Cost& cost = costAt(w, d, origin);
+    if (island == 0 || island > w.islands.size() || !validPlayer(player)) return cost.materials.empty();
     const IslandCity& c = w.city(island, player);
-    for (const GoodAmount& m : d.cost.materials)
+    for (const GoodAmount& m : cost.materials)
         if (m.first < 0 || static_cast<usize>(m.first) >= kMaxGoods || c.stock[static_cast<usize>(m.first)] < m.second) return false;
     return true;
 }
 
-void payCost(World& w, const BuildingDef& d, u8 island, u8 player) {
+void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin) {
     if (!validPlayer(player)) return;
-    w.player(player).money -= d.cost.money;
+    const BuildingDef::Cost& cost = costAt(w, d, origin);
+    w.player(player).money -= cost.money;
     if (island == 0 || island > w.islands.size()) return;
     IslandCity& c = w.city(island, player);
-    for (const GoodAmount& m : d.cost.materials)
+    for (const GoodAmount& m : cost.materials)
         if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods)
             c.stock[static_cast<usize>(m.first)] = std::max(0, c.stock[static_cast<usize>(m.first)] - m.second);
 }

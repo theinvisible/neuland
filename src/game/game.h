@@ -47,6 +47,7 @@ struct GameOptions {
     std::vector<std::pair<int, std::string>> opponents;         // (Insel, Preset-ID oder leer = normal)
     std::vector<std::pair<int, std::string>> villages;          // M21: --village N[:profil] ersetzt die Doerfer der Karte
     bool noVillages = false;                                    // M21: --no-villages
+    bool noRivers = false;                                      // Devlog 029: --no-rivers (Kontrollkarte ohne Fluesse)
     bool matchGiven() const { return humanIsland > 0 || !opponents.empty() || !villages.empty(); }
 };
 
@@ -201,10 +202,11 @@ private:
     gfx::SpriteBatch batch_;
     gfx::Font font_;
     gfx::Camera cam_;
-    gfx::SpriteId tileSprite_[6]{}; // Index = sim::Terrain
+    gfx::SpriteId tileSprite_[sim::kTerrainCount]{}; // Index = sim::Terrain
     gfx::SpriteId cursorSprite_ = gfx::kInvalidSprite;
     std::vector<gfx::SpriteId> buildingSprite_; // Index = Def-Index
     gfx::SpriteId roadArm_[4]{};                // +x, -x, +y, -y
+    gfx::SpriteId bridgeBase_ = gfx::kInvalidSprite; // buildings/bridge_base: Strasse auf Fluss (Devlog 029), Arme wie Strasse
     gfx::SpriteId foamSprite_[4]{};             // tiles/foam_{px,nx,py,ny}: Kuestenschaum an der Kante zum Land-Nachbarn (M9)
     gfx::SpriteId iconWarn_ = gfx::kInvalidSprite;  // ui/status_warn (Rohstoff fehlt, Lager voll)
     gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)

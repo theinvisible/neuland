@@ -217,6 +217,7 @@ bool placeRoad(World& w, IVec2 t, u8 owner) {
     if (tile.terrain == Terrain::Forest) tile.terrain = Terrain::Grass; // Rodung unter der Strasse
     return true;
 }
+bool isBridgeAt(const World& w, i32 x, i32 y) { return w.inBounds(x, y) && w.at(x, y).roadOwner != 0 && isRiver(w.at(x, y).terrain); }
 
 bool removeRoad(World& w, IVec2 t) {
     if (!w.inBounds(t.x, t.y) || w.at(t.x, t.y).roadOwner == 0) return false;

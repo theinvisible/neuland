@@ -1,5 +1,6 @@
 // Game: HUD (Top-Bar + Seitenleiste auf dem SpriteBatch), Eingabe-Verteilung Welt/HUD, Debug-Panel (F1).
 #include "game/game.h"
+#include "sim/roads.h"
 
 #include "core/log.h"
 #include "core/utf8.h"
@@ -634,7 +635,10 @@ void Game::buildFeedback(usize firstNewCommand) {
             else if (error.empty()) error = sim::placeErrorName(err);
         } else if (const auto* d = std::get_if<sim::Demolish>(&c)) {
             const sim::Building* b = world().buildingAt(d->tile.x, d->tile.y);
-            if (!b) continue;
+            if (!b) { // eigene Strasse/Bruecke (Devlog 029)
+                if (sim::isRoadOfAt(world(), d->tile.x, d->tile.y, localPlayer_)) flash(d->tile, {1, 1}, false);
+                continue;
+            }
             if (b->def < bd.size() && bd[b->def].indestructible) { if (error.empty()) error = "unzerstörbar"; }
             else flash(b->origin, b->def < bd.size() ? bd[b->def].footprint : IVec2{1, 1}, false);
         } else if (const auto* pf = std::get_if<sim::PlantForest>(&c)) {

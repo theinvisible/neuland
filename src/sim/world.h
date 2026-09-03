@@ -18,8 +18,10 @@ constexpr u32 kTicksPerMinute = 600;
 // Obergrenze fuer Waren: Fruchtbarkeits-Maske (u32) und Insel-Lager (array) haengen daran.
 constexpr usize kMaxGoods = 32;
 
-enum class Terrain : u8 { DeepWater, Water, Beach, Grass, Forest, Mountain };
-constexpr int kTerrainCount = 6;
+// River (Fluesse, Devlog 029): land-klassig (isLand true — traegt die Insel-ID, Territorium), aber kein Wasser (isWater
+// false — kein Schiff, keine Kueste, kein Anleger). Bebaubar nur als Bruecke: Strassen-Tile auf River (buildings.h).
+enum class Terrain : u8 { DeepWater, Water, Beach, Grass, Forest, Mountain, River };
+constexpr int kTerrainCount = 7;
 
 // Building::progress zaehlt in Hundertsteln eines Ticks: pro Tick += efficiency (0..100).
 constexpr u32 kProgressScale = 100;
@@ -98,6 +100,7 @@ struct AiState {
 
 constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
 constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
+constexpr bool isRiver(Terrain t) { return t == Terrain::River; }
 
 struct Tile {
     Terrain terrain = Terrain::DeepWater;

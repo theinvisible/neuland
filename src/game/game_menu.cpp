@@ -112,6 +112,7 @@ bool Game::startMatch(const NewGameDraft& d) {
         lease_ = sim_.acquire();
         return false;
     }
+    if (opts_.noRivers) defs_.disableRivers(); // --no-rivers gilt auch fuer Karten aus dem Menue (Devlog 029)
     commands_.clear();
     clearSelection();
     selectedShip_ = 0;

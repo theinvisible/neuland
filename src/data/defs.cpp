@@ -30,7 +30,7 @@ bool parseFile(const std::string& file, json& out) {
 }
 
 // Terrain-Namen (buildings.json, Savegames) <-> sim::Terrain
-const char* const kTerrainNames[sim::kTerrainCount] = {"deep_water", "water", "beach", "grass", "forest", "mountain"};
+const char* const kTerrainNames[sim::kTerrainCount] = {"deep_water", "water", "beach", "grass", "forest", "mountain", "river"};
 } // namespace
 
 const char* terrainName(sim::Terrain t) {
@@ -332,6 +332,7 @@ bool Defs::loadIslands(const std::string& file) {
     }
     mapgen_.forestThreshold = j.value("forestThreshold", mapgen_.forestThreshold);
     mapgen_.mountainThreshold = j.value("mountainThreshold", mapgen_.mountainThreshold);
+    mapgen_.twoRiversRadius = j.value("twoRiversRadius", mapgen_.twoRiversRadius); // Fluesse (Devlog 029)
     for (const json& i : j.value("islands", json::array())) {
         sim::IslandGenDef def;
         def.name = i.value("name", "Insel");
@@ -341,6 +342,8 @@ bool Defs::loadIslands(const std::string& file) {
         }
         def.radius = i.value("radius", 20.f);
         def.village = i.value("village", ""); // M21: Dorf-Profil (trade.json), aufgeloest in resolveDefs
+        // Fluesse (Devlog 029): Datenregel "grosse Inseln zwei, kleine einer", je Insel ueberschreibbar
+        def.rivers = std::max(0, i.value("rivers", def.radius >= mapgen_.twoRiversRadius ? 2 : 1));
         for (const json& fid : i.value("fertility", json::array())) {
             const int idx = goodIndex(fid.get<std::string>());
             if (idx < 0) {
@@ -550,6 +553,17 @@ bool Defs::loadBuildings(const std::string& file) {
             const json& c = b["cost"];
             def.cost.money = c.value("money", 0);
             parseGoodAmounts(c, *this, "cost", def.id, def.cost.materials, "money");
+        }
+        if (b.contains("bridge")) { // Bruecke (Devlog 029): Strasse darf auf Fluss, kostet dort bridgeCost
+            if (!def.road) {
+                log::warn("defs: bridge bei '{}' wirkt nur an einer Strasse (road)", def.id);
+            } else {
+                const json& c = b["bridge"];
+                def.bridge = true;
+                def.bridgeCost.money = c.value("money", 0);
+                parseGoodAmounts(c, *this, "bridge", def.id, def.bridgeCost.materials, "money");
+                def.terrainMask |= sim::terrainBit(sim::Terrain::River);
+            }
         }
         if (b.contains("production")) {
             const json& p = b["production"];

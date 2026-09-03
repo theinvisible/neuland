@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <queue>
+#include <vector>
 
 namespace anno::sim {
 
@@ -40,6 +42,142 @@ f32 fbm(f32 x, f32 y, u32 seed, int octaves) {
         freq *= 2.f;
     }
     return sum / norm;
+}
+
+constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+// Fluesse (Devlog 029). Kein Hoehenfeld, keine Hydrologie: ein Fluss ist ein deterministischer Abstieg vom Berg nach
+// aussen. Quelle ist ein Berg-Tile der Insel (Fluss 0: hoechstes Relief — dasselbe Rauschen, das die Berge gesetzt hat;
+// weitere: moeglichst weit weg von den bisherigen Quellen). Der Lauf waehlt in jedem Schritt unter den vier Nachbarn, deren
+// radialer Abstand zum Inselzentrum strikt waechst (davon gibt es immer mindestens einen — Terminierung), den mit dem
+// kleinsten Maeander-Rauschwert, und endet am Wasser (Muendung), an einem bestehenden Fluss (Zufluss) oder am Inselrand.
+// Der fuehrende Berg-Abschnitt bleibt Berg (die Quelle), alles danach wird River; die untere Haelfte des Laufs wird um
+// ein Tile zur festen Flussseite verbreitert (Fluss k gerade: links, ungerade: rechts). Alles ueber lattice-hash, kein
+// RNG — derselbe Seed liefert dieselben Fluesse. Hat die Insel keinen Berg, entsteht an der reliefhoechsten Innenstelle
+// ein 3x3-Massiv als Quelle ("Fluesse entspringen einem Berg").
+void carveRivers(World& w, const IslandGenDef& def, u8 id, u32 iseed, f32 cx, f32 cy, IRect box) {
+    if (def.rivers <= 0) return;
+    auto relief = [&](IVec2 p) { return fbm(static_cast<f32>(p.x) * 0.16f, static_cast<f32>(p.y) * 0.16f, iseed + 500u, 2); };
+    auto radial = [&](IVec2 p) {
+        const f32 dx = static_cast<f32>(p.x) + 0.5f - cx, dy = static_cast<f32>(p.y) + 0.5f - cy;
+        return std::sqrt(dx * dx + dy * dy) / def.radius;
+    };
+    auto ownLand = [&](IVec2 p) { return w.inBounds(p.x, p.y) && w.at(p.x, p.y).island == id && isLand(w.at(p.x, p.y).terrain); };
+    std::vector<IVec2> sources;
+    std::vector<IVec2> path;
+    for (i32 k = 0; k < def.rivers; ++k) {
+        // Quelle
+        IVec2 src{-1, -1};
+        f32 bestRelief = -1.f;
+        i32 bestDist = -1;
+        for (i32 y = box.y; y < box.bottom(); ++y)
+            for (i32 x = box.x; x < box.right(); ++x) {
+                const IVec2 p{x, y};
+                if (w.at(x, y).island != id || w.at(x, y).terrain != Terrain::Mountain) continue;
+                i32 dist = 0;
+                if (k > 0) {
+                    dist = 1 << 20;
+                    for (const IVec2 s : sources) dist = std::min(dist, std::max(std::abs(p.x - s.x), std::abs(p.y - s.y)));
+                }
+                const f32 r = relief(p);
+                if (dist > bestDist || (dist == bestDist && r > bestRelief)) { // Tie: Zeilenordnung (erstes gewinnt)
+                    src = p;
+                    bestDist = dist;
+                    bestRelief = r;
+                }
+            }
+        if (src.x >= 0 && k > 0 && bestDist < 3) { // nur ein Berg: zweiter Fluss faende dieselbe Quelle
+            log::info("mapgen: Insel {} '{}' — kein zweiter Berg fuer Fluss {}", id, def.name, k);
+            break;
+        }
+        if (src.x < 0) {
+            // Kein Berg: reliefhoechste Innenstelle wird ein kleines Massiv
+            for (i32 y = box.y; y < box.bottom(); ++y)
+                for (i32 x = box.x; x < box.right(); ++x) {
+                    const IVec2 p{x, y};
+                    const Tile& t = w.at(x, y);
+                    if (t.island != id || (t.terrain != Terrain::Grass && t.terrain != Terrain::Forest) || radial(p) >= 0.45f) continue;
+                    const f32 r = relief(p);
+                    if (r > bestRelief) {
+                        src = p;
+                        bestRelief = r;
+                    }
+                }
+            if (src.x < 0) {
+                log::warn("mapgen: Insel {} '{}' — kein Platz fuer eine Flussquelle", id, def.name);
+                return;
+            }
+            for (i32 dy = -1; dy <= 1; ++dy)
+                for (i32 dx = -1; dx <= 1; ++dx) {
+                    const IVec2 q{src.x + dx, src.y + dy};
+                    if (!ownLand(q)) continue;
+                    Tile& t = w.at(q.x, q.y);
+                    if (t.terrain == Terrain::Grass || t.terrain == Terrain::Forest) t.terrain = Terrain::Mountain;
+                }
+        }
+        sources.push_back(src);
+
+        // Lauf
+        path.assign(1, src);
+        IVec2 cur = src;
+        f32 curR = radial(cur);
+        bool mouth = false;
+        IVec2 end = src;
+        const u32 mseed = iseed + 1300u + static_cast<u32>(k) * 31u;
+        for (i32 step = 0; step < w.size.x + w.size.y; ++step) {
+            IVec2 next{-1, -1};
+            f32 bestM = 2.f;
+            for (const IVec2 d : kN4) {
+                const IVec2 p = cur + d;
+                if (!w.inBounds(p.x, p.y) || radial(p) <= curR) continue;
+                if (std::find(path.begin(), path.end(), p) != path.end()) continue;
+                const f32 m = fbm(static_cast<f32>(p.x) * 0.11f, static_cast<f32>(p.y) * 0.11f, mseed, 2);
+                if (m < bestM) {
+                    bestM = m;
+                    next = p;
+                }
+            }
+            if (next.x < 0) break;
+            const Tile& t = w.at(next.x, next.y);
+            if (isWater(t.terrain) || t.terrain == Terrain::River) { // Muendung oder Zufluss
+                mouth = true;
+                end = next;
+                break;
+            }
+            if (t.island != id) break; // Inselrand (andere Insel grenzt an)
+            path.push_back(next);
+            cur = next;
+            curR = radial(cur);
+        }
+
+        // Eintragen: fuehrender Berg-Abschnitt bleibt Quelle
+        usize first = 0;
+        while (first < path.size() && w.at(path[first].x, path[first].y).terrain == Terrain::Mountain) ++first;
+        const usize n = path.size() - first;
+        if (n == 0) {
+            log::warn("mapgen: Insel {} '{}' — Fluss {} findet kein Land unter dem Berg", id, def.name, k);
+            continue;
+        }
+        u32 tiles = 0;
+        for (usize i = first; i < path.size(); ++i) {
+            w.at(path[i].x, path[i].y).terrain = Terrain::River;
+            ++tiles;
+            if (i - first >= n / 2 && i > 0) { // Unterlauf: ein Tile breiter, feste Seite
+                const IVec2 dir = path[i] - path[i - 1];
+                const IVec2 side = (k % 2 == 0) ? IVec2{-dir.y, dir.x} : IVec2{dir.y, -dir.x};
+                const IVec2 q = path[i] + side;
+                if (ownLand(q)) {
+                    Tile& t = w.at(q.x, q.y);
+                    if (t.terrain != Terrain::Mountain && t.terrain != Terrain::River) {
+                        t.terrain = Terrain::River;
+                        ++tiles;
+                    }
+                }
+            }
+        }
+        log::info("mapgen: Fluss {} auf '{}' — {} Tiles, Quelle {}/{}, {} {}/{}", k, def.name, tiles, src.x, src.y,
+                  mouth ? "Muendung" : "Ende", end.x, end.y);
+    }
 }
 
 } // namespace
@@ -107,6 +245,7 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
                 minY = std::min(minY, y); maxY = std::max(maxY, y);
             }
         }
+        carveRivers(w, def, id, iseed, cx, cy, IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1}); // Fluesse (Devlog 029)
         isl.bbox = IRect{minX, minY, maxX >= minX ? maxX - minX + 1 : 0, maxY >= minY ? maxY - minY + 1 : 0};
         w.islands.push_back(std::move(isl));
         log::info("mapgen: Insel {} '{}' — {} Land-Tiles, bbox {}x{}", id, def.name, w.islands.back().landTiles,

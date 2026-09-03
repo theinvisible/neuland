@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, std::string>> opponents; // (Insel, Preset-ID oder leer)
     IVec2 sail{-1, -1}, mapSize{0, 0};
     bool noVillages = false;                                   // M21: Doerfer der Karte weglassen (Kontrollkarte)
+    bool noRivers = false;                                     // Devlog 029: Fluesse der Karte weglassen (Kontrollkarte)
     std::vector<std::pair<int, std::string>> villages;         // M21: --village N[:profil] ersetzt die Doerfer der Karte
 
     for (int i = 1; i < argc; ++i) {
@@ -103,6 +104,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--no-scenario")) useScenario = false;
         else if (!std::strcmp(a, "--no-ai")) useAi = false;
         else if (!std::strcmp(a, "--no-villages")) noVillages = true;
+        else if (!std::strcmp(a, "--no-rivers")) noRivers = true;
         else if (!std::strcmp(a, "--village") && i + 1 < argc) {
             const std::string spec = argv[++i];
             const size_t colon = spec.find(':');
@@ -136,6 +138,7 @@ int main(int argc, char** argv) {
     data::Defs defs;
     if (!defs.load(defsDir)) return 1;
     if (!mapFile.empty() && !defs.loadIslands(mapFile)) return 1; // andere Karte, dieselben uebrigen Defs
+    if (noRivers) defs.disableRivers(); // Devlog 029
     sim::MapGenConfig mapgen = defs.mapgen();
     if (mapSize.x > 0) mapgen.size = mapSize;
     const sim::BuildingDefs bd = defs.buildingDefs();
@@ -487,6 +490,18 @@ int main(int argc, char** argv) {
             }
             std::printf("\n");
         }
+    }
+    // Fluesse und Bruecken (Devlog 029) je Insel
+    for (const sim::Island& isl : world.islands) {
+        u32 river = 0, bridges = 0;
+        for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y)
+            for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
+                const sim::Tile& t = world.at(x, y);
+                if (t.island != isl.id || !sim::isRiver(t.terrain)) continue;
+                ++river;
+                bridges += t.roadOwner != 0;
+            }
+        if (river) std::printf("  Fluss Insel %u '%s': %u Tiles, %u Bruecken\n", isl.id, isl.name.c_str(), river, bridges);
     }
     // Sim-Zaehler (M18.1): deterministisch und plattformneutral — der Massstab fuer Memo, Index und Pfadgrenze.
     {

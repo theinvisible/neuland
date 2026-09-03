@@ -13,13 +13,14 @@
 // Tiles. Statt Punktabtastung oder reiner Mehrheit gilt eine **zweistufige Dominanzregel**, damit schmale Inseln
 // und einzelne Gebaeude nicht verschwinden (ein 1-Tile-Landstreifen verloere die Mehrheitswahl im 4x4-Block 1:15):
 //   (1) Ist im Block etwas gebaut, gewinnt das Gebaute — Prioritaet Kontor > Gebaeude > Strasse > Feld.
-//   (2) Sonst die haeufigste **Land**klasse; Gleichstand Mountain > Forest > Grass > Beach.
+//   (2) Sonst die haeufigste **Land**klasse; Gleichstand River > Mountain > Forest > Grass > Beach (ein
+//       Flusstile im Block bleibt sichtbar, Devlog 029).
 //   (3) Sonst die haeufigste Wasserklasse; Gleichstand Water (Flachwasser) vor DeepWater.
 // Bei block == 1 ist das Ergebnis bitgleich zur alten Direktabtastung (ein Tile hat genau eine Klasse).
 namespace anno::ui {
 
 // Reihenfolge = Prioritaet innerhalb ihrer Stufe (aufsteigend), Terrain-Klassen in sim::Terrain-Reihenfolge.
-enum class MinimapClass : u8 { DeepWater, Water, Beach, Grass, Forest, Mountain, Field, Road, Building, Kontor, Count };
+enum class MinimapClass : u8 { DeepWater, Water, Beach, Grass, Forest, Mountain, River, Field, Road, Building, Kontor, Count };
 
 struct MinimapImage {
     IVec2 size{};                   // Bildpunkte

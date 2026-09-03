@@ -54,12 +54,14 @@ bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.js
                  [--map assets/defs/islands_512.json] [--map-size WxH]
                  [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--fill-roads] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
                  [--human-island N] [--opponent N[:easy|normal|hard]]... [--ai-profile <id>] [--report-all] [--csv-all out.csv] [--ai-timing]
-                 [--village N[:profil]]... [--no-villages]
+                 [--village N[:profil]]... [--no-villages] [--no-rivers]
 ```
 
 Seit M21 setzt `--village N[:profil]` Eingeborenendörfer statt der Dörfer der Karte (`islands*.json` `village`), `--no-villages`
 lässt sie weg (Kontrollkarte ohne Handel). Die Endtabelle zeigt je Dorf Vorrat und angeschlossene Parteien, „Handel gesamt"
 und je Schiff die Route mit allen Stops.
+`--no-rivers` (Devlog 029) lässt die Flüsse der Karte weg — die Kontrollkarte, die alle Referenzhashes bis M21 reproduziert;
+der Report zählt je Insel Fluss-Tiles und Brücken.
 
 Seit M20 setzt `--human-island`/`--opponent` die Partie (Startinsel, Gegner je Insel mit Preset; ersetzt `ai.json`
 `opponents`), `--ai-profile` gibt allen Gegnern ohne eigenes Preset eines. `--report-all` druckt je Spielminute eine Zeile je
@@ -253,7 +255,8 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 | Feld | Bedeutung |
 |---|---|
 | `footprint [w,h]`, `sprite`, `category`, `name` | Grundfläche, Sprite-Name, Baumenü-Kategorie, Anzeigename |
-| `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`) · `coast: true` = braucht Wasser-Nachbar. Wald zählt als Gras und wird beim Setzen gerodet (Devlog 027) |
+| `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`; Namen `deep_water`, `water`, `beach`, `grass`, `forest`, `mountain`, `river`) · `coast: true` = braucht Wasser-Nachbar (Fluss zählt nicht). Wald zählt als Gras und wird beim Setzen gerodet (Devlog 027) |
+| `bridge { money, <ware>: n }` | nur an der Straße (`road`): die Straße darf auf `river` und kostet dort diese Brückenkosten statt `cost` (Devlog 029); Ufer-Regel `hasBank` |
 | `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
 | `resource { terrain [...], buildings [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"); zählen Terrain (Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3) **oder** lebende Gebäude der genannten Defs (Getreidefarm: 12 `field_grain` in r3, Schaffarm: 12 `pasture`). Wird pro Tick neu berechnet |
@@ -294,6 +297,13 @@ Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub). 
 „Roden" oder einfach darauf bauen (das Tile wird Gras) — nur im eigenen Baugebiet, kostenlos. Die Bauplatzsuche von
 Szenario und KI nimmt Wald erst, wenn es ohne ihn keinen Platz gibt; normal/schwer schonen dabei den Wald ihrer
 Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt später nach.
+
+**Flüsse und Brücken (Devlog 029):** Jede Insel hat Flüsse (`islands*.json`: `twoRiversRadius` 25 — große Inseln zwei,
+kleine einen; je Insel `rivers` überschreibbar). Sie entspringen einem Berg, laufen 1–2 Tiles breit zur Küste und münden ins
+Meer; schiffbar sind sie nicht, als Küste zählen sie nicht, bebaubar nur als **Brücke**: eine Straße über den Fluss ziehen
+setzt auf den Flusstiles Brücken (`buildings.json` Straße `bridge {money 40, wood 3}`, Statuszeile „Brücke möglich · …").
+Brücken brauchen ein Ufer in Reichweite, lassen sich wie Straßen abreißen, und die Wegsuche von Szenario und KI brückt
+erst, wenn es ohne Fluss keinen Weg gibt. Kontore meiden Mündungen im Umkreis von 5 Tiles.
 
 **Handel & Preise (M21):** Auf Suedgold steht ein **Eingeborenendorf** (`assets/defs/trade.json`, Profil `village_south`;
 auf der 512er-Karte dazu das Hügeldorf auf Westkap). Es gehört einer neutralen Partei, verkauft und kauft feste Waren
@@ -399,7 +409,7 @@ See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
 `anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
-`--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
+`--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -438,7 +448,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `b78bf50b72a28f2b` in beiden (M21; Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `04064303312fd940` in beiden (Flüsse, Devlog 029; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
@@ -460,7 +470,7 @@ als Punktquellen zu hören.
 
 **Spielstand** (`data/save.*`): Datei = Header `ANNOSAVE` + Version + Größe + FNV-1a-Prüfsumme, dahinter der komplette
 `sim::World`-Zustand als CBOR (kein Klartext). Def-Verweise als String-IDs (Gebäude/Waren/Schiffe/Stufen), Terrain als
-RLE, Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf dem Pfad) 1:1. Beim Laden wird der
+RLE über Namen (seit Devlog 029 auch `river`, ohne Versionssprung), Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf dem Pfad) 1:1. Beim Laden wird der
 `worldHash` gegen den gespeicherten geprüft — jede Änderung an der Datei fällt als „Prüfsumme"/„Zustands-Hash passt
 nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
 Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
@@ -500,7 +510,8 @@ Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 I
 M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
 M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
 M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
-M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅.
+M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅ ·
+Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

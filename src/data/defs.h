@@ -39,6 +39,8 @@ public:
     const char* goodName(i32 index) const;
 
     const sim::MapGenConfig& mapgen() const { return mapgen_; }
+    // --no-rivers (Devlog 029): Kontrollkarte ohne Fluesse — reproduziert die Referenzhashes bis M21
+    void disableRivers() { for (sim::IslandGenDef& i : mapgen_.islands) i.rivers = 0; }
     // Andere Karte (islands.json-Format) statt <defs>/islands.json — `--map` in anno und sim_headless (M18).
     // Erst nach load() rufen: die Fruchtbarkeiten werden gegen die geladenen Waren aufgeloest.
     bool loadIslands(const std::string& file);

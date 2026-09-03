@@ -29,7 +29,7 @@ bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player)
 // `allowForest` false: Wald-Tiles sind nicht begehbar (erster Durchgang der Suche — Strassen roden nur, wenn es ohne
 // Rodung keinen Weg gibt, siehe findBuildSpot/findRoadRoute).
 bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest, u8 viaOwner = 0) {
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest, bool allowBridge, u8 viaOwner = 0) {
     newRoads.clear();
     const usize n = w.tiles.size();
     if (n == 0) return false;
@@ -44,6 +44,10 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
         if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
         if (isRoadOfAt(w, p.x, p.y, player) || (viaOwner != 0 && isRoadOfAt(w, p.x, p.y, viaOwner))) return true;
         if (!allowForest && w.at(p.x, p.y).terrain == Terrain::Forest) return false;
+        if (isRiver(w.at(p.x, p.y).terrain)) { // Bruecke (Devlog 029) erst im Brueckendurchgang
+            s.hitRiver = true;
+            if (!allowBridge) return false;
+        }
         u8 isl = 0;
         return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
     };
@@ -102,8 +106,13 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     }
     roadReach(w, defs, s.roads);
     // Erst ohne Rodung; nur wenn es ohne Wald keinen Weg gibt, darf die Strasse durch den Wald (Rodung, Devlog 027).
-    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, viaOwner)) return true;
-    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, viaOwner);
+    // Bruecken (Devlog 029) zuletzt, und nur wenn ein Fluss im Weg stand.
+    s.hitRiver = false;
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, false, viaOwner)) return true;
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, false, viaOwner)) return true;
+    if (!s.hitRiver) return false;
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, true, viaOwner)) return true;
+    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, true, viaOwner);
 }
 
 bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
@@ -124,8 +133,11 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
     // Zwei Durchgaenge (Rodung, Devlog 027): der erste meidet Wald unter dem Footprint und im Strassenweg — so bleibt
     // die Siedlung dort, wo sie vor der Rodung stand, und Wald faellt nur, wenn es ohne ihn keinen Platz gibt. Der zweite
     // Durchgang (mit frischem maxTries-Budget) laeuft nur, wenn der erste an Wald gescheitert ist.
-    bool forestBlocked = false;
-    auto search = [&](bool allowForest) {
+    // Bruecken (Devlog 029) analog: Fluss-Tiles im Strassenweg erst, wenn ohne Bruecke kein Platz zu finden war und ein
+    // Fluss tatsaechlich im Weg stand (s.hitRiver).
+    bool forestBlocked = false, riverBlocked = false;
+    s.hitRiver = false;
+    auto search = [&](bool allowForest, bool allowBridge) {
     u32 tried = 0;
     for (u32 k = 0; k < cells; ++k) {
         if (maxTries && tried >= maxTries) return false;
@@ -152,8 +164,9 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
                 if (const Building* b = w.buildingAt(x + dx, y + dy); b && !defs[b->def].field) // Strassen sind seit M19 keine Gebaeude
                     spaced = false;
         if (!spaced) continue;
-        if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads, allowForest)) {
+        if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads, allowForest, allowBridge)) {
             if (!allowForest) forestBlocked = true; // vielleicht fuehrt der Weg nur durch Wald
+            if (!allowBridge && s.hitRiver) riverBlocked = true; // ... oder nur ueber den Fluss
             continue;
         }
         outOrigin = {x, y};
@@ -161,8 +174,11 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
     }
     return false;
     };
-    if (search(false)) return true;
-    return forestBlocked && search(true);
+    if (search(false, false)) return true;
+    if (forestBlocked && search(true, false)) return true;
+    if (!riverBlocked) return false;
+    if (search(false, true)) return true;
+    return forestBlocked && search(true, true);
 }
 
 } // namespace anno::sim

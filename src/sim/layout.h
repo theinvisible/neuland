@@ -18,6 +18,7 @@ namespace anno::sim {
 
 // Wiederverwendbarer Arbeitsspeicher. Gehoert dem Aufrufer, nie zwischen Threads geteilt (THREADING.md R7).
 struct LayoutScratch {
+    bool hitRiver = false; // Devlog 029: die letzte Wegsuche hat ein Fluss-Tile verworfen (nur dann lohnt ein Brueckendurchgang)
     std::vector<i32> parent; // nur gueltig, wo visited.seen() — Muster wie RoadScratch
     Visited visited;
     std::vector<u32> queue;
@@ -29,6 +30,9 @@ struct LayoutScratch {
 // eine eigene Strasse. `newRoads` sind die Tiles, auf denen noch Strassen fehlen — in Reihenfolge vom
 // Gebaeude weg. Deterministisch: FIFO, feste Nachbarreihenfolge. Wald wird gemieden: erst ein Durchgang ohne
 // Wald-Tiles, dann (nur wenn noetig) einer, der durch den Wald fuehrt — die Strasse rodet ihn dann (Devlog 027).
+// Bruecken (Devlog 029) ebenso: Fluss-Tiles sind erst begehbar, wenn es ohne Bruecke keinen Weg gibt — Reihenfolge
+// (Wald nein/Bruecke nein) -> (ja/nein) -> (nein/ja) -> (ja/ja); die Brueckendurchgaenge laufen nur, wenn ein Fluss-Tile
+// im Weg stand (LayoutScratch::hitRiver). Ohne Fluss auf der Karte ist die Suche mit der von M21 identisch.
 // `viaOwner` (M21): bestehende Strassen dieser Partei sind begehbar (nicht bebaubar) — die KI plant so ihren Anschluss
 // vom Dorf-Footprint ueber die Dorfstrassen bis an ihr eigenes Netz.
 bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,

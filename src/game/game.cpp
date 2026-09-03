@@ -57,6 +57,7 @@ bool Game::init(App& app) {
 
     if (!defs_.load(paths::asset("defs"))) return false;
     if (!opts_.mapFile.empty() && !defs_.loadIslands(opts_.mapFile)) return false; // --map: andere Karte, gleiche Defs
+    if (opts_.noRivers) defs_.disableRivers(); // --no-rivers (Devlog 029)
     mapName_ = defs_.mapgen().name;
     scanMaps();
 
@@ -64,9 +65,9 @@ bool Game::init(App& app) {
     if (!sprites_.init(app.gpu().handle(), raster_.get(), paths::asset("svg"))) return false;
     if (!batch_.init(app.gpu().handle(), app.gpu().swapchainFormat())) return false;
 
-    const char* names[6] = {"tiles/deep_water", "tiles/water", "tiles/beach",
-                            "tiles/grass",      "tiles/forest", "tiles/mountain"};
-    for (int i = 0; i < 6; ++i) {
+    const char* names[sim::kTerrainCount] = {"tiles/deep_water", "tiles/water",  "tiles/beach",   "tiles/grass",
+                                             "tiles/forest",     "tiles/mountain", "tiles/river"};
+    for (int i = 0; i < sim::kTerrainCount; ++i) {
         tileSprite_[i] = sprites_.find(names[i]);
         if (tileSprite_[i] == gfx::kInvalidSprite) {
             log::error("sprite fehlt: {}", names[i]);
@@ -93,6 +94,8 @@ bool Game::init(App& app) {
             return false;
         }
     }
+    bridgeBase_ = sprites_.find("buildings/bridge_base"); // Devlog 029; fehlt es, zeichnet die Bruecke wie eine Strasse
+    if (bridgeBase_ == gfx::kInvalidSprite) log::warn("sprite fehlt: buildings/bridge_base");
     const char* foamNames[4] = {"tiles/foam_px", "tiles/foam_nx", "tiles/foam_py", "tiles/foam_ny"};
     for (int i = 0; i < 4; ++i) {
         foamSprite_[i] = sprites_.find(foamNames[i]);
@@ -680,6 +683,7 @@ void Game::prepare(gfx::Frame& f) {
     const gfx::SpriteRegion roadBase = roadDef >= 0 ? sprites_.get(buildingSprite_[static_cast<usize>(roadDef)], s) : gfx::SpriteRegion{};
     gfx::SpriteRegion roadArm[4];
     for (int k = 0; k < 4; ++k) roadArm[k] = sprites_.get(roadArm_[k], s);
+    const gfx::SpriteRegion bridgeBase = bridgeBase_ != gfx::kInvalidSprite ? sprites_.get(bridgeBase_, s) : roadBase; // Devlog 029
     visibleRoads_ = 0;
     const sim::World& w = world(); // das Lease einmal aufloesen, nicht drei- bis siebenmal je Kachel
     visibleTiles_ = 0;
@@ -694,20 +698,22 @@ void Game::prepare(gfx::Frame& f) {
             // Flache Kacheln (64x32) in den Boden-Layer, nur hohe (Wald/Berg) nehmen am Tiefensort teil;
             // Wasser in ein eigenes Band mit der Wasser-Pipeline (ein Run, animiert im Shader)
             const bool flat = static_cast<f32>(r.h) == tileH;
-            const bool water = sim::isWater(terrain);
+            const bool water = sim::isWater(terrain) || sim::isRiver(terrain); // Fluss (Devlog 029): Wasser-Pipeline, eigenes Band
             const f32 depth = !flat ? static_cast<f32>(tx + ty) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
             const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * w.size.x + tx] : 0;
             batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
             if (w.at(tx, ty).roadOwner != 0 && roadBase.valid()) { // Early-out ueber das Byte: Wasser/Gras zahlen nichts
                 static const IVec2 n4r[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}; // Reihenfolge = roadArm_ (+x, -x, +y, -y)
-                gfx::drawTileSprite(batch_, roadBase, cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth);
+                gfx::drawTileSprite(batch_, sim::isRiver(terrain) ? bridgeBase : roadBase, cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth); // Bruecke auf Fluss
                 for (int k = 0; k < 4; ++k) // Arme zu jeder Strasse, auch fremden (wie vor M19)
                     if (sim::isRoadAt(w, tx + n4r[k].x, ty + n4r[k].y))
                         gfx::drawTileSprite(batch_, roadArm[k], cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth);
                 ++visibleRoads_;
             }
-            if (water && foamRegion[0].valid()) { // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht)
+            // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht). Flussufer (Devlog 029) nutzen dieselben
+            // Sprites; Meer gegen Fluss bekommt keinen Schaum, sonst stuende an der Muendung eine Kante im Wasser.
+            if (water && foamRegion[0].valid()) {
                 static const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
                 // Die Phase kostet ein sin() und haengt nur von (tx + ty) ab — sie erst beim ersten
                 // Treffer berechnen: die allermeisten Wasserkacheln haben gar keine Kante zum Land.
@@ -715,7 +721,7 @@ void Game::prepare(gfx::Frame& f) {
                 u32 tint = 0;
                 for (int k = 0; k < 4; ++k) {
                     const i32 nx = tx + n4[k].x, ny = ty + n4[k].y;
-                    if (!w.inBounds(nx, ny) || !sim::isLand(w.at(nx, ny).terrain)) continue;
+                    if (!w.inBounds(nx, ny) || !sim::isLand(w.at(nx, ny).terrain) || sim::isRiver(w.at(nx, ny).terrain)) continue;
                     if (!haveTint) {
                         const f32 pulse = static_cast<f32>(std::sin(realTime_ * 2.0 + static_cast<f64>(tx + ty) * 0.7));
                         tint = gfx::rgbaPremul(255, 255, 255, static_cast<u8>(std::clamp(90.f + 70.f * pulse, 0.f, 255.f)));

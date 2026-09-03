@@ -44,7 +44,7 @@ struct Applier {
             return;
         }
         placeAny(w, defs, c.def, c.origin, island, player); // Strasse -> Tile-Byte, sonst Building (M19)
-        payCost(w, defs[c.def], island, player);
+        payCost(w, defs[c.def], island, player, c.origin); // Bruecke kostet bridgeCost (Devlog 029)
     }
 
     void operator()(const SetTax& c) const {

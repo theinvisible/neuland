@@ -31,6 +31,8 @@ u8 roadOwnerAt(const World& w, i32 x, i32 y);
 bool isRoadAt(const World& w, i32 x, i32 y);
 // Strasse von `player` — Strassennetze verschiedener Parteien sind getrennt (M12).
 bool isRoadOfAt(const World& w, i32 x, i32 y, u8 player);
+// Bruecke (Devlog 029): Strasse irgendeiner Partei auf einem Fluss-Tile (Renderer, Textmodell, Report).
+bool isBridgeAt(const World& w, i32 x, i32 y);
 // Strasse setzen/entfernen. placeRoad prueft nur die Invarianten (innerhalb, Tile frei von Gebaeude und Strasse,
 // gueltige Partei) — Terrain, Kosten, Territorium prueft vorher canPlace mit der road-Def. Wald unter der Strasse wird
 // Gras (Rodung). false = nichts geaendert.

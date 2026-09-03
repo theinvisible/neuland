@@ -527,8 +527,10 @@ TEST_CASE("commands: replay ist deterministisch, reihenfolge zaehlt, teil-strass
     REQUIRE(spot.x >= 0);
     sim::World tmp = base;
     place1(tmp, bd, house, spot, 1);
-    place1(tmp, bd, road, spot + IVec2{2, 0}, 1);
-    place1(tmp, bd, road, spot + IVec2{3, 0}, 1);
+    // placeRoad, nicht place1: placeBuilding lehnt Strassen-Defs ab (M19) — bis Devlog 029 fiel das nicht auf, weil der
+    // erste Fischerplatz der Insel nie auf dieser Zeile lag; mit dem Fluss auf Nordland tat er es.
+    REQUIRE(placeRoad(tmp, bd, spot + IVec2{2, 0}));
+    REQUIRE(placeRoad(tmp, bd, spot + IVec2{3, 0}));
     const IVec2 fisherSpot = findSpot(tmp, bd, fisher, 1); // ueberlappt weder Haus noch die sicheren Strassen-Tiles
     REQUIRE(fisherSpot.x >= 0);
 
@@ -1853,10 +1855,14 @@ TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
     CHECK(w.player(1).money == 4950);
     CHECK(w.islands[0].city(1).stock[wood] == 97);
 
-    // Ohne Holz kein Haus, Strasse (nur Geld) geht weiter
-    w.islands[0].city(1).stock[wood] = 2;
-    const IVec2 spot2 = findSpot(w, bd, road, 1);
+    // Ohne Holz kein Haus, Strasse (nur Geld) geht weiter. Der Platz wird als Hausplatz gesucht, solange Holz da ist:
+    // der erste Strassenplatz der Insel kann seit Devlog 029 neben einem Fluss liegen, wo kein 2x2-Haus hinpasst.
+    IVec2 spot2{-1, -1};
+    for (i32 y = 0; y < w.size.y && spot2.x < 0; ++y)
+        for (i32 x = 0; x < w.size.x && spot2.x < 0; ++x) // Haus und Strasse am selben Ursprung (der 1x1 liegt weiter vom Kontor weg)
+            if (canPlace1(w, bd, house, {x, y}) == sim::PlaceError::None && canPlace1(w, bd, road, {x, y}) == sim::PlaceError::None) spot2 = {x, y};
     REQUIRE(spot2.x >= 0);
+    w.islands[0].city(1).stock[wood] = 2;
     CHECK(canPlace1(w, bd, house, spot2) == sim::PlaceError::NoMaterials);
     CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoMaterials)) == "Material fehlt");
     CHECK(canPlace1(w, bd, road, spot2) == sim::PlaceError::None);
@@ -5291,12 +5297,12 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "b78bf50b72a28f2b"); // anno --demo --skip 9000 == sim_headless --minutes 15 (M21; Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "666513704a7ecbb1"); // sim_headless --minutes 30 (M21; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
-    CHECK(ai.firstCitizenTick == 5731); // M21: das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz (vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
+    CHECK(hex16(ai.hashMid) == "04064303312fd940"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Fluesse+Bruecken, Devlog 029; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "a842243a1ecb0c9a"); // sim_headless --minutes 30 (Fluesse+Bruecken; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "a1bc926d145a534d"); // sim_headless --minutes 30 --no-ai (M21 mit Dorf; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
-    CHECK(noAi.firstCitizenTick == 5723);            // M21: 8 Ticks vor dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
+    CHECK(hex16(noAi.hashEnd) == "7c36550235d6c541"); // sim_headless --minutes 30 --no-ai (Fluesse+Bruecken; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
 TEST_CASE("m18: sim-zaehler zaehlen die suchen und sind hash-neutral") {
@@ -5452,7 +5458,7 @@ TEST_CASE("m18: minimap — blockgroesse nach kartengroesse, block 1 bitgleich z
     CHECK(mismatches == 0);
     CHECK(kontor == 9); // ein 3x3-Kontor (Partei 1; --no-ai)
     CHECK(road > 20);
-    CHECK(field == 24); // 12 Getreidefelder + 12 Weiden
+    CHECK(field == 23); // 12 Getreidefelder + 11 Weiden (Devlog 029: der Fluss durch das Demo-Fenster nimmt eine Weide; vorher 24)
     CHECK(building > 20);
 
     std::vector<u8> rgba;
@@ -5878,7 +5884,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "666513704a7ecbb1"); // M21; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "a842243a1ecb0c9a"); // Fluesse+Bruecken (Devlog 029); M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -8325,4 +8331,469 @@ TEST_CASE("m21: abnahme — handelslauf mit karren und dreistopp-route, geldbila
     CHECK(a.player(sim::kMaxPlayers).money == 0);
     // Wartebedingung hat gegriffen: der Tabak lag in Portionen von 20 am Stueck an Bord, C hat Vielfache von 20
     CHECK(tabakC % 20 == 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fluesse & Bruecken (Devlog 029)
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+// 4-verbundene Komponenten der River-Tiles einer Insel (Zeilenordnung, deterministisch)
+std::vector<std::vector<IVec2>> riverComponents(const sim::World& w, u8 island) {
+    std::vector<std::vector<IVec2>> comps;
+    std::vector<u8> seen(w.tiles.size(), 0);
+    const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (i32 y = 0; y < w.size.y; ++y)
+        for (i32 x = 0; x < w.size.x; ++x) {
+            const usize i = static_cast<usize>(y) * w.size.x + x;
+            if (seen[i] || w.at(x, y).terrain != sim::Terrain::River || w.at(x, y).island != island) continue;
+            std::vector<IVec2> comp, stack{IVec2{x, y}};
+            seen[i] = 1;
+            while (!stack.empty()) {
+                const IVec2 p = stack.back();
+                stack.pop_back();
+                comp.push_back(p);
+                for (const IVec2 d : n4) {
+                    const IVec2 q = p + d;
+                    if (!w.inBounds(q.x, q.y)) continue;
+                    const usize j = static_cast<usize>(q.y) * w.size.x + q.x;
+                    if (seen[j] || w.at(q.x, q.y).terrain != sim::Terrain::River || w.at(q.x, q.y).island != island) continue;
+                    seen[j] = 1;
+                    stack.push_back(q);
+                }
+            }
+            comps.push_back(std::move(comp));
+        }
+    return comps;
+}
+
+// Hat ein Tile der Komponente einen 4-Nachbarn, dessen Terrain `pred` erfuellt?
+template <class F>
+bool riverTouches(const sim::World& w, const std::vector<IVec2>& comp, F pred) {
+    const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const IVec2 p : comp)
+        for (const IVec2 d : n4) {
+            const IVec2 q = p + d;
+            if (w.inBounds(q.x, q.y) && pred(w.at(q.x, q.y).terrain)) return true;
+        }
+    return false;
+}
+
+u32 countTerrain(const sim::World& w, sim::Terrain t) {
+    u32 n = 0;
+    for (const sim::Tile& tile : w.tiles) n += tile.terrain == t;
+    return n;
+}
+} // namespace
+
+TEST_CASE("fluss: mapgen — quelle am berg, 4-verbunden, muendung im meer, insel-id, ufer-regel, unterlauf breiter, deterministisch") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::MapGenConfig& cfg = defs.mapgen();
+    REQUIRE(cfg.islands.size() == 3);
+    CHECK(cfg.twoRiversRadius == 25.f);
+    CHECK(cfg.islands[0].rivers == 2); // Nordland, Radius 27 >= 25
+    CHECK(cfg.islands[1].rivers == 1); // Suedgold 21
+    CHECK(cfg.islands[2].rivers == 1); // Ostwacht 20
+    sim::World w;
+    sim::generateWorld(w, cfg);
+    u32 riverTiles = 0;
+    for (usize i = 0; i < cfg.islands.size(); ++i) {
+        const u8 id = static_cast<u8>(i + 1);
+        const auto comps = riverComponents(w, id);
+        INFO("Insel " << cfg.islands[i].name);
+        CHECK(comps.size() >= 1);
+        CHECK(comps.size() <= static_cast<usize>(cfg.islands[i].rivers)); // Zufluesse duerfen verschmelzen
+        bool wide = false;
+        for (const auto& c : comps) {
+            CHECK(riverTouches(w, c, [](sim::Terrain t) { return t == sim::Terrain::Mountain; })); // Quelle
+            CHECK(riverTouches(w, c, [](sim::Terrain t) { return sim::isWater(t); }));            // Muendung
+            CHECK(c.size() >= 6);
+            for (const IVec2 p : c) {
+                CHECK(w.at(p.x, p.y).island == id);
+                CHECK(sim::hasBank(w, p, id)); // Breite <= 2: jedes Fluss-Tile ist brueckbar
+                int rn = 0;
+                for (const IVec2 d : {IVec2{1, 0}, IVec2{-1, 0}, IVec2{0, 1}, IVec2{0, -1}})
+                    rn += w.inBounds(p.x + d.x, p.y + d.y) && w.at(p.x + d.x, p.y + d.y).terrain == sim::Terrain::River;
+                wide |= rn >= 3; // zwei Tiles breit: Vorgaenger, Nachfolger, Seite
+            }
+            riverTiles += static_cast<u32>(c.size());
+        }
+        CHECK(wide);
+    }
+    CHECK(riverTiles > 30);
+    // Deterministisch
+    sim::World w2;
+    sim::generateWorld(w2, cfg);
+    CHECK(sim::terrainHash(w) == sim::terrainHash(w2));
+    // Kontrollkarte: ohne Fluesse ist die Karte die von M21 (terrainHash vor Devlog 029)
+    sim::MapGenConfig dry = cfg;
+    for (sim::IslandGenDef& isl : dry.islands) isl.rivers = 0;
+    sim::World w0;
+    sim::generateWorld(w0, dry);
+    CHECK(countTerrain(w0, sim::Terrain::River) == 0);
+    CHECK(hex16(sim::terrainHash(w0)) == "8e32aa899116d68e");
+    CHECK(sim::terrainHash(w0) != sim::terrainHash(w));
+    data::Defs d2;
+    REQUIRE(d2.load(kDefsDir));
+    d2.disableRivers();
+    for (const sim::IslandGenDef& isl : d2.mapgen().islands) CHECK(isl.rivers == 0);
+    // Gegentest: ein Fluss weniger auf Nordland -> weniger Fluss-Tiles, anderer Hash
+    sim::MapGenConfig one = cfg;
+    one.islands[0].rivers = 1;
+    sim::World w1;
+    sim::generateWorld(w1, one);
+    CHECK(countTerrain(w1, sim::Terrain::River) < riverTiles);
+    CHECK(riverComponents(w1, 1).size() == 1);
+    CHECK(sim::terrainHash(w1) != sim::terrainHash(w));
+}
+
+TEST_CASE("fluss: mapgen — insel ohne berg bekommt an der quelle ein kleines massiv") {
+    sim::MapGenConfig cfg;
+    cfg.seed = 7;
+    cfg.size = {96, 96};
+    cfg.mountainThreshold = 2.f; // nie Berg
+    sim::IslandGenDef isl;
+    isl.name = "Flach";
+    isl.center = {0.5f, 0.5f};
+    isl.radius = 24.f;
+    isl.rivers = 1;
+    cfg.islands.push_back(isl);
+    sim::World w;
+    sim::generateWorld(w, cfg);
+    const u32 mountains = countTerrain(w, sim::Terrain::Mountain);
+    CHECK(mountains >= 1);
+    CHECK(mountains <= 9);
+    const auto comps = riverComponents(w, 1);
+    REQUIRE(comps.size() == 1);
+    CHECK(riverTouches(w, comps[0], [](sim::Terrain t) { return t == sim::Terrain::Mountain; }));
+    CHECK(riverTouches(w, comps[0], [](sim::Terrain t) { return sim::isWater(t); }));
+    // Ohne Fluss kein Berg — das Massiv gehoert zum Fluss
+    cfg.islands[0].rivers = 0;
+    sim::World w0;
+    sim::generateWorld(w0, cfg);
+    CHECK(countTerrain(w0, sim::Terrain::Mountain) == 0);
+    CHECK(countTerrain(w0, sim::Terrain::River) == 0);
+    // Struct-Default: handgebaute Configs bleiben flusslos
+    CHECK(sim::IslandGenDef{}.rivers == 0);
+}
+
+TEST_CASE("fluss: schiffe koennen den fluss nicht befahren — isNavigable, findWaterPath, nearestWater") {
+    sim::World w = makeFlatWorld(40, 20, sim::Terrain::Water);
+    landBlock(w, {10, 4, 20, 12}, 1);
+    for (i32 y = 4; y < 16; ++y) w.at(20, y).terrain = sim::Terrain::River; // Fluss quer durch die Insel, muendet oben und unten
+    CHECK(sim::isLand(sim::Terrain::River));
+    CHECK(!sim::isWater(sim::Terrain::River));
+    CHECK(sim::isRiver(sim::Terrain::River));
+    CHECK(!sim::isNavigable(w, 20, 8));
+    CHECK(sim::isNavigable(w, 20, 2));
+    sim::NavScratch ns;
+    std::vector<IVec2> out;
+    // Vom Fluss aus gibt es keinen Seeweg (Start kein Wasser); zum Fluss hin faehrt das Schiff das naechste Meer-Tile an
+    CHECK(!sim::findWaterPath(w, kTestNav, {20, 8}, {2, 2}, ns, out));
+    REQUIRE(sim::findWaterPath(w, kTestNav, {2, 2}, {20, 8}, ns, out));
+    REQUIRE(!out.empty());
+    for (const IVec2 p : out) CHECK(sim::isWater(w.at(p.x, p.y).terrain));
+    const IVec2 nw = sim::nearestWater(w, {20, 9}, 10);
+    REQUIRE(nw.x >= 0);
+    CHECK(sim::isWater(w.at(nw.x, nw.y).terrain));
+    // Ufer-Regel: bis zwei Tiles vom Ufer entfernt brueckbar (Breite <= 3); ein 5 Tiles breiter Streifen hat in der Mitte keins
+    CHECK(sim::hasBank(w, {20, 8}, 1));
+    for (i32 y = 4; y < 16; ++y)
+        for (i32 x = 21; x <= 24; ++x) w.at(x, y).terrain = sim::Terrain::River;
+    CHECK(sim::hasBank(w, {20, 8}, 1));
+    CHECK(sim::hasBank(w, {21, 8}, 1));
+    CHECK(!sim::hasBank(w, {22, 8}, 1));
+    CHECK(sim::hasBank(w, {23, 8}, 1));
+    CHECK(sim::hasBank(w, {24, 8}, 1));
+    CHECK(!sim::hasBank(w, {20, 8}, 2)); // fremde Insel zaehlt nicht
+}
+
+namespace {
+// Test-Defs mit Bruecke an der Strasse (Devlog 029): 40 Gold + 4 Holz je Fluss-Tile, Strasse sonst 5 Gold.
+std::vector<sim::BuildingDef> makeBridgeDefs(std::vector<sim::BuildingDef> d) {
+    d[kRoad].cost.money = 5;
+    d[kRoad].bridge = true;
+    d[kRoad].bridgeCost.money = 40;
+    d[kRoad].bridgeCost.materials = {{gWood, 4}};
+    d[kRoad].terrainMask |= sim::terrainBit(sim::Terrain::River);
+    return d;
+}
+
+// Fluss als Spaltenband x0..x1 ueber y0..y1 (Insel-ID bleibt)
+void riverColumn(sim::World& w, i32 x0, i32 x1, i32 y0, i32 y1) {
+    for (i32 y = y0; y <= y1; ++y)
+        for (i32 x = x0; x <= x1; ++x) w.at(x, y).terrain = sim::Terrain::River;
+}
+} // namespace
+
+TEST_CASE("fluss: bruecke — strasse auf fluss kostet bridgeCost, ufer-regel, sonst nichts baubar, abriss laesst den fluss stehen") {
+    const auto defs = makeBridgeDefs(makeTestDefs());
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    w.player(1).money = 1000;
+    w.player(2).kind = sim::PlayerKind::Human;
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0); // Footprint x 1..3, y 1..3, Radius 12
+    w.city(1, 1).stock[gWood] = 50;
+    riverColumn(w, 8, 9, 0, 11); // zwei Tiles breit, quer durch Insel 1
+    CHECK(sim::hasBank(w, {8, 2}, 1));
+    CHECK(sim::hasBank(w, {9, 2}, 1));
+    // Kosten: costAt waehlt nach Terrain
+    CHECK(sim::costAt(w, defs[kRoad], {7, 2}).money == 5);
+    CHECK(sim::costAt(w, defs[kRoad], {8, 2}).money == 40);
+    CHECK(sim::costAt(w, defs[kRoad], {-1, -1}).money == 5);
+    CHECK(sim::costAt(w, defs[kHouse], {8, 2}).money == defs[kHouse].cost.money); // kein bridge -> immer cost
+    // Strasse auf Gras 5 Gold, auf Fluss 40 Gold + 4 Holz
+    CHECK(canPlace1(w, defs, kRoad, {7, 2}) == sim::PlaceError::None);
+    CHECK(canPlace1(w, defs, kRoad, {8, 2}) == sim::PlaceError::None);
+    const sim::Command cmds[3] = {sim::PlaceBuilding{kRoad, {7, 2}}, sim::PlaceBuilding{kRoad, {8, 2}}, sim::PlaceBuilding{kRoad, {9, 2}}};
+    sim::step(w, sd, cmds);
+    CHECK(sim::roadOwnerAt(w, 7, 2) == kP1);
+    CHECK(sim::roadOwnerAt(w, 8, 2) == kP1);
+    CHECK(sim::roadOwnerAt(w, 9, 2) == kP1);
+    CHECK(w.player(1).money == 1000 - 5 - 40 - 40);
+    CHECK(w.city(1, 1).stock[gWood] == 50 - 8);
+    CHECK(sim::isBridgeAt(w, 8, 2));
+    CHECK(!sim::isBridgeAt(w, 7, 2));
+    CHECK(!sim::isBridgeAt(w, 8, 3));
+    CHECK(w.at(8, 2).terrain == sim::Terrain::River); // Terrain bleibt — die Bruecke ist nur das Strassen-Byte
+    // Ohne Holz keine Bruecke, Strasse auf Gras weiter moeglich
+    w.city(1, 1).stock[gWood] = 3;
+    CHECK(canPlace1(w, defs, kRoad, {8, 3}) == sim::PlaceError::NoMaterials);
+    CHECK(canPlace1(w, defs, kRoad, {7, 3}) == sim::PlaceError::None);
+    w.city(1, 1).stock[gWood] = 50;
+    // Nichts anderes steht auf dem Fluss: Haus, Feld, Wald pflanzen, Roden
+    CHECK(canPlace1(w, defs, kHouse, {8, 4}) == sim::PlaceError::BadTerrain);
+    CHECK(canPlace1(w, defs, kHouse, {7, 4}) == sim::PlaceError::BadTerrain); // Footprint 7..8 reicht auf den Fluss
+    CHECK(canPlace1(w, defs, kField, {8, 4}) != sim::PlaceError::None);
+    CHECK(sim::canPlantForest(w, defs, {8, 4}, kP1) != sim::PlaceError::None);
+    CHECK(sim::canClearForest(w, defs, {8, 4}, kP1) != sim::PlaceError::None);
+    // Reach laeuft ueber die Bruecke
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    for (i32 x = 4; x <= 6; ++x) REQUIRE(sim::placeRoad(w, {x, 2}, kP1));
+    REQUIRE(sim::placeRoad(w, {10, 2}, kP1));
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.reach[static_cast<usize>(2) * 40 + 10] == 1);
+    // Fremder Abriss der Bruecke: NotOwner; eigener: Byte weg, Fluss bleibt, Netz dahinter faellt ab
+    const sim::Command foreign[1] = {sim::Demolish{{8, 2}}};
+    sim::step(w, sd, foreign, 2);
+    CHECK(sim::isBridgeAt(w, 8, 2));
+    const sim::Command own[1] = {sim::Demolish{{8, 2}}};
+    sim::step(w, sd, own, kP1);
+    CHECK(!sim::isBridgeAt(w, 8, 2));
+    CHECK(sim::roadOwnerAt(w, 8, 2) == 0);
+    CHECK(w.at(8, 2).terrain == sim::Terrain::River);
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.reach[static_cast<usize>(2) * 40 + 10] == 0);
+    CHECK(rs.reach[static_cast<usize>(2) * 40 + 7] == 1);
+    // Ufer-Regel: fuenf Tiles breit -> die Mitte hat kein Ufer, ohne bridge-Def bleibt der Fluss BadTerrain
+    riverColumn(w, 10, 12, 0, 11);
+    CHECK(canPlace1(w, defs, kRoad, {10, 5}) == sim::PlaceError::NoBank);
+    CHECK(canPlace1(w, defs, kRoad, {9, 5}) == sim::PlaceError::None);
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoBank)) == "Brücke braucht ein Ufer");
+    const auto plain = makeTestDefs();
+    CHECK(canPlace1(w, plain, kRoad, {9, 5}) == sim::PlaceError::BadTerrain);
+    // Strassen-Ghost-Kosten fuer den Menschen: hasMaterials mit Ursprung
+    CHECK(sim::hasMaterials(w, defs[kRoad], 1, kP1, {8, 5}));
+    w.city(1, 1).stock[gWood] = 0;
+    CHECK(!sim::hasMaterials(w, defs[kRoad], 1, kP1, {8, 5}));
+    CHECK(sim::hasMaterials(w, defs[kRoad], 1, kP1, {7, 5}));
+    CHECK(sim::hasMaterials(w, defs[kRoad], 1, kP1));
+}
+
+TEST_CASE("fluss: karren fahren ueber die bruecke — ohne bruecke kein weg, status NoRoad") {
+    const auto defs = makeBridgeDefs(makeTestDefs());
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    riverColumn(w, 8, 9, 0, 11);
+    for (i32 x = 12; x <= 14; ++x) for (i32 y = 4; y <= 6; ++y) w.at(x, y).terrain = sim::Terrain::Forest;
+    const sim::BuildingHandle wc = place1(w, defs, kWoodcutter, {12, 1}, 1); // Footprint 12..13, 1..2
+    REQUIRE(wc != 0);
+    for (i32 x = 4; x <= 11; ++x) REQUIRE(sim::placeRoad(w, {x, 2}, kP1)); // 8 und 9 sind Bruecken
+    CHECK(sim::isBridgeAt(w, 8, 2));
+    CHECK(sim::isBridgeAt(w, 9, 2));
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    std::vector<IVec2> path;
+    REQUIRE(sim::roadPath(w, defs, {1, 1}, {3, 3}, {12, 1}, {2, 2}, 1, kP1, rs, path));
+    CHECK(std::find(path.begin(), path.end(), IVec2{8, 2}) != path.end());
+    CHECK(std::find(path.begin(), path.end(), IVec2{9, 2}) != path.end());
+    run(w, sd, 130);
+    CHECK(w.buildings[wc].status != sim::WorkStatus::NoRoad);
+    CHECK(w.city(1, 1).stock[gWood] + w.buildings[wc].outStock > 0);
+    // Bruecke weg: Holzfaeller haengt am Fluss fest
+    REQUIRE(sim::removeRoad(w, {9, 2}));
+    run(w, sd, 30);
+    CHECK(w.buildings[wc].status == sim::WorkStatus::NoRoad);
+    sim::roadReach(w, defs, rs);
+    CHECK_FALSE(sim::hasRoadAccess(w, rs.reach, 1, kP1, {12, 1}, {2, 2}));
+}
+
+TEST_CASE("fluss: wegsuche — umweg statt bruecke, bruecke nur wenn es ohne keinen weg gibt, dann minimal") {
+    const auto defs = makeBridgeDefs(makeTestDefs());
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    w.city(1, 1).stock[gWood] = 100;
+    riverColumn(w, 8, 8, 0, 8); // y 9..11 bleibt Land: Umweg unten herum
+    sim::LayoutScratch ls;
+    std::vector<IVec2> route;
+    REQUIRE(sim::findRoadRoute(w, defs, kRoad, {12, 2}, {2, 2}, 1, kP1, ls, route));
+    CHECK(ls.hitRiver); // der Fluss stand im Weg ...
+    for (const IVec2 t : route) CHECK(w.at(t.x, t.y).terrain != sim::Terrain::River); // ... aber die Strasse macht den Umweg
+    CHECK(route.size() > 12);
+    // Fluss ueber die ganze Insel: jetzt fuehrt kein Weg vorbei -> genau eine Bruecke
+    riverColumn(w, 8, 8, 9, 11);
+    REQUIRE(sim::findRoadRoute(w, defs, kRoad, {12, 2}, {2, 2}, 1, kP1, ls, route));
+    int bridges = 0;
+    for (const IVec2 t : route) bridges += w.at(t.x, t.y).terrain == sim::Terrain::River;
+    CHECK(bridges == 1);
+    CHECK(route.size() <= 9);
+    // Zwei Tiles breit -> zwei Brueckentiles, nicht mehr
+    riverColumn(w, 9, 9, 0, 11);
+    REQUIRE(sim::findRoadRoute(w, defs, kRoad, {12, 2}, {2, 2}, 1, kP1, ls, route));
+    bridges = 0;
+    for (const IVec2 t : route) bridges += w.at(t.x, t.y).terrain == sim::Terrain::River;
+    CHECK(bridges == 2);
+    // Ohne Bruecken-Def bleibt der Fluss unpassierbar
+    const auto plain = makeTestDefs();
+    CHECK_FALSE(sim::findRoadRoute(w, plain, kRoad, {12, 2}, {2, 2}, 1, kP1, ls, route));
+    // findBuildSpot: Fenster jenseits des Flusses, mit Strasse -> Route mit Bruecke
+    IVec2 origin{};
+    REQUIRE(sim::findBuildSpot(w, defs, kHouse, 1, kP1, {11, 0, 6, 12}, 0, 0, true, kRoad, ls, origin, route));
+    CHECK(origin.x >= 11);
+    bridges = 0;
+    for (const IVec2 t : route) bridges += w.at(t.x, t.y).terrain == sim::Terrain::River;
+    CHECK(bridges == 2);
+    CHECK_FALSE(sim::findBuildSpot(w, plain, kHouse, 1, kP1, {11, 0, 6, 12}, 0, 0, true, kRoad, ls, origin, route));
+}
+
+TEST_CASE("fluss: die ki baut die bruecke — kontor am einen ufer, bauland nur am anderen; sie zahlt bridgeCost") {
+    auto defs = makeBridgeDefs(makeAiDefs());
+    defs[kKontor].radius = 12; // makeSmallRadiusDefs stutzt auf 3 — hier muss das Bauland jenseits des Flusses im Radius liegen
+    const auto pop = makeTestPop();
+    const sim::AiDef aiDef = makeTestAi();
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    // Insel 1 (x < 30): westlich x < 10 Gras mit Wald, x 10..11 Fluss, oestlich Berg — bis auf das KI-Kontor (14..16, 14..16)
+    // und den Korridor (12,15), (13,15) zum Fluss. Bauen kann die KI nur jenseits der Bruecke.
+    sim::World w = makeFlatWorld(60, 20);
+    sim::initEconomy(w, pop);
+    w.player(1).kind = sim::PlayerKind::Human;
+    w.player(2).kind = sim::PlayerKind::Ai;
+    w.player(2).money = 1000;
+    for (i32 y = 0; y < 20; ++y)
+        for (i32 x = 12; x < 30; ++x) w.at(x, y).terrain = sim::Terrain::Mountain;
+    for (i32 y = 14; y <= 16; ++y)
+        for (i32 x = 14; x <= 16; ++x) w.at(x, y).terrain = sim::Terrain::Grass;
+    w.at(12, 15).terrain = w.at(13, 15).terrain = sim::Terrain::Grass;
+    riverColumn(w, 10, 11, 0, 19);
+    for (i32 y = 10; y <= 19; ++y) w.at(3, y).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {14, 14}, 1, 2) != 0);
+    w.city(1, 2).stock[gWood] = 200;
+    const i64 money0 = w.player(2).money;
+    for (int i = 0; i < 600; ++i) sim::step(w, sd, sim::kNoCommands);
+    CHECK(sim::isBridgeAt(w, 10, 15));
+    CHECK(sim::isBridgeAt(w, 11, 15));
+    CHECK(sim::roadOwnerAt(w, 10, 15) == 2);
+    int built = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || b.owner != 2 || b.def == kKontor) continue;
+        ++built;
+        CHECK(b.origin.x < 10); // alles Bauland liegt jenseits des Flusses
+    }
+    CHECK(built >= 1);
+    CHECK(w.player(2).money <= money0 - 2 * 40); // zwei Brueckentiles bezahlt
+    // Deterministisch: derselbe Lauf noch einmal
+    sim::World v = makeFlatWorld(60, 20);
+    sim::initEconomy(v, pop);
+    v.player(1).kind = sim::PlayerKind::Human;
+    v.player(2).kind = sim::PlayerKind::Ai;
+    v.player(2).money = 1000;
+    for (i32 y = 0; y < 20; ++y)
+        for (i32 x = 12; x < 30; ++x) v.at(x, y).terrain = sim::Terrain::Mountain;
+    for (i32 y = 14; y <= 16; ++y)
+        for (i32 x = 14; x <= 16; ++x) v.at(x, y).terrain = sim::Terrain::Grass;
+    v.at(12, 15).terrain = v.at(13, 15).terrain = sim::Terrain::Grass;
+    riverColumn(v, 10, 11, 0, 19);
+    for (i32 y = 10; y <= 19; ++y) v.at(3, y).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(v, defs, kKontor, {14, 14}, 1, 2) != 0);
+    v.city(1, 2).stock[gWood] = 200;
+    for (int i = 0; i < 600; ++i) sim::step(v, sd, sim::kNoCommands);
+    CHECK(sim::worldHash(v) == sim::worldHash(w));
+}
+
+TEST_CASE("fluss: textmodell, minimap und save — 'Fluss', 'Brücke möglich', 'Brücke von', River-Klasse, RLE mit river") {
+    // Textmodell mit den echten Defs auf einer flachen Welt
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 road = static_cast<u16>(defs.buildingIndex("road"));
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor"));
+    REQUIRE(bd[road].bridge);
+    CHECK(bd[road].bridgeCost.money == 40);
+    REQUIRE(bd[road].bridgeCost.materials.size() == 1);
+    CHECK(bd[road].bridgeCost.materials[0] == sim::GoodAmount{defs.goodIndex("wood"), 3});
+    CHECK((bd[road].terrainMask & sim::terrainBit(sim::Terrain::River)) != 0);
+    CHECK((bd[static_cast<usize>(defs.buildingIndex("house"))].terrainMask & sim::terrainBit(sim::Terrain::River)) == 0);
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::placeBuilding(w, bd, kontor, {1, 1}, 1, kP1) != 0);
+    w.city(1, 1).stock[static_cast<usize>(defs.goodIndex("wood"))] = 10;
+    riverColumn(w, 8, 9, 0, 11);
+    sim::RoadScratch scratch;
+    sim::Snapshot snap;
+    sim::publish(w, sd, 1, scratch, snap);
+    auto joined = [](const ui::InfoLines& lines) {
+        std::string s;
+        for (const ui::InfoLine& l : lines) s += l.text + "\n";
+        return s;
+    };
+    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Tile 8/4: Fluss · Insel 1") != std::string::npos);
+    CHECK(ui::placeLine(defs, snap, road, {8, 4}, 1).text == "Brücke möglich · 40 Gold, 3 Holz");
+    CHECK(ui::placeLine(defs, snap, road, {7, 4}, 1).text == "Bauplatz frei");
+    w.city(1, 1).stock[static_cast<usize>(defs.goodIndex("wood"))] = 0;
+    sim::publish(w, sd, 1, scratch, snap);
+    CHECK(ui::placeLine(defs, snap, road, {8, 4}, 1).text == "Bauplatz: Material fehlt");
+    REQUIRE(sim::placeRoad(w, {8, 4}, kP1));
+    REQUIRE(sim::placeRoad(w, {7, 4}, kP1));
+    sim::publish(w, sd, 1, scratch, snap);
+    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Brücke von Partei 1") != std::string::npos);
+    CHECK(joined(ui::islandInfoLines(defs, snap, {7, 4}, 1)).find("Straße von Partei 1") != std::string::npos);
+    // Minimap: eigene Klasse, Farbe, ein Fluss-Tile dominiert den 4x4-Block ohne Gebautes; Bruecke zaehlt als Strasse
+    CHECK(ui::minimapTileClass(w, bd, 9, 4) == ui::MinimapClass::River);
+    CHECK(ui::minimapTileClass(w, bd, 8, 4) == ui::MinimapClass::Road);
+    const ui::MinimapRgb c = ui::minimapColor(ui::MinimapClass::River);
+    CHECK((c.r == 70 && c.g == 140 && c.b == 200));
+    ui::MinimapImage img;
+    ui::minimapClasses(w, bd, 4, img);
+    REQUIRE(img.size == IVec2{10, 3});
+    CHECK(img.cls[static_cast<usize>(2) * 10 + 2] == ui::MinimapClass::River); // Block x 8..11, y 8..11: 8 Fluss + 8 Gras
+    CHECK(img.cls[static_cast<usize>(2) * 10 + 1] == ui::MinimapClass::Grass);
+    // Save: Terrain-RLE kennt "river", Bruecke ist ein Strassen-Byte auf dem Fluss — Round-Trip bitgleich
+    std::vector<sim::BuildingDef> bdefs = makeBridgeDefs(makeTestDefs());
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
+    sim::World s = makeFlatWorld(40, 12);
+    REQUIRE(sim::placeBuilding(s, bdefs, kKontor, {1, 1}, 1, kP1) != 0);
+    riverColumn(s, 8, 9, 0, 11);
+    for (i32 x = 4; x <= 10; ++x) REQUIRE(sim::placeRoad(s, {x, 2}, kP1));
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_fluss.sav";
+    REQUIRE(data::saveGame(path, s, saveDefs, data::SaveMeta{}));
+    sim::World r;
+    data::SaveMeta meta;
+    REQUIRE(data::loadGame(path, saveDefs, r, meta) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == sim::worldHash(s));
+    CHECK(sim::terrainHash(r) == sim::terrainHash(s));
+    CHECK(r.at(8, 2).terrain == sim::Terrain::River);
+    CHECK(sim::isBridgeAt(r, 8, 2));
+    CHECK(sim::isBridgeAt(r, 9, 2));
+    CHECK(!sim::isBridgeAt(r, 7, 2));
 }

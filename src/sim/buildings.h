@@ -67,6 +67,11 @@ struct BuildingDef {
         i32 money = 0;
         std::vector<GoodAmount> materials; // z.B. {wood, 3}
     } cost;                     // ab M5 aktiv
+    // Bruecke (Devlog 029): eine Strassen-Def mit "bridge" in buildings.json darf auch auf Terrain::River (der Loader setzt
+    // das River-Bit in terrainMask) und kostet dort bridgeCost statt cost. Eine Bruecke ist kein eigener Def und kein
+    // eigener Zustand — sie ist eine Strasse (Tile::roadOwner) auf einem Fluss-Tile; Ufer-Regel: hasBank.
+    bool bridge = false;
+    Cost bridgeCost;
     struct Production {
         std::vector<GoodAmount> inputs; // pro Zyklus aus dem eigenen Eingangspuffer (max kMaxInputs Eintraege)
         i32 outputGood = -1;            // -1 = keine Produktion
@@ -108,6 +113,7 @@ enum class PlaceError : u8 {
     IslandSettled,    // Kontor gruenden: diese Partei hat auf der Insel schon ein Kontor
     ShipTooFar,       // Kontor gruenden: Schiff nicht in NavDef::foundRadius (oder unterwegs)
     NotOwner,         // Command betrifft fremdes Eigentum (Abriss, Schiff, Steuersatz)
+    NoBank,           // Bruecke (Devlog 029): Fluss-Tile ohne Ufer in Reichweite (hasBank)
 };
 const char* placeErrorName(PlaceError e);
 
@@ -204,6 +210,11 @@ bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 is
 // Liegt unter dem Footprint mindestens ein Tile mit Terrain `t`? Rodung (Devlog 027): Bauplatz- und Kontorsuche meiden
 // Wald, solange es ohne geht.
 bool footprintHasTerrain(const World& w, IVec2 origin, IVec2 fp, Terrain t);
+// Ufer-Regel (Devlog 029): eine Bruecke (Strasse auf River) darf nur auf ein Fluss-Tile, das ein Land-4-Nachbar-Tile
+// derselben Insel hat (weder River noch Wasser) — oder dessen River-4-Nachbar so ein Ufer hat. Rein terrainbasiert, damit
+// Ghost und Sim unabhaengig von der Setzreihenfolge einer gezogenen Linie gleich urteilen; bei Flussbreite <= 2 ist damit
+// jedes Fluss-Tile brueckbar, mitten in breiterem Wasser aber nichts.
+bool hasBank(const World& w, IVec2 p, u8 island);
 
 // Liegt unter dem Footprint Wald, der im resource-Radius eines eigenen Betriebs liegt, der Wald zaehlt (Holzfaeller)?
 // Rodung (Devlog 027): die KI mit keepForest nimmt solche Plaetze nicht (layout.h: findBuildSpot).
@@ -221,8 +232,10 @@ PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 play
 // Baukosten: Material (cost.materials) muss im Lager der Partei auf dieser Insel liegen, Geld (cost.money)
 // darf ins Minus gehen. canPlace prueft hasMaterials fuer baubare Defs; bezahlt wird nur ueber den
 // PlaceBuilding-Command (commands.cpp) und im Szenario auf der Scratch-Welt — direktes placeBuilding
-// (Tests, Startkontor) ist kostenlos.
-bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player);
-void payCost(World& w, const BuildingDef& d, u8 island, u8 player);
+// (Tests, Startkontor) ist kostenlos. `origin` (Devlog 029): auf einem Fluss-Tile kostet eine Strasse mit `bridge`
+// ihren bridgeCost — costAt waehlt; ohne Ursprung (oder ausserhalb) gilt cost.
+const BuildingDef::Cost& costAt(const World& w, const BuildingDef& d, IVec2 origin);
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin = {-1, -1});
+void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin = {-1, -1});
 
 } // namespace anno::sim

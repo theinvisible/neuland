@@ -40,8 +40,9 @@ i32 fieldDefFor(BuildingDefs defs, u16 farmDef) {
 }
 
 // Kann sich die Partei das leisten? Geld nach Abzug der Reserve, Material im Insel-Lager.
-bool affordable(const World& w, const BuildingDef& d, u8 island, u8 player, i64 reserve) {
-    return w.player(player).money - d.cost.money >= reserve && hasMaterials(w, d, island, player);
+bool affordable(const World& w, const BuildingDef& d, u8 island, u8 player, i64 reserve, IVec2 origin = {-1, -1}) {
+    const BuildingDef::Cost& cost = costAt(w, d, origin); // Bruecke (Devlog 029): auf dem Fluss-Tile gilt bridgeCost
+    return w.player(player).money - cost.money >= reserve && hasMaterials(w, d, island, player, origin);
 }
 
 // Laesst sich `good` mit den Fruchtbarkeiten `mask` (Vereinigung ueber Inseln) ueberhaupt herstellen? Rohstoff:
@@ -239,13 +240,13 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         const usize needed = 1 + (withRoads ? s.route.size() : 0);
         if (emitted + needed > eco.maxCommands) return false;
         placeAny(s.sandbox, defs, def, origin, island, player);
-        payCost(s.sandbox, defs[def], island, player);
+        payCost(s.sandbox, defs[def], island, player, origin);
         out.push_back(PlaceBuilding{def, origin});
         ++emitted;
         if (withRoads)
             for (const IVec2 t : s.route) {
                 placeRoad(s.sandbox, t, player);
-                payCost(s.sandbox, defs[static_cast<usize>(road)], island, player);
+                payCost(s.sandbox, defs[static_cast<usize>(road)], island, player, t);
                 out.push_back(PlaceBuilding{road, t});
                 ++emitted;
             }
@@ -303,9 +304,9 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (emitted + s.route.size() > eco.maxCommands) continue; // ganzer Weg oder keiner
             bool paid = true;
             for (const IVec2 t : s.route) {
-                if (!affordable(s.sandbox, defs[static_cast<usize>(road)], b.island, player, eco.reserveMoney)) { paid = false; break; }
+                if (!affordable(s.sandbox, defs[static_cast<usize>(road)], b.island, player, eco.reserveMoney, t)) { paid = false; break; }
                 placeRoad(s.sandbox, t, player);
-                payCost(s.sandbox, defs[static_cast<usize>(road)], b.island, player);
+                payCost(s.sandbox, defs[static_cast<usize>(road)], b.island, player, t);
                 out.push_back(PlaceBuilding{road, t});
                 ++emitted;
             }
@@ -330,9 +331,9 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue;
                 bool paid = true;
                 for (const IVec2 t : s.route) {
-                    if (!affordable(s.sandbox, defs[static_cast<usize>(road)], isl, player, eco.reserveMoney)) { paid = false; break; }
+                    if (!affordable(s.sandbox, defs[static_cast<usize>(road)], isl, player, eco.reserveMoney, t)) { paid = false; break; }
                     placeRoad(s.sandbox, t, player);
-                    payCost(s.sandbox, defs[static_cast<usize>(road)], isl, player);
+                    payCost(s.sandbox, defs[static_cast<usize>(road)], isl, player, t);
                     out.push_back(PlaceBuilding{road, t});
                     ++emitted;
                 }

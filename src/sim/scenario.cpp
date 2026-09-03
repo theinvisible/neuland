@@ -41,12 +41,12 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
                                ls, origin, route))
                 break;
             placeAny(scratch, defs, item.def, origin, sc.island, sc.player);
-            payCost(scratch, defs[item.def], sc.island, sc.player); // wie der Command spaeter: Material muss fuer alle Folge-Bauten reichen
+            payCost(scratch, defs[item.def], sc.island, sc.player, origin); // wie der Command spaeter: Material muss fuer alle Folge-Bauten reichen
             out.push_back(PlaceBuilding{item.def, origin});
             if (roads && !field)
                 for (const IVec2 t : route) {
                     placeRoad(scratch, t, sc.player);
-                    payCost(scratch, defs[road], sc.island, sc.player);
+                    payCost(scratch, defs[road], sc.island, sc.player, t); // Bruecke kostet bridgeCost (Devlog 029)
                     out.push_back(PlaceBuilding{road, t});
                 }
             from = static_cast<u32>((origin.y - window.y) * window.w + (origin.x - window.x)) + 1;

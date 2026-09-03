@@ -1,6 +1,7 @@
 #include "ui/info_model.h"
 
 #include "data/defs.h"
+#include "sim/roads.h"
 #include "sim/logistics.h"
 #include "sim/population.h"
 #include "sim/production.h"
@@ -40,7 +41,7 @@ std::string productionText(const data::Defs& defs, const sim::BuildingDef& d) {
                static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds);
 }
 
-const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg"};
+const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg", "Fluss"};
 
 // Wem gehoert das? Erst mit Gegnern (M14) ueberhaupt eine Frage — ohne die Zeile ist im Spiel nicht zu
 // erkennen, wessen Stadt man gerade ansieht. Seit M20 mit dem Profil der KI: Voreinstellung ("Schwer") oder,
@@ -249,6 +250,8 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVe
     if (const sim::Island* isl = snap.world.islandAt(tile.x, tile.y)) {
         add(out, Tone::Title, isl->name);
         add(out, Tone::Dim, fmt("Tile %d/%d: %s · Insel %u", tile.x, tile.y, kTerrainDisplay[static_cast<usize>(t.terrain)], isl->id));
+        if (t.roadOwner != 0) // Strasse ist ein Tile-Byte (M19); auf Fluss eine Bruecke (Devlog 029)
+            add(out, Tone::Normal, fmt("%s von %s", sim::isRiver(t.terrain) ? "Brücke" : "Straße", ownerText(defs, snap.world, t.roadOwner).c_str()));
         add(out, Tone::Normal, fmt("Land: %u Tiles", isl->landTiles));
         add(out, Tone::Normal, fmt("Fruchtbarkeit: %s", defs.fertilityNames(isl->fertilityMask).c_str()));
         const i32 cap = sim::islandCapacity(snap.world, bd, isl->id, player, snap.hubActive);
@@ -278,6 +281,13 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
     for (i32 dy = 0; dy < d.footprint.y; ++dy)
         for (i32 dx = 0; dx < d.footprint.x; ++dx)
             if (snap.world.inBounds(tile.x + dx, tile.y + dy) && snap.world.at(tile.x + dx, tile.y + dy).terrain == sim::Terrain::Forest) ++forest;
+    if (d.road && sim::isRiver(snap.world.at(tile.x, tile.y).terrain)) { // Bruecke (Devlog 029): eigener Preis
+        const sim::BuildingDef::Cost& c = sim::costAt(snap.world, d, tile);
+        std::string cost = fmt("%d Gold", c.money);
+        for (const sim::GoodAmount& m : c.materials)
+            if (m.first >= 0 && static_cast<usize>(m.first) < defs.goods().size()) cost += fmt(", %d %s", m.second, defs.goods()[static_cast<usize>(m.first)].name.c_str());
+        return {fmt("Brücke möglich · %s", cost.c_str()), Tone::Ok};
+    }
     std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, d, tile, player)) : std::string("Bauplatz frei");
     if (forest > 0) text += fmt(" · rodet %d Wald-Tile%s", forest, forest == 1 ? "" : "s");
     return {text, Tone::Ok};
