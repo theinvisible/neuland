@@ -125,11 +125,22 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
         if (home.inStock[slot] >= hd.inputBuffer) continue;
         const i32 good = hd.production.inputs[slot].first;
         if (const BuildingHandle src = pickProducer(w, defs, s, home, hd, hd.fetchRadius, good, false))
-            return {src, false, static_cast<i32>(slot), good};
+            return {src, false, static_cast<i32>(slot), good}; // `good` auch hier: dispatch braucht es fuer den Lager-Rueckfall
         if (city.stock[static_cast<usize>(good)] > 0)
             if (const BuildingHandle hub = pickHub(w, defs, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
     }
     return {};
+}
+
+// Rueckfall aufs Insellager, wenn der gewaehlte Produzent nicht per Strasse erreichbar war (siehe dispatch).
+// Nur fuer Verarbeiter und nur fuer die Ware, die schon gewaehlt war — der Slot bleibt derselbe.
+Pick pickStockFallback(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home,
+                       const BuildingDef& hd, const Pick& failed) {
+    if (failed.fromStock || failed.slot < 0 || failed.good < 0 || !hd.production.processor()) return {};
+    if (w.city(home.island, home.owner).stock[static_cast<usize>(failed.good)] <= 0) return {};
+    const BuildingHandle hub = pickHub(w, defs, s, home, hd);
+    if (hub == 0 || hub == failed.source) return {};
+    return {hub, true, failed.slot, failed.good};
 }
 
 // Einwohner: Bedarf mit niedrigstem Hausvorrat (< houseBuffer) zuerst, erste vorraetige Alternativ-Ware, nur Hubs.
@@ -259,10 +270,24 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     else if (hd.residence) p = pickForResident(w, sd, s, home, hd);
     if (p.source == 0) return;
 
+    // Weg zur Quelle. Scheitert er bei einem Verarbeiter, faellt der Karren aufs Insellager zurueck (Devlog 033):
+    // "im Radius" heisst nicht "auf demselben Strassennetz" — die Hub-Kette Kontor -> Markthaus verbindet ueber das
+    // Gebaeude, nicht ueber Strassen, und zwei Netzteile koennen beide angebunden und trotzdem getrennt sein. Ohne
+    // den Rueckfall verhungert der Betrieb, obwohl die Ware im Lager liegt: pickForProcessor kennt den Lager-Zweig
+    // nur fuer den Fall, dass gar kein Produzent gefunden wurde.
+    auto pathTo = [&](const Pick& q) {
+        const Building& b = w.buildings[q.source];
+        const u8 via = b.owner != home.owner ? b.owner : u8{0}; // Handel: ueber die Strassen der Gegenseite bis an ihr Gebaeude
+        return roadPath(w, defs, home.origin, hd.footprint, b.origin, defs[b.def].footprint, home.island, home.owner,
+                        s.roads, c.path, via);
+    };
+    if (!pathTo(p)) {
+        p = pickStockFallback(w, defs, s, home, hd, p);
+        if (p.source == 0 || !pathTo(p)) return;
+    }
+
     const Building& src = w.buildings[p.source];
     const BuildingDef& srcDef = defs[src.def];
-    const u8 via = src.owner != home.owner ? src.owner : u8{0}; // Handel: ueber die Strassen der Gegenseite bis an ihr Gebaeude
-    if (!roadPath(w, defs, home.origin, hd.footprint, src.origin, srcDef.footprint, home.island, home.owner, s.roads, c.path, via)) return;
     c.source = p.source;
     c.sourceOrigin = src.origin;
     c.fromStock = p.fromStock;

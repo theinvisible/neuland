@@ -25,7 +25,8 @@ const char* const kWorkStatusIds[sim::kWorkStatusCount] = {"none", "working", "n
 const char* const kCartStateIds[sim::kCartStateCount] = {"idle", "to_source", "to_home"};
 const char* const kShipStateIds[sim::kShipStateCount] = {"idle", "moving", "docked"};
 const char* const kPlayerKindIds[sim::kPlayerKindCount] = {"none", "human", "ai", "neutral"};
-const char* const kAiGoalIds[sim::kAiGoalCount] = {"none", "connect", "efficiency", "supply", "housing", "taxes", "demolish", "sea", "trade"};
+const char* const kAiGoalIds[sim::kAiGoalCount] = {"none",     "connect", "efficiency", "supply", "housing",
+                                                  "taxes",    "demolish", "sea",       "trade",  "expand"};
 const char* const kAiSeaPhaseIds[sim::kAiSeaPhaseCount] = {"idle", "loading", "sailing", "founding", "unloading", "colonizing", "trading", "failed"};
 
 template <int N> int idIndex(const char* const (&ids)[N], const std::string& s) {

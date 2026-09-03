@@ -356,7 +356,8 @@ Nichts wird geliefert, alles wird **abgeholt** (`sim/logistics.h`, Karren sind S
   Puffer des Betriebs voll ist. Die Menge wird beim Losfahren reserviert (kein Doppel-Abholen). Was beim Abladen
   nicht mehr passt, verfällt.
 - **Verarbeiter-Karren** (Mühle, Bäckerei, Weberei) holen ihre Inputs direkt beim Produzenten im `fetchRadius`,
-  ersatzweise beim Insel-Lager eines aktiven Hubs, in dessen Radius sie stehen.
+  ersatzweise beim Insel-Lager eines aktiven Hubs, in dessen Radius sie stehen — auch dann, wenn ein Produzent
+  zwar im Radius liegt, aber **kein Straßenweg** zu ihm führt (Devlog 033).
 - Karren fahren mit `cartSpeed` über den Straßenpfad; Entfernung kostet Zeit. Es zählt nur eine **direkte**
   Straßenverbindung — trennt ein Kontor/Markthaus zwei Straßenäste, holt der Hub ab und der Verarbeiter bedient
   sich aus dem Lager. Freie Karren suchen alle `retryTicks` Ticks ein Ziel.

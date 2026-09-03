@@ -83,7 +83,6 @@ void Defs::loadAi(const std::string& file) {
     base.maxCommands = static_cast<u32>(std::max(1, j.value("maxCommands", 4)));
     base.reserveMoney = j.value("reserveMoney", 150ll);
     base.failsBeforeGiveUp = static_cast<u16>(std::max(1, j.value("failsBeforeGiveUp", 3)));
-    base.buildRange = std::max(1, j.value("buildRange", 11));
     for (const json& o : j.value("opponents", json::array())) {
         const int id = o.is_number_integer() ? o.get<int>() : 0;
         if (id >= 1 && id <= static_cast<int>(sim::kMaxPlayers)) ai_.opponents.push_back(static_cast<u8>(id));
@@ -111,6 +110,8 @@ void Defs::loadAi(const std::string& file) {
         else if (where == "colony") rule.where = sim::AiRule::Where::Colony;
         else if (where != "any") log::warn("ai.json: unbekanntes where '{}' bei '{}'", where, r.value("id", ""));
         rule.needsInputOnIsland = r.value("needsInputOnIsland", false);
+        rule.expand = r.value("expand", false); // Devlog 033: Baugebiet erweitern (Phase 2c)
+        rule.minGain = std::max(0, r.value("minGain", rule.minGain));
         ai_.rules.push_back(rule);
     }
 
@@ -127,7 +128,6 @@ void Defs::loadAi(const std::string& file) {
         e.maxCommands = static_cast<u32>(std::max(1, o.value("maxCommands", static_cast<int>(e.maxCommands))));
         e.reserveMoney = o.value("reserveMoney", e.reserveMoney);
         e.failsBeforeGiveUp = static_cast<u16>(std::max(1, o.value("failsBeforeGiveUp", static_cast<int>(e.failsBeforeGiveUp))));
-        e.buildRange = std::max(1, o.value("buildRange", e.buildRange));
         e.fieldTarget = static_cast<u8>(std::clamp(o.value("fieldTarget", static_cast<int>(e.fieldTarget)), 1, 100));
         e.spotSamples = static_cast<u8>(std::clamp(o.value("spotSamples", static_cast<int>(e.spotSamples)), 1, 16));
         e.resourceCheck = o.value("resourceCheck", e.resourceCheck);

@@ -1058,7 +1058,7 @@ Der folgende Plantext ist der Stand vor der Umsetzung.
 Wald als Gras, `placeBuilding`/`placeRoad` roden den Footprint). `findBuildSpot`/`findRoadRoute`/`kontorSpot` meiden Wald
 in einem ersten Durchgang und roden erst, wenn es ohne Wald keinen Platz gibt — Demo, Startkontore und `--no-ai`-Hash
 bleiben dadurch unverändert. KI: alle Stufen roden; `keepForest` (normal/schwer) schont den Wald eigener Holzfäller,
-leicht bekommt `buildRange 10` (das große Fenster wurde mit Rodung zum Vorteil). Hash mit KI einmalig gebrochen:
+leicht bekommt `buildRange 10` (das große Fenster wurde mit Rodung zum Vorteil; **abgelöst** vom Zwischenschritt KI-Markthäuser, der `buildRange` ersatzlos streicht). Hash mit KI einmalig gebrochen:
 `668405b7384f2267` → **`7c568185111f2488`**, `b0c665dfc0682000` → `bf14b2d2dfaded3c`, 512² `ba449de8774f3b0f` →
 `377b9fcdb21c9a09`, 4 Gegner `5852a80cb5590488` → `fb6a8b3c1e0a4b6f`; `--no-ai` **`f33badd33561cf69` unverändert**; kein
 Save-Bump (Terrain-RLE). Leicht/normal/schwer nach 90 min: 270/395/620 Steuern je Minute (M20: 324/377/461); die
@@ -1199,6 +1199,44 @@ Hash einmalig gebrochen: `7c959a3dfb186abc` → **`8c9e4b56a5662e4f`** (30 min),
 Threads, `--sync-sim`, `--sync-ai`, beide), Debug = Release, Spiel = Headless. 199/199 Tests (7 neue `arbeitsradius:`).
 Offen: Reihenfolge innerhalb des Radius ist Zeilen-Ordnung, nicht „nächstes Tile zuerst"; `resourceCheck` der KI
 verwirft nur Effizienz 0, nicht „zu wenig".
+
+**Zwischenschritt KI-Markthäuser (2026-09-03, [Devlog 033](docs/devlog/033-ki-markthaeuser.md)):** Die Regel für das
+Markthaus stand seit M20 in `ai.json` und war **wirkungslos** — leicht baute 0, normal und schwer je 1. Der Grund war
+das Suchfenster: `kontor->origin ± eco.buildRange` (10/11) ist *kleiner* als der Kontorradius 12 und wuchs nie, die
+geöffnete Fläche wurde also nie durchsucht (die schwere KI setzte ihr Markthaus auf 135/39, das Fenster endete bei
+y = 40). Jetzt **ist das Fenster das Baugebiet**: je aktivem eigenem Hub ein `reachRect`, ältester Hub zuerst
+(`builtTick`, Tiebreak Handle — wie `territoryCheck`), damit die Siedlung von innen nach außen wächst.
+**`eco.buildRange` ist ersatzlos entfallen**: Baufläche und Häuserzahl hängen an der Insel, nicht an der Stufe
+(Entscheidung 2026-09-03). Neue Phase **2c „Baugebiet erweitern"** für Regeln mit `AiRule::expand`: gesetzt wird nach
+**Landgewinn** (`hubGain`, neu in `sim/buildings.h` — Bautiles, die heute in niemandes Gebiet liegen; fremdes Gebiet
+zählt nicht, also erweitert die KI von selbst vom Gegner weg), und ein erfolgloser Versuch zählt **nicht** als
+`st.fails` (in Phase 3 würde er die Wachstumsphase blockieren). Die Obergrenze kommt aus der Insel: `AiRule::minGain`
+40 — auf den 512²-Inseln entstehen dadurch **4** Markthäuser je Partei, auf dem kleineren Ostwacht **2**, mit
+derselben Regel. Aggressivität = Takt (`thinkTicks`); ein `minLandGain` je Expansionsstufe wurde verworfen, weil es
+zwischen 15 und 90 messbar nichts änderte. `AiGoal::Expand` neu (`kAiGoalCount` 9 → 10, Id-Tabelle in `data/save.cpp`
+mitgezogen — sie ist über die Enum-Größe dimensioniert, aber handgefüllt).
+**Nebenbefund, mitgenommen (Rückfrage):** ein Verarbeiter, dessen Produzent im `fetchRadius` liegt, aber über Straßen
+nicht erreichbar ist, gab auf, statt aufs Insellager zurückzufallen — „im Radius" heißt nicht „auf demselben
+Straßennetz" (die Hub-Kette verbindet über das *Gebäude*). Weberei „Rohstoff fehlt" bei Wolle 100 im Lager.
+`pickStockFallback` in `sim/logistics.cpp` macht wahr, was README.md:361 längst beschrieb. Der Defekt ist älter als
+dieser Schritt, skaliert aber mit der Siedlungsgröße. **Bricht den `--no-ai`-Hash.**
+Versorgungsregeln wachsen mit (`mill`/`bakery` `perHouses 8`, `weaver` 6, Höfe 5 — mit 16 Häusern reichten die alten
+Deckel 1–2 nicht), schwer lädt `tools: 8` statt 9 (Ostwacht hält genau 8, deshalb fuhr sie nicht mehr zur See).
+**Zahlen (90 min, Heimatinsel der KI):** Markthäuser 0/1/1 → **4/2/2**, Häuser 5/7/8 → **16/15/14**, Steuern je
+Minute 270/343/544 → **835/700/933**, Bürgerhäuser der normalen KI 2 → **4** (leicht bleibt ohne See bei 0, wie
+vorgesehen; schwer erreicht 4). Der Maßstab für die Stufe ist jetzt
+das **Tempo**: Gebäude nach 10 min 39/90/103, nach 15 min 69/107/113 — schwer ist nach 15 Minuten fertig, leicht nach
+30; nach 90 Minuten hat jede Stufe dieselbe Insel ausgereizt, was die direkte Folge der Entkopplung ist. `m20:
+profil-wirkung` misst deshalb bei Minute 20 statt der Steuerrate bei Minute 90. `Bauplaetze` normal 433 k → 568 k;
+`maxPlaceTries` gilt jetzt als Budget *einer* Platzsuche und wird auf die Fenster verteilt, die Erweiterungsphase
+nimmt ein Viertel. Teuerster Tick 350/514/580 → 2741/1007/2121 µs. **Hash zweimal absichtlich gebrochen:**
+KI `8c9e4b56a5662e4f` → **`f53c7f5f2484c130`** (30 min), `25c0d277dc175a44` → **`6c120d1977f7ba8f`** (15 min),
+512² mit 4 Gegnern 60 min **`bc4313bab0e6b1c3`**; `--no-ai` `7c36550235d6c541` → **`5323d1e69719bc58`** (Logistik),
+**`firstCitizenTick` 5751/5753 unverändert**. Alle vier Pfade bitgleich (Spiel mit Threads, `--sync-sim`, `--sync-ai`,
+beide), Debug = Release, Spiel = Headless, 512² dreimal identisch. Kein Save-Bump (`AiState` unverändert, v5-Fixture
+lädt). 215/215 Tests (6 neue `markthaus:`). Offen: die 18 ms auf 512² mit vier Gegnern sind die gleichzeitige
+Koloniegründung (ohne See 3,0 ms), nicht die Erweiterung; nach 90 min liegt leicht bei den Steuern vor normal, weil
+normal für seine Kolonie zahlt — das ist eine Frage der Kolonie, nicht des Baugebiets.
 Spiel = Headless. Kein Save-Bump (Def-Daten). 192/192 Tests. Offen: 512² nicht neu vermessen (von keinem Test gepinnt).
 (`terrain`/`resource.terrain` `river` reichen), Demo setzt 4/5 Fischer und 11/12 Weiden.
 
@@ -1314,7 +1352,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt und Arbeitsradius als Zwischenschritte nach M21; M18 und M22 blieben unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21; M18 und M22 blieben unverändert; der `--no-ai`-Hash brach zuletzt bei den Flüssen und dann erst wieder mit dem Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt

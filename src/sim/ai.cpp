@@ -26,6 +26,14 @@ struct AiScratch {
     std::vector<IVec2> bestRoute;
     std::vector<u8> islands;     // eigene Inseln dieser Runde, in Planungsreihenfolge
     std::vector<i32> goods;      // Waren fuer die Handelsroute der Kolonie
+    // Suchfenster dieser Insel: je aktivem eigenem Hub sein Baugebiet (reachRect), sortiert nach dem
+    // Alter des Hubs. Ersetzt das eine feste Fenster um das Kontor — erst damit ist ein Markthaus
+    // fuer die KI etwas wert.
+    struct HubWin {
+        u32 builtTick = 0;
+        IRect rect{};
+    };
+    std::vector<HubWin> hubWins;
 };
 AiScratch& scratch() {
     static thread_local AiScratch s;
@@ -86,6 +94,7 @@ const char* aiGoalName(AiGoal g) {
     case AiGoal::Demolish: return "demolish";
     case AiGoal::Sea: return "sea";
     case AiGoal::Trade: return "trade";
+    case AiGoal::Expand: return "expand";
     }
     return "?";
 }
@@ -180,15 +189,49 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     s.sandbox = w; // Folgebauten duerfen sich innerhalb einer Runde nicht ueberlappen
     const i32 roadDef = roadDefIndex(defs);
     const u16 road = roadDef >= 0 ? static_cast<u16>(roadDef) : u16{0xFFFF};
-    const i32 range = std::max(1, eco.buildRange);
     u32 emitted = 0;
+
+    // Suchfenster: **je aktivem eigenem Hub sein Baugebiet**, nicht mehr ein festes Quadrat um das Kontor.
+    // Bis hierher war das Fenster `kontor->origin ± eco.buildRange` (10/11) und damit sogar kleiner als der
+    // Kontorradius (12) — ein Markthaus konnte die KI also gar nicht bezahlt machen, weil sie die Flaeche,
+    // die es oeffnet, nie durchsucht hat. Jetzt *ist* das Fenster das Baugebiet: Kontor 12, Markthaus 10.
+    //
+    // Reihenfolge **aeltester Hub zuerst** (builtTick, Tiebreak Handle — dieselbe Rangfolge wie
+    // territoryCheck und resolveResourceClaims): das Kontor ist immer der aelteste, die Siedlung waechst
+    // also weiter von innen nach aussen, und das Markthausgebiet kommt erst dran, wenn innen nichts mehr
+    // geht. `newestFirst` dreht das um — fuer die Erweiterungsphase, deren Kandidaten an der Grenze liegen.
+    //
+    // Damit haengt die Baugebietsgroesse an der Insel und nicht mehr an der Schwierigkeitsstufe;
+    // `eco.buildRange` ist ersatzlos entfallen.
+    // Bewusst **ohne** `hubActive`: ob ein Markthaus per Strasse am Kontor haengt, kostet einen kartenweiten
+    // BFS (roadReach) — auf 512x512 sind das 262 144 Tiles je Denkrunde und Partei, und die Antwort waere nur
+    // eine Optimierung. Im Gebiet eines abgehaengten Hubs lehnt `canPlace` ohnehin jedes Tile ab; es geht also
+    // hoechstens ein Fensterbudget verloren, und Phase 1 haengt den Hub in der naechsten Runde wieder an.
+    auto hubWindows = [&](u8 island, bool newestFirst) {
+        s.hubWins.clear();
+        const IRect isl = w.islands[island - 1].bbox;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& h = w.buildings[i];
+            if (!h.alive || h.island != island || h.owner != player || h.def >= defs.size() || !defs[h.def].hub) continue;
+            const IRect r = reachRect(h.origin, defs[h.def].footprint, defs[h.def].radius);
+            const i32 x0 = std::max(r.x, isl.x), y0 = std::max(r.y, isl.y);
+            const i32 x1 = std::min(r.right(), isl.right()), y1 = std::min(r.bottom(), isl.bottom());
+            if (x1 > x0 && y1 > y0) s.hubWins.push_back({h.builtTick, {x0, y0, x1 - x0, y1 - y0}});
+        }
+        // Die Schleife laeuft in Handle-Reihenfolge; stable_sort nach builtTick macht daraus genau die
+        // Rangfolge (builtTick, Handle) von territoryCheck. Handles werden wiederverwendet, das Alter
+        // steht also nicht schon in der Reihenfolge.
+        std::stable_sort(s.hubWins.begin(), s.hubWins.end(),
+                         [](const AiScratch::HubWin& a, const AiScratch::HubWin& b) { return a.builtTick < b.builtTick; });
+        if (newestFirst) std::reverse(s.hubWins.begin(), s.hubWins.end());
+    };
 
     // Bauplatz suchen — mit Qualitaet (M20): `spotSamples` gueltige Kandidaten ab zufaelligem Offset einsammeln
     // (jeder weitere ab dem Tile hinter dem letzten Treffer, wie buildSettlement) und den mit dem kuerzesten
     // Strassenweg nehmen, Tiebreak Chebyshev-Abstand zum Kontor der Insel. `spotSamples 1` ist der erste
     // Treffer, bitgleich zu M14. `resourceCheck` verwirft Plaetze, an denen der Betrieb Effizienz 0 haette
     // (Holzfaeller ohne Wald) — die leichte KI hat beides aus und baut dann eben Unsinn, den sie nie abreisst.
-    auto findSpot = [&](u16 def, u8 island, IRect win, bool withRoads, IVec2& origin) {
+    auto findSpot = [&](u16 def, u8 island, IRect win, bool withRoads, IVec2& origin, u32 tries) {
         const auto winCells = static_cast<u32>(win.w) * static_cast<u32>(win.h);
         if (winCells == 0) return false;
         u32 offset = static_cast<u32>(st.rng.next() % winCells); // sonst waechst jede Siedlung von links oben
@@ -204,7 +247,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             IVec2 cand{};
             // Rodung (Devlog 027): findBuildSpot nimmt Wald nur, wenn es ohne ihn keinen Platz gibt; mit keepForest bleibt
             // Wald stehen, der einen eigenen Holzfaeller speist — die leichte KI rodet ihn zu und pflanzt spaeter nach.
-            if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, eco.maxPlaceTries, withRoads, road,
+            if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, tries, withRoads, road,
                                s.layout, cand, s.route, eco.keepForest))
                 break;
             if (found && cand == first) break; // einmal herum
@@ -215,7 +258,15 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 continue;
             ++taken;
             ++ps.spotSamples;
-            const i64 score = static_cast<i64>(s.route.size()) * 1000 + footprintDistance(cand, defs[def].footprint, kOrigin, kFp);
+            // Bewertung: kurzer Weg zuerst. Der zweite Summand entscheidet unter gleich langen Wegen und
+            // bleibt immer unter 1000, damit er den ersten nie ueberstimmt.
+            //  - normal: Chebyshev-Abstand zum Kontor, klein ist gut (kompakte Siedlung).
+            //  - Hub (Markthaus): **Landgewinn**, gross ist gut. Ein Gebaeude, dessen Zweck die
+            //    Grenzverschiebung ist, gehoert an den Rand — die Kontornaehe waere hier genau falsch.
+            //    hubGain zaehlt hoechstens (2*radius + fp)^2 Tiles, bei Radius 10 also 484 < 1000.
+            const i64 tie = defs[def].hub ? -hubGain(s.sandbox, defs, def, cand, island, s.layout.roads.hubActive)
+                                          : footprintDistance(cand, defs[def].footprint, kOrigin, kFp);
+            const i64 score = static_cast<i64>(s.route.size()) * 1000 + tie;
             if (!found || score < bestScore) {
                 found = true;
                 bestScore = score;
@@ -232,11 +283,11 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     // Gebaeude und Strassenweg sind ein *Paket*: passt der Weg nicht mehr ins Command-Budget, wird gar nicht
     // gebaut. Sonst stuende der Betrieb da und der halbe Weg dazu — Status NoRoad, und die naechste Runde
     // faengt von vorn an.
-    auto place = [&](u16 def, u8 island, IRect win, bool withRoads) {
+    auto place = [&](u16 def, u8 island, IRect win, bool withRoads, u32 tries) {
         if (emitted >= eco.maxCommands || def >= defs.size()) return false;
         if (!affordable(s.sandbox, defs[def], island, player, eco.reserveMoney)) return false;
         IVec2 origin{};
-        if (!findSpot(def, island, win, withRoads, origin)) return false;
+        if (!findSpot(def, island, win, withRoads, origin, tries)) return false;
         const usize needed = 1 + (withRoads ? s.route.size() : 0);
         if (emitted + needed > eco.maxCommands) return false;
         placeAny(s.sandbox, defs, def, origin, island, player);
@@ -251,6 +302,27 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 ++emitted;
             }
         return true;
+    };
+
+    // `eco.maxPlaceTries` ist die Arbeitseinheit **einer Platzsuche**, nicht die je Fenster (R5, §7). Mit
+    // mehreren Hubs wird das Budget deshalb aufgeteilt, sonst waechst die Denkzeit einer Runde mit jedem
+    // Markthaus. Ein Mindestbudget je Fenster bleibt, damit ein kleines Stueck Gebiet nicht ungeprueft
+    // bleibt; ueber die Runden wandert der Startoffset ohnehin zufaellig durch das Fenster.
+    // Das Mindestbudget darf den eingestellten Wert nie *ueberschreiten* — sonst waere `maxPlaceTries` als
+    // Arbeitsgrenze wirkungslos, sobald jemand sie klein setzt (Test "abgebrochen wird nach Arbeitseinheiten").
+    auto windowTries = [&]() {
+        const auto n = static_cast<u32>(std::max<usize>(1, s.hubWins.size()));
+        return std::min(eco.maxPlaceTries, std::max(64u, eco.maxPlaceTries / n));
+    };
+
+    // Bauen im ganzen eigenen Baugebiet der Insel: Fenster fuer Fenster, in der Reihenfolge, die
+    // `hubWindows` gesetzt hat. Das erste Fenster, das einen Platz hergibt, gewinnt — beim Aufbau ist das
+    // das Kontorgebiet, und erst wenn das voll ist, wird im Markthausgebiet gebaut.
+    auto placeInTerritory = [&](u16 def, u8 island, bool withRoads) {
+        const u32 tries = windowTries();
+        for (const AiScratch::HubWin& hw : s.hubWins)
+            if (place(def, island, hw.rect, withRoads, tries)) return true;
+        return false;
     };
 
     // --- 0. Umplanen: nutzlose Betriebe abreissen (M20, nur mit eco.demolish) -----------------------------------
@@ -367,7 +439,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         if (!bd.resource.active() || b.efficiency >= eco.fieldTarget) continue;
         const IRect area = reachRect(b.origin, bd.footprint, bd.resource.radius);
         if (!bd.resource.buildingDefs.empty()) {
-            if (const i32 fd = fieldDefFor(defs, b.def); fd >= 0 && place(static_cast<u16>(fd), b.island, area, false)) st.goal = AiGoal::Efficiency;
+            if (const i32 fd = fieldDefFor(defs, b.def); fd >= 0 && place(static_cast<u16>(fd), b.island, area, false, eco.maxPlaceTries)) st.goal = AiGoal::Efficiency;
         } else if (bd.resource.terrainMask & terrainBit(Terrain::Forest)) {
             // Wald pflanzen: erstes freies Gras-Tile im Radius. Kein Bauplatz, deshalb ohne findBuildSpot.
             for (i32 y = area.y; y < area.bottom() && emitted < eco.maxCommands; ++y)
@@ -594,6 +666,70 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         }
     }
 
+    // --- 2c. Baugebiet erweitern (Devlog 033): Markthaeuser --------------------------------------------------
+    // Vor der Wachstumsphase, damit der Platz da ist, bevor er gebraucht wird. Regeln mit `expand` laufen
+    // *nur* hier. Die Zielzahl kommt wie ueberall aus atLeast/perHouses (ein Markthaus je N Haeusern), die
+    // **Obergrenze aber aus der Insel**: gesetzt wird nur, wo ein neuer Hub mindestens `r.minGain`
+    // Bautiles neu erschliesst. Ist die Insel ausgereizt, findet die Phase nichts mehr und hoert von selbst
+    // auf — dafuer braucht es kein `atMost` und keine Zahl, die an der Schwierigkeitsstufe haengt.
+    //
+    // Wichtig: ein erfolgloser Versuch zaehlt **nicht** als `st.fails`. In Phase 3 wuerde er das Ziel drei
+    // Runden lang festhalten und die Wachstumsphase blockieren — hier ist "es lohnt sich gerade nicht" aber
+    // der Normalfall und kein Fehlschlag. Genau deshalb ist das eine eigene Phase und keine normale Regel.
+    //
+    // Genau deshalb sucht sie mit einem **Viertel** des Budgets: ohne Fehlerzaehler wuerde sie auf einer
+    // ausgereizten Insel sonst in jeder Runde das ganze Gebiet vergeblich absuchen und die Denkzeit
+    // verdoppeln. Der Startoffset wandert ohnehin je Runde zufaellig durch das Fenster — ueber ein paar
+    // Runden ist dieselbe Flaeche gesehen, nur verteilt.
+    for (const u8 island : s.islands) {
+        if (emitted >= eco.maxCommands) break;
+        if (!w.building(w.city(island, player).kontor)) continue;
+        bool built = false;
+        for (const AiRule& r : ai.rules) {
+            if (built) break;
+            if (!r.expand) continue;
+            if (!ruleApplies(w, defs, r, island, player, island == home, prof)) continue;
+            i32 have = 0, houses = 0;
+            for (usize i = 1; i < w.buildings.size(); ++i) {
+                const Building& b = w.buildings[i];
+                if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
+                if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
+                if (b.def == r.def) ++have;
+                if (defs[b.def].residence) ++houses;
+            }
+            i32 target = r.atLeast + (r.perHouses > 0 ? houses / r.perHouses : 0);
+            if (r.atMost > 0) target = std::min(target, r.atMost);
+            if (have >= target) continue;
+            if (!affordable(s.sandbox, defs[r.def], island, player, eco.reserveMoney)) continue;
+            // Neueste Hubs zuerst: dort liegt die Grenze, und dort findet hubGain die groessten Zugewinne.
+            hubWindows(island, true);
+            const u32 tries = std::max(32u, windowTries() / 4);
+            IVec2 origin{};
+            for (const AiScratch::HubWin& hw : s.hubWins) {
+                if (!findSpot(r.def, island, hw.rect, true, origin, tries)) continue;
+                if (hubGain(s.sandbox, defs, r.def, origin, island, s.layout.roads.hubActive) < r.minGain) continue;
+                const usize needed = 1 + s.route.size();
+                if (emitted + needed > eco.maxCommands) break;
+                placeAny(s.sandbox, defs, r.def, origin, island, player);
+                payCost(s.sandbox, defs[r.def], island, player, origin);
+                out.push_back(PlaceBuilding{r.def, origin});
+                ++emitted;
+                for (const IVec2 t : s.route) {
+                    placeRoad(s.sandbox, t, player);
+                    payCost(s.sandbox, defs[static_cast<usize>(road)], island, player, t);
+                    out.push_back(PlaceBuilding{road, t});
+                    ++emitted;
+                }
+                st.goal = AiGoal::Expand;
+                st.goalDef = r.def;
+                st.fails = 0;
+                built = true;
+                break;
+            }
+        }
+        if (built) break;
+    }
+
     // --- 3. Versorgung und Wachstum: je Insel die erste Regel, deren Zielzahl ueber der Ist-Zahl liegt ------
     // Die erste Insel, die baut oder an einer Regel haengen bleibt, beendet die Phase (wie M14 mit einer Insel);
     // eine Insel, deren Regeln alle erfuellt oder aufgegeben sind, gibt an die naechste weiter.
@@ -601,7 +737,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         if (emitted >= eco.maxCommands) break;
         const Building* kontor = w.building(w.city(island, player).kontor);
         if (!kontor) continue;
-        const IRect window{kontor->origin.x - range, kontor->origin.y - range, 2 * range + 1, 2 * range + 1};
+        hubWindows(island, false); // aeltester Hub zuerst: die Siedlung waechst von innen nach aussen
         s.count.assign(defs.size(), 0);
         i32 houses = 0;
         for (usize i = 1; i < w.buildings.size(); ++i) {
@@ -613,6 +749,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         }
         bool done = false; // gebaut oder haengen geblieben
         for (const AiRule& r : ai.rules) {
+            if (r.expand) continue; // Erweiterungsregel, siehe Phase 2c
             if (!ruleApplies(w, defs, r, island, player, island == home, prof)) continue;
             // Schleifenschutz (M20): was gerade abgerissen wurde, wird eine Weile nicht wieder gebaut
             if (st.lastDemolishTick != 0 && r.def == st.lastDemolishDef && w.tick < static_cast<u64>(st.lastDemolishTick) + eco.demolishCooldown) continue;
@@ -620,7 +757,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (r.atMost > 0) target = std::min(target, r.atMost);
             if (s.count[r.def] >= target) continue; // Ziel erfuellt, naechste Regel
 
-            if (place(r.def, island, window, true)) { // gebaut: Ziel erreicht, Runde vorbei
+            if (placeInTerritory(r.def, island, true)) { // gebaut: Ziel erreicht, Runde vorbei
                 st.goal = defs[r.def].residence ? AiGoal::Housing : AiGoal::Supply;
                 st.goalDef = r.def;
                 st.fails = 0;

@@ -1,11 +1,10 @@
 {
-  "_comment": "Gegner-KI (M14, M20). Oberste Ebene = Grundwerte aller drei Wirtschaftsstufen; economy/expansion/combat ueberschreiben je Stufe (Index 0 = leicht, 1 = normal, 2 = schwer). presets sind benannte Achsen-Kombinationen fuer das Menue. Schwierigkeit ist nie Cheating: leicht = langsamer, hoehere Reserve, zu wenige Felder je Hof (fieldTarget), erster statt bester Bauplatz (spotSamples), kein Abriss, keine Expansion, kleines Baufenster (buildRange 10 — mit Rodung wurde das grosse Fenster zum Vorteil) und sie rodet auch den Wald ihrer eigenen Holzfaeller zu (keepForest false; normal/schwer schonen ihn). Bautakt 2026-09-03 ueber alle drei Stufen verdoppelt (thinkTicks 60/40/30 -> 120/80/60): die Gegner waren nach 2-4 Spielminuten fertig aufgebaut, das war kein Wettlauf mehr. Nur der Takt, nicht die Entscheidungsqualitaet — maxCommands, reserveMoney, spotSamples und fieldTarget bleiben, wie sie waren.",
+  "_comment": "Gegner-KI (M14, M20). Oberste Ebene = Grundwerte aller drei Wirtschaftsstufen; economy/expansion/combat ueberschreiben je Stufe (Index 0 = leicht, 1 = normal, 2 = schwer). presets sind benannte Achsen-Kombinationen fuer das Menue. Schwierigkeit ist nie Cheating und **keine Frage der Flaeche**: die Groesse des Baugebiets und damit die Zahl der Haeuser und Markthaeuser haengt an der Insel, nicht an der Stufe (Devlog 033 — buildRange ist ersatzlos entfallen, das Suchfenster ist jetzt das Baugebiet der eigenen Hubs). Die Stufe steckt in Takt (thinkTicks), Vorsicht (reserveMoney), Entscheidungsqualitaet (fieldTarget, spotSamples, resourceCheck, keepForest, demolish) und Erweiterungsdrang (der ergibt sich aus dem Takt: eine schwere KI erreicht jede Siedlungsgroesse frueher und setzt ihre Markthaeuser entsprechend frueher — die *Zahl* steht in der Regel markthaus und ist fuer alle Stufen gleich, gedeckelt wird sie von der Insel ueber minGain). Leicht rodet ausserdem den Wald ihrer eigenen Holzfaeller zu (keepForest false; normal/schwer schonen ihn). Bautakt 2026-09-03 ueber alle drei Stufen verdoppelt (thinkTicks 60/40/30 -> 120/80/60): die Gegner waren nach 2-4 Spielminuten fertig aufgebaut, das war kein Wettlauf mehr.",
   "thinkTicks": 80,
   "maxPlaceTries": 400,
   "maxCommands": 14,
   "reserveMoney": 150,
   "failsBeforeGiveUp": 3,
-  "buildRange": 11,
 
   "opponents": [3],
 
@@ -16,14 +15,14 @@
   },
 
   "economy": [
-    { "thinkTicks": 120, "maxCommands": 8, "reserveMoney": 400, "buildRange": 10, "fieldTarget": 60, "spotSamples": 1, "resourceCheck": false, "keepForest": false, "demolish": false },
+    { "thinkTicks": 120, "maxCommands": 8, "reserveMoney": 400, "fieldTarget": 60, "spotSamples": 1, "resourceCheck": false, "keepForest": false, "demolish": false },
     { "fieldTarget": 100, "spotSamples": 2, "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 3000, "demolishCooldown": 6000 },
     { "thinkTicks": 60, "maxCommands": 18, "reserveMoney": 100, "spotSamples": 4, "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 1800, "demolishCooldown": 6000 }
   ],
   "expansion": [
     { "sea": false, "trade": false },
     { "sea": true, "maxColonies": 1, "triggerHouses": 2, "cargo": { "wood": 50, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 6000, "maxTries": 2, "trade": true, "tradeTarget": 50 },
-    { "sea": true, "maxColonies": 1, "triggerHouses": 1, "cargo": { "wood": 60, "tools": 9 }, "routeAmount": 50, "phaseTimeoutTicks": 4000, "maxTries": 3, "trade": true, "tradeTarget": 60 }
+    { "sea": true, "maxColonies": 1, "triggerHouses": 1, "cargo": { "wood": 60, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 4000, "maxTries": 3, "trade": true, "tradeTarget": 60 }
   ],
   "combat": [ {}, {}, {} ],
 
@@ -32,12 +31,12 @@
     { "id": "fisher",     "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
     { "id": "fisher",     "atLeast": 2, "perHouses": 3, "atMost": 6, "where": "home", "belowStock": { "food": 60 } },
     { "id": "house",      "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
-    { "id": "farm_grain", "atLeast": 1, "perHouses": 6, "atMost": 2, "where": "home" },
-    { "id": "mill",       "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "home", "needsInputOnIsland": true },
-    { "id": "bakery",     "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "home", "needsInputOnIsland": true },
-    { "id": "farm_sheep", "atLeast": 1, "perHouses": 6, "atMost": 2, "where": "home" },
-    { "id": "weaver",     "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "home", "needsInputOnIsland": true },
-    { "id": "markthaus",  "atLeast": 0, "perHouses": 5, "atMost": 2, "where": "home", "minEconomy": 2 },
+    { "id": "farm_grain", "atLeast": 1, "perHouses": 5, "atMost": 4, "where": "home" },
+    { "id": "mill",       "atLeast": 1, "perHouses": 8, "atMost": 3, "where": "home", "needsInputOnIsland": true },
+    { "id": "bakery",     "atLeast": 1, "perHouses": 8, "atMost": 3, "where": "home", "needsInputOnIsland": true },
+    { "id": "farm_sheep", "atLeast": 1, "perHouses": 5, "atMost": 4, "where": "home" },
+    { "id": "weaver",     "atLeast": 1, "perHouses": 6, "atMost": 3, "where": "home", "needsInputOnIsland": true },
+    { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minEconomy": 1 },
     { "id": "house",      "atLeast": 1, "perHouses": 1, "atMost": 16, "where": "home" },
 
     { "id": "farm_tobacco", "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },

@@ -4808,7 +4808,7 @@ sim::AiDef makeTestAi() {
         e.maxCommands = 8;
         e.reserveMoney = 0;
         e.failsBeforeGiveUp = 3;
-        e.buildRange = 8;
+        // Fenster = Baugebiet der eigenen Hubs (Devlog 033); makeSmallRadiusDefs stutzt den Kontorradius auf 3.
     }
     a.rules = {{kWoodcutter, 1, 0, 2}, {kFisher, 1, 0, 2}, {kHouse, 1, 1, 6}};
     return a;
@@ -5704,11 +5704,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "25c0d277dc175a44"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Arbeitsradius, Devlog 031; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "8c9e4b56a5662e4f"); // sim_headless --minutes 30 (Arbeitsradius, Devlog 031; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "6c120d1977f7ba8f"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Markthaeuser, Devlog 033; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "f53c7f5f2484c130"); // sim_headless --minutes 30 (KI-Markthaeuser, Devlog 033; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "7c36550235d6c541"); // sim_headless --minutes 30 --no-ai (Fluesse+Bruecken; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "5323d1e69719bc58"); // sim_headless --minutes 30 --no-ai (Logistik-Rueckfall, Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -6291,7 +6291,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "8c9e4b56a5662e4f"); // Arbeitsradius (Devlog 031); KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "f53c7f5f2484c130"); // KI-Markthaeuser (Devlog 033); Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -6848,7 +6848,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[0].thinkTicks == 120);     // leicht: langsamer, ...
     CHECK(a.economy[0].maxCommands == 8);
     CHECK(a.economy[0].reserveMoney == 400);
-    CHECK(a.economy[0].fieldTarget == 60);      // ... zu wenige Felder je Hof ...
+    CHECK(a.economy[0].fieldTarget == 60);      // ... zu wenige Felder je Hof ...      // ... zu wenige Felder je Hof ...
     CHECK(a.economy[0].spotSamples == 1);       // ... erster statt bester Bauplatz ...
     CHECK_FALSE(a.economy[0].demolish);         // ... kein Abriss ...
     CHECK_FALSE(a.expansion[0].sea);            // ... keine See
@@ -6873,7 +6873,11 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.rules[2].belowGood == real.goodIndex("food"));       // weitere Fischer nur bei knapper Nahrung
     CHECK(a.rules[2].belowAmount == 60);
     CHECK(a.rules[5].needsInputOnIsland);                        // Muehle erst mit Getreide vor Ort
-    CHECK(a.rules[9].minEconomy == 2);                           // Markthaus nicht fuer die leichte KI
+    CHECK(a.rules[9].expand);                                    // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
+    CHECK(a.rules[9].minEconomy == 1);                           // ... und zwar fuer jede Stufe, auch die leichte
+    CHECK(a.rules[9].where == sim::AiRule::Where::Any);          // Heimat und Kolonie
+    CHECK(a.rules[9].atMost == 0);                               // kein Deckel: die Insel begrenzt ueber minGain
+    CHECK(a.rules[9].minGain == 40);
     CHECK(a.rules[11].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
     CHECK(a.rules[11].def == real.buildingIndex("farm_tobacco"));
 
@@ -7360,9 +7364,13 @@ TEST_CASE("m20: abriss-cooldown — was gerade abgerissen wurde, baut die ki ein
 }
 
 TEST_CASE("m20: resourceCheck setzt keinen betrieb mit effizienz 0; bauplatzqualitaet ist deterministisch und wirkt") {
-    const auto defs = makeAiDefs();
+    // Seit Devlog 033 ist das Suchfenster das Baugebiet des Hubs. Mit dem gestutzten Radius 3 aus
+    // makeSmallRadiusDefs waere es 9x9 — zu klein, als dass 1 und 4 Kandidaten je verschieden waehlen koennten.
+    // Radius 10 gibt der KI ein Fenster wie frueher (buildRange 8), ohne dass sich die beiden Baugebiete ueberlappen.
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 10;
     const auto pop = makeTestPop();
-    // Kleiner Waldfleck im Suchfenster (Kontor {22,14}, buildRange 8): mit resourceCheck steht der Holzfaeller daran,
+    // Kleiner Waldfleck im Suchfenster (Kontor {22,14}, Fenster = Kontorradius): mit resourceCheck steht der Holzfaeller daran,
     // ohne landet er beim ersten freien Platz — und pflanzt sich den Wald spaeter selbst
     const IRect patch{27, 7, 3, 3};
     auto world = [&] {
@@ -7453,7 +7461,15 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     CHECK(w.ships[1].owner == 2);
     CHECK(w.ships[1].route.stops[0].island == 2);
     CHECK(w.ships[1].route.stops[1].island == 3);
-    CHECK(w.city(3, 2).stock[tobacco] + w.city(3, 2).stock[alcohol] > 0);
+    // Nicht der Lagerbestand am Stichtag — der ist gerade dann leer, wenn die Buerger gut versorgt sind und ihn
+    // wegkonsumieren (seit dem Lager-Rueckfall aus Devlog 033 laufen die Karren zuverlaessiger). Gefragt ist, ob
+    // die Route die Buerger *haelt*: am Ende steht mindestens ein bewohntes Buergerhaus auf der Heimatinsel.
+    int citizenHousesEnd = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (b.alive && b.owner == 2 && b.island == 3 && b.tier >= 2 && b.residents > 0) ++citizenHousesEnd;
+    }
+    CHECK(citizenHousesEnd > 0);
     CHECK(sim::homeIslandOf(w, 2) == 3); // die Kolonie (kleinere ID) ist nicht zur Heimat geworden
     CHECK(sim::simStats().ai[1].seaCommands >= 6);
     // Der Mensch hat sein Kontor B auf derselben Insel gegruendet (Demo-Zeitleiste) — zwei Parteien teilen sich Suedgold
@@ -7522,12 +7538,21 @@ TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed
     }
 }
 
-TEST_CASE("m20: profil-wirkung — leicht bleibt hinter normal und schwer zurueck (90 min), nur die see bringt buerger, jeder lauf deterministisch") {
+TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt buerger, jeder lauf deterministisch") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
     const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
-    struct Result { i32 residents = 0; i32 buildings = 0; i32 citizenHouses = 0; i64 taxH = 0; u64 hash = 0; };
+    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 citizenHouses = 0; u64 hash = 0; };
+    auto count = [&](const sim::World& w, i32& buildings, i32* houses = nullptr, i32* citizens = nullptr) {
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& b = w.buildings[i];
+            if (!b.alive || b.owner != 2) continue;
+            ++buildings;
+            if (houses && b.def < sd.buildings.size() && sd.buildings[b.def].residence) ++*houses;
+            if (citizens && b.tier >= 2 && b.residents > 0) ++*citizens;
+        }
+    };
     auto run = [&](sim::AiProfile p) {
         sim::World w;
         sim::generateWorld(w, defs.mapgen());
@@ -7535,24 +7560,26 @@ TEST_CASE("m20: profil-wirkung — leicht bleibt hinter normal und schwer zuruec
         sim::MatchSetup m = sim::defaultMatch(sd, true);
         m.opponents[0].profile = p;
         REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
-        for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
         Result r;
-        r.hash = sim::worldHash(w);
-        r.taxH = sim::taxPerMinuteH(w, sd, 2);
-        for (usize i = 1; i < w.buildings.size(); ++i) {
-            const sim::Building& b = w.buildings[i];
-            if (!b.alive || b.owner != 2) continue;
-            ++r.buildings;
-            r.residents += b.residents;
-            if (b.tier >= 2 && b.residents > 0) ++r.citizenHouses;
+        for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
+            sim::step(w, sd, sim::kNoCommands);
+            if (w.tick == 20 * sim::kTicksPerMinute) count(w, r.buildings20, &r.houses20);
         }
+        r.hash = sim::worldHash(w);
+        count(w, r.buildings, nullptr, &r.citizenHouses);
         return r;
     };
     const Result easy = run({1, 1, 1}), normal = run({2, 2, 2}), hard = run({3, 3, 3});
-    // Einwohner allein taugen nicht als Mass: Buergerhaeuser fassen mehr, zahlen mehr, brauchen aber die Kolonie —
-    // die Steuerkraft ist der Vergleich, den das Profil verspricht.
-    CHECK(easy.taxH < normal.taxH);
-    CHECK(easy.taxH < hard.taxH);
+    // **Gemessen wird das Tempo, nicht der Endstand** (Devlog 033). Bis dahin war der Massstab die Steuerkraft
+    // nach 90 Minuten — das ging, solange `buildRange` die leichte KI auf ein kleineres Baugebiet festnagelte.
+    // Seit die Flaeche an der Insel haengt und nicht mehr an der Stufe, reizt *jede* Stufe dieselbe Insel aus;
+    // nach 90 Minuten stehen ueberall gleich viele Gebaeude, und die Steuerrate sagt dann nur noch, wer sich
+    // eine Kolonie leistet. Der Unterschied, den das Profil verspricht, liegt im Aufbau: nach 20 Minuten ist
+    // die schwere KI fertig und die leichte noch lange nicht.
+    CHECK(easy.buildings20 < normal.buildings20);
+    CHECK(easy.buildings20 < hard.buildings20);
+    CHECK(easy.houses20 < normal.houses20);
+    CHECK(easy.houses20 < hard.houses20);
     CHECK(easy.citizenHouses == 0);   // ohne See kein Alkohol/Tabak, also keine Buerger
     CHECK(normal.citizenHouses > 0);
     CHECK(hard.citizenHouses > 0);
@@ -7779,7 +7806,7 @@ TEST_CASE("roden: keepForest — im wald-durchgang nimmt die ki keinen platz, de
         sim::AiDef a = makeBehaviourAi(false, false, 1);
         for (sim::AiEconomyDef& e : a.economy) {
             e.keepForest = keep;
-            e.buildRange = 5;
+            // buildRange entfiel mit Devlog 033 — das Fenster ist der Kontorradius (makeSmallRadiusDefs: 3).
         }
         sim::SimDefs sd{defs, &pop};
         sd.ai = &a;
@@ -7818,15 +7845,15 @@ TEST_CASE("roden: keepForest — im wald-durchgang nimmt die ki keinen platz, de
     }
 }
 
-TEST_CASE("roden: ai.json — keepForest je stufe (leicht rodet alles, normal und schwer schonen), leicht mit kleinem fenster") {
+TEST_CASE("roden: ai.json — keepForest je stufe (leicht rodet alles, normal und schwer schonen)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::AiDef& a = defs.ai();
     CHECK_FALSE(a.economy[0].keepForest);
     CHECK(a.economy[1].keepForest);
     CHECK(a.economy[2].keepForest);
-    CHECK(a.economy[0].buildRange == 10); // Rodung: das grosse Fenster (M20: 16) wurde mit Rodung zum Vorteil
-    CHECK(a.economy[1].buildRange == 11);
+    // buildRange ist mit Devlog 033 entfallen: die Baugebietsgroesse haengt an der Insel, nicht an der Stufe.
+    // Was von der Bremse aus Devlog 027 bleibt, ist keepForest — leicht rodet, normal und schwer schonen.
 }
 
 TEST_CASE("roden: findBuildSpot meidet wald, solange es gras gibt — erst ohne, dann mit rodung; findRoadRoute ebenso") {
@@ -8557,7 +8584,7 @@ TEST_CASE("m21: ki kauft beim dorf — anschlussstrasse und kaufauftrag per comm
     trade.price[gWood] = 2;
     auto run = [&](bool tradeOn, int ticks) {
         sim::AiDef a = makeTestAi();
-        for (sim::AiEconomyDef& e : a.economy) { e.reserveMoney = 0; e.buildRange = 8; }
+        for (sim::AiEconomyDef& e : a.economy) { e.reserveMoney = 0; }
         for (sim::AiExpansionDef& x : a.expansion) { x.trade = tradeOn; x.tradeTarget = 20; }
         a.rules = {{kHouse, 1, 1, 3}};
         sim::SimDefs sd{defs, &pop};
@@ -9337,4 +9364,249 @@ TEST_CASE("arbeitsradius: vorschau und gesetzter betrieb sagen dasselbe") {
         ++checked;
     }
     CHECK(checked >= 5);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Zwischenschritt KI-Markthaeuser (Devlog 033): hubGain, Suchfenster je Hub, Erweiterungsphase,
+// Lager-Rueckfall der Verarbeiter
+// ---------------------------------------------------------------------------------------------------
+
+namespace {
+// KI-Def fuer die Erweiterungstests: eine einzige Regel, und die erweitert. Kein Wohnungsbau, keine
+// Versorgung — so bleibt sichtbar, was allein Phase 2c tut.
+sim::AiDef makeExpandAi(i32 minGain, i32 perHouses = 0, i32 atLeast = 1) {
+    sim::AiDef a;
+    for (sim::AiEconomyDef& e : a.economy) {
+        e.thinkTicks = 10;
+        e.maxPlaceTries = 4000;
+        e.maxCommands = 40;
+        e.reserveMoney = 0;
+        e.spotSamples = 1;
+    }
+    sim::AiRule r;
+    r.def = kMarkthaus;
+    r.atLeast = atLeast;
+    r.perHouses = perHouses;
+    r.expand = true;
+    r.minGain = minGain;
+    a.rules = {r};
+    return a;
+}
+} // namespace
+
+TEST_CASE("markthaus: hubGain zaehlt nur neues bauland — eigenes und fremdes gebiet bringen nichts") {
+    const auto defs = makeTestDefs(); // Kontor Radius 12, Markthaus Radius 10
+    sim::World w = makeFlatWorld(80, 40);
+    for (i32 x = 0; x < 80; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {10, 1}, 1, 1) != 0); // Footprint 10..12/1..3, Radius 12
+
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    // Mitten im Kontorgebiet: alles schon vergeben, kein Gewinn.
+    CHECK(sim::hubGain(w, defs, kMarkthaus, {11, 3}, 1, rs.hubActive) == 0); // Radius 10 komplett im Kontorradius 12
+    // Am Rand: der Teil des Radius, der ueber das Kontorgebiet hinausragt, ist der Gewinn.
+    const i32 edge = sim::hubGain(w, defs, kMarkthaus, {22, 5}, 1, rs.hubActive);
+    CHECK(edge > 0);
+    // Weiter draussen gewinnt mehr — aber nie mehr als das ganze reachRect (22x22 bei Radius 10, Footprint 2x2).
+    const i32 outer = sim::hubGain(w, defs, kMarkthaus, {28, 12}, 1, rs.hubActive);
+    CHECK(outer > edge);
+    CHECK(outer <= 22 * 22);
+    // Wasser, Berg und Fluss sind kein Bauland.
+    sim::World dry = w;
+    for (i32 y = 2; y < 30; ++y)
+        for (i32 x = 30; x < 60; ++x) dry.at(x, y).terrain = sim::Terrain::Mountain;
+    sim::roadReach(dry, defs, rs);
+    CHECK(sim::hubGain(dry, defs, kMarkthaus, {28, 12}, 1, rs.hubActive) < outer);
+
+    // Fremdes Gebiet ist nichts zu holen: ein aelteres Kontor der Partei 2 deckt die Zielflaeche ab.
+    sim::World foreign = w;
+    REQUIRE(sim::placeBuilding(foreign, defs, kKontor, {40, 1}, 1, 2) != 0);
+    sim::roadReach(foreign, defs, rs);
+    CHECK(sim::hubGain(foreign, defs, kMarkthaus, {28, 12}, 1, rs.hubActive) < outer);
+
+    // Keine Hub-Def, kein Gewinn.
+    sim::roadReach(w, defs, rs);
+    CHECK(sim::hubGain(w, defs, kHouse, {28, 12}, 1, rs.hubActive) == 0);
+}
+
+TEST_CASE("markthaus: das suchfenster folgt den hubs — erst mit markthaus baut die ki ausserhalb des kontorradius") {
+    const auto defs = makeAiDefs(); // makeSmallRadiusDefs: Kontor Radius 3
+    const auto pop = makeTestPop();
+    sim::AiDef ai = makeTestAi();
+    ai.rules = {{kHouse, 1, 1, 40}}; // nur Haeuser, und mehr als in den Kontorradius 3 passen
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &ai;
+
+    auto world = [&] {
+        sim::World w = makeFlatWorld(60, 20);
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {20, 8}, 1, 2) != 0); // Footprint 20..22/8..10, Radius 3
+        w.city(1, 2).stock[gWood] = 2000;
+        return w;
+    };
+    // Alles, was weiter als 3 vom Kontor-Footprint weg liegt, ist ohne Markthaus unerreichbar.
+    auto beyondKontor = [&](const sim::World& w) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& b = w.buildings[i];
+            if (!b.alive || b.owner != 2 || b.def == kKontor) continue;
+            if (sim::footprintDistance(b.origin, defs[b.def].footprint, {20, 8}, {3, 3}) > 3) ++n;
+        }
+        return n;
+    };
+
+    sim::World plain = world();
+    for (int t = 0; t < 1500; ++t) sim::step(plain, sd, sim::kNoCommands);
+    CHECK(beyondKontor(plain) == 0); // Gegenprobe: ohne zweiten Hub bleibt die KI im Kontorradius
+
+    // Dasselbe mit einem angebundenen Markthaus am Rand des Kontorgebiets: sein Radius 10 oeffnet neues Gebiet,
+    // und das Fenster der KI zieht mit.
+    sim::World wide = world();
+    for (i32 x = 23; x <= 26; ++x) REQUIRE(sim::placeRoad(wide, {x, 9}, 2)); // Kette vom Kontor zum Markthaus
+    REQUIRE(sim::placeBuilding(wide, defs, kMarkthaus, {25, 10}, 1, 2) != 0);
+    for (int t = 0; t < 1500; ++t) sim::step(wide, sd, sim::kNoCommands);
+    CHECK(beyondKontor(wide) > 0);
+}
+
+TEST_CASE("markthaus: die erweiterungsphase baut nach landgewinn, die insel deckelt sie, und ein fehlversuch ist kein fehlschlag") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+
+    auto world = [&](i32 size) {
+        sim::World w = makeFlatWorld(size, size);
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {size / 2, size / 2}, 1, 2) != 0);
+        w.city(1, 2).stock[gWood] = 2000;
+        return w;
+    };
+    auto markthaeuser = [&](const sim::World& w) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i)
+            n += w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == kMarkthaus;
+        return n;
+    };
+
+    // Grosse Insel: die Regel greift, das Markthaus entsteht.
+    {
+        const sim::AiDef ai = makeExpandAi(20);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world(60);
+        for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(markthaeuser(w) == 1);
+        CHECK(w.aiState(2).goal == sim::AiGoal::Expand);
+    }
+    // Derselbe Aufbau, aber der geforderte Landgewinn ist groesser als die Insel: nichts wird gebaut — und die
+    // KI zaehlt das **nicht** als Fehlversuch, sonst blockierte sie sich die Wachstumsphase weg.
+    {
+        const sim::AiDef ai = makeExpandAi(100000);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world(60);
+        for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(markthaeuser(w) == 0);
+        CHECK(w.aiState(2).fails == 0);
+        CHECK(w.aiState(2).goal != sim::AiGoal::Expand);
+    }
+    // Zielzahl aus perHouses: ohne Haeuser bleibt es bei atLeast.
+    {
+        const sim::AiDef ai = makeExpandAi(20, 4, 0);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world(60);
+        for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(markthaeuser(w) == 0); // 0 Haeuser => Ziel 0
+    }
+}
+
+TEST_CASE("markthaus: ruleApplies laesst die erweiterung auf jeder stufe zu, auch auf der leichten") {
+    const auto defs = makeAiDefs();
+    sim::World w = makeFlatWorld(40, 20);
+    sim::initEconomy(w, makeTestPop());
+    w.player(2).kind = sim::PlayerKind::Ai;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {20, 8}, 1, 2) != 0);
+
+    sim::AiRule r;
+    r.def = kMarkthaus;
+    r.expand = true;
+    for (u8 level = 1; level <= 3; ++level) CHECK(sim::ruleApplies(w, defs, r, 1, 2, true, sim::AiProfile{level, level, level}));
+    CHECK(sim::ruleApplies(w, defs, r, 1, 2, false, sim::AiProfile{1, 1, 1})); // where Any: auch auf der Kolonie
+    r.minEconomy = 2;                                                          // Gegenprobe: so war es bis Devlog 033
+    CHECK_FALSE(sim::ruleApplies(w, defs, r, 1, 2, true, sim::AiProfile{1, 1, 1}));
+}
+
+TEST_CASE("markthaus: verarbeiter faellt aufs lager zurueck, wenn zum betrieb im radius kein weg fuehrt") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(60, 20);
+    sim::initEconomy(w, pop);
+    for (i32 x = 0; x < 60; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 1}, 1, 1) != 0); // Footprint 2..4/1..3, Radius 12
+
+    // Strassennetz A am Kontor, Netz B am Markthaus — verbunden sind sie **nur ueber das Markthaus**, nicht
+    // ueber Strassen. Genau diese Topologie erzeugt die Hub-Kette aus M6, und genau daran scheiterte der
+    // Karren eines Verarbeiters bisher (Devlog 033).
+    for (i32 x = 5; x <= 12; ++x) REQUIRE(sim::placeRoad(w, {x, 3}, 1)); // A: am Kontor
+    REQUIRE(sim::placeRoad(w, {8, 4}, 1));                              // A: Stich zur Muehle
+    const sim::BuildingHandle mh = sim::placeBuilding(w, defs, kMarkthaus, {13, 3}, 1, 1);
+    REQUIRE(mh != 0);
+    for (i32 x = 15; x <= 18; ++x) REQUIRE(sim::placeRoad(w, {x, 4}, 1)); // B: am Markthaus, ohne Anschluss an A
+    for (i32 y = 5; y <= 18; ++y) REQUIRE(sim::placeRoad(w, {18, y}, 1)); // B weit aussen herum nach unten ...
+    for (i32 x = 8; x <= 17; ++x) REQUIRE(sim::placeRoad(w, {x, 18}, 1)); // ... und zurueck unter die Muehle
+
+    const sim::BuildingHandle mill = sim::placeBuilding(w, defs, kMill, {8, 5}, 1, 1);
+    // Der Hof liegt im fetchRadius der Muehle (genau 10), aber ausserhalb *beider* Hub-Radien — sonst holte
+    // ein Hub-Karren sein Getreide weg, und pickForProcessor faende ohnehin keinen Produzenten mehr.
+    const sim::BuildingHandle farm = sim::placeBuilding(w, defs, kFarm, {8, 16}, 1, 1);
+    REQUIRE(mill != 0);
+    REQUIRE(farm != 0);
+
+    // Der Aufbau ist der behauptete: beide Hubs aktiv, beide Gebaeude angebunden, der Hof im fetchRadius der
+    // Muehle — aber es gibt keinen Strassenweg von der Muehle zum Hof.
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    CHECK(rs.hubActive[mh] == 1);
+    CHECK(sim::isConnected(w, defs, w.buildings[mill]));
+    CHECK(sim::hasRoadAccess(w, rs.reach, 1, 1, w.buildings[farm].origin, defs[kFarm].footprint));
+    CHECK(sim::footprintDistance(w.buildings[mill].origin, defs[kMill].footprint, w.buildings[farm].origin,
+                                 defs[kFarm].footprint) <= defs[kMill].fetchRadius);
+    std::vector<IVec2> path;
+    CHECK_FALSE(sim::roadPath(w, defs, w.buildings[mill].origin, defs[kMill].footprint, w.buildings[farm].origin,
+                              defs[kFarm].footprint, 1, 1, rs, path));
+
+    w.buildings[farm].outStock = defs[kFarm].buffer; // der Hof haette Getreide — fuer die Muehle unerreichbar
+    w.city(1, 1).stock[gGrain] = 50;                 // das Kontor auch, und dorthin fuehrt ein Weg
+    for (int t = 0; t < 400; ++t) sim::step(w, sd, sim::kNoCommands);
+
+    // Bis Devlog 033 blieb die Muehle hier auf MissingInput stehen: pickForProcessor waehlte den Hof, dispatch
+    // fand keinen Weg und gab auf, ohne das Lager zu versuchen.
+    CHECK(w.buildings[mill].status != sim::WorkStatus::MissingInput);
+    CHECK(w.buildings[mill].inStock[0] > 0);
+    CHECK(w.city(1, 1).stock[gFlour] > 0); // und sie hat gemahlen
+}
+
+TEST_CASE("markthaus: jeder AiGoal-Wert ueberlebt den spielstand — auch der neue Expand") {
+    // Die Id-Tabelle in data/save.cpp ist ueber kAiGoalCount dimensioniert, aber von Hand gefuellt: ein neuer
+    // Enum-Wert ohne Eintrag waere ein nullptr im Array und faellt erst beim Speichern auf. Der Test geht
+    // deshalb ueber *alle* Werte, nicht nur ueber den neuen.
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::SaveDefs saveDefs = defs.saveDefs();
+    for (int g = 0; g < sim::kAiGoalCount; ++g) {
+        sim::World w = makeFlatWorld(20, 12);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.aiState(2).goal = static_cast<sim::AiGoal>(g);
+        w.aiState(2).goalDef = 1;
+        sim::World r;
+        data::SaveMeta meta;
+        const nlohmann::json doc = data::worldToJson(w, saveDefs, {});
+        REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+        CHECK(static_cast<int>(r.aiState(2).goal) == g);
+        CHECK(std::string(sim::aiGoalName(static_cast<sim::AiGoal>(g))) != "?"); // und einen Namen hat er auch
+    }
 }

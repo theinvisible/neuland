@@ -69,8 +69,8 @@ struct AiProfile {
 // Gedaechtnis einer KI-Partei (M14). Liegt in der `World`, nicht im KI-Code: ohne den RNG-Zustand und das
 // laufende Ziel liesse sich ein Spielstand nicht deterministisch fortsetzen (THREADING.md §5/§6). Die KI
 // schreibt nur hier hinein — alles andere geht als Command durch dieselben Pruefungen wie beim Menschen.
-enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes, Demolish, Sea, Trade };
-constexpr int kAiGoalCount = 9;
+enum class AiGoal : u8 { None, Connect, Efficiency, Supply, Housing, Taxes, Demolish, Sea, Trade, Expand };
+constexpr int kAiGoalCount = 10;
 
 // Zustandsautomat der Expansion zur See (M20, sim/ai.cpp Phase 5). Die Uebergaenge werden je Runde am Weltzustand
 // geprueft, nicht an einem Rueckkanal — die Sim meldet der KI nichts (THREADING.md §6).

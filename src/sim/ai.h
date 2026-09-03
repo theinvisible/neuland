@@ -36,6 +36,18 @@ struct AiRule {
     enum class Where : u8 { Any, Home, Colony };
     Where where = Where::Any;         // nur auf der Heimatinsel / nur auf Kolonien
     bool needsInputOnIsland = false;  // Verarbeiter nur, wo ein eigener Betrieb einen seiner Inputs erzeugt
+    // --- Markthaeuser (Devlog 033) ---
+    // Diese Regel erweitert das Baugebiet. Sie laeuft in Phase 2c statt in der Wachstumsphase: gesetzt wird
+    // nach **Landgewinn** (an die Grenze, nicht ans Kontor), und ein erfolgloser Versuch zaehlt nicht als
+    // Fehlschlag. Die Zielzahl kommt weiter aus atLeast/perHouses; die Obergrenze aber aus der Insel — ohne
+    // genug neu erschlossenes Land wird nicht gebaut, `atMost` braucht es dafuer nicht.
+    bool expand = false;
+    // Wie viel Bauland ein Hub dieser Regel mindestens neu erschliessen muss (sim/buildings.h: hubGain).
+    // Das ist die **Obergrenze**: holt kein Platz mehr so viel Land, ist die Insel ausgereizt und es entsteht
+    // kein weiterer Hub. Die Zahl steht in der Regel und nicht auf einer Profil-Achse — die *Menge* der
+    // Markthaeuser soll an der Insel haengen, nicht an der Schwierigkeitsstufe. Aggressiver ist eine schwere
+    // KI ueber ihren Takt: sie erreicht jede Siedlungsgroesse frueher und erweitert entsprechend frueher.
+    i32 minGain = 40;
 };
 
 // Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.
@@ -45,7 +57,6 @@ struct AiEconomyDef {
     u32 maxCommands = 14;      // Commands je Denk-Tick
     i64 reserveMoney = 150;    // darunter wird nicht gebaut
     u16 failsBeforeGiveUp = 3;
-    i32 buildRange = 11;       // halbe Kantenlaenge des Suchfensters um das eigene Kontor
     u8 fieldTarget = 100;      // Felder nachlegen, bis die Hof-Effizienz das erreicht (leicht: "zu wenige Felder je Hof")
     u8 spotSamples = 1;        // Bauplatzqualitaet: beste von N Kandidaten (kuerzester Strassenweg); 1 = erster Treffer
     bool resourceCheck = false; // keinen Betrieb mit Effizienz 0 setzen (Holzfaeller ohne Wald)

@@ -156,6 +156,20 @@ Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player
 Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 origin, IVec2 fp,
                          std::span<const u8> hubActive);
 
+// --- Was braechte ein neuer Hub? (KI-Erweiterung, Devlog 033) ---------------------------------------
+//
+// "Bauland" heisst hier: ein Tile der Insel auf Gras, Strand oder Wald (Wald zaehlt als Gras — canPlaceDef
+// rodet ihn), ohne Gebaeude und ohne Strasse. Berg, Fluss und Wasser zaehlen nie mit. Der Zaehler laeuft
+// nur ueber das `reachRect` des geplanten Hubs, nie ueber die Insel, und benutzt dieselbe Alters-Rangfolge
+// wie `territoryCheck` (aeltester deckender Hub gewinnt das Gebiet).
+
+// Landgewinn: wie viele Bautiles ein Hub der Def `def` an `origin` **neu** erschliessen wuerde.
+// Gezaehlt wird, was heute in *niemandes* Gebiet liegt — ein neuer Hub ist immer der juengste, also
+// gewinnt jeder bereits deckende Hub (eigener wie fremder) das Tile weiter. Genau deshalb braucht die
+// Funktion keinen `player`: eigenes Gebiet ist kein Gewinn, fremdes ist keins zu holen. Nebenwirkung
+// im Guten: die KI erweitert damit von selbst vom Gegner weg statt in eine tote Zone.
+i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, std::span<const u8> hubActive);
+
 // "Setze, was die Def sagt" (M19): Strassen-Defs werden zu Tile::roadOwner (roads.h: placeRoad), alles andere zu
 // einem Building. Der eine Dispatcher fuer Command, KI-Sandkasten und Szenario — placeBuilding selbst lehnt
 // Strassen-Defs ab. false, wenn nichts gesetzt wurde (voller Handle-Raum, belegtes Tile).

@@ -213,6 +213,80 @@ bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 o
     return false;
 }
 
+// --- Landgewinn eines neuen Hubs (KI-Erweiterung, Devlog 033) -------------------------------------
+//
+// Der Zaehler laeuft ueber Tiles und braucht je Tile die Frage "wem gehoert das Gebiet hier". Ueber alle
+// Gebaeude zu laufen waere je Tile O(Gebaeude); stattdessen wird einmal die kleine Liste der aktiven Hubs
+// der Insel eingesammelt (Kontore + Markthaeuser, in der Praxis eine Handvoll).
+
+namespace {
+
+struct HubRef {
+    IVec2 origin{}, fp{};
+    i32 radius = 0;
+    u8 owner = 0;
+    u32 builtTick = 0;
+};
+
+std::vector<HubRef>& hubScratch() {
+    static thread_local std::vector<HubRef> hubs;
+    return hubs;
+}
+
+void collectHubs(const World& w, BuildingDefs defs, u8 island, std::span<const u8> hubActive, std::vector<HubRef>& out) {
+    out.clear();
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& h = w.buildings[i];
+        if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
+        if (i >= hubActive.size() || !hubActive[i]) continue;
+        out.push_back({h.origin, defs[h.def].footprint, defs[h.def].radius, h.owner, h.builtTick});
+    }
+}
+
+// Wem gehoert das Gebiet an `tile`? Dieselbe Regel wie territoryCheck (aeltester deckender Hub, bei
+// Gleichstand das kleinere Handle — die Liste steht in Handle-Reihenfolge, `<` haelt den ersten).
+// 0 = niemand.
+u8 territoryOwnerAt(std::span<const HubRef> hubs, IVec2 tile) {
+    const HubRef* oldest = nullptr;
+    for (const HubRef& h : hubs) {
+        if (footprintDistance(tile, {1, 1}, h.origin, h.fp) > h.radius) continue;
+        if (oldest == nullptr || h.builtTick < oldest->builtTick) oldest = &h;
+    }
+    return oldest != nullptr ? oldest->owner : u8{0};
+}
+
+// Bauland im Sinne der beiden Zaehler: freies Tile der Insel, auf dem eine Def mit dem Standardterrain
+// (Gras|Strand, Wald wird gerodet) stehen koennte. Berg, Fluss und Wasser fallen raus.
+bool buildableGround(const Tile& t, u8 island) {
+    if (t.island != island || t.building != 0 || t.roadOwner != 0) return false;
+    return t.terrain == Terrain::Grass || t.terrain == Terrain::Beach || t.terrain == Terrain::Forest;
+}
+
+IRect clipToWorld(IRect r, IVec2 size) {
+    const i32 x0 = std::max(0, r.x), y0 = std::max(0, r.y);
+    const i32 x1 = std::min(size.x, r.right()), y1 = std::min(size.y, r.bottom());
+    return {x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
+}
+
+} // namespace
+
+i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, std::span<const u8> hubActive) {
+    if (def >= defs.size()) return 0;
+    const BuildingDef& d = defs[def];
+    if (!d.hub || d.radius <= 0) return 0;
+    std::vector<HubRef>& hubs = hubScratch();
+    collectHubs(w, defs, island, hubActive, hubs);
+    const IRect box = clipToWorld(reachRect(origin, d.footprint, d.radius), w.size);
+    i32 n = 0;
+    for (i32 y = box.y; y < box.bottom(); ++y)
+        for (i32 x = box.x; x < box.right(); ++x) {
+            if (!buildableGround(w.at(x, y), island)) continue;
+            if (territoryOwnerAt(hubs, {x, y}) != 0) continue; // schon vergeben — der Neubau ist der juengste
+            ++n;
+        }
+    return n;
+}
+
 BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner) {
     if (def < defs.size() && defs[def].road) {
         log::error("placeBuilding: '{}' ist eine Strasse und kein Gebaeude — placeAny/placeRoad verwenden", defs[def].id);
