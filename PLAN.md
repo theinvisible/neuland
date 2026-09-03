@@ -750,6 +750,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Rodung** | Zwischenschritt nach M20: Werkzeug „Roden" (`ClearForest`), Bauen auf Wald rodet den Footprint, Bauplatzsuche meidet Wald bis es keinen Platz gibt, KI rodet auf allen Stufen (`keepForest` bei normal/schwer) | nein | **einmalig gebrochen** (`668405b7384f2267` → `7c568185111f2488`; `--no-ai` unverändert) | unverändert (v8) |
 | ✅ **M21** | Handel & Preise: Eingeborenendörfer (neutrale Partei, Karrenhandel über Land), statische Preise, Routen mit 2..8 Stops und Wartebedingung, kleine Werft, KI kauft beim Dorf, Menürolle „Eingeborene" | nein | **einmalig gebrochen** (`7c568185111f2488` → `666513704a7ecbb1`) | **v9** (v5–v8 lesbar) |
 | ✅ **Flüsse** | Zwischenschritt nach M21 ([Devlog 029](docs/devlog/029-fluesse-und-bruecken.md)): `Terrain::River` vom Berg zum Meer (1–2 Tiles breit, große Inseln zwei), Brücke = Straße auf Fluss (`bridge`-Kosten, Ufer-Regel), Wegsuche brückt nur ohne Alternative, `hubSpot` meidet Mündungen, `--no-rivers` | nein | **einmalig gebrochen** (`666513704a7ecbb1` → `a842243a1ecb0c9a`; `--no-rivers` = M21) | unverändert (v9, Terrain-RLE kennt `river`) |
+| ✅ **KI-Tempo** | Zwischenschritt nach den Flüssen ([Devlog 030](docs/devlog/030-ki-bautakt.md)): die Gegner-KI baut über alle drei Stufen langsamer — `thinkTicks` 60/40/30 → **120/80/60** in `ai.json`, nichts sonst. Der Aufbau war nach 2–4 Spielminuten fertig und damit kein Wettlauf; jetzt braucht er 3–6 | nein | **einmalig gebrochen** (`a842243a1ecb0c9a` → `7c959a3dfb186abc`; `--no-ai` unverändert) | unverändert (v9) |
 | ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
@@ -1153,6 +1154,25 @@ Devlog 027). Hash einmalig gebrochen: `666513704a7ecbb1` → **`a842243a1ecb0c9a
 alle M21-Werte. Kein Save-Bump (Terrain-RLE, `"river"`). 192/192 Tests, 8 neue `fluss:`. Offen: Gebäude am Fluss
 (`terrain`/`resource.terrain` `river` reichen), Demo setzt 4/5 Fischer und 11/12 Weiden.
 
+**Zwischenschritt KI-Bautakt (2026-09-03, [Devlog 030](docs/devlog/030-ki-bautakt.md)):** Die Gegner bauten zu schnell auf.
+Die Messung sagte, wie schnell: eine schwere KI stand nach **2** Spielminuten mit 8 Häusern und 13 Betrieben fertig da, eine
+normale nach 3, eine leichte nach 8 — danach verwaltete sie nur noch. Geld war nie die Bremse (normal hielt in Minute 3–10
+durchweg 3 000–3 900), die **Runden** waren es. Weil die Wachstumsphase je Denkrunde höchstens *ein* Gebäude setzt
+(`ai.cpp:600-642`, `done = true; break;`), ist der Denktakt unmittelbar die Baurate — also **`thinkTicks` verdoppelt**:
+60/40/30 → **120/80/60** (`assets/defs/ai.json`, drei Zahlen). `maxCommands`, `reserveMoney`, `spotSamples` und
+`fieldTarget` bleiben unangetastet: die KI wird langsamer, nicht dümmer. Aufbau jetzt fertig in Minute 3 (schwer) / 6
+(normal) / 6 (leicht), und in der entscheidenden ersten Minute hat schwer **2 statt 6** Häuser. Steuern je Minute nach
+90 min 270 / 430 / 586 (vorher 270 / 353 / 678 — normal *gewinnt*, weil weniger überbaut wird), Runden 450 / 675 / 900,
+`Bauplaetze` halbiert (882 k → 437 k bei normal, ein Nebengewinn an CPU). Verworfen: `maxCommands` senken (bricht das
+Paket „Gebäude + ganzer Straßenweg", `ai.cpp:241`) und `reserveMoney` erhöhen (blockiert ab ~3 000 das Kolonie-Kontor,
+`ai.cpp:446` — Stillstand statt Langsamkeit). Die See-Timeouts sind alle absolut in Ticks, `Colonizing`/`Trading` hat gar
+keinen — der halbe Takt kann den Automaten also nicht in `Failed` drücken. Hash einmalig gebrochen:
+`a842243a1ecb0c9a` → **`7c959a3dfb186abc`** (30 min), `04064303312fd940` → **`ad9589c38247ee11`** (15 min);
+**`--no-ai` unverändert `7c36550235d6c541`** und `firstCitizenTick` 5751/5753 unverändert — der Beleg, dass nur die KI
+sich bewegt hat. Alle vier Pfade bitgleich (Spiel mit Threads, `--sync-sim`, `--sync-ai`, beide), Debug = Release,
+Spiel = Headless. Kein Save-Bump (Def-Daten). 192/192 Tests. Offen: 512² nicht neu vermessen (von keinem Test gepinnt).
+(`terrain`/`resource.terrain` `river` reichen), Demo setzt 4/5 Fischer und 11/12 Weiden.
+
 ---
 
 ### ⬜ M22 — Bedienung: die fehlenden Widgets
@@ -1221,7 +1241,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse als Zwischenschritt nach M21; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse und KI-Bautakt als Zwischenschritte nach M21; M18 blieb unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt

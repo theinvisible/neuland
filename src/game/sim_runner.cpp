@@ -279,7 +279,7 @@ void SimRunner::dispatchPlanning(const sim::Snapshot& snap) {
     collectPlans(); // eine Runde ist immer hoechstens offen
     sim::aiSlots(snap.world, host_.simDefs(), aiSlotBuf_);
     planCount_ = aiSlotBuf_.size();
-    if (planCount_ == 0) return; // bei thinkTicks 40 der Normalfall: 39 von 40 Ticks denkt niemand
+    if (planCount_ == 0) return; // bei thinkTicks 80 der Normalfall: 79 von 80 Ticks denkt niemand
 
     if (syncAi_) { // --sync-ai: dieselbe Rechnung, nur inline auf dem Sim-Thread
         const auto t0 = Clock::now();

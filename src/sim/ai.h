@@ -134,7 +134,7 @@ struct AiPlan {
 
 // Parteien, die in **diesem** Tick planen — aufsteigend nach Slot. Wessen `nextThink` noch nicht
 // erreicht ist, faellt hier schon heraus: `aiCommands` gaebe fuer sie nur den unveraenderten Zustand
-// und eine leere Liste zurueck. Bei `thinkTicks` 40 ist die Liste in 39 von 40 Ticks leer, es wird also
+// und eine leere Liste zurueck. Bei `thinkTicks` 80 ist die Liste in 79 von 80 Ticks leer, es wird also
 // fast nie ein Thread geweckt.
 void aiSlots(const World& w, const SimDefs& d, std::vector<u8>& out);
 

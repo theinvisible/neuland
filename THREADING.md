@@ -453,8 +453,8 @@ F1-Panel.
 
 ### Wer wann plant
 
-`aiSlots` filtert gleich mit, wer wegen `nextThink` diesen Tick gar nicht denkt. Bei `thinkTicks: 40`
-ist die Liste in **39 von 40 Ticks leer** — es wird also fast nie ein Thread geweckt.
+`aiSlots` filtert gleich mit, wer wegen `nextThink` diesen Tick gar nicht denkt. Bei `thinkTicks: 80`
+ist die Liste in **79 von 80 Ticks leer** — es wird also fast nie ein Thread geweckt.
 
 **Folge für die KI:** Ein Abbruch bei Zeitmangel zählt **Arbeitseinheiten** („höchstens 400 Bauplätze
 geprüft"), nicht die Uhr. Anytime-Algorithmen sind erwünscht — aber deterministisch abgeschnitten.
@@ -649,6 +649,7 @@ Eigenschaft — Determinismus — wird bewiesen, bevor der erste Thread startet.
 | ✅ **Rodung** | Zwischenschritt (Devlog 027): Command `ClearForest`, Bauen auf Wald rodet den Footprint, zweistufige Bauplatzsuche (Wald erst, wenn es ohne keinen Platz gibt), `keepForest` in `findBuildSpot`. Kein Threading-Anteil, kein neuer Zustand ausser Terrain | nein | **einmalig gebrochen** (`668405b7384f2267` → `7c568185111f2488`, `--no-ai` unverändert) |
 | ✅ **M21** | Handel & Preise (Devlog 028): neutrale Partei mit Dörfern, Karrenhandel über `pickTrade`/`tradeLoad` im Tick (Pull in beide Richtungen, Geld beim Aufladen), `IslandCity::trade`, Routen mit 2..8 Stops, Werft. Kein Threading-Anteil; die KI handelt über dieselben Commands wie der Mensch (Phase 1b auf dem Snapshot) | nein | **einmalig gebrochen** (`7c568185111f2488` → `666513704a7ecbb1`) |
 | ✅ **Flüsse** | Zwischenschritt (Devlog 029): `Terrain::River` aus dem Mapgen (lattice-hash, kein RNG), Brücke = Straße auf Fluss, vierstufige Wegsuche (Wald/Brücke) in `layout.cpp`, `hubSpot` meidet Mündungen. Kein Threading-Anteil, kein neuer Zustand außer Terrain; die KI brückt über dieselbe Suche wie Szenario und Mensch | nein | **einmalig gebrochen** (`666513704a7ecbb1` → `a842243a1ecb0c9a`, `--no-rivers` = M21) |
+| ✅ **KI-Tempo** | Zwischenschritt (Devlog 030): Bautakt der KI über alle drei Stufen halbiert (`thinkTicks` 60/40/30 → 120/80/60, nur `ai.json`). Kein Threading-Anteil und kein neuer Zustand — im Gegenteil, der Planer-Pool wird seltener geweckt (79 von 80 Ticks denkt niemand). Spiel, `--sync-sim`, `--sync-ai` und beide liefern denselben Hash | nein | **einmalig gebrochen** (`a842243a1ecb0c9a` → `7c959a3dfb186abc`, `--no-ai` unverändert) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt**, der Grundstein liegt | **ja** | unverändert |
 
 M13 und M14 waren bewusst ohne Nebenläufigkeit. Nach M14 gab es eine spielbare KI, die nachweislich

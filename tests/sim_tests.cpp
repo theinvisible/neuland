@@ -5297,8 +5297,8 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "04064303312fd940"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Fluesse+Bruecken, Devlog 029; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "a842243a1ecb0c9a"); // sim_headless --minutes 30 (Fluesse+Bruecken; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "ad9589c38247ee11"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Bautakt, Devlog 030; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "7c959a3dfb186abc"); // sim_headless --minutes 30 (KI-Bautakt, Devlog 030; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
     CHECK(hex16(noAi.hashEnd) == "7c36550235d6c541"); // sim_headless --minutes 30 --no-ai (Fluesse+Bruecken; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
@@ -5884,7 +5884,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "a842243a1ecb0c9a"); // Fluesse+Bruecken (Devlog 029); M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "7c959a3dfb186abc"); // KI-Bautakt (Devlog 030); Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -6434,11 +6434,11 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     REQUIRE(real.load(kDefsDir));
     REQUIRE(real.hasAi());
     const sim::AiDef& a = real.ai();
-    CHECK(a.economy[1].thinkTicks == 40);
+    CHECK(a.economy[1].thinkTicks == 80);
     CHECK(a.economy[1].maxCommands == 14);
     CHECK(a.economy[1].reserveMoney == 150);
     CHECK(a.economy[1].fieldTarget == 100);
-    CHECK(a.economy[0].thinkTicks == 60);      // leicht: langsamer, ...
+    CHECK(a.economy[0].thinkTicks == 120);     // leicht: langsamer, ...
     CHECK(a.economy[0].maxCommands == 8);
     CHECK(a.economy[0].reserveMoney == 400);
     CHECK(a.economy[0].fieldTarget == 60);      // ... zu wenige Felder je Hof ...
@@ -6446,7 +6446,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK_FALSE(a.economy[0].demolish);         // ... kein Abriss ...
     CHECK_FALSE(a.expansion[0].sea);            // ... keine See
     CHECK(a.economy[0].maxPlaceTries == 400);   // nicht ueberschrieben: Grundwert
-    CHECK(a.economy[2].thinkTicks == 30);
+    CHECK(a.economy[2].thinkTicks == 60);
     CHECK(a.economy[2].maxCommands == 18);
     CHECK(a.economy[2].spotSamples == 4);
     CHECK(a.expansion[1].sea);
@@ -6506,7 +6506,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(b.economy[0].maxCommands == 8);
     CHECK(b.economy[0].fieldTarget == 60);
     CHECK(b.economy[0].reserveMoney == 150); // nicht ueberschrieben: Grundwert
-    CHECK(b.economy[1].thinkTicks == 40);    // leerer Block = Grundwerte
+    CHECK(b.economy[1].thinkTicks == 80);    // leerer Block = Grundwerte
     CHECK(b.economy[2].thinkTicks == 30);
     CHECK(b.economy[2].spotSamples == 4);
     CHECK(b.economy[2].demolish);
