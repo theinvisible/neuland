@@ -1,5 +1,7 @@
 #pragma once
 #include "audio/audio.h"
+#include "core/math.h"
+#include "platform/keymap.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -53,9 +55,26 @@ struct NewGame {
     std::vector<int> villages; // M21: Inseln mit Eingeborenendorf (Profil kommt aus der Karte)
 };
 
+// Gruppe "Anzeige" im Einstellungen-Fenster (M22). Wirkt sofort (SDL_SetWindowSize /
+// GpuDevice::setVsync) und wird beim Start **vor** dem Fenster gelesen (main.cpp), damit die
+// Groesse nicht erst nachtraeglich springt. --size / --novsync haben Vorrang.
+inline constexpr IVec2 kWindowSizes[] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+inline constexpr int kWindowSizeCount = static_cast<int>(std::size(kWindowSizes));
+
+struct Display {
+    int width = 1600, height = 900;
+    bool fullscreen = false;
+    bool vsync = true;
+};
+
 struct Settings {
+    // true, sobald settings.json einen "volumes"-Block hatte. Sonst gelten die Vorgaben aus audio.json —
+    // die kennt erst Game::init (die Defs sind beim Lesen der Einstellungen noch nicht geladen, M22).
+    bool volumesFromFile = false;
     audio::Volumes volumes;
     Gameplay gameplay;
+    Display display;
+    keymap::Keymap keys = keymap::defaults();
     NewGame newGame;
 };
 

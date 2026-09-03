@@ -30,6 +30,7 @@ void load(Settings& s) {
     }
     if (j.contains("volumes") && j["volumes"].is_object()) {
         const json& v = j["volumes"];
+        s.volumesFromFile = true;
         s.volumes.master = vol(v, "master", s.volumes.master);
         s.volumes.music = vol(v, "music", s.volumes.music);
         s.volumes.ambience = vol(v, "ambience", s.volumes.ambience);
@@ -45,6 +46,19 @@ void load(Settings& s) {
         const int ui = g.value("uiScalePct", p.uiScalePct);
         p.uiScalePct = ui <= 0 ? 0 : std::clamp(ui, kUiScaleMin, kUiScaleMax);
     }
+    // M22: Fenster und VSync. Freie Groessen sind erlaubt (--size, von Hand gezogenes Fenster),
+    // nur unbrauchbar Kleines wird geklemmt.
+    if (j.contains("display") && j["display"].is_object()) {
+        const json& d = j["display"];
+        Display& p = s.display;
+        p.width = std::clamp(d.value("width", p.width), 640, 16384);
+        p.height = std::clamp(d.value("height", p.height), 480, 16384);
+        p.fullscreen = d.value("fullscreen", p.fullscreen);
+        p.vsync = d.value("vsync", p.vsync);
+    }
+    // M22: Tastenbelegung. Unbekannte Namen lassen die Vorgabe stehen — eine von Hand verdrehte
+    // settings.json darf das Spiel nie unbedienbar machen.
+    if (j.contains("keys")) keymap::fromJson(j["keys"], s.keys);
     // M20: zuletzt gewaehlte Partie; fehlt der Block, bleibt die Default-Partie
     if (j.contains("newGame") && j["newGame"].is_object()) {
         const json& n = j["newGame"];
@@ -83,6 +97,12 @@ void save(const Settings& s) {
                       {"edgeScroll", s.gameplay.edgeScroll},
                       {"scrollSpeed", s.gameplay.scrollSpeed},
                       {"uiScalePct", s.gameplay.uiScalePct}}},
+                    {"display",
+                     {{"width", s.display.width},
+                      {"height", s.display.height},
+                      {"fullscreen", s.display.fullscreen},
+                      {"vsync", s.display.vsync}}},
+                    {"keys", keymap::toJson(s.keys)},
                     {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}, {"villages", s.newGame.villages}}}};
     const std::string path = paths::cache(kFile);
     std::ofstream f(path);

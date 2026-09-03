@@ -2,11 +2,13 @@
 
 #include "core/hash.h"
 #include "core/log.h"
+#include "core/utf8.h"
 #include "data/defs.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -606,6 +608,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
                  {"camera", {{"x", meta.camX}, {"y", meta.camY}, {"zoom", meta.zoomLevel}}},
                  {"timeScale", meta.timeScale},
                  {"mapName", meta.mapName},
+                 {"name", meta.name}, // M22: freier Anzeigename, optional (aeltere Staende haben ihn nicht)
                  {"mapSize", ivec(w.size)}}; // eine Quelle: die Weltgroesse, nicht der Wert des Aufrufers (M18, v6)
 
     json world;
@@ -780,6 +783,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
                 m.zoomLevel = numOr<int>(c, "zoom", -1);
             }
             if (mj.contains("mapName") && mj["mapName"].is_string()) m.mapName = mj["mapName"].get<std::string>();
+            if (mj.contains("name") && mj["name"].is_string()) m.name = mj["name"].get<std::string>(); // M22
         }
         m.mapSize = loaded.size; // eine Quelle, auch fuer v5
         const std::string expected = (*doc)["worldHash"].get<std::string>();
@@ -867,6 +871,31 @@ bool saveGame(const std::string& path, const sim::World& w, const SaveDefs& d, c
     return true;
 }
 
+// Freier Anzeigename -> Dateistamm (M22). Der Anzeigename selbst wandert in `meta.name` und darf
+// Umlaute tragen; die Datei bleibt reines ASCII, weil MSVC einen engen std::string in
+// std::filesystem::path als ANSI deutet und "Bäckerei.sav" damit je nach Codepage kaputt waere.
+std::string saveSlug(std::string_view displayName) {
+    static constexpr usize kMaxLen = 48;
+    const std::string folded = asciiFold(displayName);
+    std::string out;
+    out.reserve(std::min(folded.size(), kMaxLen));
+    for (const char c : folded) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_' || c == ' ';
+        const char mapped = ok ? c : '_';
+        if (mapped == '_' && !out.empty() && out.back() == '_') continue; // Mehrfach-Unterstriche zusammenziehen
+        if (out.empty() && (mapped == '_' || mapped == ' ')) continue;    // nicht mit Fuellzeichen anfangen
+        out.push_back(mapped);
+        if (out.size() >= kMaxLen) break;
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '_')) out.pop_back();
+    if (out.empty()) return "spielstand";
+    // Die festen Staende duerfen nicht ueberschrieben werden (Gross-/Kleinschreibung ist auf NTFS gleich)
+    std::string lower = out;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower == "quick" || lower == "autosave") out += "_1";
+    return out;
+}
+
 SaveInfo saveInfo(const std::string& path) {
     SaveInfo info;
     std::ifstream f(path, std::ios::binary);
@@ -890,8 +919,11 @@ SaveInfo saveInfo(const std::string& path) {
         return info;
     }
     info.tick = j["tick"].get<u64>();
-    if (j.contains("meta") && j["meta"].is_object() && j["meta"].contains("mapName") && j["meta"]["mapName"].is_string())
-        info.mapName = j["meta"]["mapName"].get<std::string>();
+    if (j.contains("meta") && j["meta"].is_object()) {
+        const json& mj = j["meta"];
+        if (mj.contains("mapName") && mj["mapName"].is_string()) info.mapName = mj["mapName"].get<std::string>();
+        if (mj.contains("name") && mj["name"].is_string()) info.name = mj["name"].get<std::string>(); // M22
+    }
     if (j.contains("world") && j["world"].is_object() && j["world"].contains("size") && j["world"]["size"].is_array() && j["world"]["size"].size() == 2)
         info.mapSize = {j["world"]["size"][0].get<i32>(), j["world"]["size"][1].get<i32>()};
     return info;

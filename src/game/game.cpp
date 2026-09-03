@@ -137,14 +137,13 @@ bool Game::init(App& app) {
         goodIcon_.push_back(id);
     }
 
-    // Ton (M10): audio.json liefert die Vorgaben, settings.json ueberschreibt sie.
-    // Fehlt ein Geraet oder eine Datei, bleibt alles stumm — nie ein Startfehler.
-    if (!opts_.noSound) {
-        settings_.volumes = {defs_.audio().volMaster, defs_.audio().volMusic, defs_.audio().volAmbience,
-                             defs_.audio().volSfx};
-        settings::load(settings_);
-        audio_.init(paths::asset("audio"), defs_.audio(), settings_.volumes);
-    }
+    // Ton (M10): audio.json liefert die Vorgaben, settings.json ueberschreibt sie. Gelesen wird
+    // settings.json seit M22 in main.cpp (vor dem Fenster) — hier bleibt nur die Vorgabe fuer den Fall,
+    // dass die Datei keinen "volumes"-Block hatte. Vorher hing das an `--nosound`: ohne Ton wurden auch
+    // Autosave, Rand-Scrollen, Tempo und HUD-Groesse nicht gelesen.
+    if (!settings_.volumesFromFile)
+        settings_.volumes = {defs_.audio().volMaster, defs_.audio().volMusic, defs_.audio().volAmbience, defs_.audio().volSfx};
+    if (!opts_.noSound) audio_.init(paths::asset("audio"), defs_.audio(), settings_.volumes);
 
     // HUD: Font + UI-Sprites (M8)
     if (!font_.init(app.gpu().handle(), paths::asset("fonts/Inter-Regular.ttf"))) log::warn("HUD-Font fehlt — HUD ohne Text");
@@ -171,6 +170,7 @@ bool Game::init(App& app) {
         hudSprites_.iconLoad = ui("ui/icon_load");
         hudSprites_.iconClose = ui("ui/icon_close");
         hudSprites_.iconSettings = ui("ui/icon_settings");
+        hudSprites_.iconCheck = ui("ui/icon_check");
         hudSprites_.tabIcon[0] = ui("ui/icon_tab_build");
         hudSprites_.tabIcon[1] = ui("ui/icon_tab_stock");
         hudSprites_.tabIcon[2] = ui("ui/icon_tab_city");
@@ -229,9 +229,9 @@ bool Game::init(App& app) {
     return true;
 }
 
-std::string Game::quickSavePath() const { return paths::save("quick.sav"); }
+std::string Game::quickSavePath() const { return paths::save(kQuickSaveFile); }
 
-bool Game::saveTo(const std::string& p) {
+bool Game::saveTo(const std::string& p, const std::string& displayName) {
     data::SaveMeta m;
     m.demoActive = demoActive_;
     m.stockIsland = stockIsland_;
@@ -240,7 +240,8 @@ bool Game::saveTo(const std::string& p) {
     m.zoomLevel = cam_.zoomLevel;
     m.timeScale = sim_.timeScale();
     m.mapName = mapName_; // Kartengroesse schreibt save.cpp aus World::size
-    const std::string name = p.substr(p.find_last_of('/') + 1);
+    m.name = displayName;  // M22: freier Anzeigename, leer bei quick/autosave
+    const std::string name = displayName.empty() ? p.substr(p.find_last_of('/') + 1) : displayName;
     // Geschrieben wird aus dem gehaltenen Snapshot — der Sim-Thread tickt dabei weiter, der Snapshot
     // steht still. Genau dafuer wurde `save` in M13 auf den Snapshot umgestellt.
     const bool ok = sim_.save(p, m, snap());
@@ -301,6 +302,24 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     toast("Geladen: " + mapName_ + " " + size + ", Tick " + std::to_string(world().tick) + (r.meta.migrated ? " (v5 migriert)" : ""));
     if (r.meta.mapName != defs_.mapgen().name)
         log::info("load: Spielstand von Karte '{}' ({}), aktive Kartendefinition ist '{}'", r.meta.mapName, size, defs_.mapgen().name);
+}
+
+// Spielstaende auflisten (M22): <pref>/saves/*.sav ohne die zwei festen. Muster wie scanMaps() unten;
+// `saveInfo` dekodiert die ganze CBOR-Payload, deshalb ruft nur das offene Panel hier her (1x/Sekunde).
+void Game::scanSaves() {
+    for (usize i = 0; i < 2; ++i) fixedInfo_[i] = data::saveInfo(paths::save(kFixedSlots[i].file));
+    saves_.clear();
+    std::error_code ec;
+    const std::filesystem::path dir = paths::save(""); // legt das Verzeichnis bei Bedarf an
+    std::vector<std::string> files;
+    for (const std::filesystem::directory_entry& e : std::filesystem::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file() || e.path().extension() != ".sav") continue;
+        const std::string file = e.path().filename().string();
+        if (file == kQuickSaveFile || file == kAutosaveFile) continue; // stehen oben fest
+        files.push_back(file);
+    }
+    std::sort(files.begin(), files.end());
+    for (const std::string& f : files) saves_.push_back({f, data::saveInfo(paths::save(f))});
 }
 
 void Game::scanMaps() {
@@ -487,13 +506,14 @@ void Game::frame(f64 dt) {
         playCue(audio::Cue::LevelUp);
         levelUpMute_ = realTime_ + kLevelUpCooldown; // steigen mehrere auf einmal auf, klingt es einmal
     }
-    if (autosave && pendingSavePath_.empty()) requestSave(paths::save("autosave.sav"));
+    if (autosave && pendingSavePath_.empty()) requestSave(paths::save(kAutosaveFile));
     // Antworten auf Ladeanfragen (F9, Spielstand-Panel): sie tauschen das Lease gegen die neue Welt.
     for (SimRunner::LoadResult r; sim_.pollLoadResult(r);) applyLoadResult(r);
     if (!pendingSavePath_.empty()) { // aus dem gehaltenen Snapshot, nebenlaeufig zum Sim-Thread
-        const std::string p = pendingSavePath_;
+        const std::string p = pendingSavePath_, nm = pendingSaveName_;
         pendingSavePath_.clear();
-        saveTo(p);
+        pendingSaveName_.clear();
+        saveTo(p, nm);
     }
     if (settingsDirty_) { // Regler losgelassen: einmal schreiben, nicht jeden Frame
         settings::save(settings_);
@@ -513,13 +533,26 @@ void Game::frame(f64 dt) {
         if (const sim::Island* isl = world().islandAt(h.x, h.y)) stickyIsland_ = isl->id;
     }
 
-    if (!(showDebug_ && ImGui::GetIO().WantCaptureKeyboard)) {
+    // Solange ein HUD-Widget den Fokus hat (M22), gehoeren die Pfeiltasten dem Regler, nicht der Kamera —
+    // sonst wuerde beides gleichzeitig laufen (die Kamera pollt den Tastenzustand, das HUD sieht Events).
+    if (!(showDebug_ && ImGui::GetIO().WantCaptureKeyboard) && !hud_.wantsKeyboard()) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
+        // Die Keymap speichert Keycodes (auf QWERTZ liegt "+" anders als auf QWERTY); der gehaltene
+        // Zustand kommt aber je Scancode. Das ist die einzige Stelle, die zwischen beidem umrechnet.
+        auto held = [&](keymap::Action a) {
+            for (int slot = 0; slot < keymap::kSlots; ++slot) {
+                const u32 k = settings_.keys.at(slot, a);
+                if (k == 0) continue;
+                const SDL_Scancode sc = SDL_GetScancodeFromKey(static_cast<SDL_Keycode>(k), nullptr);
+                if (sc != SDL_SCANCODE_UNKNOWN && keys[sc]) return true;
+            }
+            return false;
+        };
         Vec2 dir;
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) dir.y -= 1;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) dir.y += 1;
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) dir.x -= 1;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) dir.x += 1;
+        if (held(keymap::Action::CameraUp)) dir.y -= 1;
+        if (held(keymap::Action::CameraDown)) dir.y += 1;
+        if (held(keymap::Action::CameraLeft)) dir.x -= 1;
+        if (held(keymap::Action::CameraRight)) dir.x += 1;
         // Edge-Scroll (M9, abschaltbar in den Einstellungen): Maus am Rand des freien Viewports,
         // nicht waehrend eines Drags, kein schwebendes Fenster offen, Fenster hat den Mausfokus
         if (settings_.gameplay.edgeScroll && !dragging_ && !mouseOnUi() && !showHelp_ && !showSettings_ && !showSaves_ &&
@@ -535,9 +568,16 @@ void Game::frame(f64 dt) {
         }
         if (dir.x != 0 || dir.y != 0) {
             const f32 base = static_cast<f32>(settings_.gameplay.scrollSpeed);
-            const f32 speedPx = (keys[SDL_SCANCODE_LSHIFT] ? base * 2.f : base) * cam_.dpiScale;
+            const f32 speedPx = (held(keymap::Action::CameraFast) ? base * 2.f : base) * cam_.dpiScale;
             cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
         }
+    }
+    // Systemtastatur nur einschalten, wenn ein HUD-Textfeld den Fokus hat (M22) — sonst liefert Windows
+    // keine SDL_EVENT_TEXT_INPUT, und mit IME stuende sonst dauerhaft ein Kandidatenfenster bereit.
+    if (const bool wantText = hud_.wantsTextInput(); wantText != textInputOn_) {
+        textInputOn_ = wantText;
+        if (wantText) SDL_StartTextInput(app_->window());
+        else SDL_StopTextInput(app_->window());
     }
     // Fahrbefehl ohne Weg: einmal melden — nur fuer eigene Schiffe, fremde Fahrten sind nicht unsere Meldung (M20)
     if (selectedShip_ != 0 && selectedShip_ <= world().ships.size() && world().ships[selectedShip_ - 1].owner == localPlayer_) {

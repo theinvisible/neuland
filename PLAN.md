@@ -752,7 +752,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Flüsse** | Zwischenschritt nach M21 ([Devlog 029](docs/devlog/029-fluesse-und-bruecken.md)): `Terrain::River` vom Berg zum Meer (1–2 Tiles breit, große Inseln zwei), Brücke = Straße auf Fluss (`bridge`-Kosten, Ufer-Regel), Wegsuche brückt nur ohne Alternative, `hubSpot` meidet Mündungen, `--no-rivers` | nein | **einmalig gebrochen** (`666513704a7ecbb1` → `a842243a1ecb0c9a`; `--no-rivers` = M21) | unverändert (v9, Terrain-RLE kennt `river`) |
 | ✅ **KI-Tempo** | Zwischenschritt nach den Flüssen ([Devlog 030](docs/devlog/030-ki-bautakt.md)): die Gegner-KI baut über alle drei Stufen langsamer — `thinkTicks` 60/40/30 → **120/80/60** in `ai.json`, nichts sonst. Der Aufbau war nach 2–4 Spielminuten fertig und damit kein Wettlauf; jetzt braucht er 3–6 | nein | **einmalig gebrochen** (`a842243a1ecb0c9a` → `7c959a3dfb186abc`; `--no-ai` unverändert) | unverändert (v9) |
 | ✅ **Arbeitsradius** | Zwischenschritt nach dem KI-Bautakt ([Devlog 031](docs/devlog/031-arbeitsradius.md)): gleiche Produktionsgebäude teilen ihren `resource.radius` nicht mehr — wer zuerst gebaut hat (`builtTick`, dann Handle, wie `territoryCheck`), beansprucht so viele Tiles, wie er für 100 % braucht (`resource.tiles`), der Rest bleibt für die Jüngeren liegen. **Kein Mindestabstand, keine neue Bauregel**: die Strafe ist allein die Effizienz | nein | **einmalig gebrochen** (`7c959a3dfb186abc` → `8c9e4b56a5662e4f`; `--no-ai` unverändert) | unverändert (v9) |
-| ⬜ **M22** | Bedienung: fehlende Widgets, Fokusmodell, Einstellungen (Tasten/VSync/Fenster), freie Save-Namen | nein | unverändert | unverändert |
+| ✅ **M22** | Bedienung ([Devlog 032](docs/devlog/032-m22-bedienung.md)): Checkbox, ziehbarer Scrollbalken, Fokusmodell + Tastatur (Tab/Space/Pfeile), Texteingabe, freie Spielstandsnamen (`SaveMeta::name` + `saveSlug`), zentrale Keymap mit Umbelegen, Gruppen „Anzeige"/„Tasten" | nein | **unverändert** (`8c9e4b56a5662e4f`) | **unverändert** (v9, `meta.name` optional angehängt) |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1204,30 +1204,72 @@ Spiel = Headless. Kein Save-Bump (Def-Daten). 192/192 Tests. Offen: 512² nicht 
 
 ---
 
-### ⬜ M22 — Bedienung: die fehlenden Widgets
+### ✅ M22 — Bedienung: die fehlenden Widgets (fertig)
 
 **Sichtbar:** Alles, was man erwartet, ist da — Häkchen, ziehbare Balken, Tastatur, freie Namen.
 
-Alle Lücken sind mit dem vorhandenen Immediate-Mode-HUD schließbar; `behave()` trägt Hit-Test, Hover
-und Klick schon.
+Alle Lücken waren mit dem vorhandenen Immediate-Mode-HUD schließbar; `behave()` trug Hit-Test, Hover
+und Klick schon. Fünf Teilschritte, kein Hash- und kein Save-Bruch
+([Devlog 032](docs/devlog/032-m22-bedienung.md)):
 
-- **Checkbox-Widget** — heute ein `button(..., toggled)` mit Text „An"/„Aus" (`game_hud.cpp:487`).
-  Neues Primitive analog `selectableRow`. Klein.
-- **Scrollbalken ziehbar** — `endScroll` zeichnet ihn schon, aber passiv; Offset kommt nur aus
-  `in_.wheel`. `behave()` auf das Balken-Rechteck, Offset aus `in_.pos.y` (Muster `sliderInt`). Klein.
-- **Gruppenspalte im Einstellungsfenster scrollen** — `beginScroll`/`endScroll` um die Schleife
-  (`game_hud.cpp:432-437`). Pflicht **vor** den neuen Gruppen unten.
-- **Fokusmodell + Tastatur für Slider** — `sliderInt` rechnet nur aus `in_.pos.x`, es gibt kein
-  `focused_` getrennt von `hot_`/`active_`. Fokus zuerst, dann Pfeiltasten.
-- **Texteingabe-Widget** — größte Einzelposition (Caret, Auswahl, Zwischenablage, Unicode). Nutzen:
-  freie Spielstandsnamen statt der festen Slots quick/1–3/autosave.
-- **Einstellungen erweitern** (`platform/settings.h:34-39`): Fenstergröße, VSync — und
-  **Tastenbelegung**, die zuerst eine zentrale Keymap braucht (Hotkeys liegen verstreut in
-  `game.cpp`/`build_mode.cpp`, es gibt kein Aktion→Scancode-Mapping). **Sprache** hieße Textkatalog
-  statt Literale — großer Schnitt, hier höchstens vorbereiten.
+- **M22.1 Checkbox, ziehbarer Scrollbalken, Gruppenspalte.** Reine Mathe zuerst in `ui/ui_layout.h`
+  (`scrollThumb`, `scrollOffsetFromThumb`, `checkBoxRect`) — header-only, SDL-frei, in `sim_tests`
+  geprüft. `endScroll` legt ein `behave()` auf den Balken (Greifpunkt in `scrollGrab_`, Klick in die
+  freie Spur springt eine Seite); `Hud::checkbox` mit `assets/svg/ui/icon_check.svg` und
+  Kästchen-Fallback. Der Rundlauf Offset→Daumen→Offset ist pixelquantisiert, nicht exakt — der Test
+  prüft Enden exakt, dazwischen Monotonie. Mitgenommen: `endScroll` stellte den Clip hart auf die
+  Seitenleiste zurück, `sliderInt` hielt seinen Druck-Wert in einem funktionslokalen `static`,
+  `tooltipAnchor_` war toter Code.
+- **M22.2 Fokus und Tastatur.** `focused_` neben `active_`, Tastenschlange doppelt gepuffert wie die
+  Maus-Flanken, `focusable()` meldet die Tab-Ordnung an. Tab wirkt in `onKey` (Event-Zeit) gegen die
+  Liste des Vorframes — sonst verfällt eine Taste, die im selben Frame nachkommt. Tab bleibt im Spiel
+  „nächstes Schiff": das HUD beansprucht es nur bei offenem Fenster oder gesetztem Fokus, und die
+  Tab-Runde endet dann im Overlay. Die Kamera weicht zurück, solange `hud_.wantsKeyboard()` gilt.
+  Der Zehnerblock zählt als Zweitbelegung der Navigation (Windows liefert für `VK_RIGHT` die
+  KP-Taste; `navScancode()` normiert die Pfeil-Keycodes).
+- **M22.3 Texteingabe.** Kern in `ui/text_edit.h` (SDL-frei, geprüft): Caret und Auswahl als
+  Byte-Positionen, alles über `utf8Next` und das neue `utf8Prev` — der Caret landet nie mitten in
+  einer UTF-8-Folge. `Hud::textField` steuert Caret-x (`font_->measure`), Rollen, Blinken und
+  Zwischenablage bei; `SDL_StartTextInput` folgt `hud_.wantsTextInput()`, und ein fokussiertes
+  Textfeld schluckt alle Tasten außer den F-Tasten.
+- **M22.4 Freie Spielstandsnamen.** Der Name wohnt im Stand (`SaveMeta::name`, optional angehängt —
+  v5…v9 lesen ihn leer, **kein** Versionssprung), die Datei heißt `data::saveSlug(Name) + ".sav"`
+  (asciiFold, alles außer `[A-Za-z0-9-_ ]` → `_`, 48 Byte, nie `quick`/`autosave`). Grund für die
+  Trennung: MSVC deutet einen engen `std::string` in `std::filesystem::path` als ANSI. Das Panel
+  zeigt die zwei festen Stände oben und darunter die gefundenen (`Game::scanSaves()`), je Zeile Laden
+  und Löschen, unten Textfeld + Speichern. `quick.sav`/`autosave.sav` standen dreifach im Code und
+  stehen jetzt an einer Stelle.
+- **M22.5 Keymap, Fenster, VSync.** `platform/keymap.h/.cpp` — 27 Aktionen, je zwei Belegungen,
+  `bind` räumt die Taste aus jeder anderen Aktion, `conflicts` warnt, JSON in `settings.json`.
+  Gespeichert werden **Keycodes**, nicht Scancodes (auf QWERTZ liegt „+" anders als auf QWERTY); nur
+  die gehalten abgefragten Kameratasten rechnen per `SDL_GetScancodeFromKey` um. Die Datei includet
+  nur `<SDL3/SDL_keycode.h>` und kommt darum wie `sim_host`/`sim_runner` direkt in `sim_tests`.
+  Nicht belegbar: `Esc` (mehrschichtig) und `F1`/`F2`; neu ist `F3` für das Spielstand-Panel.
+  Hilfe-Übersicht und Top-Bar-Tooltips werden aus der Keymap **erzeugt**. Gruppen „Anzeige"
+  (Fenstergröße, Vollbild, VSync) und „Tasten" dazu; `main.cpp` liest `settings.json` jetzt **vor**
+  dem Fenster (SDL_Init + `paths::init()` + `load()`), damit Größe und VSync nicht nachträglich
+  springen — `--size`/`--novsync` behalten Vorrang.
 
-**Abnahme:** alle Einstellungen überleben den Neustart, wirken sofort und sind mit Maus **und**
-Tastatur bedienbar; Spielstände tragen freie Namen. Kein Hash-, kein Save-Bruch.
+**Nebenbei erledigt:** `settings::load` hing an `--nosound` — ohne Ton wurden Autosave,
+Rand-Scrollen, Tempo und HUD-Größe nie gelesen. Jetzt lädt `main.cpp` immer; `audio.json` liefert die
+Lautstärke-Vorgaben nur noch, wenn die Datei keinen `volumes`-Block hatte (`volumesFromFile`).
+
+**Ist-Stand:** 209 Tests (vorher 199), 10 neue mit `m22:`-Präfix. `worldHash 8c9e4b56a5662e4f` vor
+und nach M22 (30 Spielminuten, Standardkarte) — die Sim wird nicht angefasst, Gleichheit ist hier
+hartes Kriterium. `kSaveVersion` bleibt 9, `tests/fixtures/v5_demo.sav` lädt, ein v7-Stand migriert.
+Sichtprüfung bei HUD-Skalierung 1,25 und 2,0.
+
+**Abweichung vom Plan: VSync wirkt erst beim Neustart.** Der D3D12-Backend lehnt für ein Fenster, das
+schon gezeichnet hat, jede neue Swapchain ab („Could not create swapchain! Zugriff verweigert
+0x80070005") und lässt es danach **ohne** Swapchain zurück — der Prozess stirbt im nächsten Frame.
+`SDL_WaitForGPUIdle` davor hilft nicht, Release + neuer Claim scheitert genauso; `--novsync` beim
+Start funktioniert einwandfrei. `GpuDevice::setVsync` ist darum init-only, das Häkchen speichert den
+Wunsch, und die Gruppe „Anzeige" sagt es in einer Warnzeile. Fenstergröße und Vollbild wirken sofort.
+Offen für M23 (Linux/Vulkan): dort sollte der Moduswechsel im Betrieb gehen.
+
+**Offen:** Sprache/Textkatalog (großer Schnitt durch alle Literale; die Schriftseite trägt ihn schon).
+`beginScroll` ist nicht verschachtelbar (ein `inScroll_`). Tab läuft in Zeichenreihenfolge, nicht
+räumlich.
 
 ---
 
@@ -1251,7 +1293,9 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    `INTERPROCEDURAL_OPTIMIZATION`).
 4. **Linux/WSL2:** `linux-gcc-tsan` endlich fahren (nie gelaufen — die Race-Absicherung ruht bis
    dahin auf Entwurf plus Jitter-Determinismustests), Linux-ASan mit dem *Spiel*, Distro und
-   Vulkan-Treiber festnageln.
+   Vulkan-Treiber festnageln. Dabei mitprüfen, ob **VSync im Betrieb umschaltbar** ist: auf D3D12
+   geht es nicht (M22), auf Vulkan sollte `SDL_SetGPUSwapchainParameters` durchgehen — dann wird aus
+   der Start-Einstellung ein Schalter (`GpuDevice::setVsync` ist heute ausdrücklich init-only).
 5. **Gebäude-Rotation:** `Building::rot` ist in Save **und** `worldHash` (`sim/world.cpp:29`) schon
    enthalten und immer 0 — Rotation nutzbar zu machen ist **kein** Hash-Bruch. Nötig: `rot` in
    `PlaceBuilding`, Hotkey im BuildMode, `SpriteId[4]` je Def, `w`/`h`-Tausch in
@@ -1270,7 +1314,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt und Arbeitsradius als Zwischenschritte nach M21; M18 blieb unverändert):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt und Arbeitsradius als Zwischenschritte nach M21; M18 und M22 blieben unverändert):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1405,12 +1449,14 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
 - Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das
   ImGui-Debug-Panel faltet per `asciiFold`, die Konsole steht auf UTF-8
-- Einstellungen (M11): nur zwei Gruppen; Tastenbelegung, Fenstergröße/VSync und Sprache sind nicht einstellbar.
-  Kein Checkbox-Widget — An/Aus ist ein Knopf mit Zustand. Die Gruppenspalte scrollt nicht (passt bei zwei
-  Einträgen); ab ~10 Gruppen bräuchte sie ein `beginScroll` (→ **M22**)
-- HUD-Feinheiten: Slider nur per Maus (keine Tastatur), Scrollbereiche ohne ziehbaren Balken (Rad), kein
-  Texteingabe-Widget (Spielstände sind feste Slots quick/1–3/autosave, keine freien Namen), Routen-Editor mit festen
-  Mengenstufen 10/25/50 (→ **M22**)
+- Einstellungen (M11, erweitert in **M22**): vier Gruppen — Allgemein, Anzeige (Fenstergröße, Vollbild, VSync),
+  Tasten (Belegung ändern) und Sound; die Gruppenspalte scrollt. **Sprache** bleibt offen: das wäre ein Textkatalog
+  statt Literale, ein Schnitt durch `game_hud.cpp`/`game_menu.cpp`/`hudHelp` (die Schriftseite trägt ihn schon).
+  **VSync wirkt erst beim Neustart** — der D3D12-Backend lässt für ein Fenster, das schon gezeichnet hat, keine neue
+  Swapchain zu (Details im M22-Abschnitt); auf Vulkan (→ **M23**) sollte es im Betrieb gehen
+- HUD-Feinheiten seit **M22**: Checkbox, ziehbarer Scrollbalken, Fokus + Tastatur (Tab/Space/Pfeile), Texteingabe und
+  freie Spielstandsnamen sind da. Offen: `beginScroll` ist nicht verschachtelbar (ein `inScroll_`), Tab läuft in
+  Zeichen- statt räumlicher Reihenfolge
 - Balancing-Stand (M9, Demo): 100 Bürger ab Minute 14 stabil, +308 Gold/min — die Versorgung hängt an Karren-Kapazität
   (4) und den Zykluszeiten der Rohstoffketten; mehr Häuser als vier brauchen mehr Betriebe (Spielerentscheidung), das
   Szenario `start.json` zeigt den Pionier-Plateau ohne Stoff (32 Einwohner, +49/min)

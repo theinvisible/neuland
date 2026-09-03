@@ -14,6 +14,7 @@ namespace anno::ui {
 struct HudMetrics {
     f32 sidebarW = 300, topBarH = 36, tabH = 30, pad = 8, rowH = 22, buttonH = 28, iconSz = 24;
     f32 gridCell = 64, gridGap = 4, scrollBarW = 4, tooltipMaxW = 320;
+    f32 checkBox = 16; // Kaestchen der Checkbox (M22)
     f32 minimapH = 180; // Minimap-Rahmen unten in der Seitenleiste (M9), 0 = keine Minimap
     u32 fontSmall = 12, fontBody = 14, fontTitle = 18;
 };
@@ -113,6 +114,31 @@ inline f32 sliderKnobX(int value, Rect track, int min, int max) {
     if (max <= min) return track.x;
     const f32 t = static_cast<f32>(std::clamp(value, min, max) - min) / static_cast<f32>(max - min);
     return track.x + t * track.w;
+}
+
+// Scrollbalken (M22): Daumen-Rechteck am rechten Rand von `area` und der Weg zurueck von der
+// Maus zum Offset. Vorher rechnete `Hud::endScroll` das inline und der Balken war nur Deko.
+// `contentH <= area.h` => leeres Rechteck (kein Balken).
+inline Rect scrollThumb(Rect area, f32 contentH, f32 off, f32 barW, f32 minThumb) {
+    if (contentH <= area.h || area.h <= 0.f) return {};
+    const f32 thumbH = std::max(minThumb, std::round(area.h * area.h / contentH));
+    const f32 maxOff = std::max(1.f, contentH - area.h);
+    const f32 t = std::clamp(off, 0.f, maxOff) / maxOff;
+    return {area.right() - barW, area.y + std::round(t * (area.h - thumbH)), barW, thumbH};
+}
+// `grabDy` = Abstand Mausdruck zur Daumen-Oberkante, damit der Daumen unter dem Zeiger bleibt.
+inline f32 scrollOffsetFromThumb(f32 mouseY, f32 grabDy, Rect area, f32 contentH, f32 thumbH) {
+    const f32 maxOff = std::max(0.f, contentH - area.h);
+    const f32 span = area.h - thumbH;
+    if (span <= 0.f || maxOff <= 0.f) return 0.f;
+    const f32 t = std::clamp((mouseY - grabDy - area.y) / span, 0.f, 1.f);
+    return std::round(t * maxOff);
+}
+
+// Checkbox (M22): quadratisches Kaestchen links in der Zeile, vertikal zentriert.
+inline Rect checkBoxRect(Rect row, f32 box) {
+    const f32 b = std::min(box, std::min(row.w, row.h));
+    return {row.x, row.y + std::round((row.h - b) * 0.5f), b, b};
 }
 
 // Rechteck in den Bildschirm schieben (Tooltip), Groesse bleibt (falls es passt).

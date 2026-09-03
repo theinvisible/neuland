@@ -53,7 +53,8 @@ struct GameOptions {
 
 class Game final : public IGame {
 public:
-    explicit Game(const GameOptions& opts = {}) : opts_(opts) {}
+    // `settings` kommt seit M22 aus main.cpp (vor dem Fenster gelesen, damit Groesse/VSync sofort stimmen).
+    explicit Game(const GameOptions& opts = {}, const settings::Settings& settings = {}) : opts_(opts), settings_(settings) {}
 
     bool init(App& app) override;
     void shutdown() override;
@@ -68,7 +69,7 @@ private:
     // Seitenleisten-Tabs (ui::Hud). Info zeigt Auswahl (Gebaeude/Schiff) oder die Insel unter der Maus.
     enum class Tab : int { Build = 0, Stock = 1, City = 2, Info = 3 };
     // Gruppen im Einstellungen-Fenster (linke Spalte). Reihenfolge = Anzeigereihenfolge.
-    enum class SettingsGroup : int { General = 0, Sound = 1, Count = 2 };
+    enum class SettingsGroup : int { General = 0, Display = 1, Keys = 2, Sound = 3, Count = 4 };
 
     Vec2 mouseToPixels(f32 x, f32 y) const;
     IVec2 hoveredTile() const; // (-1,-1) wenn ausserhalb der Karte
@@ -119,26 +120,42 @@ private:
     void setTimeScale(f32 s);
     void toast(std::string text, bool warn = false);
     // Save/Load (data/save.h): Speichern laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Laden sofort.
-    // Slots: quick.sav (F5/F9), slot1..3.sav (Spielstand-Panel), autosave.sav (Intervall: Einstellungen).
-    void requestSave(const std::string& path) { pendingSavePath_ = path; }
+    // Zwei feste Staende: quick.sav (F5/F9) und autosave.sav (Intervall: Einstellungen). Alles andere sind
+    // seit M22 frei benannte Staende im selben Verzeichnis.
+    // `displayName` landet als SaveMeta::name im Stand (M22); leer = fester Stand (quick/autosave).
+    void requestSave(const std::string& path, std::string displayName = {}) {
+        pendingSavePath_ = path;
+        pendingSaveName_ = std::move(displayName);
+    }
     void quickSave() { requestSave(quickSavePath()); }
     void quickLoad() { loadFrom(quickSavePath()); }
     // Antwort auf eine Ladeanfrage (laeuft seit M15 auf dem Sim-Thread): UI-Zustand nachziehen.
     void applyLoadResult(const SimRunner::LoadResult& r);
-    bool saveTo(const std::string& path);
+    bool saveTo(const std::string& path, const std::string& displayName = {});
     bool loadFrom(const std::string& path);
     std::string quickSavePath() const;
     void hudSavePanel(); // Spielstand-Panel unter der Top-Bar
+    // Die zwei festen Staende. Alles andere sind seit M22 freie Namen: Datei = data::saveSlug(Name),
+    // Anzeigename in SaveMeta::name. Diese beiden Dateinamen stehen genau hier — sonst nirgends.
+    static constexpr const char* kQuickSaveFile = "quick.sav";
+    static constexpr const char* kAutosaveFile = "autosave.sav";
     struct SaveSlot {
         const char* label;
         const char* file;
-        bool writable;
+        bool writable; // Autosave schreibt die Sim, nicht der Knopf
     };
-    // Der Autosave-Slot (Index kAutosaveSlot) traegt seine Beschriftung nicht hier, sondern wird beim
-    // Zeichnen aus dem eingestellten Intervall gebaut.
-    static constexpr usize kAutosaveSlot = 4;
-    static constexpr SaveSlot kSaveSlots[5] = {{"Quick (F5/F9)", "quick.sav", true}, {"Slot 1", "slot1.sav", true}, {"Slot 2", "slot2.sav", true},
-                                              {"Slot 3", "slot3.sav", true}, {"Autosave", "autosave.sav", false}};
+    static constexpr SaveSlot kFixedSlots[2] = {{"Quick (F5/F9)", kQuickSaveFile, true}, {"Autosave", kAutosaveFile, false}};
+    // Freie Staende aus <pref>/saves/*.sav (ohne die festen), einmal je Sekunde eingelesen.
+    struct SaveEntry {
+        std::string file; // Dateiname mit Endung
+        data::SaveInfo info;
+        std::string label() const { return info.name.empty() ? file.substr(0, file.size() - 4) : info.name; }
+    };
+    void scanSaves();
+    std::vector<SaveEntry> saves_;
+    data::SaveInfo fixedInfo_[2]{};
+    std::string saveName_;         // Textfeld im Spielstand-Panel
+    std::string saveDeleteAsk_;    // Datei, deren Loeschen auf den zweiten Klick wartet
 
     // HUD (game_hud.cpp): einmal pro Frame in prepare(), Aktionen wirken direkt (Commands, BuildMode, Auswahl).
     void buildHud(const gfx::Frame& f);
@@ -154,6 +171,9 @@ private:
     // Einstellungen (Taste O): zentriertes Fenster, links die Gruppen, rechts deren Werte.
     void hudSettingsPanel();
     void hudSettingsGeneral(); // Gruppe "Allgemein" — Autosave, Rand-Scrollen, Tempo, HUD-Groesse
+    void hudSettingsDisplay(); // Gruppe "Anzeige" (M22) — Fenstergroesse, Vollbild, VSync
+    void hudSettingsKeys();    // Gruppe "Tasten" (M22) — Aktion -> zwei Belegungen, Erfassung, Konflikte
+    void applyDisplaySettings(); // Fenstergroesse/Vollbild/VSync auf das laufende Fenster anwenden
     void hudAudioPanel();      // Gruppe "Sound" — Lautstaerkeregler
     // Nur eins der schwebenden Fenster (Einstellungen/Spielstaende/Hilfe) ist offen.
     void closeOverlays(bool* keep = nullptr);
@@ -259,6 +279,7 @@ private:
 
     bool showDebug_ = false;   // F1
     std::string pendingSavePath_; // nicht leer: speichern im naechsten frame() (nach den Ticks, Commands leer)
+    std::string pendingSaveName_; // Anzeigename dazu (M22), leer bei quick/autosave
     bool showSaves_ = false;      // Spielstand-Panel offen
     bool showSettings_ = false;   // Einstellungen-Fenster offen (O)
     Screen screen_ = Screen::Game; // M20: Hauptmenue-Zustand; ausserhalb von Game ist die Sim pausiert
@@ -269,7 +290,9 @@ private:
     std::vector<data::Defs::MapInfo> maps_; // Kartenliste aus assets/defs/islands*.json
     std::string mapName_;         // Karte der laufenden Welt: aus defs_.mapgen().name, beim Laden aus SaveMeta (v5: "unbekannt")
     SettingsGroup settingsGroup_ = SettingsGroup::General;
-    data::SaveInfo slotInfo_[5];
+    // Gruppe "Tasten" (M22): waehrend der Erfassung wartet Game::event auf den naechsten Tastendruck.
+    int bindSlot_ = -1;                                    // -1 = nicht am Umbelegen
+    keymap::Action bindAction_ = keymap::Action::Count;
     f64 slotInfoNext_ = 0.0;      // Slot-Infos hoechstens 1x je Sekunde lesen, solange das Panel offen ist
     std::string replayText_;      // Ergebnis der letzten Replay-Pruefung im F1-Panel (M15)
     // Routen-Editor (Info-Tab, Schiff): Entwurf je ausgewaehltem Schiff
@@ -295,7 +318,8 @@ private:
     // Ton (M10): Musik + kamera-getriebenes Ambiente. Ohne Geraet/Assets bleibt alles stumm.
     audio::AudioSystem audio_;
     settings::Settings settings_;
-    bool settingsDirty_ = false;   // Regler bewegt: beim naechsten frame() schreiben
+    bool settingsDirty_ = false; // Regler bewegt: beim naechsten frame() schreiben
+    bool textInputOn_ = false;   // SDL_StartTextInput ist aktiv (nur solange ein HUD-Textfeld den Fokus hat, M22)
     f64 frameDt_ = 0.0;            // Echtzeit-dt aus frame(), in prepare() fuer den Ton gebraucht
     f64 levelUpMute_ = 0.0;                      // vor dieser Echtzeit kein weiterer Aufstiegs-Jingle
     static constexpr f64 kLevelUpCooldown = 6.0;

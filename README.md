@@ -387,6 +387,8 @@ See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 
 ## Tasten & Argumente
 
+Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` lässt sich unter `O` → „Tasten" ändern (gespeichert in `settings.json`).
+
 | Eingabe | Aktion |
 |---|---|
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
@@ -398,9 +400,10 @@ See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
 | `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
-| `F5` / `F9` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`); Speichern-/Laden-Buttons oben rechts öffnen das Spielstand-Panel (Quick, Slot 1–3, Autosave) |
-| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein" und „Sound" |
-| `H` / `?` | Tastenübersicht ein/aus |
+| `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
+| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync), „Tasten" (Belegung ändern) und „Sound" |
+| `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
+| `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
 | Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
 | Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags; abschaltbar in den Einstellungen |

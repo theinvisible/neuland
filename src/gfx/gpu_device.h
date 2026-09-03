@@ -19,6 +19,11 @@ struct Frame {
 class GpuDevice {
 public:
     bool init(SDL_Window* window, bool vsync);
+    // Present-Modus setzen. Wirkt nur waehrend init: der D3D12-Backend laesst fuer ein Fenster, das schon
+    // gezeichnet hat, keine neue Swapchain zu (Details in gpu_device.cpp). VSync ist darum eine
+    // Start-Einstellung — das Einstellungen-Fenster sagt "wirkt nach Neustart".
+    bool setVsync(bool vsync);
+    bool vsync() const { return vsync_; }
     void shutdown();
 
     // Holt Command-Buffer + Swapchain-Textur. false = Fenster minimiert / nichts zu zeichnen
@@ -35,6 +40,8 @@ public:
 private:
     SDL_GPUDevice* dev_ = nullptr;
     SDL_Window* win_ = nullptr;
+    bool vsync_ = true;
+    bool initialized_ = false; // init durch: danach ist der Present-Modus festgenagelt
 };
 
 } // namespace anno::gfx

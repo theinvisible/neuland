@@ -33,6 +33,27 @@ inline u32 utf8Next(std::string_view s, usize& i) {
     return bad ? kReplacementChar : cp;
 }
 
+// Ein Zeichen zurueck: setzt `i` auf den Anfang des Zeichens vor `i` (Fortsetzungsbytes 10xxxxxx
+// werden uebersprungen) und liefert dessen Codepoint. Bei i == 0 bleibt i stehen und 0 kommt zurueck.
+// Gegenstueck zu utf8Next fuer das Texteingabe-Widget (M22) — der Caret darf nie mitten in einer Folge landen.
+inline u32 utf8Prev(std::string_view s, usize& i) {
+    if (i == 0 || i > s.size()) return 0;
+    const usize start = i;
+    usize k = start - 1;
+    // hoechstens 3 Fortsetzungsbytes zurueck (laenger ist keine gueltige Folge)
+    while (k > 0 && (static_cast<u8>(s[k]) & 0xC0) == 0x80 && start - k < 4) --k;
+    usize probe = k;
+    const u32 cp = utf8Next(s, probe);
+    if (probe == start) { // die Folge ab k endet genau da, wo wir waren
+        i = k;
+        return cp;
+    }
+    // Kaputt (verirrte Fortsetzungsbytes): genau ein Byte zurueck, damit man sich nie festhaengt
+    i = start - 1;
+    usize p = i;
+    return utf8Next(s, p);
+}
+
 // Deutsche Umlaute/ß nach ASCII (ae, oe, ue, ss), andere Nicht-ASCII-Zeichen -> '?'. Fuer ImGui-Default-Font und Konsole.
 inline std::string asciiFold(std::string_view utf8) {
     std::string out;

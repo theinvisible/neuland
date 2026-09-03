@@ -13,6 +13,7 @@ struct AppConfig {
     int width = 1600;
     int height = 900;
     bool vsync = true;
+    bool fullscreen = false; // M22: aus settings.json, vor dem Fenster gelesen
 };
 
 class App;

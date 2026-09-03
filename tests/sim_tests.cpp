@@ -30,8 +30,10 @@
 #include "ui/party_colors.h"
 #include "ui/minimap_image.h"
 #include "game/sim_runner.h"
+#include "platform/keymap.h"
 #include "platform/settings.h"
 #include "ui/ui_layout.h"
+#include "ui/text_edit.h"
 
 #include <chrono>
 #include <cstdio>
@@ -3044,6 +3046,404 @@ TEST_CASE("hud: 9-slice, raster, slider, clamp") {
     CHECK(ui::clockText(0) == "00:00");
     CHECK(ui::clockText(5845) == "09:44");
     CHECK(ui::clockText(36000) == "60:00");
+}
+
+
+TEST_CASE("m22: scrollbalken-mathe - daumen, rundlauf, klemmung") {
+    const Rect area{100.f, 200.f, 40.f, 100.f};
+    // Kein Ueberlauf => kein Balken
+    CHECK(ui::scrollThumb(area, 100.f, 0.f, 4.f, 20.f).h == 0.f);
+    CHECK(ui::scrollThumb(area, 50.f, 0.f, 4.f, 20.f).w == 0.f);
+    CHECK(ui::scrollThumb({0.f, 0.f, 40.f, 0.f}, 500.f, 0.f, 4.f, 20.f).h == 0.f);
+    // Doppelt so hoher Inhalt => halber Daumen, oben bei Offset 0, unten am Ende
+    const Rect top = ui::scrollThumb(area, 200.f, 0.f, 4.f, 20.f);
+    CHECK(top.h == 50.f);
+    CHECK(top.y == 200.f);
+    CHECK(top.right() == area.right());
+    CHECK(top.w == 4.f);
+    const Rect bot = ui::scrollThumb(area, 200.f, 100.f, 4.f, 20.f);
+    CHECK(bot.bottom() == area.bottom());
+    // Offset ausserhalb wird geklemmt, nicht extrapoliert
+    CHECK(ui::scrollThumb(area, 200.f, 500.f, 4.f, 20.f).y == bot.y);
+    CHECK(ui::scrollThumb(area, 200.f, -50.f, 4.f, 20.f).y == top.y);
+    // Mindesthoehe greift bei sehr langem Inhalt
+    CHECK(ui::scrollThumb(area, 10000.f, 0.f, 4.f, 20.f).h == 20.f);
+
+    // Rundlauf Offset -> Daumen -> Offset, Greifpunkt an der Oberkante
+    const f32 contentH = 400.f;
+    const f32 thumbH = ui::scrollThumb(area, contentH, 0.f, 4.f, 20.f).h;
+    CHECK(thumbH == 25.f);
+    // Der Daumen sitzt auf ganzen px, der Rueckweg ist deshalb nur bis auf einen px-Schritt genau:
+    // maxOff / (area.h - thumbH) = 300 / 75 = 4 Einheiten. Enden sind exakt, dazwischen monoton.
+    const f32 quant = 300.f / (area.h - thumbH);
+    f32 prev = -1.f;
+    for (f32 off = 0.f; off <= 300.f; off += 25.f) {
+        const Rect th = ui::scrollThumb(area, contentH, off, 4.f, 20.f);
+        const f32 back = ui::scrollOffsetFromThumb(th.y, 0.f, area, contentH, thumbH);
+        CHECK(std::fabs(back - off) <= quant);
+        CHECK(back > prev);
+        prev = back;
+    }
+    CHECK(ui::scrollOffsetFromThumb(ui::scrollThumb(area, contentH, 0.f, 4.f, 20.f).y, 0.f, area, contentH, thumbH) == 0.f);
+    CHECK(ui::scrollOffsetFromThumb(ui::scrollThumb(area, contentH, 300.f, 4.f, 20.f).y, 0.f, area, contentH, thumbH) == 300.f);
+    // Greifpunkt in der Daumenmitte verschiebt nur die Maus, nicht das Ergebnis
+    const Rect mid = ui::scrollThumb(area, contentH, 150.f, 4.f, 20.f);
+    CHECK(ui::scrollOffsetFromThumb(mid.y + 10.f, 10.f, area, contentH, thumbH) ==
+          ui::scrollOffsetFromThumb(mid.y, 0.f, area, contentH, thumbH));
+    // Klemmung an beiden Enden
+    CHECK(ui::scrollOffsetFromThumb(area.y - 500.f, 0.f, area, contentH, thumbH) == 0.f);
+    CHECK(ui::scrollOffsetFromThumb(area.bottom() + 500.f, 0.f, area, contentH, thumbH) == 300.f);
+    // Entartet: kein Ueberlauf oder Daumen so hoch wie die Flaeche => Offset 0
+    CHECK(ui::scrollOffsetFromThumb(250.f, 0.f, area, 80.f, 100.f) == 0.f);
+    CHECK(ui::scrollOffsetFromThumb(250.f, 0.f, area, 400.f, 100.f) == 0.f);
+}
+
+TEST_CASE("m22: checkbox-kaestchen sitzt links und zentriert, klemmt in kleine zeilen") {
+    const Rect box = ui::checkBoxRect({50.f, 100.f, 200.f, 30.f}, 16.f);
+    CHECK(box.x == 50.f);
+    CHECK(box.w == 16.f);
+    CHECK(box.h == 16.f);
+    CHECK(box.y == 107.f); // (30 - 16) / 2 = 7
+    // Zeile kleiner als das Kaestchen: Kaestchen schrumpft, laeuft nicht heraus
+    const Rect tight = ui::checkBoxRect({0.f, 0.f, 10.f, 8.f}, 16.f);
+    CHECK(tight.w == 8.f);
+    CHECK(tight.h == 8.f);
+    CHECK(tight.bottom() <= 8.f);
+}
+
+
+TEST_CASE("m22: utf8Prev ist die Umkehrung von utf8Next, auch bei kaputten Folgen") {
+    const std::string s = "aä€\xF0\x9F\x98\x80z"; // 1 + 2 + 3 + 4 + 1 Bytes
+    std::vector<anno::usize> bounds{0};
+    for (anno::usize i = 0; i < s.size();) {
+        anno::utf8Next(s, i);
+        bounds.push_back(i);
+    }
+    CHECK(bounds.size() == 6);
+    CHECK(bounds.back() == s.size());
+    // Rueckwaerts trifft dieselben Grenzen und dieselben Codepoints
+    anno::usize back = s.size();
+    for (anno::usize k = bounds.size() - 1; k > 0; --k) {
+        anno::usize fwd = bounds[k - 1];
+        const anno::u32 cpFwd = anno::utf8Next(s, fwd);
+        const anno::u32 cpBack = anno::utf8Prev(s, back);
+        CHECK(back == bounds[k - 1]);
+        CHECK(cpBack == cpFwd);
+    }
+    CHECK(back == 0);
+    CHECK(anno::utf8Prev(s, back) == 0); // an der 0 bleibt es stehen
+    CHECK(back == 0);
+    // Kaputte Folge: verirrte Fortsetzungsbytes -> genau ein Byte zurueck, Ersatzzeichen.
+    // Wichtig, damit man sich nicht festhaengt und nicht ueber gueltige Zeichen hinwegrutscht.
+    const std::string bad = "a\x80\x80";
+    anno::usize i = bad.size();
+    CHECK(anno::utf8Prev(bad, i) == anno::kReplacementChar);
+    CHECK(i == 2);
+    CHECK(anno::utf8Prev(bad, i) == anno::kReplacementChar);
+    CHECK(i == 1);
+    CHECK(anno::utf8Prev(bad, i) == 'a'); // das 'a' bleibt ein 'a'
+    CHECK(i == 0);
+}
+
+TEST_CASE("m22: text_edit - einfuegen, loeschen, auswahl und wortsprung bleiben auf zeichengrenzen") {
+    using namespace anno::ui;
+    // Hilfsfunktion: liegt die Position auf einer Zeichengrenze?
+    auto onBoundary = [](const TextEdit& t, anno::usize p) {
+        return p == 0 || p == t.text.size() || (static_cast<anno::u8>(t.text[p]) & 0xC0) != 0x80;
+    };
+    TextEdit t;
+    insert(t, "Bäckerei");
+    CHECK(t.text == "Bäckerei");
+    CHECK(t.caret == t.text.size());
+    CHECK(!hasSelection(t));
+
+    // Backspace loescht *ein Zeichen*, nicht ein Byte
+    moveHome(t, false);
+    moveRight(t, false, false); // hinter 'B'
+    moveRight(t, false, false); // hinter 'ä' (2 Bytes)
+    CHECK(t.caret == 3);
+    backspace(t);
+    CHECK(t.text == "Bckerei");
+    CHECK(t.caret == 1);
+
+    // Delete vorwaerts, ebenfalls zeichenweise
+    t = TextEdit{"straße", 4, 4}; // hinter "stra"
+    del(t);
+    CHECK(t.text == "strae");
+    CHECK(t.caret == 4);
+    CHECK(onBoundary(t, t.caret));
+
+    // Auswahl ersetzen
+    t = TextEdit{"Bäckerei", 0, 0};
+    selectAll(t);
+    CHECK(hasSelection(t));
+    CHECK(selectedText(t) == "Bäckerei");
+    insert(t, "Mühle");
+    CHECK(t.text == "Mühle");
+    CHECK(!hasSelection(t));
+
+    // Shift-Auswahl nach links, dann Backspace
+    moveEnd(t, false);
+    moveLeft(t, false, true);
+    moveLeft(t, false, true);
+    CHECK(selectedText(t) == "le");
+    backspace(t);
+    CHECK(t.text == "Müh");
+
+    // Ohne Shift faellt die Auswahl auf die jeweilige Kante zusammen
+    t = TextEdit{"abc def", 0, 0};
+    selectAll(t);
+    moveLeft(t, false, false);
+    CHECK(t.caret == 0);
+    selectAll(t);
+    moveRight(t, false, false);
+    CHECK(t.caret == t.text.size());
+
+    // Wortsprung ueber Trennzeichen
+    t = TextEdit{"Holz und Stoff", 14, 14};
+    moveLeft(t, true, false);
+    CHECK(t.caret == 9); // Anfang von "Stoff"
+    moveLeft(t, true, false);
+    CHECK(t.caret == 5); // Anfang von "und"
+    moveRight(t, true, false);
+    CHECK(t.caret == 9);
+    moveRight(t, true, false);
+    CHECK(t.caret == 14);
+
+    // Jede Caret-Position liegt nach jeder Operation auf einer Grenze
+    t = TextEdit{};
+    for (const char* part : {"Bä", "ck", "€rei", "\xF0\x9F\x98\x80"}) {
+        insert(t, part);
+        CHECK(onBoundary(t, t.caret));
+    }
+    while (t.caret > 0) {
+        moveLeft(t, false, false);
+        CHECK(onBoundary(t, t.caret));
+    }
+    while (!t.text.empty()) {
+        moveEnd(t, false);
+        backspace(t);
+        CHECK(onBoundary(t, t.caret));
+    }
+}
+
+TEST_CASE("m22: text_edit - maxBytes kappt an der zeichengrenze, clampCaret rettet fremde positionen") {
+    using namespace anno::ui;
+    // "ä" ist 2 Bytes: bei Grenze 2 passt nach "a" nur noch ein Byte -> das Zeichen bleibt ganz draussen,
+    // es wird nie ein halbes eingefuegt.
+    TextEdit t{"a", 1, 1};
+    insert(t, "äöü", 2);
+    CHECK(t.text == "a");
+    // Grenze 3: genau ein Umlaut passt, der zweite nicht mehr
+    insert(t, "äöü", 3);
+    CHECK(t.text == "aä");
+    CHECK(t.text.size() == 3);
+    insert(t, "öü", 3);
+    CHECK(t.text == "aä");
+    // Volle Grenze: nichts kommt mehr dazu
+    TextEdit full{"abcd", 4, 4};
+    insert(full, "e", 4);
+    CHECK(full.text == "abcd");
+    // 0 = keine Grenze
+    TextEdit free_{};
+    insert(free_, "abcdefghij", 0);
+    CHECK(free_.text.size() == 10);
+
+    // Von aussen gesetzter Text mit Caret mitten in einer Folge -> auf die Grenze davor
+    TextEdit odd{"äöü", 1, 5};
+    clampCaret(odd);
+    CHECK(odd.caret == 0);
+    CHECK(odd.sel == 4);
+    // Caret hinter dem Text -> auf das Ende
+    TextEdit over{"ab", 99, 99};
+    clampCaret(over);
+    CHECK(over.caret == 2);
+    CHECK(over.sel == 2);
+}
+
+
+TEST_CASE("m22: saveSlug macht aus freien namen ascii-dateistaemme, verschiedene namen kollidieren nicht") {
+    using data::saveSlug;
+    // Umlaute werden gefaltet (asciiFold), nicht ersetzt
+    CHECK(saveSlug("Bäckerei-Stand") == "Baeckerei-Stand");
+    CHECK(saveSlug("Mühle") == "Muehle");
+    CHECK(saveSlug("Straße 1") == "Strasse 1");
+    // Alles ausser [A-Za-z0-9-_ ] wird '_', Mehrfache werden zusammengezogen
+    CHECK(saveSlug("a/b\\c:d") == "a_b_c_d");
+    CHECK(saveSlug("a///b") == "a_b");
+    CHECK(saveSlug("../../etc/passwd") == "etc_passwd");
+    // Rand-Fuellzeichen fallen weg
+    CHECK(saveSlug("  Nordland  ") == "Nordland");
+    CHECK(saveSlug("__x__") == "x");
+    // Leer / voellig unbrauchbar -> Vorgabe
+    CHECK(saveSlug("") == "spielstand");
+    CHECK(saveSlug("///") == "spielstand");
+    CHECK(saveSlug("   ") == "spielstand");
+    // Laengenkappung auf 48 Bytes
+    const std::string longName(200, 'x');
+    CHECK(saveSlug(longName).size() == 48);
+    // Die belegten Staemme werden nie geliefert (auch nicht ueber Gross-/Kleinschreibung)
+    CHECK(saveSlug("quick") != "quick");
+    CHECK(saveSlug("Autosave") != "Autosave");
+    CHECK(saveSlug("QUICK") == "QUICK_1");
+    // Gegentest: verschiedene Namen duerfen nicht auf denselben Stamm fallen
+    const char* names[] = {"Nordland", "Nordland 2", "Suedgold", "Bäckerei", "Baeckerei-2", "Ostwacht"};
+    std::vector<std::string> slugs;
+    for (const char* n : names) slugs.push_back(saveSlug(n));
+    std::sort(slugs.begin(), slugs.end());
+    CHECK(std::adjacent_find(slugs.begin(), slugs.end()) == slugs.end());
+    // ... aber gleiche Namen ergeben denselben Stamm (Ueberschreiben muss treffen)
+    CHECK(saveSlug("Bäckerei") == saveSlug("Bäckerei"));
+}
+
+TEST_CASE("m22: SaveMeta::name geht durch den round-trip, aeltere staende liefern leer") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::SaveDefs saveDefs = defs.saveDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+
+    data::SaveMeta metaIn;
+    metaIn.mapName = "Testkarte";
+    metaIn.name = "Bäckerei-Stand"; // Anzeigename darf Umlaute tragen, nur die Datei ist ASCII
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, metaIn);
+    CHECK(doc["meta"]["name"] == "Bäckerei-Stand");
+
+    sim::World r;
+    data::SaveMeta metaOut;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, metaOut) == data::LoadError::None);
+    CHECK(metaOut.name == "Bäckerei-Stand");
+    CHECK(data::kSaveVersion == 9); // M22 bricht das Format nicht: `name` ist optional angehaengt
+
+    // Stand ohne den Schluessel (so sehen v5..v9 aus): Name bleibt leer, alles andere laedt
+    nlohmann::json old = doc;
+    old["meta"].erase("name");
+    sim::World r2;
+    data::SaveMeta metaOut2;
+    metaOut2.name = "vorher"; // worldFromJson baut lokal und tauscht: der Vorwert ueberlebt nicht
+    REQUIRE(data::worldFromJson(old, saveDefs, r2, metaOut2) == data::LoadError::None);
+    CHECK(metaOut2.name.empty()); // fehlender Schluessel => leer, das Panel zeigt dann den Dateistamm
+    CHECK(metaOut2.mapName == "Testkarte");
+}
+
+
+TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und belegung") {
+    using namespace anno::keymap;
+    const Keymap km = defaults();
+    for (anno::usize i = 0; i < kActionCount; ++i) {
+        const Action a = static_cast<Action>(i);
+        CHECK(std::string(actionLabel(a)).empty() == false);
+        CHECK(std::string(actionId(a)).empty() == false);
+        CHECK(km.at(0, a) != 0); // Primaerbelegung ist immer gesetzt
+        // Die Ids sind JSON-Schluessel in settings.json und bleiben ASCII (die Labels duerfen Umlaute,
+        // sie gehen ins Sprite-HUD, nicht nach ImGui — CLAUDE.md Regel 6)
+        for (const char c : std::string(actionId(a))) CHECK(static_cast<unsigned char>(c) < 0x80);
+        // Keine Aktion belegt eine Taste doppelt in beiden Slots
+        if (km.at(1, a) != 0) CHECK(km.at(0, a) != km.at(1, a));
+        CHECK(conflicts(km, km.at(0, a), a).empty());
+        if (km.at(1, a) != 0) CHECK(conflicts(km, km.at(1, a), a).empty());
+    }
+    // Ids sind eindeutig (JSON-Schluessel)
+    std::vector<std::string> ids;
+    for (anno::usize i = 0; i < kActionCount; ++i) ids.push_back(actionId(static_cast<Action>(i)));
+    std::sort(ids.begin(), ids.end());
+    CHECK(std::adjacent_find(ids.begin(), ids.end()) == ids.end());
+    // Die Vorgabe ist die Belegung, die bis M22 hart im Code stand
+    CHECK(actionFor(km, SDLK_W) == Action::CameraUp);
+    CHECK(actionFor(km, SDLK_UP) == Action::CameraUp);
+    CHECK(actionFor(km, SDLK_SPACE) == Action::Pause);
+    CHECK(actionFor(km, SDLK_F5) == Action::QuickSave);
+    CHECK(actionFor(km, SDLK_F9) == Action::QuickLoad);
+    CHECK(actionFor(km, SDLK_O) == Action::Settings);
+    CHECK(actionFor(km, SDLK_H) == Action::Help);
+    CHECK(actionFor(km, SDLK_X) == Action::Demolish);
+    CHECK(actionFor(km, SDLK_3) == Action::Build3);
+    // Nicht belegt / 0 => Count
+    CHECK(actionFor(km, SDLK_Q) == Action::Count);
+    CHECK(actionFor(km, 0) == Action::Count);
+}
+
+TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alte aktion") {
+    using namespace anno::keymap;
+    Keymap km = defaults();
+    // keyName/keyFromName sind zueinander invers fuer alles Belegte
+    for (anno::usize i = 0; i < kActionCount; ++i)
+        for (int s = 0; s < kSlots; ++s)
+            if (const anno::u32 k = km.key[s][i]; k != 0) {
+                const std::string n = keyName(k);
+                CHECK(n.empty() == false);
+                CHECK(keyFromName(n) == k);
+            }
+    CHECK(keyName(0).empty());
+    CHECK(keyFromName("") == 0);
+    CHECK(keyFromName("gibtsnicht") == 0);
+    CHECK(keyName(SDLK_W) == "W");        // Buchstaben gross geschrieben
+    CHECK(keyFromName("W") == SDLK_W);    // und wieder klein zurueck (SDLK_W ist 'w')
+    CHECK(keyName(SDLK_PLUS) == "+");
+    CHECK(keyName(SDLK_SPACE) == "Leertaste");
+
+    // Umbelegen: die Taste verschwindet aus jeder anderen Aktion, sonst wirkte sie doppelt
+    bind(km, 0, Action::Pause, SDLK_P);
+    CHECK(actionFor(km, SDLK_P) == Action::Pause);
+    CHECK(actionFor(km, SDLK_SPACE) == Action::Count);
+    bind(km, 0, Action::Help, SDLK_P); // P von Pause wegnehmen
+    CHECK(actionFor(km, SDLK_P) == Action::Help);
+    CHECK(bound(km, Action::Pause, SDLK_P) == false);
+    CHECK(km.at(0, Action::Pause) == 0); // Pause ist jetzt frei
+    bind(km, 0, Action::Help, 0);        // 0 = freigeben
+    CHECK(km.at(0, Action::Help) == 0);
+    CHECK(actionFor(km, SDLK_P) == Action::Count);
+
+    // conflicts() findet die Doppelbelegung, die per Hand in der JSON entstehen kann
+    Keymap dup = defaults();
+    dup.at(0, Action::Help) = SDLK_X; // wie ein von Hand editiertes settings.json
+    const std::vector<Action> c = conflicts(dup, SDLK_X, Action::Help);
+    REQUIRE(c.size() == 1);
+    CHECK(c[0] == Action::Demolish);
+    CHECK(conflicts(dup, SDLK_X, Action::Demolish).size() == 1);
+    CHECK(conflicts(defaults(), SDLK_Q, Action::Help).empty());
+}
+
+TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe stehen") {
+    using namespace anno::keymap;
+    Keymap km = defaults();
+    bind(km, 0, Action::Pause, SDLK_P);
+    bind(km, 1, Action::Help, SDLK_F4);
+    const nlohmann::json j = toJson(km);
+    CHECK(j["pause"][0] == "P");
+    CHECK(j["help"][1] == "F4");
+
+    Keymap back = defaults();
+    fromJson(j, back);
+    for (anno::usize i = 0; i < kActionCount; ++i)
+        for (int s = 0; s < kSlots; ++s) CHECK(back.key[s][i] == km.key[s][i]);
+
+    // Unbekannter Name, falscher Typ, fehlende Aktion: Vorgabe bleibt stehen
+    nlohmann::json bad = nlohmann::json::object();
+    bad["pause"] = nlohmann::json::array({"gibtsnicht"});
+    bad["help"] = "keinArray";
+    bad["nichtsda"] = nlohmann::json::array({"Q"});
+    Keymap tough = defaults();
+    fromJson(bad, tough);
+    CHECK(tough.at(0, Action::Pause) == SDLK_SPACE);
+    CHECK(tough.at(0, Action::Help) == SDLK_H);
+    fromJson(nlohmann::json("kein Objekt"), tough);
+    CHECK(tough.at(0, Action::Pause) == SDLK_SPACE);
+    // Leerer Name = absichtlich freigegeben (Unterschied zu "unbekannt")
+    nlohmann::json freed = nlohmann::json::object();
+    freed["pause"] = nlohmann::json::array({"", ""});
+    fromJson(freed, tough);
+    CHECK(tough.at(0, Action::Pause) == 0);
+
+    // Gegentest: eine verdrehte Belegung ergibt eine *andere* Keymap als die Vorgabe
+    Keymap twisted = defaults();
+    bind(twisted, 0, Action::Pause, SDLK_P);
+    bool differs = false;
+    const Keymap def = defaults();
+    for (anno::usize i = 0; i < kActionCount; ++i)
+        for (int s = 0; s < kSlots; ++s) differs = differs || twisted.key[s][i] != def.key[s][i];
+    CHECK(differs);
 }
 
 TEST_CASE("settings: autosave-stufen runden und klemmen") {

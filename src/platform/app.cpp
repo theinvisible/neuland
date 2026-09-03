@@ -22,7 +22,8 @@ bool App::init(const AppConfig& cfg) {
     }
     paths::init();
 
-    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+    if (cfg.fullscreen) flags |= SDL_WINDOW_FULLSCREEN; // M22: aus settings.json, vor dem Fenster bekannt
     window_ = SDL_CreateWindow(cfg.title, cfg.width, cfg.height, flags);
     if (!window_) {
         log::error("SDL_CreateWindow failed: {}", SDL_GetError());

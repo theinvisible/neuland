@@ -1,6 +1,11 @@
 #include "core/log.h"
 #include "game/game.h"
 #include "platform/app.h"
+#include "platform/paths.h"
+#include "platform/settings.h"
+
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_init.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -10,6 +15,7 @@ int main(int argc, char** argv) {
     anno::AppConfig cfg;
     cfg.title = "anno-poc";
     anno::GameOptions opts;
+    bool sizeGiven = false, vsyncGiven = false; // --size / --novsync haben Vorrang vor settings.json
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --nosound  --novsync  --map <islands.json>
@@ -27,6 +33,7 @@ int main(int argc, char** argv) {
             if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {
                 cfg.width = w;
                 cfg.height = h;
+                sizeGiven = true;
             }
         } else if (std::strcmp(a, "--overview") == 0) {
             opts.overview = true;
@@ -68,19 +75,37 @@ int main(int argc, char** argv) {
             opts.noSound = true; // Ton gar nicht erst starten (Tests, stille Sichtpruefung)
         } else if (std::strcmp(a, "--novsync") == 0) {
             cfg.vsync = false;
+            vsyncGiven = true;
         } else {
             anno::log::warn("unbekanntes Argument: {}", a);
         }
     }
 
     anno::log::info("anno-poc starting");
+    // Einstellungen **vor** dem Fenster lesen (M22): Fenstergroesse, Vollbild und VSync gehen in die
+    // AppConfig, sonst muesste das Fenster nach dem Start springen. paths::init braucht SDL_GetPrefPath,
+    // SDL_Init ist referenzgezaehlt — App::init ruft es gleich noch einmal.
+    anno::settings::Settings settings;
+    if (SDL_Init(SDL_INIT_VIDEO)) {
+        anno::paths::init();
+        anno::settings::load(settings);
+        if (!sizeGiven) {
+            cfg.width = settings.display.width;
+            cfg.height = settings.display.height;
+        }
+        if (!vsyncGiven) cfg.vsync = settings.display.vsync;
+        cfg.fullscreen = settings.display.fullscreen;
+    } else {
+        anno::log::warn("SDL_Init failed: {} — Einstellungen kommen erst nach dem Fenster", SDL_GetError());
+    }
+
     anno::App app;
     if (!app.init(cfg)) {
         app.shutdown();
         return 1;
     }
 
-    anno::Game game(opts);
+    anno::Game game(opts, settings);
     const int rc = app.run(game);
     app.shutdown();
     return rc;

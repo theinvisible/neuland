@@ -23,6 +23,22 @@ bool GpuDevice::init(SDL_Window* window, bool vsync) {
         return false;
     }
 
+    setVsync(vsync);
+    initialized_ = true; // ab jetzt lehnt setVsync ab (siehe dort)
+
+    log::info("GPU device: driver={} swapchainFormat={} vsync={}", driver(),
+              static_cast<int>(swapchainFormat()), vsync_ ? 1 : 0);
+    return true;
+}
+
+// Setzt den Present-Modus. **Nur aus init() heraus benutzbar**: sobald ein Frame gelaufen ist, lehnt der
+// D3D12-Backend jede neue Swapchain fuer dasselbe Fenster ab ("Could not create swapchain! Zugriff
+// verweigert 0x80070005") — auch nach SDL_WaitForGPUIdle und auch nach Release + neuem Claim; danach hat
+// das Fenster keine Swapchain mehr und der Prozess stirbt im naechsten Frame. Deshalb ist VSync eine
+// Start-Einstellung (settings.json wird in main.cpp vor dem Fenster gelesen), kein Schalter zur Laufzeit.
+bool GpuDevice::setVsync(bool vsync) {
+    if (!dev_ || !win_) return false;
+    if (initialized_) return false; // siehe oben: nach dem ersten Frame nicht mehr moeglich
     SDL_GPUPresentMode present = SDL_GPU_PRESENTMODE_VSYNC;
     if (!vsync) {
         if (SDL_WindowSupportsGPUPresentMode(dev_, win_, SDL_GPU_PRESENTMODE_MAILBOX))
@@ -30,11 +46,12 @@ bool GpuDevice::init(SDL_Window* window, bool vsync) {
         else if (SDL_WindowSupportsGPUPresentMode(dev_, win_, SDL_GPU_PRESENTMODE_IMMEDIATE))
             present = SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
-    if (!SDL_SetGPUSwapchainParameters(dev_, win_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, present))
+    if (!SDL_SetGPUSwapchainParameters(dev_, win_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, present)) {
         log::warn("SDL_SetGPUSwapchainParameters failed: {}", SDL_GetError());
-
-    log::info("GPU device: driver={} swapchainFormat={} present={}", driver(),
-              static_cast<int>(swapchainFormat()), static_cast<int>(present));
+        return false;
+    }
+    // Ohne unterstuetzten Modus bleibt es bei VSync — dann darf das Haekchen auch nicht "aus" zeigen.
+    vsync_ = present == SDL_GPU_PRESENTMODE_VSYNC;
     return true;
 }
 
@@ -46,6 +63,7 @@ void GpuDevice::shutdown() {
     }
     dev_ = nullptr;
     win_ = nullptr;
+    initialized_ = false;
 }
 
 bool GpuDevice::beginFrame(Frame& f) {

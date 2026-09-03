@@ -9,6 +9,7 @@
 
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Save/Load (M8): kompletter sim::World-Zustand als JSON, Version im Header, Selbstpruefung ueber worldHash.
@@ -39,6 +40,8 @@ struct SaveMeta {
     std::string mapName = "unbekannt"; // M18 (v6): Name der Karte (islands.json "name"); v5-Staende: "unbekannt"
     IVec2 mapSize{};                   // M18 (v6): beim Schreiben immer World::size, beim Lesen aus world.size (auch v5)
     bool migrated = false;             // nur beim Lesen: Stand kam ueber die Migrationskette, worldHash nicht geprueft
+    std::string name;                  // M22: freier Anzeigename des Spielstands; leer => Panel zeigt den Dateistamm.
+                                       // Angehaengtes, *optionales* Feld — kein Versionssprung, v5..v9 lesen es als ""
 };
 
 // ID-Aufloesung fuer den Save: Defs-Listen + Waren-IDs (Index = Good). Tests koennen sie ohne JSON bauen.
@@ -74,7 +77,14 @@ struct SaveInfo {
     int version = 0;                   // M18: Dokument-Version (< kSaveVersion => wird beim Laden migriert)
     std::string mapName = "unbekannt"; // M18: Karte des Stands (v5: "unbekannt")
     IVec2 mapSize{};                   // M18: Kartengroesse aus world.size
+    std::string name;                  // M22: Anzeigename aus meta.name (leer bei aelteren Staenden)
 };
 SaveInfo saveInfo(const std::string& path);
+
+// Dateistamm fuer einen frei getippten Anzeigenamen (M22): asciiFold (Umlaute -> ae/oe/ue), alles ausser
+// [A-Za-z0-9-_ ] wird '_', Mehrfach-Unterstriche und Rand-Leerzeichen fallen weg, auf 48 Bytes gekappt.
+// Leeres oder voellig unbrauchbares Ergebnis -> "spielstand"; die belegten Staemme "quick" und "autosave"
+// werden nie geliefert. Enge std::string -> std::filesystem::path deutet MSVC als ANSI, deshalb ASCII.
+std::string saveSlug(std::string_view displayName);
 
 } // namespace anno::data

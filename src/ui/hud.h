@@ -5,6 +5,7 @@
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
 #include "ui/info_model.h"
+#include "ui/text_edit.h"
 #include "ui/ui_layout.h"
 
 #include <span>
@@ -57,6 +58,7 @@ struct HudSprites {
     gfx::SpriteId iconPause = gfx::kInvalidSprite, iconPlay = gfx::kInvalidSprite;
     gfx::SpriteId iconSave = gfx::kInvalidSprite, iconLoad = gfx::kInvalidSprite, iconClose = gfx::kInvalidSprite;
     gfx::SpriteId iconSettings = gfx::kInvalidSprite;
+    gfx::SpriteId iconCheck = gfx::kInvalidSprite; // Haekchen der Checkbox (M22), fehlt es -> gefuelltes Kaestchen
     gfx::SpriteId tabIcon[4] = {gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite};
 };
 
@@ -70,12 +72,23 @@ public:
     bool onMouseDown(int btn, Vec2 px); // btn 0 = links, 1 = Mitte, 2 = rechts
     bool onMouseUp(int btn, Vec2 px);
     bool onWheel(f32 dy, Vec2 px);
+    // Tastatur (M22): scancode ist ein SDL_Scancode als Zahl — hud.h bleibt dadurch frei von SDL.
+    // Rueckgabe true = das HUD behaelt die Taste (Fokus gesetzt, oder Tab/Esc bei offenem Overlay).
+    // Tab wirkt sofort (Liste des Vorframes steht noch); alles andere landet wie die Maus-Flanken in
+    // der Warteschlange und wird im naechsten beginFrame() fuer die Widgets sichtbar.
+    bool onKey(u16 scancode, u32 keycode, bool ctrl, bool shift);
+    void onText(std::string_view utf8);        // SDL_EVENT_TEXT_INPUT — nur ein Textfeld verbraucht das
+    // Ob gerade ein Textfeld den Fokus hat: `Game` schaltet danach SDL_StartTextInput/StopTextInput
+    // (SDL bleibt beim Fensterbesitzer) und gibt keine Buchstaben-Hotkeys mehr weiter.
+    bool wantsTextInput() const { return textFocus_; }
     bool contains(Vec2 px) const;              // Top-Bar oder Seitenleiste
     bool wantsMouse() const;                   // Ersatz fuer ImGui WantCaptureMouse (Maus ueber HUD oder Widget aktiv)
+    bool wantsKeyboard() const { return focused_ != 0; } // solange ein Widget den Fokus hat, gehoeren Tasten dem HUD
+    void clearFocus() { focused_ = 0; }
     const HudLayout& layout() const { return lay_; }
 
     // --- Frame-Seite (Game::prepare) ---
-    void beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale);
+    void beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale, f32 dt);
     void endFrame(); // Tooltip zeichnen, Flanken loeschen
     // Overlay (schwebende Panels wie Hilfe/Spielstaende): hebt alle Baender um 10 an, damit Panel + Widgets ueber der
     // Seitenleiste liegen; Tooltips liegen nochmal darueber (+20).
@@ -128,6 +141,11 @@ public:
     bool sliderInt(const char* id, Rect r, int& value, int min, int max, int step); // true beim Loslassen mit Aenderung
     bool gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, bool selected, bool enabled);
     bool selectableRow(const char* id, Rect r, std::string_view label, bool selected);
+    // Checkbox (M22): Kaestchen + Beschriftung, kippt `value` beim Klick. Rueckgabe = geaendert.
+    bool checkbox(const char* id, Rect r, std::string_view label, bool& value, bool enabled = true);
+    // Texteingabe (M22): einzeilig, Caret/Auswahl/Zwischenablage; `text` wird direkt gepflegt.
+    // Rueckgabe true bei Enter (Bestaetigen). `maxBytes` kappt an der UTF-8-Zeichengrenze.
+    bool textField(const char* id, Rect r, std::string& value, usize maxBytes = 64, std::string_view placeholder = {});
     void tooltip(const InfoLines& lines); // fuer das zuletzt behandelte Widget (nur wenn es gehovert ist)
     bool lastHovered() const { return lastHovered_; }
 
@@ -144,8 +162,16 @@ private:
     f32 layerBase_ = 0.f;
     std::vector<Rect> blockers_;     // in diesem Frame angemeldete Overlay-Flaechen
     std::vector<Rect> blockersPrev_; // die des Vorframes, danach fragt contains()
-    // IM-Kern: hover/held/click fuer ein Rechteck. Setzt lastHovered_/tooltipAnchor_.
+    // IM-Kern: hover/held/click fuer ein Rechteck. Setzt lastHovered_/lastRect_.
     bool behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held);
+    // Fokus (M22): jedes bedienbare Widget meldet sich in Aufrufreihenfolge an; ob es den Fokus hat,
+    // sagt die Rueckgabe. Tab laeuft ueber diese Liste — die des zuletzt gezeichneten Frames, weil
+    // Game::event vor dem HUD-Aufbau liegt (gleiches Prinzip wie scrollContent_/blockersPrev_).
+    bool focusable(WidgetId id, Rect r, bool enabled);
+    void advanceFocus(int step);                    // Tab / Shift+Tab, wirkt zur Event-Zeit
+    bool takeKey(u16 scancode, bool ctrl = false);  // passende Taste aus keys_ entnehmen (einmalig)
+    bool activated(WidgetId id);                    // Space/Enter auf dem fokussierten Widget
+    void focusRing(Rect r);
     void nineSlice(gfx::SpriteId id, u32 borderLp, Rect dst, u32 tint, Layer l);
     void buttonFrame(Rect r, bool enabled, bool hover, bool held, bool toggled);
     std::vector<std::string> wrap(std::string_view utf8, u32 fontPx, f32 maxW);
@@ -165,6 +191,24 @@ private:
         f32 wheel = 0.f;
     } in_, pending_;
     bool capture_[3]{};
+    // Tastatur/Fokus (M22). `keys_` ist die Liste dieses Frames, `keysPending_` sammelt aus Game::event.
+    struct Key {
+        u16 scancode = 0;
+        bool ctrl = false, shift = false;
+    };
+    std::vector<Key> keys_, keysPending_;
+    std::string textPending_, textIn_; // UTF-8 aus SDL_EVENT_TEXT_INPUT, gesammelt / dieses Frames
+    std::unordered_map<WidgetId, TextEdit> edits_; // Caret + Auswahl je Textfeld
+    bool textFocus_ = false;                       // im Vorframe hatte ein Textfeld den Fokus
+    bool textFocusNow_ = false;                    // in diesem Frame gesehen
+    std::unordered_map<WidgetId, f32> editScroll_; // waagrechter Versatz je Textfeld (Caret sichtbar halten)
+    f32 caretBlink_ = 0.f;                         // 0..1 s, laeuft in beginFrame mit
+    WidgetId focused_ = 0;
+    std::vector<WidgetId> focusables_;                  // Reihenfolge dieses Frames (Tab-Ordnung)
+    // Ist ein schwebendes Fenster offen, endet die Tab-Runde in ihm: Overlay-Widgets kommen im Frame
+    // zuletzt, deshalb genuegt der Index des ersten. Ohne Overlay laeuft Tab ueber das ganze HUD.
+    usize focusOverlayFirst_ = 0;
+    bool focusHasOverlay_ = false;
     WidgetId active_ = 0, hot_ = 0;
     bool lastHovered_ = false;
     Rect lastRect_{};
@@ -174,13 +218,15 @@ private:
     Vec2 cursor_{};
     std::unordered_map<WidgetId, f32> scroll_;        // Offset je Scrollbereich
     std::unordered_map<WidgetId, f32> scrollContent_; // Inhaltshoehe des vorigen Frames
+    std::unordered_map<WidgetId, f32> scrollGrab_;    // Greifpunkt am Daumen, solange gezogen wird (M22)
+    std::unordered_map<WidgetId, int> sliderStart_;   // Wert beim Druecken je Slider (war ein funktionslokales static)
     struct ScrollState { WidgetId id; Rect rect; f32 startY; } scrollCur_{};
     bool inScroll_ = false;
-    Rect clip_{};
+    Rect clip_{}, clipPrev_{}; // clipPrev_: Stand vor beginScroll — endScroll setzt darauf zurueck (M22;
+                               // vorher hart auf die Seitenleiste, falsch fuer Overlay-Panels)
 
     InfoLines tooltip_;
     bool tooltipSet_ = false;
-    Rect tooltipAnchor_{};
 };
 
 } // namespace anno::ui

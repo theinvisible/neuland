@@ -90,6 +90,7 @@ add_executable(anno
     src/audio/device.cpp
     src/audio/soundscape.cpp
     src/audio/audio.cpp
+    src/platform/keymap.cpp
     src/platform/settings.cpp
     src/game/game.cpp
     src/game/sim_host.cpp
@@ -144,9 +145,12 @@ if(ANNO_BUILD_TESTS)
     # sim_host/sim_runner sind SDL-frei und werden deshalb direkt mitkompiliert — sonst waere der
     # Sim-Thread per Konstruktion untestbar (THREADING.md §9), und R10 verlangt Determinismustests
     # mit variierender Nebenlaeufigkeit. Muster wie bei ui/info_model.cpp und audio/soundscape.cpp.
+    # platform/keymap.cpp ist SDL-*funktions*frei (nur SDL_keycode.h, ein Enum-Header) und kommt darum wie
+    # sim_host/sim_runner direkt mit: die Tabelle Aktion->Taste soll headless pruefbar sein (M22).
     add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
-                             src/game/sim_host.cpp src/game/sim_runner.cpp)
+                             src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)
+    target_include_directories(sim_tests PRIVATE $<TARGET_PROPERTY:SDL3::SDL3-static,INTERFACE_INCLUDE_DIRECTORIES>)
     anno_set_warnings(sim_tests)
     if(MSVC)
         target_compile_options(sim_tests PRIVATE /bigobj) # >65k Sektionen seit den Rodungs-Tests (C1128 im Release)

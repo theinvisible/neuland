@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <filesystem>
 
 namespace anno {
 
@@ -130,23 +131,31 @@ void Game::event(const SDL_Event& e) {
     switch (e.type) {
     case SDL_EVENT_KEY_DOWN: {
         if (e.key.repeat) break;
+        // F1/F2 und Esc bleiben fest verdrahtet: Entwicklerwerkzeuge bzw. die universelle Zurueck-Taste.
         if (e.key.key == SDLK_F1) { showDebug_ = !showDebug_; break; }
         if (showDebug_ && io.WantCaptureKeyboard) break; // Debug-Panel hat ein Textfeld o.ae. im Fokus
-        // Im Menue (M20) gelten nur Esc, Hilfe, Optionen und Schnellladen — keine Kamera-, Bau- oder Schiffstasten
-        if (screen_ != Screen::Game && e.key.key != SDLK_ESCAPE && e.key.key != SDLK_H && e.key.key != SDLK_O && e.key.key != SDLK_F9) break;
-        const std::vector<u16> order = BuildMode::menuOrder(defs_);
-        const f32 ts = sim_.timeScale();
-        switch (e.key.key) {
-        case SDLK_F5: quickSave(); break;
-        case SDLK_F9: quickLoad(); break;
-        case SDLK_F2: {
-            const std::string p = paths::cache("atlas_dump.png");
-            log::info("atlas dump -> {} ({})", p, sprites_.dumpAtlas(cam_.scale(), 0, p) ? "ok" : "fehlgeschlagen");
-            const std::string q = paths::cache("font_dump.png");
-            log::info("font dump -> {} ({})", q, font_.dumpPage(0, q) ? "ok" : "fehlgeschlagen");
+        // HUD zuerst (M22): Tab/Fokus, Space/Enter auf dem fokussierten Widget, Pfeile am Regler.
+        // Nur was das HUD wirklich fuer sich beansprucht, verschwindet hier — sonst laufen die Hotkeys weiter.
+        if (hud_.onKey(static_cast<u16>(e.key.scancode), e.key.key, (e.key.mod & SDL_KMOD_CTRL) != 0, (e.key.mod & SDL_KMOD_SHIFT) != 0)) break;
+        // Erfassung fuer die Gruppe "Tasten": der naechste Tastendruck wird die neue Belegung.
+        if (bindSlot_ >= 0) {
+            if (e.key.key != SDLK_ESCAPE) {
+                const u32 key = e.key.key == SDLK_BACKSPACE ? 0u : e.key.key; // Rueckschritt = freigeben
+                keymap::bind(settings_.keys, bindSlot_, bindAction_, key);
+                settingsDirty_ = true;
+            }
+            bindSlot_ = -1;
             break;
         }
-        case SDLK_ESCAPE:
+        // Ein Textfeld im Fokus schluckt alles ausser den F-Tasten: sonst wuerde "Bäckerei" tippen
+        // das halbe Spiel bedienen (n = naechste Insel, x = abreissen, o = Einstellungen).
+        if (hud_.wantsTextInput() && !(e.key.key >= SDLK_F1 && e.key.key <= SDLK_F12)) break;
+        const keymap::Action act = keymap::actionFor(settings_.keys, e.key.key);
+        // Im Menue (M20) gelten nur Esc, Hilfe, Optionen und Schnellladen — keine Kamera-, Bau- oder Schiffstasten
+        if (screen_ != Screen::Game && e.key.key != SDLK_ESCAPE && act != keymap::Action::Help &&
+            act != keymap::Action::Settings && act != keymap::Action::QuickLoad)
+            break;
+        if (e.key.key == SDLK_ESCAPE) {
             // Erst die schwebenden Fenster, dann Baumodus, dann Auswahl, dann ins Hauptmenue (M20; beenden nur dort).
             if (showHelp_ || showSaves_ || showSettings_) closeOverlays();
             else if (screen_ == Screen::NewGame) screen_ = Screen::Menu;
@@ -155,40 +164,66 @@ void Game::event(const SDL_Event& e) {
             else if (selected_ != 0 || selectedShip_ != 0) clearSelection();
             else openMenu();
             break;
-        case SDLK_H: {
+        }
+        if (e.key.key == SDLK_F2) { // Atlas-/Font-Dump: Entwicklerwerkzeug, nicht belegbar
+            const std::string p = paths::cache("atlas_dump.png");
+            log::info("atlas dump -> {} ({})", p, sprites_.dumpAtlas(cam_.scale(), 0, p) ? "ok" : "fehlgeschlagen");
+            const std::string q = paths::cache("font_dump.png");
+            log::info("font dump -> {} ({})", q, font_.dumpPage(0, q) ? "ok" : "fehlgeschlagen");
+            break;
+        }
+        const f32 ts = sim_.timeScale();
+        // Seit M22 laeuft alles Belegbare ueber die Keymap (platform/keymap.h) statt ueber feste Keycodes.
+        switch (act) {
+        case keymap::Action::QuickSave: quickSave(); break;
+        case keymap::Action::QuickLoad: quickLoad(); break;
+        case keymap::Action::Saves: {
+            const bool open = !showSaves_;
+            closeOverlays();
+            showSaves_ = open;
+            slotInfoNext_ = 0.0;
+            break;
+        }
+        case keymap::Action::Help: {
             const bool open = !showHelp_;
             closeOverlays();
             showHelp_ = open;
             break;
         }
-        case SDLK_O: {
+        case keymap::Action::Settings: {
             const bool open = !showSettings_;
             closeOverlays();
             showSettings_ = open;
             break;
         }
-        case SDLK_TAB: selectNextShip(); break;
-        case SDLK_N: focusNextIsland(); break;
-        case SDLK_X: buildMode_.demolishMode(); tab_ = Tab::Build; break;
-        case SDLK_SPACE: setTimeScale(ts == 0.f ? 1.f : 0.f); break;
-        case SDLK_PERIOD: setTimeScale(ts <= 0.f ? 1.f : (ts < 2.f ? 2.f : 4.f)); break;
-        case SDLK_COMMA: setTimeScale(ts > 2.f ? 2.f : (ts > 1.f ? 1.f : ts)); break;
-        case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5:
-        case SDLK_6: case SDLK_7: case SDLK_8: case SDLK_9: {
-            const usize idx = static_cast<usize>(e.key.key - SDLK_1);
+        case keymap::Action::NextShip: selectNextShip(); break;
+        case keymap::Action::NextIsland: focusNextIsland(); break;
+        case keymap::Action::Demolish: buildMode_.demolishMode(); tab_ = Tab::Build; break;
+        case keymap::Action::Pause: setTimeScale(ts == 0.f ? 1.f : 0.f); break;
+        case keymap::Action::Faster: setTimeScale(ts <= 0.f ? 1.f : (ts < 2.f ? 2.f : 4.f)); break;
+        case keymap::Action::Slower: setTimeScale(ts > 2.f ? 2.f : (ts > 1.f ? 1.f : ts)); break;
+        case keymap::Action::ZoomIn:
+            cam_.zoomAt(cam_.zoomLevel + 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
+            break;
+        case keymap::Action::ZoomOut:
+            cam_.zoomAt(cam_.zoomLevel - 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
+            break;
+        case keymap::Action::Build1: case keymap::Action::Build2: case keymap::Action::Build3:
+        case keymap::Action::Build4: case keymap::Action::Build5: case keymap::Action::Build6:
+        case keymap::Action::Build7: case keymap::Action::Build8: case keymap::Action::Build9: {
+            // menuOrder wird nur hier gebraucht — vorher baute sie jeder Tastendruck neu auf
+            const std::vector<u16> order = BuildMode::menuOrder(defs_);
+            const usize idx = static_cast<usize>(act) - static_cast<usize>(keymap::Action::Build1);
             if (idx < order.size()) { buildMode_.select(order[idx]); tab_ = Tab::Build; }
             break;
         }
-        case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS:
-            cam_.zoomAt(cam_.zoomLevel + 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
-            break;
-        case SDLK_MINUS: case SDLK_KP_MINUS:
-            cam_.zoomAt(cam_.zoomLevel - 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
-            break;
-        default: break;
+        default: break; // Kameratasten werden gehalten abgefragt (Game::frame), nicht als Flanke
         }
         break;
     }
+    case SDL_EVENT_TEXT_INPUT: // fertige UTF-8-Stuecke (auch aus einer IME) fuer das fokussierte Textfeld
+        hud_.onText(e.text.text);
+        break;
     case SDL_EVENT_MOUSE_MOTION:
         mousePx_ = mouseToPixels(e.motion.x, e.motion.y);
         hud_.onMotion(mousePx_);
@@ -213,6 +248,7 @@ void Game::event(const SDL_Event& e) {
         if (hud_.onMouseUp(btn, mousePx_)) break; // Druck lag auf dem HUD
         const bool onUi = hud_.contains(mousePx_) || debugMouse;
         if (e.button.button == SDL_BUTTON_LEFT) {
+            if (!onUi) hud_.clearFocus(); // Klick in die Welt gibt den HUD-Fokus frei (M22) — sonst blieben die Pfeiltasten am Regler
             const IVec2 t = onUi ? IVec2{-1, -1} : hoveredTile(); // Bau-Drag, der ueber dem HUD endet, setzt nichts
             if (buildMode_.active()) {
                 const usize before = commands_.size();
@@ -378,7 +414,7 @@ void Game::gui() {
 // --- HUD --------------------------------------------------------------------------------------------------------
 
 void Game::buildHud(const gfx::Frame& f) {
-    hud_.beginFrame(f.width, f.height, uiScale(), uiScale());
+    hud_.beginFrame(f.width, f.height, uiScale(), uiScale(), static_cast<f32>(frameDt_));
     fbSize_ = {static_cast<f32>(f.width), static_cast<f32>(f.height)};
     if (screen_ == Screen::Game) {
         hudTopBar();
@@ -400,17 +436,18 @@ void Game::buildHud(const gfx::Frame& f) {
 
 
 void Game::hudSavePanel() {
-    // Slot-Infos lesen: nur wenn "schmutzig" (Panel geoeffnet, gespeichert) — saveInfo dekodiert die ganze CBOR-Payload,
-    // bei 512x512 Millisekunden je Slot, das war je Sekunde x 5 Slots zu viel (M18).
+    // Stand-Infos lesen: nur wenn "schmutzig" (Panel geoeffnet, gespeichert, geloescht) — saveInfo dekodiert
+    // die ganze CBOR-Payload, bei 512x512 Millisekunden je Datei (M18).
     if (slotInfoNext_ <= 0.0) {
-        for (usize i = 0; i < 5; ++i) slotInfo_[i] = data::saveInfo(paths::save(kSaveSlots[i].file));
+        scanSaves();
         slotInfoNext_ = 1.0;
     }
     const ui::HudLayout& L = hud_.layout();
-    const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(520));
+    const f32 pad = hud_.s(12), w = std::min(L.viewport.w - hud_.s(40), hud_.s(560));
     const f32 rowH = hud_.s(30);
-    // Titel + 5 Slots + Schliessen. Der Ton sitzt seit dem Einstellungen-Fenster nicht mehr hier.
-    const f32 h = pad * 2 + hud_.s(28) + rowH * 5 + hud_.s(8) + hud_.s(28);
+    // Titel + 2 feste Staende + Trenner + Liste (scrollt) + Namenszeile + Schliessen
+    const f32 listH = hud_.s(150);
+    const f32 h = pad * 2 + hud_.s(28) + rowH * 2 + hud_.s(10) + listH + hud_.s(8) + rowH + hud_.s(8) + hud_.s(28);
     // Im Spiel unter der Top-Bar rechts; im Hauptmenue (M20) zentriert, dort gibt es keine Top-Bar
     const Rect box = screen_ == Screen::Game ? Rect{std::round(L.viewport.right() - w - hud_.s(8)), L.topBar.bottom() + hud_.s(6), w, h}
                                              : Rect{std::round((fbSize_.x - w) * 0.5f), std::round((fbSize_.y - h) * 0.5f), w, h};
@@ -420,42 +457,110 @@ void Game::hudSavePanel() {
     hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
     Rect r = hud_.row(28);
     hud_.text("Spielstände", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
-    const f32 bw = hud_.s(84), bgap = hud_.s(4), bh = hud_.s(24);
-    for (usize i = 0; i < 5; ++i) {
-        r = hud_.row(30);
-        const data::SaveInfo& info = slotInfo_[i];
-        std::string state, mapLine;
+    const f32 bw = hud_.s(78), bgap = hud_.s(4), bh = hud_.s(24);
+
+    // Eine Zeile: links Beschriftung, rechts Speichern/Laden (bzw. Laden/Löschen). `file` ohne Pfad.
+    auto stateLines = [&](const data::SaveInfo& info, std::string& state, std::string& mapLine) {
         if (!info.exists) state = "leer";
         else if (info.error != data::LoadError::None) state = data::loadErrorName(info.error);
         else {
             state = fmt("Tick %llu · %s", static_cast<unsigned long long>(info.tick), ui::clockText(info.tick).c_str());
             // Karte des Stands (M18, v6); aeltere Staende werden beim Laden migriert und sagen das vorher
-            mapLine = fmt("%s %dx%d%s", info.mapName.c_str(), info.mapSize.x, info.mapSize.y, info.version < data::kSaveVersion ? " · wird migriert" : "");
+            mapLine = fmt("%s %dx%d%s", info.mapName.c_str(), info.mapSize.x, info.mapSize.y,
+                          info.version < data::kSaveVersion ? " · wird migriert" : "");
         }
-        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
-        // Der Autosave-Slot zeigt sein eingestelltes Intervall an.
-        std::string label = kSaveSlots[i].label;
-        if (i == kAutosaveSlot) {
+    };
+    auto drawState = [&](Rect row, const data::SaveInfo& info, f32 x, f32 maxW) {
+        std::string state, mapLine;
+        stateLines(info, state, mapLine);
+        const bool good = info.exists && info.error == data::LoadError::None;
+        if (mapLine.empty()) {
+            const f32 ty = row.y + std::round((row.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
+            hud_.text(state, x, ty, hud_.smallPx(), good ? ui::col::textDim : ui::col::textWarn);
+        } else { // zwei kleine Zeilen: Tick/Uhr und Karte
+            const f32 lh = hud_.lineHeight(hud_.smallPx());
+            const f32 y0 = row.y + std::round((row.h - 2.f * lh) * 0.5f);
+            hud_.text(state, x, y0, hud_.smallPx(), ui::col::textDim);
+            hud_.text(font_.ellipsize(mapLine, hud_.smallPx(), maxW), x, y0 + lh, hud_.smallPx(), ui::col::textDim);
+        }
+    };
+
+    // --- Die zwei festen Staende ---
+    for (usize i = 0; i < 2; ++i) {
+        r = hud_.row(30);
+        const data::SaveInfo& info = fixedInfo_[i];
+        std::string label = kFixedSlots[i].label;
+        if (kFixedSlots[i].file == std::string(kAutosaveFile)) { // zeigt sein eingestelltes Intervall
             const int iv = settings_.gameplay.autosaveMinutes;
             label = iv > 0 ? fmt("Autosave (alle %d min)", iv) : "Autosave (aus)";
         }
-        hud_.text(label, r.x, ty, hud_.bodyPx(), ui::col::text);
-        if (mapLine.empty()) {
-            hud_.text(state, r.x + hud_.s(170), ty, hud_.smallPx(), info.exists && info.error == data::LoadError::None ? ui::col::textDim : ui::col::textWarn);
-        } else { // zwei kleine Zeilen: Tick/Uhr und Karte
-            const f32 lh = hud_.lineHeight(hud_.smallPx());
-            const f32 y0 = r.y + std::round((r.h - 2.f * lh) * 0.5f);
-            hud_.text(state, r.x + hud_.s(170), y0, hud_.smallPx(), ui::col::textDim);
-            hud_.text(mapLine, r.x + hud_.s(170), y0 + lh, hud_.smallPx(), ui::col::textDim);
-        }
+        hud_.text(label, r.x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
+        drawState(r, info, r.x + hud_.s(170), r.w - hud_.s(170) - 2 * bw - bgap);
         char id[32];
-        std::snprintf(id, sizeof id, "slot-save#%zu", i);
         const f32 by = r.y + std::round((r.h - bh) * 0.5f);
-        if (hud_.button(id, "Speichern", {r.right() - 2 * bw - bgap, by, bw, bh}, kSaveSlots[i].writable)) requestSave(paths::save(kSaveSlots[i].file));
-        std::snprintf(id, sizeof id, "slot-load#%zu", i);
+        std::snprintf(id, sizeof id, "fix-save#%zu", i);
+        if (hud_.button(id, "Speichern", {r.right() - 2 * bw - bgap, by, bw, bh}, kFixedSlots[i].writable))
+            requestSave(paths::save(kFixedSlots[i].file));
+        std::snprintf(id, sizeof id, "fix-load#%zu", i);
         if (hud_.button(id, "Laden", {r.right() - bw, by, bw, bh}, info.exists && info.error == data::LoadError::None)) {
-            if (loadFrom(paths::save(kSaveSlots[i].file))) showSaves_ = false;
+            if (loadFrom(paths::save(kFixedSlots[i].file))) showSaves_ = false;
         }
+    }
+    hud_.spacing(4);
+    hud_.separator();
+
+    // --- Freie Staende (M22): Liste mit Anzeigenamen, Laden und Loeschen ---
+    const f32 listTop = hud_.cursorY();
+    hud_.beginScroll("saves-list", {box.x + pad, listTop, w - 2 * pad, listH});
+    if (saves_.empty()) hud_.labelRow("keine eigenen Spielstände", ui::col::textDim, hud_.smallPx());
+    for (usize i = 0; i < saves_.size(); ++i) {
+        const SaveEntry& e = saves_[i];
+        r = hud_.row(30);
+        const bool good = e.info.exists && e.info.error == data::LoadError::None;
+        hud_.text(font_.ellipsize(e.label(), hud_.bodyPx(), hud_.s(160)), r.x,
+                  r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
+        drawState(r, e.info, r.x + hud_.s(170), r.w - hud_.s(170) - 2 * bw - bgap);
+        char id[40];
+        const f32 by = r.y + std::round((r.h - bh) * 0.5f);
+        std::snprintf(id, sizeof id, "sv-load#%zu", i);
+        if (hud_.button(id, "Laden", {r.right() - 2 * bw - bgap, by, bw, bh}, good)) {
+            if (loadFrom(paths::save(e.file))) showSaves_ = false;
+        }
+        // Loeschen fragt nach: der zweite Klick auf dieselbe Zeile fuehrt aus.
+        const bool asking = saveDeleteAsk_ == e.file;
+        std::snprintf(id, sizeof id, "sv-del#%zu", i);
+        if (hud_.button(id, asking ? "Sicher?" : "Löschen", {r.right() - bw, by, bw, bh}, true, asking)) {
+            if (asking) {
+                std::error_code ec;
+                const std::string p = paths::save(e.file);
+                if (std::filesystem::remove(p, ec)) toast("Gelöscht: " + e.label());
+                else toast("Löschen fehlgeschlagen: " + e.file, true);
+                saveDeleteAsk_.clear();
+                slotInfoNext_ = 0.0; // Liste neu lesen
+                break;               // saves_ ist ab hier veraltet
+            }
+            saveDeleteAsk_ = e.file;
+        }
+    }
+    hud_.endScroll();
+
+    // --- Neuer Stand: Name eintippen, Enter oder Knopf speichert ---
+    hud_.beginContent({box.x + pad, listTop + listH + hud_.s(8), w - 2 * pad, rowH + hud_.s(8) + hud_.s(28)});
+    r = hud_.row(30);
+    const f32 saveW = hud_.s(110);
+    const bool enter = hud_.textField("sv-name", {r.x, r.y + hud_.s(2), r.w - saveW - bgap, r.h - hud_.s(4)}, saveName_, 48, "Name des Spielstands");
+    const bool named = !saveName_.empty();
+    if (hud_.button("sv-new", "Speichern", {r.right() - saveW, r.y + hud_.s(2), saveW, r.h - hud_.s(4)}, named) || (enter && named)) {
+        // Dateiname aus dem Namen (ASCII, siehe data::saveSlug); Kollisionen bekommen -2, -3, ...
+        const std::string slug = data::saveSlug(saveName_);
+        std::string file = slug + ".sav";
+        for (int n = 2; n < 100; ++n) {
+            const bool taken = std::any_of(saves_.begin(), saves_.end(), [&](const SaveEntry& e) { return e.file == file && e.label() != saveName_; });
+            if (!taken) break; // freier Name, oder genau der Stand, den wir ueberschreiben wollen
+            file = slug + "-" + std::to_string(n) + ".sav";
+        }
+        requestSave(paths::save(file), saveName_);
+        saveDeleteAsk_.clear();
     }
     hud_.spacing(8);
     r = hud_.row(28);
@@ -495,21 +600,26 @@ void Game::hudSettingsPanel() {
     const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(150), hud_.s(12));
 
     // Links: Gruppenliste
-    static const char* const kGroups[] = {"Allgemein", "Sound"};
+    static const char* const kGroups[] = {"Allgemein", "Anzeige", "Tasten", "Sound"};
+    static_assert(std::size(kGroups) == static_cast<usize>(SettingsGroup::Count), "kGroups und SettingsGroup auseinander");
     hud_.inset(p.left);
-    hud_.beginContent({p.left.x + hud_.s(6), p.left.y + hud_.s(6), p.left.w - hud_.s(12), p.left.h - hud_.s(12)});
+    // Scrollbereich um die Gruppen (M22): bei zwei Gruppen war er unnoetig, ab "Anzeige"/"Tasten" nicht mehr.
+    hud_.beginScroll("set-grp", {p.left.x + hud_.s(6), p.left.y + hud_.s(6), p.left.w - hud_.s(12), p.left.h - hud_.s(12)});
     for (int g = 0; g < static_cast<int>(SettingsGroup::Count); ++g) {
         char id[24];
         std::snprintf(id, sizeof id, "set-grp#%d", g);
         if (hud_.selectableRow(id, hud_.row(26), kGroups[g], static_cast<int>(settingsGroup_) == g))
             settingsGroup_ = static_cast<SettingsGroup>(g);
     }
+    hud_.endScroll();
 
     // Rechts: Werte der gewaehlten Gruppe
     hud_.inset(p.right);
     hud_.beginContent({p.right.x + hud_.s(10), p.right.y + hud_.s(8), p.right.w - hud_.s(20), p.right.h - hud_.s(16)});
     switch (settingsGroup_) {
     case SettingsGroup::General: hudSettingsGeneral(); break;
+    case SettingsGroup::Display: hudSettingsDisplay(); break;
+    case SettingsGroup::Keys: hudSettingsKeys(); break;
     case SettingsGroup::Sound: hudAudioPanel(); break;
     default: break;
     }
@@ -551,12 +661,8 @@ void Game::hudSettingsGeneral() {
     {
         const Rect r = hud_.row(30);
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f);
-        hud_.text("Rand-Scrollen", r.x, ty, body, ui::col::text);
-        const f32 bh = hud_.s(24), by = r.y + std::round((r.h - bh) * 0.5f);
-        if (hud_.button("set-edge", g.edgeScroll ? "An" : "Aus", {r.x + labelW, by, hud_.s(70), bh}, true, g.edgeScroll)) {
-            g.edgeScroll = !g.edgeScroll;
-            changed = true;
-        }
+        // Echte Checkbox seit M22 (vorher ein Knopf mit Textwechsel An/Aus)
+        if (hud_.checkbox("set-edge", {r.x, r.y, labelW + hud_.s(70), r.h}, "Rand-Scrollen", g.edgeScroll)) changed = true;
         hud_.text("Maus am Bildrand bewegt die Kamera", r.x + labelW + hud_.s(80), ty, small, ui::col::textDim);
     }
 
@@ -571,6 +677,104 @@ void Game::hudSettingsGeneral() {
     if (opts_.uiScale > 0.f) hud_.text("(--uiscale gesetzt, überschreibt dies)", hud_.content().x, hud_.row(18).y, small, ui::col::textWarn);
 
     if (changed) settingsDirty_ = true;
+}
+
+// Fenstergroesse und Vollbild auf das laufende Fenster anwenden (M22): wirkt sofort. VSync nicht — siehe
+// unten. Beim naechsten Start liest main.cpp alle drei Werte, bevor das Fenster entsteht.
+void Game::applyDisplaySettings() {
+    const settings::Display& d = settings_.display;
+    SDL_Window* win = app_->window();
+    const bool isFull = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (d.fullscreen != isFull) SDL_SetWindowFullscreen(win, d.fullscreen);
+    if (!d.fullscreen) { // im Vollbild bestimmt der Bildschirm die Groesse
+        int w = 0, h = 0;
+        SDL_GetWindowSize(win, &w, &h);
+        if (w != d.width || h != d.height) SDL_SetWindowSize(win, d.width, d.height);
+    }
+    // VSync bleibt eine Start-Einstellung: der D3D12-Backend laesst fuer ein Fenster, das schon gezeichnet
+    // hat, keine neue Swapchain zu (gfx/gpu_device.cpp). Der Wert wird gespeichert und beim naechsten Start
+    // in main.cpp angewandt; das Fenster sagt das auch.
+}
+
+// Gruppe "Anzeige" (M22): feste Auflösungsliste, Vollbild und VSync. Groesse und Vollbild wirken sofort,
+// VSync erst beim naechsten Start (Backend-Grenze, siehe applyDisplaySettings).
+void Game::hudSettingsDisplay() {
+    settings::Display& d = settings_.display;
+    const u32 small = hud_.smallPx();
+    bool changed = false;
+
+    hud_.labelRow("Fenstergröße", ui::col::textDim, small);
+    // Aktuelle Groesse anzeigen, auch wenn sie (per --size oder gezogenem Fenster) nicht in der Liste steht
+    int curW = 0, curH = 0;
+    SDL_GetWindowSize(app_->window(), &curW, &curH);
+    for (int i = 0; i < settings::kWindowSizeCount; ++i) {
+        const IVec2 sz = settings::kWindowSizes[i];
+        char id[24];
+        std::snprintf(id, sizeof id, "set-res#%d", i);
+        const bool sel = !d.fullscreen && curW == sz.x && curH == sz.y;
+        if (hud_.selectableRow(id, hud_.row(24), fmt("%d x %d", sz.x, sz.y), sel) && !d.fullscreen) {
+            d.width = sz.x;
+            d.height = sz.y;
+            changed = true;
+        }
+    }
+    if (d.fullscreen) hud_.labelRow("(im Vollbild bestimmt der Bildschirm die Größe)", ui::col::textDim, small);
+    else if (curW != d.width || curH != d.height) hud_.labelRow(fmt("aktuell %d x %d", curW, curH), ui::col::textDim, small);
+    hud_.spacing(6);
+
+    if (hud_.checkbox("set-full", hud_.row(26), "Vollbild", d.fullscreen)) changed = true;
+    if (hud_.checkbox("set-vsync", hud_.row(26), "VSync", d.vsync)) changed = true;
+    hud_.labelRow("VSync aus = mehr fps, dafür sichtbares Tearing", ui::col::textDim, small);
+    if (d.vsync != app_->gpu().vsync())
+        hud_.labelRow("VSync wirkt nach dem Neustart (der Grafiktreiber lässt es nicht im Betrieb umschalten)",
+                      ui::col::textWarn, small);
+
+    if (changed) {
+        applyDisplaySettings();
+        settingsDirty_ = true;
+    }
+}
+
+// Gruppe "Tasten" (M22): je Aktion zwei Knöpfe (Primär / Alternative). Ein Klick schaltet in die
+// Erfassung — den nächsten Tastendruck fängt Game::event ab (bindSlot_) und bindet ihn.
+void Game::hudSettingsKeys() {
+    const u32 small = hud_.smallPx();
+    const Rect area = hud_.content();
+    const f32 bw = hud_.s(96), bgap = hud_.s(4), labelW = area.w - 2 * bw - bgap;
+    // Platz unten für die Hinweiszeile und "Standard wiederherstellen"
+    const f32 footer = hud_.s(52);
+    hud_.beginScroll("set-keys", {area.x, area.y, area.w, std::max(hud_.s(40), area.h - footer)});
+    for (usize i = 0; i < keymap::kActionCount; ++i) {
+        const keymap::Action a = static_cast<keymap::Action>(i);
+        const Rect r = hud_.row(26);
+        hud_.text(keymap::actionLabel(a), r.x, r.y + std::round((r.h - hud_.lineHeight(small)) * 0.5f), small, ui::col::text);
+        for (int slot = 0; slot < keymap::kSlots; ++slot) {
+            const u32 key = settings_.keys.at(slot, a);
+            const bool capturing = bindSlot_ == slot && bindAction_ == a;
+            // Doppelt belegt? Dann in Warnfarbe zeigen, damit man es sieht, ohne zu klicken
+            const bool clash = key != 0 && !keymap::conflicts(settings_.keys, key, a).empty();
+            char id[32];
+            std::snprintf(id, sizeof id, "key#%zu-%d", i, slot);
+            const std::string label = capturing ? "Taste ..." : (key == 0 ? "–" : keymap::keyName(key));
+            const Rect br{r.x + labelW + static_cast<f32>(slot) * (bw + bgap), r.y + hud_.s(1), bw, r.h - hud_.s(2)};
+            if (hud_.button(id, label, br, true, capturing || clash)) {
+                bindSlot_ = slot;
+                bindAction_ = a;
+            }
+            if (clash) hud_.tooltip({{"doppelt belegt — die letzte Zuweisung gewinnt", ui::Tone::Warn}});
+        }
+    }
+    hud_.endScroll();
+    hud_.beginContent({area.x, area.bottom() - footer + hud_.s(4), area.w, footer});
+    hud_.labelRow(bindSlot_ >= 0 ? "Taste drücken · Esc bricht ab · Rückschritt gibt frei"
+                                 : "Klick auf eine Taste zum Umbelegen · Esc und F1/F2 sind fest",
+                  bindSlot_ >= 0 ? ui::col::textTitle : ui::col::textDim, small);
+    const Rect r = hud_.row(24);
+    if (hud_.button("keys-reset", "Standard wiederherstellen", {r.x, r.y, hud_.s(200), r.h})) {
+        settings_.keys = keymap::defaults();
+        bindSlot_ = -1;
+        settingsDirty_ = true;
+    }
 }
 
 // Ton-Regler im Spielstand-Panel. Muss innerhalb eines beginContent-Blocks laufen.
@@ -663,24 +867,49 @@ void Game::buildFeedback(usize firstNewCommand) {
 }
 
 void Game::hudHelp() {
-    static const ui::InfoLines lines = {
+    // Seit M22 aus der Keymap erzeugt statt getippt: eine umbelegte Taste steht sofort hier drin.
+    auto keys = [&](keymap::Action a) {
+        std::string out = keymap::keyName(settings_.keys.at(0, a));
+        const std::string alt = keymap::keyName(settings_.keys.at(1, a));
+        if (!alt.empty()) out += out.empty() ? alt : " / " + alt;
+        return out.empty() ? std::string("–") : out;
+    };
+    auto row = [&](keymap::Action a, const char* what) { return fmt("%s  %s", keys(a).c_str(), what); };
+    ui::InfoLines lines = {
         {"Tasten", ui::Tone::Title},
-        {"WASD / Pfeile (+Shift)  Kamera · Rand des Spielfelds scrollt", ui::Tone::Normal},
-        {"Mausrad / + −  Zoom · MMB/RMB ziehen  Kamera", ui::Tone::Normal},
-        {"1–9  Gebäude wählen · X  Abreißen · Esc  Abbrechen/Abwählen", ui::Tone::Normal},
+        {fmt("Kamera: %s, %s, %s, %s", keys(keymap::Action::CameraUp).c_str(), keys(keymap::Action::CameraLeft).c_str(),
+             keys(keymap::Action::CameraDown).c_str(), keys(keymap::Action::CameraRight).c_str()),
+         ui::Tone::Normal},
+        {fmt("%s  schneller · Rand des Spielfelds scrollt · MMB/RMB ziehen  Kamera",
+             keys(keymap::Action::CameraFast).c_str()),
+         ui::Tone::Normal},
+        {fmt("Mausrad / %s / %s  Zoom", keys(keymap::Action::ZoomIn).c_str(), keys(keymap::Action::ZoomOut).c_str()),
+         ui::Tone::Normal},
+        {fmt("%s–%s  Gebäude wählen · %s  Abreißen · Esc  Abbrechen/Abwählen",
+             keys(keymap::Action::Build1).c_str(), keys(keymap::Action::Build9).c_str(),
+             keys(keymap::Action::Demolish).c_str()),
+         ui::Tone::Normal},
         {"Bauen-Tab: Wald pflanzen / Roden (Ziehen = mehrere Tiles) · Bauen auf Wald rodet von selbst", ui::Tone::Normal},
         {"LMB  bauen / Gebäude oder Schiff wählen", ui::Tone::Normal},
         {"RMB  Baumodus abbrechen · Schiff: dorthin fahren (Kontor/Anleger = anlegen)", ui::Tone::Normal},
-        {"Tab  nächstes Schiff · N  nächste Insel", ui::Tone::Normal},
-        {"Space  Pause · ,  langsamer · .  schneller (1×/2×/4×)", ui::Tone::Normal},
-        {"F5 / F9  Quick-Save / Quick-Load · Speichern-/Laden-Buttons: Spielstände", ui::Tone::Normal},
-        {"O  Einstellungen (Allgemein, Sound)", ui::Tone::Normal},
-        {"H  diese Übersicht · F1  Debug-Panel · F2  Atlas-Dump", ui::Tone::Normal},
-        {"Minimap: Klick oder Ziehen springt zur Stelle", ui::Tone::Dim},
+        {fmt("%s · %s", row(keymap::Action::NextShip, "nächstes Schiff").c_str(),
+             row(keymap::Action::NextIsland, "nächste Insel").c_str()),
+         ui::Tone::Normal},
+        {fmt("%s · %s · %s (1×/2×/4×)", row(keymap::Action::Pause, "Pause").c_str(),
+             row(keymap::Action::Slower, "langsamer").c_str(), row(keymap::Action::Faster, "schneller").c_str()),
+         ui::Tone::Normal},
+        {fmt("%s · %s · %s", row(keymap::Action::QuickSave, "Quick-Save").c_str(),
+             row(keymap::Action::QuickLoad, "Quick-Load").c_str(), row(keymap::Action::Saves, "Spielstände").c_str()),
+         ui::Tone::Normal},
+        {fmt("%s · %s", row(keymap::Action::Settings, "Einstellungen (Allgemein, Anzeige, Tasten, Sound)").c_str(),
+             row(keymap::Action::Help, "diese Übersicht").c_str()),
+         ui::Tone::Normal},
+        {"F1  Debug-Panel · F2  Atlas-Dump (nicht belegbar)", ui::Tone::Normal},
+        {"Minimap: Klick oder Ziehen springt zur Stelle · Tab im Fenster: Fokus, Pfeile am Regler", ui::Tone::Dim},
     };
     const ui::HudLayout& L = hud_.layout();
     const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y}; // im Menue: ganzes Fenster (M20)
-    const f32 w = std::min(area.w - hud_.s(40), hud_.s(560)), pad = hud_.s(12);
+    const f32 w = std::min(area.w - hud_.s(40), hud_.s(600)), pad = hud_.s(12);
     const f32 h = hud_.s(22) * static_cast<f32>(lines.size()) + hud_.s(28 + 14) + pad * 2;
     const Rect box{std::round(area.x + (area.w - w) * 0.5f), std::round(area.y + (area.h - h) * 0.5f), w, h};
     hud_.beginOverlay();
@@ -693,11 +922,14 @@ void Game::hudHelp() {
             continue;
         }
         const Rect r = hud_.row(22);
-        hud_.text(l.text, r.x, r.y + hud_.s(2), hud_.bodyPx(), l.tone == ui::Tone::Dim ? ui::col::textDim : ui::col::text);
+        hud_.text(font_.ellipsize(l.text, hud_.bodyPx(), r.w), r.x, r.y + hud_.s(2), hud_.bodyPx(),
+                  l.tone == ui::Tone::Dim ? ui::col::textDim : ui::col::text);
     }
     hud_.spacing(4);
     const Rect r = hud_.row(28);
-    if (hud_.button("help-close", "Schließen (H)", {r.x + std::round((r.w - hud_.s(160)) * 0.5f), r.y, hud_.s(160), hud_.s(28)})) showHelp_ = false;
+    if (hud_.button("help-close", fmt("Schließen (%s)", keys(keymap::Action::Help).c_str()),
+                    {r.x + std::round((r.w - hud_.s(160)) * 0.5f), r.y, hud_.s(160), hud_.s(28)}))
+        showHelp_ = false;
     // Klick auf den Rest des Panels schliesst nicht — der Viewport darunter reagiert nicht, solange die Hilfe offen ist
     hud_.blockMouse(box);
     hud_.endOverlay();
@@ -823,14 +1055,15 @@ void Game::hudTopBar() {
         closeOverlays();
         showHelp_ = open;
     }
-    hud_.tooltip({{"Tastenübersicht (H)", ui::Tone::Normal}});
+    hud_.tooltip({{fmt("Tastenübersicht (%s)", keymap::keyName(settings_.keys.at(0, keymap::Action::Help)).c_str()), ui::Tone::Normal}});
     rx -= gap;
     if (rightButton("tb-settings", hudSprites_.iconSettings, "O", true, showSettings_)) {
         const bool open = !showSettings_;
         closeOverlays();
         showSettings_ = open;
     }
-    hud_.tooltip({{"Einstellungen (O)", ui::Tone::Normal}, {"Allgemein und Sound", ui::Tone::Dim}});
+    hud_.tooltip({{fmt("Einstellungen (%s)", keymap::keyName(settings_.keys.at(0, keymap::Action::Settings)).c_str()), ui::Tone::Normal},
+                  {"Allgemein, Anzeige, Tasten, Sound", ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-new", gfx::kInvalidSprite, "+", true, false)) openMenu(); // Hauptmenue (M20; auch Esc)
     hud_.tooltip({{"Neues Spiel: Karte wählen", ui::Tone::Normal}, {"Standardkarte oder eine grosse Karte (512x512)", ui::Tone::Dim}});
@@ -841,14 +1074,16 @@ void Game::hudTopBar() {
         showSaves_ = open;
         slotInfoNext_ = 0.0; // Slot-Liste beim Oeffnen frisch lesen
     }
-    hud_.tooltip({{"Spielstände laden", ui::Tone::Normal}, {"F9 = Quick-Load", ui::Tone::Dim}});
+    hud_.tooltip({{"Spielstände laden", ui::Tone::Normal},
+                  {fmt("%s = Quick-Load", keymap::keyName(settings_.keys.at(0, keymap::Action::QuickLoad)).c_str()), ui::Tone::Dim}});
     if (rightButton("tb-save", hudSprites_.iconSave, "S", true, showSaves_)) {
         const bool open = !showSaves_;
         closeOverlays();
         showSaves_ = open;
         slotInfoNext_ = 0.0;
     }
-    hud_.tooltip({{"Spielstände speichern", ui::Tone::Normal}, {"F5 = Quick-Save", ui::Tone::Dim}});
+    hud_.tooltip({{"Spielstände speichern", ui::Tone::Normal},
+                  {fmt("%s = Quick-Save", keymap::keyName(settings_.keys.at(0, keymap::Action::QuickSave)).c_str()), ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-x4", gfx::kInvalidSprite, "4×", true, ts == 4.f)) setTimeScale(4.f);
     if (rightButton("tb-x2", gfx::kInvalidSprite, "2×", true, ts == 2.f)) setTimeScale(2.f);

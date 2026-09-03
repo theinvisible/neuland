@@ -3,6 +3,11 @@
 #include "core/hash.h"
 #include "core/utf8.h"
 
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_stdinc.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -74,6 +79,98 @@ bool Hud::onWheel(f32 dy, Vec2 px) {
     return true;
 }
 
+// Fokus weiterschalten (M22). Laeuft zur Event-Zeit: `focusables_` traegt dann noch die Liste des
+// zuletzt gezeichneten Frames — beginFrame() leert sie erst danach. Deshalb wirkt Tab sofort, und eine
+// Taste, die im selben Frame nachkommt (Pfeil am Regler), findet den neuen Fokus schon vor.
+void Hud::advanceFocus(int step) {
+    const auto first = focusables_.begin() + static_cast<std::ptrdiff_t>(focusHasOverlay_ ? focusOverlayFirst_ : 0);
+    if (first == focusables_.end()) return;
+    const auto it = std::find(first, focusables_.end(), focused_);
+    const int n = static_cast<int>(focusables_.end() - first);
+    int next = 0;
+    if (it == focusables_.end()) {
+        next = step > 0 ? 0 : n - 1; // ohne Fokus: vorne bzw. hinten anfangen
+    } else {
+        next = static_cast<int>(it - first) + step;
+        next = (next % n + n) % n; // rundherum
+    }
+    focused_ = *(first + next);
+}
+
+// Der Zehnerblock meldet immer die KP-*Scancodes* (KP_6 = 94, nicht RIGHT = 79); ohne NumLock ist der
+// *Keycode* aber SDLK_RIGHT. Da das HUD ueber Scancodes arbeitet, wird hier darauf normiert. Mit
+// NumLock an bleibt SDLK_KP_6 stehen — die KP-Scancodes gelten unten ohnehin als Zweitbelegung.
+static u16 navScancode(u16 scancode, u32 keycode) {
+    switch (keycode) {
+    case SDLK_LEFT: return SDL_SCANCODE_LEFT;
+    case SDLK_RIGHT: return SDL_SCANCODE_RIGHT;
+    case SDLK_UP: return SDL_SCANCODE_UP;
+    case SDLK_DOWN: return SDL_SCANCODE_DOWN;
+    case SDLK_HOME: return SDL_SCANCODE_HOME;
+    case SDLK_END: return SDL_SCANCODE_END;
+    case SDLK_PAGEUP: return SDL_SCANCODE_PAGEUP;
+    case SDLK_PAGEDOWN: return SDL_SCANCODE_PAGEDOWN;
+    case SDLK_DELETE: return SDL_SCANCODE_DELETE;
+    case SDLK_RETURN: return SDL_SCANCODE_RETURN;
+    default: return scancode;
+    }
+}
+
+bool Hud::onKey(u16 scancodeIn, u32 keycode, bool ctrl, bool shift) {
+    const u16 scancode = navScancode(scancodeIn, keycode);
+    bool mine = false;
+    switch (scancode) {
+    case SDL_SCANCODE_TAB:
+        // Tab bleibt im Spiel "naechstes Schiff"; nur in einem schwebenden Fenster wandert der Fokus.
+        mine = focusHasOverlay_ || focused_ != 0;
+        break;
+    case SDL_SCANCODE_SPACE:
+    case SDL_SCANCODE_RETURN:
+    case SDL_SCANCODE_KP_ENTER:
+    case SDL_SCANCODE_LEFT:
+    case SDL_SCANCODE_RIGHT:
+    case SDL_SCANCODE_UP:
+    case SDL_SCANCODE_DOWN:
+    case SDL_SCANCODE_HOME:
+    case SDL_SCANCODE_END:
+    case SDL_SCANCODE_PAGEUP:
+    case SDL_SCANCODE_PAGEDOWN:
+    // Der Zehnerblock zaehlt als Zweitbelegung der Navigation (mit NumLock an meldet SDL KP_4/KP_6
+    // statt LEFT/RIGHT). Ziffern tippen laeuft ueber SDL_EVENT_TEXT_INPUT und bleibt davon unberuehrt.
+    case SDL_SCANCODE_KP_4:
+    case SDL_SCANCODE_KP_6:
+    case SDL_SCANCODE_KP_8:
+    case SDL_SCANCODE_KP_2:
+    case SDL_SCANCODE_KP_7:
+    case SDL_SCANCODE_KP_1:
+    case SDL_SCANCODE_KP_9:
+    case SDL_SCANCODE_KP_3:
+    case SDL_SCANCODE_ESCAPE:
+        mine = focused_ != 0;
+        break;
+    default:
+        mine = false;
+        break;
+    }
+    if (!mine) return false;
+    if (scancode == SDL_SCANCODE_ESCAPE) { // Fokus abgeben, ohne die Taste weiterzugeben
+        focused_ = 0;
+        return true;
+    }
+    if (scancode == SDL_SCANCODE_TAB) {
+        advanceFocus(shift ? -1 : 1);
+        return true;
+    }
+    keysPending_.push_back({scancode, ctrl, shift});
+    return true;
+}
+
+// Systemtastatur: SDL uebergibt fertige UTF-8-Stuecke (auch aus einer IME). Nur ein fokussiertes
+// Textfeld verbraucht sie; sonst verfallen sie beim naechsten beginFrame.
+void Hud::onText(std::string_view utf8) {
+    if (textFocus_) textPending_.append(utf8);
+}
+
 bool Hud::contains(Vec2 px) const {
     if (lay_.topBar.contains(px) || lay_.sidebar.contains(px)) return true;
     for (const Rect& r : blockersPrev_) // Overlay-Panels (Spielstand/Ton, Hotkey-Uebersicht)
@@ -84,9 +181,10 @@ bool Hud::wantsMouse() const { return contains(in_.pos) || active_ != 0 || captu
 
 // --- Frame -------------------------------------------------------------------------------------------------------
 
-void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale) {
+void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale, f32 dt) {
     setViewport(fbW, fbH, uiScale);
     spriteScale_ = spriteScale;
+    caretBlink_ = std::fmod(caretBlink_ + std::max(0.f, dt), 1.f); // Caret blinkt im Sekundentakt
     blockersPrev_.swap(blockers_);
     blockers_.clear();
     in_.pos = pending_.pos;
@@ -98,6 +196,15 @@ void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale) {
     }
     in_.wheel = pending_.wheel;
     pending_.wheel = 0.f;
+    keys_.swap(keysPending_);
+    keysPending_.clear();
+    textIn_.swap(textPending_);
+    textPending_.clear();
+    textFocus_ = textFocusNow_;
+    textFocusNow_ = false;
+    focusables_.clear();
+    focusOverlayFirst_ = 0;
+    focusHasOverlay_ = false;
     widgets_ = 0;
     tooltipSet_ = false;
     lastHovered_ = false;
@@ -133,6 +240,13 @@ void Hud::endFrame() {
     }
     // Wenn kein Widget mehr aktiv ist und keine Taste gedrueckt: Capture loslassen (Sicherheit gegen haengende Drags)
     if (!in_.down[0] && active_ != 0 && !in_.pressed[0]) active_ = 0;
+
+    // Fokus (M22): einen Fokus aufgeben, dessen Widget in diesem Frame nicht mehr aufgetreten ist
+    // (Panel zu, Tab gewechselt, Liste kuerzer geworden). Tab selbst wirkt schon in onKey().
+    const auto first = focusables_.begin() + static_cast<std::ptrdiff_t>(focusHasOverlay_ ? focusOverlayFirst_ : 0);
+    if (focused_ != 0 && std::find(first, focusables_.end(), focused_) == focusables_.end()) focused_ = 0;
+    keys_.clear();
+    textIn_.clear();
 }
 
 // --- Primitive ---------------------------------------------------------------------------------------------------
@@ -269,11 +383,48 @@ Hud::WidgetId Hud::makeId(const char* id) const {
 
 bool Hud::mouseInClip(Vec2 p) const { return !inScroll_ || clip_.contains(p); }
 
+// Fokus-Anmeldung (M22). Die Reihenfolge dieser Liste ist die Tab-Ordnung (ausgewertet in onKey);
+// hier faellt nur ab, ob dieses Widget gerade den Fokus hat — und der Rahmen, damit man es sieht.
+bool Hud::focusable(WidgetId id, Rect r, bool enabled) {
+    if (!enabled) return false;
+    if (layerBase_ > 0.f && !focusHasOverlay_) { // erstes Widget eines schwebenden Fensters
+        focusHasOverlay_ = true;
+        focusOverlayFirst_ = focusables_.size();
+    }
+    focusables_.push_back(id);
+    if (focused_ != id) return false;
+    focusRing(r);
+    return true;
+}
+
+void Hud::focusRing(Rect r) {
+    r = rounded(shrink(r, -s(1)));
+    const f32 t = std::max(1.f, s(1));
+    fill({r.x, r.y, r.w, t}, col::textTitle, Layer::Icon);
+    fill({r.x, r.bottom() - t, r.w, t}, col::textTitle, Layer::Icon);
+    fill({r.x, r.y, t, r.h}, col::textTitle, Layer::Icon);
+    fill({r.right() - t, r.y, t, r.h}, col::textTitle, Layer::Icon);
+}
+
+bool Hud::takeKey(u16 scancode, bool ctrl) {
+    for (usize i = 0; i < keys_.size(); ++i)
+        if (keys_[i].scancode == scancode && keys_[i].ctrl == ctrl) {
+            keys_.erase(keys_.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+    return false;
+}
+
+bool Hud::activated(WidgetId id) {
+    if (focused_ != id) return false;
+    return takeKey(SDL_SCANCODE_SPACE) || takeKey(SDL_SCANCODE_RETURN) || takeKey(SDL_SCANCODE_KP_ENTER);
+}
+
 bool Hud::behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held) {
     ++widgets_;
     const bool inside = r.contains(in_.pos) && mouseInClip(in_.pos);
     hover = enabled && inside && (active_ == 0 || active_ == id);
-    if (hover && in_.pressed[0]) active_ = id;
+    if (hover && in_.pressed[0]) active_ = focused_ = id; // Klick macht aktiv und setzt den Fokus (M22)
     held = active_ == id && (in_.down[0] || in_.pressed[0]);
     bool clicked = false;
     if (active_ == id && in_.released[0]) {
@@ -332,8 +483,10 @@ void Hud::infoLines(const InfoLines& lines) {
 }
 
 bool Hud::button(const char* id, std::string_view label, Rect r, bool enabled, bool toggled, gfx::SpriteId ic) {
+    const WidgetId wid = makeId(id);
     bool hover = false, held = false;
-    const bool clicked = behave(makeId(id), r, enabled, hover, held);
+    bool clicked = behave(wid, r, enabled, hover, held);
+    if (focusable(wid, r, enabled) && activated(wid)) clicked = true; // Space/Enter (M22)
     buttonFrame(r, enabled, hover, held, toggled);
     const u32 color = enabled ? col::text : col::textDim;
     if (ic != gfx::kInvalidSprite) {
@@ -349,8 +502,10 @@ bool Hud::button(const char* id, std::string_view label, Rect r, bool enabled, b
 }
 
 bool Hud::iconButton(const char* id, gfx::SpriteId ic, Rect r, bool enabled, bool toggled) {
+    const WidgetId wid = makeId(id);
     bool hover = false, held = false;
-    const bool clicked = behave(makeId(id), r, enabled, hover, held);
+    bool clicked = behave(wid, r, enabled, hover, held);
+    if (focusable(wid, r, enabled) && activated(wid)) clicked = true;
     buttonFrame(r, enabled, hover, held, toggled);
     icon(ic, shrink(r, s(4)), enabled ? gfx::kWhite : dim(gfx::kWhite, 140));
     return clicked;
@@ -397,18 +552,29 @@ bool Hud::sliderInt(const char* id, Rect r, int& value, int min, int max, int st
     const bool wasActive = active_ == wid;
     bool hover = false, held = false;
     behave(wid, r, true, hover, held);
-    static std::unordered_map<WidgetId, int> startValue; // Wert beim Druecken (fuer "geaendert?")
     const f32 knobW = s(12), knobH = std::min(r.h, s(20));
     const Rect track{r.x + knobW * 0.5f, r.y + std::round((r.h - s(6)) * 0.5f), r.w - knobW, s(6)};
-    if (active_ == wid && in_.pressed[0]) startValue[wid] = value;
+    if (active_ == wid && in_.pressed[0]) sliderStart_[wid] = value;
     if (active_ == wid) value = sliderValue(in_.pos.x, track, min, max, step);
     bool fired = false;
     if (wasActive && in_.released[0]) {
         value = sliderValue(in_.pos.x, track, min, max, step);
-        fired = startValue.count(wid) == 0 || startValue[wid] != value;
-        startValue.erase(wid);
+        fired = sliderStart_.count(wid) == 0 || sliderStart_[wid] != value;
+        sliderStart_.erase(wid);
     }
     fill(track, col::barBg, Layer::Frame);
+    // Tastatur (M22): der Maus-Pfad meldet erst beim Loslassen, jeder Tastendruck meldet sofort.
+    if (focusable(wid, r, true)) {
+        const int st = std::max(1, step), before = value;
+        while (takeKey(SDL_SCANCODE_LEFT) || takeKey(SDL_SCANCODE_KP_4)) value -= st;
+        while (takeKey(SDL_SCANCODE_RIGHT) || takeKey(SDL_SCANCODE_KP_6)) value += st;
+        while (takeKey(SDL_SCANCODE_PAGEDOWN) || takeKey(SDL_SCANCODE_KP_3)) value -= 10 * st;
+        while (takeKey(SDL_SCANCODE_PAGEUP) || takeKey(SDL_SCANCODE_KP_9)) value += 10 * st;
+        if (takeKey(SDL_SCANCODE_HOME) || takeKey(SDL_SCANCODE_KP_7)) value = min;
+        if (takeKey(SDL_SCANCODE_END) || takeKey(SDL_SCANCODE_KP_1)) value = max;
+        value = std::clamp(value, min, max);
+        if (value != before) fired = true;
+    }
     const f32 kx = sliderKnobX(value, track, min, max);
     const Rect knob{std::round(kx - knobW * 0.5f), r.y + std::round((r.h - knobH) * 0.5f), knobW, knobH};
     if (sp_.sliderKnob != gfx::kInvalidSprite) icon(sp_.sliderKnob, knob, hover || held ? gfx::kWhite : dim(gfx::kWhite, 220), Layer::Icon);
@@ -417,8 +583,10 @@ bool Hud::sliderInt(const char* id, Rect r, int& value, int min, int max, int st
 }
 
 bool Hud::gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, bool selected, bool enabled) {
+    const WidgetId wid = makeId(id);
     bool hover = false, held = false;
-    const bool clicked = behave(makeId(id), r, enabled, hover, held);
+    bool clicked = behave(wid, r, enabled, hover, held);
+    if (focusable(wid, r, enabled) && activated(wid)) clicked = true;
     inset(r, gfx::kWhite, Layer::PanelBg);
     const Rect in = shrink(rounded(r), s(3));
     if (selected) fill(in, col::selected, Layer::Frame);
@@ -437,9 +605,147 @@ bool Hud::gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, boo
     return clicked;
 }
 
-bool Hud::selectableRow(const char* id, Rect r, std::string_view label, bool selected) {
+// Checkbox (M22). Vorher war An/Aus ein `button(..., toggled)` mit Textwechsel — die ganze Zeile ist
+// die Klickflaeche, damit auch die Beschriftung trifft.
+bool Hud::checkbox(const char* id, Rect r, std::string_view label, bool& value, bool enabled) {
+    const WidgetId wid = makeId(id);
     bool hover = false, held = false;
-    const bool clicked = behave(makeId(id), r, true, hover, held);
+    bool clicked = behave(wid, r, enabled, hover, held);
+    if (focusable(wid, r, enabled) && activated(wid)) clicked = true;
+    const Rect box = rounded(checkBoxRect(r, s(m_.checkBox)));
+    inset(box, enabled ? gfx::kWhite : dim(gfx::kWhite, 150), Layer::Frame);
+    const Rect in = shrink(box, s(2));
+    if (held) fill(in, col::pressed, Layer::Frame);
+    else if (hover) fill(in, col::hover, Layer::Frame);
+    if (value) {
+        const u32 tint = enabled ? col::textTitle : dim(col::textTitle, 150);
+        if (sp_.iconCheck != gfx::kInvalidSprite) icon(sp_.iconCheck, box, tint, Layer::Icon);
+        else fill(shrink(box, s(4)), tint, Layer::Icon);
+    }
+    if (!label.empty()) {
+        const f32 tx = box.right() + s(6);
+        const f32 maxW = std::max(0.f, r.right() - tx);
+        text(font_ && font_->valid() ? font_->ellipsize(label, bodyPx(), maxW) : std::string(label), tx,
+             r.y + std::round((r.h - lineHeight(bodyPx())) * 0.5f), bodyPx(), enabled ? col::text : col::textDim);
+    }
+    if (clicked) value = !value;
+    return clicked;
+}
+
+// Texteingabe (M22). Der Kern (Caret, Auswahl, UTF-8) sitzt in ui/text_edit.h und ist headless
+// geprueft; hier kommt nur dazu, was die Schrift braucht: Caret-x, Rollen und der Klick auf ein Byte.
+bool Hud::textField(const char* id, Rect r, std::string& value, usize maxBytes, std::string_view placeholder) {
+    const WidgetId wid = makeId(id);
+    bool hover = false, held = false;
+    behave(wid, r, true, hover, held);
+    const bool focus = focusable(wid, r, true);
+    if (focus) textFocusNow_ = true;
+
+    bool committed = false;
+    TextEdit& ed = edits_[wid];
+    if (ed.text != value) { // von aussen gesetzt (Panel gibt einen Namen vor)
+        ed.text = value;
+        clampCaret(ed);
+    }
+    const u32 fpx = bodyPx();
+    const f32 pad = s(6);
+    const Rect box = rounded(r);
+    const Rect inner{box.x + pad, box.y, std::max(0.f, box.w - 2 * pad), box.h};
+
+    // x-Position einer Byte-Position und umgekehrt — beides ueber font_->measure des Praefixes.
+    auto caretX = [&](usize bytes) { return font_ && font_->valid() ? font_->measure(std::string_view(ed.text).substr(0, bytes), fpx).x : 0.f; };
+    auto byteAtX = [&](f32 x) {
+        usize best = 0;
+        f32 bestD = std::abs(x);
+        for (usize i = 0; i <= ed.text.size();) {
+            const f32 d = std::abs(caretX(i) - x);
+            if (d < bestD) { bestD = d; best = i; }
+            if (i == ed.text.size()) break;
+            utf8Next(ed.text, i);
+        }
+        return best;
+    };
+
+    if (focus) {
+        // Maus: Klick setzt den Caret, Ziehen waehlt aus
+        if (in_.pressed[0] && hover) {
+            ed.caret = ed.sel = byteAtX(in_.pos.x - inner.x + editScroll_[wid]);
+        } else if (held) {
+            ed.caret = byteAtX(in_.pos.x - inner.x + editScroll_[wid]);
+        }
+        for (const Key& k : keys_) { // Reihenfolge zaehlt, deshalb nicht ueber takeKey
+            const bool sh = k.shift;
+            switch (k.scancode) {
+            case SDL_SCANCODE_LEFT: moveLeft(ed, k.ctrl, sh); break;
+            case SDL_SCANCODE_RIGHT: moveRight(ed, k.ctrl, sh); break;
+            case SDL_SCANCODE_HOME: moveHome(ed, sh); break;
+            case SDL_SCANCODE_END: moveEnd(ed, sh); break;
+            case SDL_SCANCODE_BACKSPACE: backspace(ed); break;
+            case SDL_SCANCODE_DELETE: del(ed); break;
+            case SDL_SCANCODE_A:
+                if (k.ctrl) selectAll(ed);
+                break;
+            case SDL_SCANCODE_C:
+                if (k.ctrl && hasSelection(ed)) SDL_SetClipboardText(selectedText(ed).c_str());
+                break;
+            case SDL_SCANCODE_X:
+                if (k.ctrl && hasSelection(ed)) {
+                    SDL_SetClipboardText(selectedText(ed).c_str());
+                    deleteSelection(ed);
+                }
+                break;
+            case SDL_SCANCODE_V:
+                if (k.ctrl) {
+                    if (char* clip = SDL_GetClipboardText()) {
+                        std::string one(clip);
+                        SDL_free(clip);
+                        std::replace(one.begin(), one.end(), '\n', ' '); // einzeilig
+                        std::replace(one.begin(), one.end(), '\r', ' ');
+                        insert(ed, one, maxBytes);
+                    }
+                }
+                break;
+            case SDL_SCANCODE_RETURN:
+            case SDL_SCANCODE_KP_ENTER: committed = true; break;
+            default: break;
+            }
+        }
+        keys_.clear(); // ein fokussiertes Textfeld verbraucht alle Tasten dieses Frames
+        if (!textIn_.empty()) insert(ed, textIn_, maxBytes);
+    }
+
+    // Rollen: der Caret muss sichtbar bleiben
+    f32& off = editScroll_[wid];
+    const f32 cx = caretX(ed.caret);
+    if (inner.w > 0.f) {
+        off = std::min(off, cx);
+        off = std::max(off, cx - inner.w + s(2));
+        off = std::clamp(off, 0.f, std::max(0.f, caretX(ed.text.size()) - inner.w + s(2)));
+    }
+
+    inset(box, focus ? gfx::kWhite : dim(gfx::kWhite, 200), Layer::Frame);
+    if (hover && !focus) fill(shrink(box, s(2)), col::hover, Layer::Frame);
+    const f32 ty = box.y + std::round((box.h - lineHeight(fpx)) * 0.5f);
+    batch_->pushClip({static_cast<i32>(inner.x), static_cast<i32>(box.y), static_cast<i32>(inner.w), static_cast<i32>(box.h)});
+    if (hasSelection(ed)) {
+        const f32 a = caretX(selMin(ed)) - off, b = caretX(selMax(ed)) - off;
+        fill({inner.x + a, box.y + s(3), b - a, box.h - s(6)}, col::selected, Layer::Frame);
+    }
+    if (ed.text.empty() && !placeholder.empty()) text(placeholder, inner.x, ty, fpx, col::textDim);
+    else text(ed.text, inner.x - off, ty, fpx, col::text);
+    // Caret blinkt im Sekundentakt; caretBlink_ laeuft in beginFrame mit der Frame-Zeit mit
+    if (focus && caretBlink_ < 0.5f) fill({inner.x + cx - off, box.y + s(3), std::max(1.f, s(1)), box.h - s(6)}, col::textTitle, Layer::Icon);
+    batch_->popClip();
+
+    value = ed.text;
+    return committed;
+}
+
+bool Hud::selectableRow(const char* id, Rect r, std::string_view label, bool selected) {
+    const WidgetId wid = makeId(id);
+    bool hover = false, held = false;
+    bool clicked = behave(wid, r, true, hover, held);
+    if (focusable(wid, r, true) && activated(wid)) clicked = true;
     if (selected) fill(r, col::selected, Layer::Frame);
     else if (hover) fill(r, col::hover, Layer::Frame);
     text(font_ && font_->valid() ? font_->ellipsize(label, bodyPx(), r.w - s(8)) : std::string(label), r.x + s(4), r.y + std::round((r.h - lineHeight(bodyPx())) * 0.5f), bodyPx(),
@@ -451,7 +757,6 @@ void Hud::tooltip(const InfoLines& lines) {
     if (!lastHovered_) return;
     tooltip_ = lines;
     tooltipSet_ = true;
-    tooltipAnchor_ = lastRect_;
 }
 
 // --- Scroll ------------------------------------------------------------------------------------------------------
@@ -469,6 +774,7 @@ void Hud::beginScroll(const char* id, Rect r) {
     off = std::round(off);
     scroll_[wid] = off;
     batch_->pushClip({static_cast<i32>(r.x), static_cast<i32>(r.y), static_cast<i32>(r.w), static_cast<i32>(r.h)});
+    clipPrev_ = clip_;
     clip_ = r;
     inScroll_ = true;
     scrollCur_ = {wid, r, r.y - off};
@@ -483,13 +789,43 @@ void Hud::endScroll() {
     batch_->popClip();
     inScroll_ = false;
     const Rect& r = scrollCur_.rect;
-    clip_ = {0.f, 0.f, lay_.sidebar.right(), lay_.sidebar.h};
+    clip_ = clipPrev_; // vorher hart die Seitenleiste — falsch, sobald ein Overlay-Panel scrollt
     if (contentH > r.h && r.h > 0.f) {
-        const f32 off = scroll_[scrollCur_.id];
-        const f32 maxOff = std::max(1.f, contentH - r.h);
-        const f32 barH = std::max(s(20), std::round(r.h * r.h / contentH));
-        const f32 barY = r.y + std::round((off / maxOff) * (r.h - barH));
-        fill({r.right() - s(m_.scrollBarW), barY, s(m_.scrollBarW), barH}, col::scrollBar, Layer::Icon);
+        const WidgetId sid = scrollCur_.id;
+        const f32 barW = s(m_.scrollBarW);
+        f32 off = scroll_[sid];
+        Rect thumb = scrollThumb(r, contentH, off, barW, s(20));
+        // Greiffläche breiter als der gezeichnete Balken — 4 lp trifft niemand.
+        const f32 grabW = std::max(barW, s(12));
+        const Rect bar{r.right() - grabW, r.y, grabW, r.h};
+        // behave() setzt lastHovered_/lastRect_; hier darf es das nicht, sonst haengt ein tooltip()
+        // nach endScroll() am Balken statt am letzten echten Widget.
+        const bool hovPrev = lastHovered_;
+        const Rect rectPrev = lastRect_;
+        const WidgetId tid = sid ^ 0x9E3779B9u ? sid ^ 0x9E3779B9u : 1u;
+        bool hover = false, held = false;
+        behave(tid, bar, true, hover, held);
+        lastHovered_ = hovPrev;
+        lastRect_ = rectPrev;
+        if (active_ == tid && in_.pressed[0]) {
+            if (in_.pos.y >= thumb.y && in_.pos.y < thumb.bottom()) {
+                scrollGrab_[sid] = in_.pos.y - thumb.y; // ab hier zieht der Daumen mit
+            } else { // Klick in die freie Spur: eine Seite weiter, kein Ziehen
+                const f32 maxOff = std::max(0.f, contentH - r.h);
+                off = std::clamp(off + (in_.pos.y < thumb.y ? -r.h : r.h), 0.f, maxOff);
+                scroll_[sid] = std::round(off);
+                scrollGrab_.erase(sid);
+            }
+        }
+        if (held && scrollGrab_.count(sid)) {
+            off = scrollOffsetFromThumb(in_.pos.y, scrollGrab_[sid], r, contentH, thumb.h);
+            scroll_[sid] = off;
+        }
+        if (in_.released[0]) scrollGrab_.erase(sid);
+        thumb = scrollThumb(r, contentH, scroll_[sid], barW, s(20));
+        fill(thumb, hover || held ? col::text : col::scrollBar, Layer::Icon);
+    } else {
+        scrollGrab_.erase(scrollCur_.id);
     }
     content_ = {r.x, r.bottom(), r.w, 0.f};
     cursor_ = {r.x, r.bottom()};
