@@ -27,6 +27,8 @@ constexpr Entry kEntries[kActionCount] = {
     {"cameraFast", "Kamera schnell", SDLK_LSHIFT, SDLK_RSHIFT},
     {"zoomIn", "Näher heran", SDLK_PLUS, SDLK_KP_PLUS},
     {"zoomOut", "Weiter weg", SDLK_MINUS, SDLK_KP_MINUS},
+    {"rotateLeft", "Ansicht links drehen", SDLK_Q, SDLK_PAGEUP},   // Kartendrehung (Devlog 034)
+    {"rotateRight", "Ansicht rechts drehen", SDLK_E, SDLK_PAGEDOWN},
     {"pause", "Pause", SDLK_SPACE, 0},
     {"faster", "Schneller", SDLK_PERIOD, 0},
     {"slower", "Langsamer", SDLK_COMMA, 0},

@@ -753,6 +753,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **KI-Tempo** | Zwischenschritt nach den Flüssen ([Devlog 030](docs/devlog/030-ki-bautakt.md)): die Gegner-KI baut über alle drei Stufen langsamer — `thinkTicks` 60/40/30 → **120/80/60** in `ai.json`, nichts sonst. Der Aufbau war nach 2–4 Spielminuten fertig und damit kein Wettlauf; jetzt braucht er 3–6 | nein | **einmalig gebrochen** (`a842243a1ecb0c9a` → `7c959a3dfb186abc`; `--no-ai` unverändert) | unverändert (v9) |
 | ✅ **Arbeitsradius** | Zwischenschritt nach dem KI-Bautakt ([Devlog 031](docs/devlog/031-arbeitsradius.md)): gleiche Produktionsgebäude teilen ihren `resource.radius` nicht mehr — wer zuerst gebaut hat (`builtTick`, dann Handle, wie `territoryCheck`), beansprucht so viele Tiles, wie er für 100 % braucht (`resource.tiles`), der Rest bleibt für die Jüngeren liegen. **Kein Mindestabstand, keine neue Bauregel**: die Strafe ist allein die Effizienz | nein | **einmalig gebrochen** (`7c959a3dfb186abc` → `8c9e4b56a5662e4f`; `--no-ai` unverändert) | unverändert (v9) |
 | ✅ **M22** | Bedienung ([Devlog 032](docs/devlog/032-m22-bedienung.md)): Checkbox, ziehbarer Scrollbalken, Fokusmodell + Tastatur (Tab/Space/Pfeile), Texteingabe, freie Spielstandsnamen (`SaveMeta::name` + `saveSlug`), zentrale Keymap mit Umbelegen, Gruppen „Anzeige"/„Tasten" | nein | **unverändert** (`8c9e4b56a5662e4f`) | **unverändert** (v9, `meta.name` optional angehängt) |
+| ✅ **Kartendrehung** | Zwischenschritt nach M22 ([Devlog 034](docs/devlog/034-kartendrehung.md)): Ansicht in 90°-Schritten drehen (`Q`/`E`, `Bild ↑/↓`), `gfx::ViewRot` als einzige Naht Welt-Tile ↔ View-Tile, Sprite-Varianten `_r1.._r3` mit Spiegel-Rückfall (`RotatedSprite`), Straßenarme/Schaum/Schiffs-Heading umindiziert, Panorama dreht mit, Minimap bleibt Nord-oben, Kompass-Leiste (Drehknöpfe + Rose, Klick = Norden) | nein | **unverändert** (`f53c7f5f2484c130`) | **unverändert** (v9, `meta.camera.rot` optional angehängt) |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1311,6 +1312,32 @@ räumlich.
 
 ---
 
+### ✅ Kartendrehung — Zwischenschritt nach M22 (fertig)
+
+**Sichtbar:** `Q`/`E` (oder `Bild ↑`/`Bild ↓`) drehen das Spielfeld in 90°-Schritten; der Weltpunkt unter der
+Mitte des freien Viewports bleibt stehen, vier Schritte ergeben das Ausgangsbild. Tor, Steg, Slip und Netze
+der asymmetrischen Gebäude wandern auf die richtige Seite, alles andere wird gespiegelt oder bleibt.
+
+Details in [Devlog 034](docs/devlog/034-kartendrehung.md). Kern: **eine** Naht `gfx::ViewRot` (`gfx/iso.h`)
+bildet Welt-Tiles bijektiv auf View-Tiles ab (Drehung um die Kartenmitte, Koordinaten bleiben in
+`[0, viewSize)`); alle Tiefen-/Footprint-Funktionen blieben unverändert und rechnen in View-Tiles. Die
+Drehung ist Kamerazustand (`Camera::rot`, `SaveMeta::camRot` optional angehängt), kein Sim-Zustand —
+Regel 2/7 bleiben unberührt, `worldHash` ist identisch. Sprite-Seite: `SpriteLibrary::findRotated` liefert
+`RotatedSprite{id[4], mirror[4]}` — gezeichnete `_r1.._r3.svg`, sonst 180° = Basis, 90°/270° = Basis
+horizontal gespiegelt (Ecke bei `h*32` = Konvention des transponierten Footprints), `drawFootprint(…, mirror)`
+kehrt die Streifen um und tauscht `u0/u1`. Fünf Gebäude (Kontor, Fischer, Mühle, Werft, Anleger) haben alle
+vier Ansichten aus `tools/gen-sprites/gen_rot.py`. Der Wert für die Auswahl ist schon `(b.rot + cam.rot) & 3`
+— die Gebäude-Rotation aus M23.5 braucht damit nur noch den Sim-Teil.
+
+Bedienung mit der Maus: eine **Kompass-Leiste** über der Minimap (`HudLayout::compass`) mit Drehknöpfen und
+einer Rose (`ui/compass_0..3.svg`), die nach Welt-Nord zeigt; Klick auf die Rose springt zurück auf Norden.
+
+**Ist-Stand:** 225 Tests (vorher 215), 10 neue mit `drehung:`-Präfix (Bijektion/Komposition, Footprint-Menge,
+`heading8` gegen `kDir8`, Pixel-Ganzzahligkeit, Picking-Rundlauf, Pivot-Invarianz, Save-Rundlauf, Panorama,
+Spiegel-Streifen, Kompass-Layout). `worldHash` 30 min `f53c7f5f2484c130` (= Devlog 033), `kSaveVersion` 9.
+
+---
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1335,9 +1362,10 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    geht es nicht (M22), auf Vulkan sollte `SDL_SetGPUSwapchainParameters` durchgehen — dann wird aus
    der Start-Einstellung ein Schalter (`GpuDevice::setVsync` ist heute ausdrücklich init-only).
 5. **Gebäude-Rotation:** `Building::rot` ist in Save **und** `worldHash` (`sim/world.cpp:29`) schon
-   enthalten und immer 0 — Rotation nutzbar zu machen ist **kein** Hash-Bruch. Nötig: `rot` in
-   `PlaceBuilding`, Hotkey im BuildMode, `SpriteId[4]` je Def, `w`/`h`-Tausch in
-   `footprintAnchor`/`footprintStripDepth`, gedrehte SVGs.
+   enthalten und immer 0 — Rotation nutzbar zu machen ist **kein** Hash-Bruch. Die Render-Seite steht
+   seit der Kartendrehung (Devlog 034): `RotatedSprite` je Def, `ViewRot::toViewRect` (w/h-Tausch),
+   Spiegel-Rückfall, Variante = `(b.rot + cam.rot) & 3`. Nötig bleibt der Sim-Teil: `rot` in
+   `PlaceBuilding`, Footprint-Transposition in `canPlace`/`reachRect`, Hotkey im BuildMode.
 6. **Ton/Assets:** Ducking der Musik unter lauten Effekten, Ereignis-Jingles über den Aufstieg hinaus,
    Stil-Pass Grafik.
 

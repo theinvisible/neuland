@@ -33,6 +33,8 @@ constexpr u8 kOvHit = 4;   // gezaehltes Rohstoff-Tile -> Terrain-Sprite gruen g
 constexpr u32 kReachColor = gfx::rgbaPremul(70, 150, 255, 100);
 constexpr u32 kAreaColor = gfx::rgbaPremul(255, 210, 80, 80);
 constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
+// Vier Nachbarn in Welt-Richtungen; Reihenfolge = roadArm_ / foamSprite_ (+x, -x, +y, -y)
+constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
 // Misst CPU-Abschnitte fuer das F1-Panel und mittelt exponentiell: Einzelframes schwanken zu stark zum Ablesen.
 // addMs fuer Abschnitte ohne eigenen Block (spart das Einruecken langer Schleifen), ScopeMs sonst.
@@ -79,12 +81,12 @@ bool Game::init(App& app) {
     // Gebaeude-Sprites: jede Def muss ihr Sprite haben (Defs kennt die SpriteLibrary nicht -> hier pruefen)
     buildingSprite_.clear();
     for (const sim::BuildingDef& d : defs_.buildings()) {
-        const gfx::SpriteId id = sprites_.find(d.sprite);
-        if (id == gfx::kInvalidSprite) {
+        const gfx::RotatedSprite rs = sprites_.findRotated(d.sprite); // Drehvarianten _r1.._r3 optional (Devlog 034)
+        if (!rs.valid()) {
             log::error("sprite fehlt: {} (Gebaeude '{}')", d.sprite, d.id);
             return false;
         }
-        buildingSprite_.push_back(id);
+        buildingSprite_.push_back(rs);
     }
     const char* armNames[4] = {"buildings/road_px", "buildings/road_nx", "buildings/road_py", "buildings/road_ny"};
     for (int i = 0; i < 4; ++i) {
@@ -122,12 +124,12 @@ bool Game::init(App& app) {
     if (shipSprites_.pennant == gfx::kInvalidSprite) log::warn("sprite ui/pennant fehlt — Schiffe ohne Parteiwimpel");
     tierSprite_.clear();
     for (const sim::PopulationDef::Tier& t : defs_.population().tiers) {
-        const gfx::SpriteId id = sprites_.find(t.sprite);
-        if (id == gfx::kInvalidSprite) {
+        const gfx::RotatedSprite rs = sprites_.findRotated(t.sprite);
+        if (!rs.valid()) {
             log::error("sprite fehlt: {} (Stufe '{}')", t.sprite, t.id);
             return false;
         }
-        tierSprite_.push_back(id);
+        tierSprite_.push_back(rs);
     }
     // Waren-Icons (assets/svg/goods/<id>.svg) — fehlende werden im HUD als Text gezeigt
     goodIcon_.clear();
@@ -171,6 +173,9 @@ bool Game::init(App& app) {
         hudSprites_.iconClose = ui("ui/icon_close");
         hudSprites_.iconSettings = ui("ui/icon_settings");
         hudSprites_.iconCheck = ui("ui/icon_check");
+        hudSprites_.iconRotateLeft = ui("ui/icon_rotate_left");   // Kompass-Leiste (Devlog 034)
+        hudSprites_.iconRotateRight = ui("ui/icon_rotate_right");
+        for (int r = 0; r < 4; ++r) hudSprites_.compass[r] = ui(("ui/compass_" + std::to_string(r)).c_str());
         hudSprites_.tabIcon[0] = ui("ui/icon_tab_build");
         hudSprites_.tabIcon[1] = ui("ui/icon_tab_stock");
         hudSprites_.tabIcon[2] = ui("ui/icon_tab_city");
@@ -195,12 +200,12 @@ bool Game::init(App& app) {
     cam_.zoomLevel = std::clamp(opts_.zoomLevel, 0, gfx::kZoomLevels - 1);
     cam_.dpiScale = app.stats().displayScale;
     if (opts_.overview || world().islands.empty()) {
-        centerOn(gfx::tileToWorld(static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f));
+        centerOnTile({static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f});
     } else if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor)) {
-        centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
+        centerOnTile({static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f});
     } else {
         const IRect& b = world().islands[0].bbox;
-        centerOn(gfx::tileToWorld(static_cast<f32>(b.x) + static_cast<f32>(b.w) * 0.5f, static_cast<f32>(b.y) + static_cast<f32>(b.h) * 0.5f));
+        centerOnTile({static_cast<f32>(b.x) + static_cast<f32>(b.w) * 0.5f, static_cast<f32>(b.y) + static_cast<f32>(b.h) * 0.5f});
     }
     setTimeScale(opts_.speed);
     if (opts_.demo) queueDemoSettlement();
@@ -223,7 +228,7 @@ bool Game::init(App& app) {
         inGame_ = false;
         resumeSpeed_ = opts_.speed > 0.f ? opts_.speed : 1.f;
         sim_.setTimeScale(0.f);
-        centerOn(gfx::tileToWorld(static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f));
+        centerOnTile({static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f});
     }
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
@@ -238,6 +243,7 @@ bool Game::saveTo(const std::string& p, const std::string& displayName) {
     m.camX = cam_.center.x;
     m.camY = cam_.center.y;
     m.zoomLevel = cam_.zoomLevel;
+    m.camRot = cam_.rot; // Kartendrehung: camX/camY sind View-Welt-Pixel und nur zusammen mit ihr sinnvoll
     m.timeScale = sim_.timeScale();
     m.mapName = mapName_; // Kartengroesse schreibt save.cpp aus World::size
     m.name = displayName;  // M22: freier Anzeigename, leer bei quick/autosave
@@ -293,6 +299,7 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     if (r.meta.zoomLevel >= 0) {
         cam_.center = {r.meta.camX, r.meta.camY};
         cam_.zoomLevel = std::clamp(r.meta.zoomLevel, 0, gfx::kZoomLevels - 1);
+        cam_.rot = r.meta.camRot & 3; // aeltere Staende: 0
     }
     minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
     // Karte des Stands (M18): der Name kommt aus dem Spielstand, nicht aus den geladenen Defs — ein v5-Stand bleibt
@@ -445,7 +452,7 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
     minimapNext_ = 0.0; // Basisbild sofort neu, nicht erst in 2 s
     stockIsland_ = cityIsland_ = homeIsland();
     if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor))
-        centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
+        centerOnTile({static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f});
 
     const std::string name = std::filesystem::path(file).stem().string();
     log::info("szenario '{}' geladen, {} Ticks vorgespult, {} Gebaeude, worldHash {:016x}", name, skipTicks,
@@ -489,9 +496,11 @@ Vec2 Game::mouseToPixels(f32 x, f32 y) const {
 
 IVec2 Game::hoveredTile() const {
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-    const Vec2 t = gfx::worldToTile(cam_.screenToWorld(mousePx_, org));
-    const i32 tx = static_cast<i32>(std::floor(t.x)), ty = static_cast<i32>(std::floor(t.y));
-    return world().inBounds(tx, ty) ? IVec2{tx, ty} : IVec2{-1, -1};
+    const Vec2 v = gfx::worldToTile(cam_.screenToWorld(mousePx_, org)); // View-Tile (kontinuierlich)
+    // Erst floor im View-Gitter, dann zurueck in die Welt: toView/fromView sind eine Bijektion auf ganz Z^2, der
+    // Bounds-Check in Weltkoordinaten reicht.
+    const IVec2 t = view().fromView({static_cast<i32>(std::floor(v.x)), static_cast<i32>(std::floor(v.y))});
+    return world().inBounds(t.x, t.y) ? t : IVec2{-1, -1};
 }
 
 void Game::frame(f64 dt) {
@@ -707,6 +716,10 @@ void Game::prepare(gfx::Frame& f) {
     const f32 tileH = gfx::kTileH * s;
     const f32 vw = static_cast<f32>(f.width), vh = static_cast<f32>(f.height);
 
+    // Kartendrehung (Devlog 034): die Schleife laeuft ueber *View*-Tiles (Bildschirm-AABB, Tiefe = vx+vy), die Welt wird
+    // je Kachel ueber vr.fromView() gelesen. Bei ungerader Drehung ist die View-Karte (H x W).
+    const gfx::ViewRot vr = view();
+    const IVec2 vs = vr.viewSize();
     const Vec2 corners[4] = {{0, 0}, {vw, 0}, {0, vh}, {vw, vh}};
     f32 tx0 = 1e9f, ty0 = 1e9f, tx1 = -1e9f, ty1 = -1e9f;
     for (const Vec2 c : corners) {
@@ -715,9 +728,19 @@ void Game::prepare(gfx::Frame& f) {
         ty0 = std::min(ty0, t.y); ty1 = std::max(ty1, t.y);
     }
     const i32 x0 = std::max(0, static_cast<i32>(std::floor(tx0)) - 2);
-    const i32 x1 = std::min(world().size.x - 1, static_cast<i32>(std::ceil(tx1)) + 2);
+    const i32 x1 = std::min(vs.x - 1, static_cast<i32>(std::ceil(tx1)) + 2);
     const i32 y0 = std::max(0, static_cast<i32>(std::floor(ty0)) - 2);
-    const i32 y1 = std::min(world().size.y - 1, static_cast<i32>(std::ceil(ty1)) + 2);
+    const i32 y1 = std::min(vs.y - 1, static_cast<i32>(std::ceil(ty1)) + 2);
+    // Derselbe Bereich in Welt-Tiles — fuer alles, das Weltkoordinaten filtert (Karren-Culling, Ton).
+    const IRect visibleWorld = vr.fromViewRect(IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1});
+    // Strassenarme und Schaumkanten: Nachbar k liegt in Welt-Richtung kN4[k], gezeichnet wird der Arm der *View*-Richtung.
+    int armFor[4];
+    for (int k = 0; k < 4; ++k) {
+        const IVec2 d = vr.rotDir(kN4[k]);
+        armFor[k] = 0;
+        for (int j = 0; j < 4; ++j)
+            if (kN4[j] == d) armFor[k] = j;
+    }
 
     // Welt zeichnen: Kacheln, Gebaeude, Karren, Schiffe — der Loewenanteil von prepare()
     const auto tTiles0 = std::chrono::steady_clock::now();
@@ -734,18 +757,20 @@ void Game::prepare(gfx::Frame& f) {
     // Strassen (M19) sind Boden, keine Gebaeude: Basis + vier Halbarme einmal je Frame aufloesen, gezeichnet in der
     // Kachelschleife — nur im Sichtfenster, die Arme sind vier Byte-Lesezugriffe statt vier Handle-Verfolgungen.
     const i32 roadDef = sim::roadDefIndex(defs_.buildingDefs());
-    const gfx::SpriteRegion roadBase = roadDef >= 0 ? sprites_.get(buildingSprite_[static_cast<usize>(roadDef)], s) : gfx::SpriteRegion{};
+    const gfx::SpriteRegion roadBase = roadDef >= 0 ? sprites_.get(buildingSprite_[static_cast<usize>(roadDef)].base(), s) : gfx::SpriteRegion{};
     gfx::SpriteRegion roadArm[4];
     for (int k = 0; k < 4; ++k) roadArm[k] = sprites_.get(roadArm_[k], s);
     const gfx::SpriteRegion bridgeBase = bridgeBase_ != gfx::kInvalidSprite ? sprites_.get(bridgeBase_, s) : roadBase; // Devlog 029
     visibleRoads_ = 0;
     const sim::World& w = world(); // das Lease einmal aufloesen, nicht drei- bis siebenmal je Kachel
     visibleTiles_ = 0;
-    for (i32 ty = y0; ty <= y1; ++ty) {
-        for (i32 tx = x0; tx <= x1; ++tx) {
+    for (i32 vy = y0; vy <= y1; ++vy) {
+        for (i32 vx = x0; vx <= x1; ++vx) {
+            const IVec2 wt = vr.fromView({vx, vy}); // Welt-Tile: alles, was die Karte liest, geht ueber wt
+            const i32 tx = wt.x, ty = wt.y;
             const sim::Terrain terrain = w.at(tx, ty).terrain;
             const gfx::SpriteRegion& r = terrainRegion[static_cast<usize>(terrain)];
-            const Vec2 top = cam_.worldToScreen(gfx::tileToWorld(static_cast<f32>(tx), static_cast<f32>(ty)), org);
+            const Vec2 top = cam_.worldToScreen(gfx::tileToWorld(static_cast<f32>(vx), static_cast<f32>(vy)), org);
             const f32 x = top.x - halfW;
             const f32 y = top.y + tileH - static_cast<f32>(r.h); // Anker: Rauten-Unterkante
             if (x + static_cast<f32>(r.w) < 0 || x > vw || y + static_cast<f32>(r.h) < 0 || y > vh) continue;
@@ -753,42 +778,40 @@ void Game::prepare(gfx::Frame& f) {
             // Wasser in ein eigenes Band mit der Wasser-Pipeline (ein Run, animiert im Shader)
             const bool flat = static_cast<f32>(r.h) == tileH;
             const bool water = sim::isWater(terrain) || sim::isRiver(terrain); // Fluss (Devlog 029): Wasser-Pipeline, eigenes Band
-            const f32 depth = !flat ? static_cast<f32>(tx + ty) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
+            const f32 depth = !flat ? static_cast<f32>(vx + vy) : (water ? gfx::kWaterDepth : gfx::kGroundDepth);
             const u8 ov = overlayActive_ ? overlay_[static_cast<usize>(ty) * w.size.x + tx] : 0;
             batch_.draw(r, x, y, (ov & kOvHit) ? kHitTint : gfx::kWhite, depth, water ? gfx::kFlagWater : 0u);
             ++visibleTiles_;
             if (w.at(tx, ty).roadOwner != 0 && roadBase.valid()) { // Early-out ueber das Byte: Wasser/Gras zahlen nichts
-                static const IVec2 n4r[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}; // Reihenfolge = roadArm_ (+x, -x, +y, -y)
-                gfx::drawTileSprite(batch_, sim::isRiver(terrain) ? bridgeBase : roadBase, cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth); // Bruecke auf Fluss
-                for (int k = 0; k < 4; ++k) // Arme zu jeder Strasse, auch fremden (wie vor M19)
-                    if (sim::isRoadAt(w, tx + n4r[k].x, ty + n4r[k].y))
-                        gfx::drawTileSprite(batch_, roadArm[k], cam_, org, {tx, ty}, gfx::kWhite, gfx::kRoadDepth);
+                gfx::drawTileSprite(batch_, sim::isRiver(terrain) ? bridgeBase : roadBase, cam_, org, {vx, vy}, gfx::kWhite, gfx::kRoadDepth); // Bruecke auf Fluss
+                for (int k = 0; k < 4; ++k) // Arme zu jeder Strasse, auch fremden (wie vor M19); Nachbar in Welt, Arm in View
+                    if (sim::isRoadAt(w, tx + kN4[k].x, ty + kN4[k].y))
+                        gfx::drawTileSprite(batch_, roadArm[armFor[k]], cam_, org, {vx, vy}, gfx::kWhite, gfx::kRoadDepth);
                 ++visibleRoads_;
             }
             // Kuestenschaum an Kanten zu Land-Nachbarn (Kartenrand zaehlt nicht). Flussufer (Devlog 029) nutzen dieselben
             // Sprites; Meer gegen Fluss bekommt keinen Schaum, sonst stuende an der Muendung eine Kante im Wasser.
             if (water && foamRegion[0].valid()) {
-                static const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
                 // Die Phase kostet ein sin() und haengt nur von (tx + ty) ab — sie erst beim ersten
                 // Treffer berechnen: die allermeisten Wasserkacheln haben gar keine Kante zum Land.
                 bool haveTint = false;
                 u32 tint = 0;
                 for (int k = 0; k < 4; ++k) {
-                    const i32 nx = tx + n4[k].x, ny = ty + n4[k].y;
+                    const i32 nx = tx + kN4[k].x, ny = ty + kN4[k].y;
                     if (!w.inBounds(nx, ny) || !sim::isLand(w.at(nx, ny).terrain) || sim::isRiver(w.at(nx, ny).terrain)) continue;
                     if (!haveTint) {
                         const f32 pulse = static_cast<f32>(std::sin(realTime_ * 2.0 + static_cast<f64>(tx + ty) * 0.7));
                         tint = gfx::rgbaPremul(255, 255, 255, static_cast<u8>(std::clamp(90.f + 70.f * pulse, 0.f, 255.f)));
                         haveTint = true;
                     }
-                    const gfx::SpriteRegion& fr = foamRegion[k];
+                    const gfx::SpriteRegion& fr = foamRegion[armFor[k]];
                     batch_.draw(fr, x, top.y + tileH - static_cast<f32>(fr.h), tint, gfx::kFoamDepth);
                 }
             }
             if (overlayOn && (ov & (kOvReach | kOvArea))) {
                 const gfx::SpriteRegion& o = overlayRegion;
                 const f32 oy = top.y + tileH - static_cast<f32>(o.h);
-                const f32 od = gfx::overlayDepth({tx, ty});
+                const f32 od = gfx::overlayDepth({vx, vy});
                 if (ov & kOvReach) batch_.draw(o, x, oy, kReachColor, od);
                 if (ov & kOvArea) batch_.draw(o, x, oy, kAreaColor, od);
             }
@@ -796,9 +819,8 @@ void Game::prepare(gfx::Frame& f) {
     }
 
     prepareBuildings(f, org);
-    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, world(), defs_.buildingDefs(), tickAlpha_,
-                IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1});
-    ships_.draw(batch_, sprites_, shipSprites_, cam_, org, world(), defs_.shipDefs(), tickAlpha_, selectedShip_);
+    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, vr, world(), defs_.buildingDefs(), tickAlpha_, visibleWorld);
+    ships_.draw(batch_, sprites_, shipSprites_, cam_, org, vr, world(), defs_.shipDefs(), tickAlpha_, selectedShip_);
     addMs(timings_.tiles, tTiles0);
 
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
@@ -807,14 +829,14 @@ void Game::prepare(gfx::Frame& f) {
         const IVec2 fp = defs_.buildings()[sel->def].footprint;
         for (i32 dy = 0; dy < fp.y; ++dy)
             for (i32 dx = 0; dx < fp.x; ++dx)
-                gfx::drawTileSprite(batch_, r, cam_, org, sel->origin + IVec2{dx, dy}, gfx::kWhite, gfx::kGhostDepth - 1.f);
+                gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(sel->origin + IVec2{dx, dy}), gfx::kWhite, gfx::kGhostDepth - 1.f);
     }
 
     if (!mouseOnUi()) {
         BuildMode::Sprites bs;
         bs.buildings = &buildingSprite_;
         bs.cursor = cursorSprite_;
-        buildMode_.drawGhost(batch_, sprites_, cam_, org, snap(), defs_.simDefs(), bs, localPlayer_);
+        buildMode_.drawGhost(batch_, sprites_, cam_, org, vr, snap(), defs_.simDefs(), bs, localPlayer_);
     }
 
     // Bau-/Abriss-Blitze (M9): Footprint-Tiles kurz aufleuchten lassen
@@ -826,7 +848,7 @@ void Game::prepare(gfx::Frame& f) {
             if (age < 0 || age > kEffectSeconds) continue;
             const u8 a = static_cast<u8>(200.0 * (1.0 - age / kEffectSeconds));
             const u32 tint = e.ok ? gfx::rgbaPremul(255, 255, 255, a) : gfx::rgbaPremul(255, 80, 60, a);
-            for (const IVec2 t : e.tiles) gfx::drawTileSprite(batch_, r, cam_, org, t, tint, gfx::kGhostDepth - 1.f);
+            for (const IVec2 t : e.tiles) gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(t), tint, gfx::kGhostDepth - 1.f);
         }
         std::erase_if(effects_, [&](const Effect& e) { return realTime_ - e.t0 > kEffectSeconds; });
     }
@@ -837,9 +859,9 @@ void Game::prepare(gfx::Frame& f) {
         minimapNext_ = realTime_ + 2.0;
     }
 
-    // Ton (M10): x0..y1 sind der sichtbare Kachelbereich von oben — genau die Region,
+    // Ton (M10): der sichtbare Kachelbereich von oben (in Welt-Tiles) — genau die Region,
     // aus der sich das Ambiente speist.
-    updateAudio(IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1}, static_cast<f32>(frameDt_));
+    updateAudio(visibleWorld, static_cast<f32>(frameDt_));
 
     { const ScopeMs tmr{timings_.hud}; buildHud(f); } // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
 
@@ -865,7 +887,8 @@ void Game::updateAudio(IRect visible, f32 dt) {
     audio::ListenerView view;
     view.tiles = visible;
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-    view.center = gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org));
+    view.center = this->view().fromViewF(gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org))); // Hoerer in Welt-Tiles
+    view.rot = cam_.rot; // das Panorama folgt der Kartendrehung (soundscape.cpp isoPan)
     view.zoom = cam_.zoom();
     // Halbe Viewport-Breite in Welt-px, umgerechnet auf die Iso-Achse (tx - ty): x = (tx - ty) * kTileW/2.
     const f32 halfPx = std::max(1.f, hud_.layout().viewport.w * 0.5f);
@@ -878,22 +901,25 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
     const f32 s = cam_.scale();
     const f32 vw = static_cast<f32>(f.width), vh = static_cast<f32>(f.height);
     const sim::BuildingDefs bd = defs_.buildingDefs();
+    const gfx::ViewRot vr = view();
     visibleBuildings_ = 0;
 
     for (usize i = 1; i < world().buildings.size(); ++i) {
         const sim::Building& b = world().buildings[i];
         if (!b.alive || b.def >= bd.size()) continue;
         const sim::BuildingDef& d = bd[b.def];
-        // Wohnhaeuser: Sprite der Bevoelkerungsstufe
-        const gfx::SpriteId spriteId = d.residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
-        const gfx::SpriteRegion& r = sprites_.get(spriteId, s);
-        const Rect rc = gfx::footprintScreenRect(r, cam_, org, b.origin, d.footprint);
+        // Wohnhaeuser: Sprite der Bevoelkerungsstufe. Blickvariante = Gebaeude-Rotation (heute 0) + Kartendrehung.
+        const gfx::RotatedSprite& set = d.residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
+        const int k = (b.rot + vr.r) & 3;
+        const gfx::SpriteRegion& r = sprites_.get(set.id[k], s);
+        const gfx::ViewRot::Rect2 v = vr.toViewRect(b.origin, d.footprint); // View-Footprint (bei 90/270 transponiert)
+        const Rect rc = gfx::footprintScreenRect(r, cam_, org, v.origin, v.fp);
         if (rc.right() < 0 || rc.x > vw || rc.bottom() < 0 || rc.y > vh) continue;
         ++visibleBuildings_;
 
         // Felder/Weiden, die fuer den markierten Hof zaehlen, gruen toenen (wie Wald/Wasser-Tiles)
         const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * world().size.x + b.origin.x] & kOvHit);
-        gfx::drawFootprint(batch_, r, cam_, org, b.origin, d.footprint, hit ? kHitTint : gfx::kWhite);
+        gfx::drawFootprint(batch_, r, cam_, org, v.origin, v.fp, hit ? kHitTint : gfx::kWhite, -1.f, set.mirror[k]);
 
         // Status-Icon ueber der Gebaeudemitte
         gfx::SpriteId icon = gfx::kInvalidSprite;

@@ -42,6 +42,8 @@ struct SaveMeta {
     bool migrated = false;             // nur beim Lesen: Stand kam ueber die Migrationskette, worldHash nicht geprueft
     std::string name;                  // M22: freier Anzeigename des Spielstands; leer => Panel zeigt den Dateistamm.
                                        // Angehaengtes, *optionales* Feld — kein Versionssprung, v5..v9 lesen es als ""
+    int camRot = 0;                    // Kartendrehung 0..3 (Devlog 034): Blick, kein Sim-Zustand. camX/camY sind View-Welt-
+                                       // Pixel und gelten nur zusammen mit ihr. Optional wie `name`; aeltere Staende: 0
 };
 
 // ID-Aufloesung fuer den Save: Defs-Listen + Waren-IDs (Index = Good). Tests koennen sie ohne JSON bauen.

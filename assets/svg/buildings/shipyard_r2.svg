@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112">
+  <!-- shipyard r2: 3x2: Halle, Slip und Kran zur +x-Seite. Erzeugt von tools/gen-sprites/gen_rot.py (Kartendrehung, Devlog 034) -->
+  <polygon points="64,31.25 160.75,80 96,112.75 -0.75,64" fill="#c9b27a"/>
+  <polygon points="51.2,80 99.2,104 99.2,68 51.2,44" fill="#a08050"/>
+  <polygon points="99.2,104 144,81.6 144,45.6 99.2,68" fill="#7a5c36"/>
+  <polygon points="89.6,85.2 81.6,81.2 81.6,69.2 89.6,73.2" fill="#6f8fb0"/>
+  <polygon points="113.6,82.8 121.6,78.8 121.6,66.8 113.6,70.8" fill="#6f8fb0"/>
+  <polygon points="144,45.6 96,21.6 73.6,16.8 121.6,40.8" fill="#5c4630"/>
+  <polygon points="99.2,68 51.2,44 73.6,16.8 121.6,40.8" fill="#5c4630"/>
+  <polygon points="99.2,68 144,45.6 121.6,40.8" fill="#6a5238"/>
+  <rect x="57.65" y="64.4" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="72.05" y="57.2" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="48.05" y="59.6" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="62.45" y="52.4" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="38.45" y="54.8" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="52.85" y="47.6" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="28.85" y="50" width="1.5" height="4" fill="#5a4a3a"/>
+  <rect x="43.25" y="42.8" width="1.5" height="4" fill="#5a4a3a"/>
+  <polygon points="60.8,68 22.4,48.8 27.2,46.4 65.6,65.6" fill="#8a7050"/>
+  <polygon points="75.2,60.8 36.8,41.6 41.6,39.2 80,58.4" fill="#7a6040"/>
+  <polygon points="62.4,60.4 33.6,46 33.6,38.8 40,42.8 68.8,57.2 68.8,56.4" fill="#9a6a3a"/>
+  <line x1="58.24" y1="57.68" x2="63.36" y2="55.12" stroke="#5a3a1a" stroke-width="1.2"/>
+  <line x1="51.84" y1="54.48" x2="56.96" y2="51.92" stroke="#5a3a1a" stroke-width="1.2"/>
+  <line x1="45.44" y1="51.28" x2="50.56" y2="48.72" stroke="#5a3a1a" stroke-width="1.2"/>
+  <line x1="39.04" y1="48.08" x2="44.16" y2="45.52" stroke="#5a3a1a" stroke-width="1.2"/>
+  <rect x="48.6" y="30.8" width="2" height="20" fill="#4a3a2a"/>
+  <rect x="81.7" y="25.2" width="3" height="34" fill="#5a3b25"/>
+  <line x1="83.2" y1="25.2" x2="51.2" y2="24.4" stroke="#5a3b25" stroke-width="2.5"/>
+  <line x1="51.2" y1="24.4" x2="51.2" y2="36.4" stroke="#3a2a1a" stroke-width="1"/>
+</svg>

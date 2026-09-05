@@ -128,17 +128,24 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
     paint_ = false;
 }
 
-void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org,
+void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
                           const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
     if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
     const f32 s = cam.scale();
     const sim::BuildingDefs defs = sd.buildings;
+    // Footprint-Ghost in der gedrehten Ansicht: Blickvariante k (Building::rot ist beim Bauen 0), View-Footprint, ggf. gespiegelt
+    auto ghostFootprint = [&](IVec2 origin, IVec2 fp, u32 color) {
+        const gfx::RotatedSprite& set = (*sprites.buildings)[def_];
+        const int k = view.r & 3;
+        const gfx::ViewRot::Rect2 v = view.toViewRect(origin, fp);
+        gfx::drawFootprint(batch, lib.get(set.id[k], s), cam, org, v.origin, v.fp, color, gfx::kGhostDepth, set.mirror[k]);
+    };
 
     if (mode_ == Mode::Found) {
         if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
         const sim::BuildingDef& d = defs[def_];
         const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_) == sim::PlaceError::None;
-        gfx::drawFootprint(batch, lib.get((*sprites.buildings)[def_], s), cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+        ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
         return;
     }
 
@@ -146,7 +153,8 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         const sim::Building* b = snap.world.buildingAt(hover_.x, hover_.y);
         if (sprites.cursor == gfx::kInvalidSprite) return;
         if (!b) { // eigene Strasse/Bruecke (Devlog 029)
-            if (sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player)) gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, hover_, gfx::kGhostBad, gfx::kGhostDepth);
+            if (sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player))
+                gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, view.toView(hover_), gfx::kGhostBad, gfx::kGhostDepth);
             return;
         }
         const sim::BuildingDef& d = defs[b->def];
@@ -154,7 +162,7 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
         for (i32 dy = 0; dy < d.footprint.y; ++dy)
             for (i32 dx = 0; dx < d.footprint.x; ++dx)
-                gfx::drawTileSprite(batch, r, cam, org, b->origin + IVec2{dx, dy}, color, gfx::kGhostDepth);
+                gfx::drawTileSprite(batch, r, cam, org, view.toView(b->origin + IVec2{dx, dy}), color, gfx::kGhostDepth);
         return;
     }
 
@@ -165,7 +173,7 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         auto drawAt = [&](IVec2 t) {
             const bool ok = (clear ? sim::canClearForest(snap.world, defs, t, player, snap.hubActive)
                                    : sim::canPlantForest(snap.world, defs, t, player)) == sim::PlaceError::None;
-            gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+            gfx::drawTileSprite(batch, r, cam, org, view.toView(t), ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
         else drawAt(hover_);
@@ -174,18 +182,18 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
 
     if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
     const sim::BuildingDef& d = defs[def_];
-    const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_], s);
-    if (d.road || d.field) {
+    if (d.road || d.field) { // 1x1, richtungslos: Basis-Sprite reicht
+        const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_].base(), s);
         auto drawAt = [&](IVec2 t) {
             const bool ok = sim::canPlace(snap.world, defs, def_, t, player, snap.hubActive) == sim::PlaceError::None;
-            gfx::drawTileSprite(batch, r, cam, org, t, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+            gfx::drawTileSprite(batch, r, cam, org, view.toView(t), ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
         else drawAt(hover_);
         return;
     }
     const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive) == sim::PlaceError::None;
-    gfx::drawFootprint(batch, r, cam, org, hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
+    ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
 }
 
 std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {

@@ -16,12 +16,14 @@ struct HudMetrics {
     f32 gridCell = 64, gridGap = 4, scrollBarW = 4, tooltipMaxW = 320;
     f32 checkBox = 16; // Kaestchen der Checkbox (M22)
     f32 minimapH = 180; // Minimap-Rahmen unten in der Seitenleiste (M9), 0 = keine Minimap
+    f32 compassH = 32;  // Kompass-Leiste ueber der Minimap (Kartendrehung, Devlog 034): Drehknoepfe + Rose; 0 = keine
     u32 fontSmall = 12, fontBody = 14, fontTitle = 18;
 };
 
 struct HudLayout {
     Rect topBar, sidebar, tabBar, content, viewport; // Framebuffer-px
     Rect minimap;                                    // Rahmen unten in der Seitenleiste (w = Content-Breite), h = 0 ohne Minimap
+    Rect compass;                                    // Leiste direkt ueber der Minimap (nur mit Minimap), h = 0 ohne
     f32 uiScale = 1.f;
 };
 
@@ -40,7 +42,10 @@ inline HudLayout computeLayout(u32 fbW, u32 fbH, f32 uiScale, const HudMetrics& 
     const f32 cy = pad + tabH + pad;
     const f32 mmH = m.minimapH > 0.f ? std::min(lp(m.minimapH, uiScale), std::max(0.f, H - cy - 2 * pad)) : 0.f;
     l.minimap = {l.sidebar.x + pad, H - pad - mmH, sw - 2 * pad, mmH};
-    const f32 contentBottom = mmH > 0.f ? l.minimap.y - pad : H - pad;
+    // Kompass-Leiste ueber der Minimap; ohne Minimap gibt es auch keine Leiste (Rose ohne Karte waere verloren)
+    const f32 cpH = mmH > 0.f && m.compassH > 0.f ? std::min(lp(m.compassH, uiScale), std::max(0.f, l.minimap.y - pad - cy - pad)) : 0.f;
+    l.compass = {l.sidebar.x + pad, l.minimap.y - pad - cpH, sw - 2 * pad, cpH};
+    const f32 contentBottom = cpH > 0.f ? l.compass.y - pad : (mmH > 0.f ? l.minimap.y - pad : H - pad);
     l.content = {l.sidebar.x + pad, cy, sw - 2 * pad, std::max(0.f, contentBottom - cy)};
     l.viewport = {0.f, th, W - sw, std::max(0.f, H - th)};
     return l;

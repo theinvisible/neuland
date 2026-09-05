@@ -114,8 +114,13 @@ private:
     void orderShip(IVec2 target); // MoveShip fuer das ausgewaehlte Schiff einreihen
     void selectNextShip();        // Tab: naechstes Schiff waehlen + Kamera zentrieren
     void focusNextIsland();       // N: Kamera auf das Kontor der naechsten besiedelten Insel
-    void centerOn(Vec2 world);    // Kamera: Weltpunkt in die Mitte des freien Viewports (ohne HUD)
+    void centerOn(Vec2 world);    // Kamera: Weltpunkt (View-Welt-Pixel) in die Mitte des freien Viewports (ohne HUD)
+    void centerOnTile(Vec2 worldTile); // dasselbe fuer eine (kontinuierliche) Welt-Tile-Position, drehungsbewusst
     Vec2 viewCenterPx() const;    // Mitte des freien Viewports in Framebuffer-px
+    // Kartendrehung (Devlog 034): Welt-Tiles <-> View-Tiles. Kein Member — die Kartengroesse wechselt bei init/
+    // startMatch/startScenario/applyLoadResult, ein Cache waere eine Falle; zwei Ints je Aufruf kosten nichts.
+    gfx::ViewRot view() const { return {cam_.rot, world().size}; }
+    void rotateView(int delta);   // +-1 Viertel; der Weltpunkt unter der Viewport-Mitte bleibt stehen
     u8 cameraIsland() const;      // besiedelte Insel um die Viewport-Mitte (Stadt-Tab), 0 = keine in der Naehe
     void setTimeScale(f32 s);
     void toast(std::string text, bool warn = false);
@@ -178,6 +183,7 @@ private:
     // Nur eins der schwebenden Fenster (Einstellungen/Spielstaende/Hilfe) ist offen.
     void closeOverlays(bool* keep = nullptr);
     void hudMinimap();   // unten in der Seitenleiste: Basisbild + Kontore/Schiffe/Kamera-Rahmen/Route, Klick = hinspringen
+    void hudCompass();   // Leiste ueber der Minimap (Devlog 034): links/rechts drehen, Rose zeigt Nord, Klick = zurueck auf Norden
     void hudHelp();      // Hotkey-Uebersicht (H)
     void buildFeedback(usize firstNewCommand); // nach BuildMode::leftUp: Toast bei Fehler, Blitz bei Erfolg
     f32 uiScale() const;
@@ -224,7 +230,7 @@ private:
     gfx::Camera cam_;
     gfx::SpriteId tileSprite_[sim::kTerrainCount]{}; // Index = sim::Terrain
     gfx::SpriteId cursorSprite_ = gfx::kInvalidSprite;
-    std::vector<gfx::SpriteId> buildingSprite_; // Index = Def-Index
+    std::vector<gfx::RotatedSprite> buildingSprite_; // Index = Def-Index; vier Blickvarianten je Def (Kartendrehung)
     gfx::SpriteId roadArm_[4]{};                // +x, -x, +y, -y
     gfx::SpriteId bridgeBase_ = gfx::kInvalidSprite; // buildings/bridge_base: Strasse auf Fluss (Devlog 029), Arme wie Strasse
     gfx::SpriteId foamSprite_[4]{};             // tiles/foam_{px,nx,py,ny}: Kuestenschaum an der Kante zum Land-Nachbarn (M9)
@@ -232,7 +238,7 @@ private:
     gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)
     gfx::SpriteId cartSprite_ = gfx::kInvalidSprite;
     gfx::SpriteId walkerSprite_ = gfx::kInvalidSprite;  // units/walker (Einwohner)
-    std::vector<gfx::SpriteId> tierSprite_;            // Index = Bevoelkerungsstufe (Wohnhaus-Sprite je Stufe)
+    std::vector<gfx::RotatedSprite> tierSprite_;       // Index = Bevoelkerungsstufe (Wohnhaus-Sprite je Stufe)
     gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
     std::vector<gfx::SpriteId> goodIcon_;              // Index = Ware (assets/svg/goods/<id>.svg), kInvalidSprite = Text
 

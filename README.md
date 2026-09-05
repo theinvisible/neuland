@@ -147,6 +147,17 @@ Gebäude). Gebäude-Definitionen liegen in `assets/defs/buildings.json`
 (`sprite` = Sprite-Name; Anzeigenamen dürfen seit M8 Umlaute enthalten — das HUD rendert Inter, das ImGui-Debug-Panel
 faltet sie per `asciiFold`).
 
+**Kartendrehung (Devlog 034):** Die Ansicht dreht in 90°-Schritten (`Q`/`E`). Bei `r = 0` zeigt der Sprite die Welt-Flächen
+**+x** (rechte Wand, Bildschirm rechts-unten) und **+y** (linke Wand, links-unten); `r = 1` zeigt +y rechts und −x links,
+`r = 2` zeigt −x/−y, `r = 3` zeigt −y rechts und +x links. Ein Gebäude-Sprite darf dafür Varianten
+`<name>_r1.svg`, `_r2.svg`, `_r3.svg` neben sich haben (gleiche viewBox; bei ungerader Drehung ist der Footprint transponiert,
+die untere Rauten-Ecke liegt dann bei `x = h*32`). Fehlt eine Variante, springt der Rückfall ein: 180° zeichnet den Basis-Sprite,
+90°/270° zeichnen ihn **horizontal gespiegelt** — die gespiegelte Basis hat ihre untere Ecke genau bei `h*32`, passt also ohne
+Anker-Sonderfall (`gfx/footprint_draw.h`, `mirror`). Für Kontor, Fischer, Mühle, Werft und Anleger liegen alle vier Ansichten vor;
+sie kommen aus `tools/gen-sprites/gen_rot.py` (3D-Beschreibung in Footprint-Koordinaten, `py tools/gen-sprites/gen_rot.py`
+schreibt alle 20 Dateien). Richtungs-Sets ohne eigene Dateien werden nur umindiziert: Straßenarme und Küstenschaum
+(`px/nx/py/ny`), Schiffe (`_0.._7`); flache Kacheln, Wald, Berg, Karren und Läufer sind drehungsinvariant.
+
 ### HUD-Grafik & Font
 
 `assets/svg/ui/`: 9-Slice-Rahmen `panel` (48×48, Rand 12), `panel_inset` (24×24, Rand 6), `button` (32×32, Rand 8),
@@ -394,6 +405,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 |---|---|
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
+| `Q` / `E` (auch `Bild ↑` / `Bild ↓`) | Ansicht in 90°-Schritten links/rechts drehen (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich; der Punkt unter der Viewport-Mitte bleibt stehen, Devlog 034) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
 | Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
 | Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
@@ -407,6 +419,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
 | Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
+| Kompass-Leiste (über der Minimap) | Pfeil-Knöpfe drehen die Ansicht links/rechts, die Rose zeigt, wohin Welt-Nord im Bild zeigt (Tooltip nennt die Drehung); Klick auf die Rose springt zurück auf Norden |
 | Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags; abschaltbar in den Einstellungen |
 | `Esc` | Offenes Fenster schließen → sonst Baumodus abbrechen → sonst Auswahl aufheben → sonst **Hauptmenü** (Pause; beenden nur dort, M20) |
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
@@ -515,7 +528,8 @@ M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 
 M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
 M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
 M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅ ·
-Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029).
+Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029) · KI-Tempo ✅ (Devlog 030) · Arbeitsradius ✅ (Devlog 031) ·
+M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

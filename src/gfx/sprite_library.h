@@ -13,6 +13,16 @@ namespace anno::gfx {
 using SpriteId = u16;
 constexpr SpriteId kInvalidSprite = 0xFFFF;
 
+// Vier Blickvarianten eines Footprint-Sprites fuer die Kartendrehung (Devlog 034): Index = Drehung 0..3.
+// Gezeichnete Varianten heissen <name>_r1/_r2/_r3.svg; fehlt eine, springt der Rueckfall ein: r2 = Basis,
+// r1/r3 = Basis horizontal gespiegelt (Footprint transponiert, s. iso.h). Spaeter waehlt (Building::rot + Blick) & 3.
+struct RotatedSprite {
+    SpriteId id[4] = {kInvalidSprite, kInvalidSprite, kInvalidSprite, kInvalidSprite};
+    bool mirror[4] = {false, false, false, false};
+    SpriteId base() const { return id[0]; }
+    bool valid() const { return id[0] != kInvalidSprite; }
+};
+
 // Verwaltet alle SVG-Sprites: Name -> Datei, pro Scale-Stufe ein Atlas, lazy Rasterisierung mit Disk-Cache.
 // Sprite-Namen sind Pfade relativ zu assets/svg ohne Endung, z.B. "tiles/grass".
 class SpriteLibrary {
@@ -28,6 +38,8 @@ public:
     void shutdown();
 
     SpriteId find(std::string_view name) const;
+    // Basis + Drehvarianten (<name>_r1.._r3, sonst Rueckfall — s. RotatedSprite). Ungueltig, wenn die Basis fehlt.
+    RotatedSprite findRotated(std::string_view name) const;
     const std::string& name(SpriteId id) const { return names_[id]; }
 
     // Liefert die Region fuer (Sprite, Scale). Rastert bei Bedarf. scale wird auf 1/256 gerundet.

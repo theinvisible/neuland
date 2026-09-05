@@ -27,12 +27,14 @@ public:
     // Interpolierte Tile-Position (kontinuierlich) eines Schiffs.
     static Vec2 position(const sim::Ship& s, sim::ShipDefs defs, f32 alpha);
 
-    void draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org,
+    // `view` = Kartendrehung (Devlog 034): Position/Tiefe in View-Tiles, Sprite-Index ueber ViewRot::heading8 —
+    // Ship::heading selbst ist Sim-Zustand und bleibt unangetastet.
+    void draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
               const sim::World& w, sim::ShipDefs defs, f32 alpha, u16 selected) const;
 
     // Schiff unter dem Bildschirm-Pixel (Sprite-Rechteck um den Fuss), 0 = keins. Bei Ueberlappung das zuletzt gezeichnete.
-    u16 hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, const sim::World& w, sim::ShipDefs defs,
-            f32 alpha, Vec2 screenPx) const;
+    u16 hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view, const sim::World& w,
+            sim::ShipDefs defs, f32 alpha, Vec2 screenPx) const;
 
 private:
     static Rect spriteRect(const gfx::SpriteRegion& r, const gfx::Camera& cam, Vec2 org, Vec2 pos);

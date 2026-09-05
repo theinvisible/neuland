@@ -67,6 +67,22 @@ SpriteId SpriteLibrary::find(std::string_view name) const {
     return it == byName_.end() ? kInvalidSprite : it->second;
 }
 
+RotatedSprite SpriteLibrary::findRotated(std::string_view name) const {
+    RotatedSprite out;
+    out.id[0] = find(name);
+    if (!out.valid()) return out;
+    for (int k = 1; k < 4; ++k) {
+        const SpriteId v = find(std::string(name) + "_r" + std::to_string(k));
+        if (v != kInvalidSprite) {
+            out.id[k] = v;
+        } else { // Rueckfall: 180 Grad = Basis, 90/270 Grad = Basis gespiegelt (iso.h, Konventionsblock)
+            out.id[k] = out.id[0];
+            out.mirror[k] = (k & 1) != 0;
+        }
+    }
+    return out;
+}
+
 SpriteLibrary::Level& SpriteLibrary::level(f32 scale) {
     const u32 key = static_cast<u32>(std::lround(scale * 256.f));
     // Merker auf die zuletzt getroffene Stufe: get() wird je Frame zehntausendfach mit demselben scale

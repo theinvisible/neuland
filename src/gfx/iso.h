@@ -34,6 +34,11 @@ constexpr Vec2 worldToTile(Vec2 w) {
 // untere Ecke bei x = w*32. Der Sprite wird an footprintAnchor() (untere Rauten-Ecke) verankert und in
 // (w+h) Streifen von 32 Welt-Pixeln gezeichnet, jeder mit eigener Sortiertiefe — nur so sortieren hohe
 // Nachbar-Tiles (Wald/Berg) an den Flanken korrekt vor/hinter dem Gebaeude.
+// Kartendrehung (Devlog 034): alle Funktionen hier rechnen in *View*-Tiles (ViewRot::toView/toViewRect); bei
+// ungerader Drehung ist der Footprint transponiert (h x w). Horizontal gespiegelt hat der Basis-Sprite seine
+// untere Ecke bei (w+h)*32 - w*32 = h*32 — genau die Konvention des transponierten Footprints. Deshalb reicht
+// fuer 90/270 Grad das Spiegeln (footprint_draw.h `mirror`), fuer 180 Grad der Basis-Sprite selbst, wenn
+// keine gezeichnete Variante <name>_r1/_r2/_r3.svg vorliegt (SpriteLibrary::findRotated).
 
 // Untere Ecke der Footprint-Raute in Welt-Pixeln (= Rauten-Unterkante von Tile (ox+w-1, oy+h-1)).
 constexpr Vec2 footprintAnchor(IVec2 origin, IVec2 fp) {
@@ -88,10 +93,85 @@ inline f32 entityDepth(Vec2 pos) {
     return std::floor(pos.x) + std::floor(pos.y) + 0.25f + 0.25f * (fx + fy);
 }
 
+// --- Kartendrehung in 90-Grad-Schritten (Devlog 034) ------------------------------------------------
+// Reiner Ansichtszustand: die Sim kennt nur Welt-Tiles, gezeichnet wird in View-Tiles. Die Abbildung ist eine
+// Drehung des Tile-Gitters um die Kartenmitte, damit View-Koordinaten in [0, viewSize) bleiben (Culling-Clamp)
+// und ganzzahlige Tile-Ecken ganzzahlig bleiben (Pixelgenauigkeit, s. kZoomScales). r=1 heisst: Welt +x zeigt
+// statt nach rechts-unten nach rechts-oben — die Kamera ist im Uhrzeigersinn um die Karte gewandert.
+//   r=1: (x,y) -> (y, W-1-x)     r=2: (W-1-x, H-1-y)     r=3: (H-1-y, x)      (kontinuierlich mit W/H statt W-1/H-1)
+struct ViewRot {
+    int r = 0;    // 0..3
+    IVec2 size{}; // Kartengroesse in Welt-Tiles
+
+    constexpr IVec2 viewSize() const { return (r & 1) ? IVec2{size.y, size.x} : size; }
+
+    constexpr IVec2 toView(IVec2 t) const {
+        switch (r & 3) {
+        case 1: return {t.y, size.x - 1 - t.x};
+        case 2: return {size.x - 1 - t.x, size.y - 1 - t.y};
+        case 3: return {size.y - 1 - t.y, t.x};
+        default: return t;
+        }
+    }
+    constexpr IVec2 fromView(IVec2 v) const {
+        switch (r & 3) {
+        case 1: return {size.x - 1 - v.y, v.x};
+        case 2: return {size.x - 1 - v.x, size.y - 1 - v.y};
+        case 3: return {v.y, size.y - 1 - v.x};
+        default: return v;
+        }
+    }
+    constexpr Vec2 toViewF(Vec2 t) const {
+        const f32 W = static_cast<f32>(size.x), H = static_cast<f32>(size.y);
+        switch (r & 3) {
+        case 1: return {t.y, W - t.x};
+        case 2: return {W - t.x, H - t.y};
+        case 3: return {H - t.y, t.x};
+        default: return t;
+        }
+    }
+    constexpr Vec2 fromViewF(Vec2 v) const {
+        const f32 W = static_cast<f32>(size.x), H = static_cast<f32>(size.y);
+        switch (r & 3) {
+        case 1: return {W - v.y, v.x};
+        case 2: return {W - v.x, H - v.y};
+        case 3: return {v.y, H - v.x};
+        default: return v;
+        }
+    }
+    // Richtungen (Nachbarn, Strassenarme, Schaumkanten): nur der lineare Teil.
+    constexpr IVec2 rotDir(IVec2 d) const { return rotQuarter(d, r); }
+
+    // Footprint (origin oben-links, fp = w x h) -> View-Footprint: Bounding-Box der beiden Eck-Tiles, bei
+    // ungeradem r ist fp transponiert. Die Tile-Menge bleibt dieselbe (Test "drehung: toViewRect ...").
+    struct Rect2 {
+        IVec2 origin, fp;
+    };
+    constexpr Rect2 toViewRect(IVec2 origin, IVec2 fp) const {
+        const IVec2 a = toView(origin), b = toView(origin + fp - IVec2{1, 1});
+        const IVec2 o{std::min(a.x, b.x), std::min(a.y, b.y)};
+        return {o, (r & 1) ? IVec2{fp.y, fp.x} : fp};
+    }
+    constexpr IRect toViewRect(IRect w) const {
+        const Rect2 v = toViewRect({w.x, w.y}, {w.w, w.h});
+        return {v.origin.x, v.origin.y, v.fp.x, v.fp.y};
+    }
+    // View-Bereich -> Welt-Bereich (Karren-Culling, Ton). Inverse von toViewRect(IRect).
+    constexpr IRect fromViewRect(IRect v) const {
+        const IVec2 a = fromView({v.x, v.y}), b = fromView({v.x + v.w - 1, v.y + v.h - 1});
+        const IVec2 o{std::min(a.x, b.x), std::min(a.y, b.y)};
+        return {o.x, o.y, (r & 1) ? v.h : v.w, (r & 1) ? v.w : v.h};
+    }
+    // Schiffs-Heading (sim/pathfind.h kDir8: 0 = +x, dann 45-Grad-Schritte im Uhrzeigersinn) -> Sprite-Index in der
+    // gedrehten Ansicht. Eine Vierteldrehung der Tile-Achsen sind zwei Indexschritte; der Test prueft das gegen kDir8.
+    constexpr int heading8(int h) const { return (h + 8 - 2 * (r & 3)) & 7; }
+};
+
 struct Camera {
     Vec2 center;        // Welt-Pixel, auf den die Bildschirmmitte zeigt
     int zoomLevel = kDefaultZoomLevel; // Index in kZoomScales
     f32 dpiScale = 1.f; // OS-Display-Skalierung
+    int rot = 0;        // Kartendrehung 0..3 (ViewRot::r), gespeichert wie zoomLevel (SaveMeta::camRot)
 
     f32 zoom() const { return kZoomScales[zoomLevel]; }
     f32 scale() const { return zoom() * dpiScale; } // Welt-Pixel -> Bildschirm-Pixel

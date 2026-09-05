@@ -49,7 +49,7 @@ bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const s
 }
 
 void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::SpriteId sprite, gfx::SpriteId walker, const gfx::Camera& cam,
-                        Vec2 org, const sim::World& w, sim::BuildingDefs defs, f32 alpha, IRect visible) const {
+                        Vec2 org, gfx::ViewRot view, const sim::World& w, sim::BuildingDefs defs, f32 alpha, IRect visible) const {
     if (sprite == gfx::kInvalidSprite) return;
     const f32 s = cam.scale();
     const gfx::SpriteRegion& cartRegion = lib.get(sprite, s);
@@ -70,11 +70,13 @@ void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::S
         if (!position(w, defs, c, alpha, pos)) continue;
         const bool isWalker = defs[home->def].residence;
         const gfx::SpriteRegion& r = isWalker && walkerRegion.valid() ? walkerRegion : cartRegion;
-        // Fuss = Bodenpunkt der Position; 1x1-Konvention wie drawTileSprite (Rautenmitte des Sprites auf dem Fuss)
-        const Vec2 foot = cam.worldToScreen(gfx::tileToWorld(pos.x, pos.y), org);
+        // Fuss = Bodenpunkt der Position; 1x1-Konvention wie drawTileSprite (Rautenmitte des Sprites auf dem Fuss).
+        // Projektion und Tiefe in View-Tiles (Kartendrehung), der Karren-Sprite selbst ist richtungslos.
+        const Vec2 vp = view.toViewF(pos);
+        const Vec2 foot = cam.worldToScreen(gfx::tileToWorld(vp.x, vp.y), org);
         const f32 x = foot.x - static_cast<f32>(gfx::kTileW / 2) * s;
         const f32 y = foot.y + static_cast<f32>(gfx::kTileH / 2) * s - static_cast<f32>(r.h);
-        batch.draw(r, x, y, gfx::kWhite, gfx::entityDepth(pos));
+        batch.draw(r, x, y, gfx::kWhite, gfx::entityDepth(vp));
     }
 }
 

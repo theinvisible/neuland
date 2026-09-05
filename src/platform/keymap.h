@@ -24,6 +24,7 @@ namespace anno::keymap {
 enum class Action : u8 {
     CameraUp, CameraDown, CameraLeft, CameraRight, CameraFast,
     ZoomIn, ZoomOut,
+    RotateLeft, RotateRight, // Kartendrehung in 90-Grad-Schritten (Devlog 034)
     Pause, Faster, Slower,
     NextShip, NextIsland, Demolish,
     QuickSave, QuickLoad, Saves, Settings, Help,

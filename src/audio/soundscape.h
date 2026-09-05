@@ -24,6 +24,9 @@ struct ListenerView {
     // Halbe sichtbare Breite entlang der Iso-Achse (tx - ty). Auf dem Bildschirm ist
     // x = (tx - ty) * kTileW/2, deshalb panoramiert genau diese Differenz.
     f32 halfWidthIso = 1.f;
+    // Kartendrehung 0..3 (Devlog 034): dreht nur das Panorama — der Abstand und der
+    // Kachelbereich sind drehungsinvariant, `center`/`tiles` bleiben Welt-Koordinaten.
+    int rot = 0;
 };
 
 // Ergebnis: je Layer ein Pegel 0..1 und eine Panorama-Position -1..+1.

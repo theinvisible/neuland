@@ -17,9 +17,10 @@ f32 distanceWeight(Vec2 listener, Vec2 at, f32 radius) {
 }
 
 // Panorama einer Quelle: auf dem Bildschirm liegt x bei (tx - ty) * kTileW/2, also
-// bestimmt die Differenz der Kachelkoordinaten die Seite, nicht tx allein.
-f32 isoPan(Vec2 listener, Vec2 at, f32 halfWidth) {
-    const Vec2 d = at - listener;
+// bestimmt die Differenz der Kachelkoordinaten die Seite, nicht tx allein. Bei gedrehter
+// Karte (Devlog 034) gilt das fuer die *View*-Achsen: den Abstandsvektor erst mitdrehen.
+f32 isoPan(Vec2 listener, Vec2 at, f32 halfWidth, int rot) {
+    const Vec2 d = rotQuarter(at - listener, rot);
     return std::clamp((d.x - d.y) / halfWidth, -1.f, 1.f);
 }
 
@@ -95,7 +96,7 @@ void evaluate(const sim::World& w, sim::BuildingDefs bd, const data::AudioDefs& 
             if (std::find(layer.buildings.begin(), layer.buildings.end(), b.def) == layer.buildings.end()) continue;
             if (layer.requireWorking && b.status != sim::WorkStatus::Working) break; // stummes Gebaeude
             const f32 wgt = distanceWeight(view.center, c, layer.radius);
-            if (wgt > 0.f) accum[li].add(wgt, isoPan(view.center, c, halfWidth));
+            if (wgt > 0.f) accum[li].add(wgt, isoPan(view.center, c, halfWidth, view.rot));
             break; // jedes Gebaeude gehoert zu hoechstens einem Layer
         }
     }
@@ -109,7 +110,7 @@ void evaluate(const sim::World& w, sim::BuildingDefs bd, const data::AudioDefs& 
             if (c.x < static_cast<f32>(x0) || c.x >= static_cast<f32>(x1) || c.y < static_cast<f32>(y0) ||
                 c.y >= static_cast<f32>(y1))
                 continue;
-            ships.add(1.f, isoPan(view.center, c, halfWidth));
+            ships.add(1.f, isoPan(view.center, c, halfWidth, view.rot));
         }
     }
 

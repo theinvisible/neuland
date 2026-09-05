@@ -30,15 +30,15 @@ Rect ShipRenderer::spriteRect(const gfx::SpriteRegion& r, const gfx::Camera& cam
 }
 
 void ShipRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org,
-                        const sim::World& w, sim::ShipDefs defs, f32 alpha, u16 selected) const {
+                        gfx::ViewRot view, const sim::World& w, sim::ShipDefs defs, f32 alpha, u16 selected) const {
     const f32 s = cam.scale();
     for (usize i = 0; i < w.ships.size(); ++i) {
         const sim::Ship& ship = w.ships[i];
-        const gfx::SpriteId id = sp.heading[ship.heading % 8];
+        const gfx::SpriteId id = sp.heading[static_cast<usize>(view.heading8(ship.heading % 8))]; // Fahrtrichtung in der gedrehten Ansicht
         if (id == gfx::kInvalidSprite) continue;
         const gfx::SpriteRegion& r = lib.get(id, s);
         if (!r.valid()) continue;
-        const Vec2 pos = position(ship, defs, alpha);
+        const Vec2 pos = view.toViewF(position(ship, defs, alpha)); // View-Tiles fuer Projektion und Tiefe
         const Rect rc = spriteRect(r, cam, org, pos);
         const IVec2 tile{static_cast<i32>(std::floor(pos.x)), static_cast<i32>(std::floor(pos.y))};
         if (selected == i + 1 && sp.select != gfx::kInvalidSprite)
@@ -50,21 +50,23 @@ void ShipRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const 
                 batch.draw(pr, std::round(rc.x + rc.w * 0.5f - static_cast<f32>(pr.w) * 0.5f), std::round(rc.y - static_cast<f32>(pr.h) * 0.6f),
                            ui::partyColor(ship.owner), gfx::entityDepth(pos) + 0.001f);
         }
-        if (ship.state == sim::ShipState::Moving && ship.target.x >= 0 && sp.marker != gfx::kInvalidSprite)
-            gfx::drawTileSprite(batch, lib.get(sp.marker, s), cam, org, ship.target, gfx::kWhite, gfx::overlayDepth(ship.target));
+        if (ship.state == sim::ShipState::Moving && ship.target.x >= 0 && sp.marker != gfx::kInvalidSprite) {
+            const IVec2 target = view.toView(ship.target);
+            gfx::drawTileSprite(batch, lib.get(sp.marker, s), cam, org, target, gfx::kWhite, gfx::overlayDepth(target));
+        }
     }
 }
 
-u16 ShipRenderer::hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, const sim::World& w,
+u16 ShipRenderer::hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view, const sim::World& w,
                       sim::ShipDefs defs, f32 alpha, Vec2 screenPx) const {
     u16 best = 0;
     for (usize i = 0; i < w.ships.size(); ++i) {
         const sim::Ship& ship = w.ships[i];
-        const gfx::SpriteId id = sp.heading[ship.heading % 8];
+        const gfx::SpriteId id = sp.heading[static_cast<usize>(view.heading8(ship.heading % 8))];
         if (id == gfx::kInvalidSprite) continue;
         const gfx::SpriteRegion& r = lib.get(id, cam.scale());
         if (!r.valid()) continue;
-        if (spriteRect(r, cam, org, position(ship, defs, alpha)).contains(screenPx)) best = static_cast<u16>(i + 1);
+        if (spriteRect(r, cam, org, view.toViewF(position(ship, defs, alpha))).contains(screenPx)) best = static_cast<u16>(i + 1);
     }
     return best;
 }

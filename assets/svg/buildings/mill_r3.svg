@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <!-- mill r3: 2x2: Turm mit Kegelkappe, Fluegelkreuz als Billboard. Erzeugt von tools/gen-sprites/gen_rot.py (Kartendrehung, Devlog 034) -->
+  <polygon points="64,47.25 128.75,80 64,112.75 -0.75,80" fill="#9db35c"/>
+  <polygon points="32,80 56,92 56,44 36,34" fill="#d8cdb4"/>
+  <polygon points="56,92 80,80 76,34 56,44" fill="#b0a48a"/>
+  <polygon points="56,24 76,34 56,44 36,34" fill="#7a5a3a"/>
+  <polygon points="49.6,68.8 41.6,64.8 41.6,54.8 49.6,58.8" fill="#6f8fb0"/>
+  <polygon points="56,18 58,44 54,20" fill="#5a4636"/>
+  <g stroke="#4a3a2a" stroke-width="2" fill="none">
+    <path d="M56 40 L76 12"/>
+    <path d="M56 40 L36 68"/>
+    <path d="M56 40 L28 22"/>
+    <path d="M56 40 L84 58"/>
+  </g>
+  <g fill="#e8e2d0" opacity="0.9">
+<polygon points="60.03,38.65 78.03,13.45 80.48,15.2 62.48,40.4" fill="#e8e2d0"/>
+<polygon points="51.97,41.35 33.97,66.55 31.52,64.8 49.52,39.6" fill="#e8e2d0"/>
+<polygon points="54.55,36.1 29.35,19.9 30.97,17.37 56.17,33.57" fill="#e8e2d0"/>
+<polygon points="57.45,43.9 82.65,60.1 81.03,62.63 55.83,46.43" fill="#e8e2d0"/>
+  </g>
+  <circle cx="56" cy="40" r="2.5" fill="#3a2a1a"/>
+</svg>

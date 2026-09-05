@@ -23,8 +23,8 @@ public:
     enum class Mode { None, Place, Demolish, Plant, Clear, Found }; // Plant = Wald pflanzen · Clear = Roden · Found = Kontor gruenden (Schiff)
 
     struct Sprites {
-        const std::vector<gfx::SpriteId>* buildings = nullptr; // Index = Def-Index
-        gfx::SpriteId cursor = gfx::kInvalidSprite;            // ui/tile_cursor
+        const std::vector<gfx::RotatedSprite>* buildings = nullptr; // Index = Def-Index, vier Blickvarianten (Kartendrehung)
+        gfx::SpriteId cursor = gfx::kInvalidSprite;                 // ui/tile_cursor
     };
 
     void select(u16 def);
@@ -44,8 +44,9 @@ public:
     void leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out);
 
     // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
-    void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, const sim::Snapshot& snap,
-                   const sim::SimDefs& sd, const Sprites& sprites, u8 player) const;
+    // `view` = Kartendrehung: hover_/Drag-Tiles sind Welt-Tiles, gezeichnet wird in View-Tiles (Devlog 034).
+    void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
+                   const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const;
 
 
     // Reihenfolge der baubaren Defs im Menue (Kategorie, dann Def-Index) — fuer Hotkeys 1..9.

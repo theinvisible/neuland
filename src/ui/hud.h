@@ -59,6 +59,9 @@ struct HudSprites {
     gfx::SpriteId iconSave = gfx::kInvalidSprite, iconLoad = gfx::kInvalidSprite, iconClose = gfx::kInvalidSprite;
     gfx::SpriteId iconSettings = gfx::kInvalidSprite;
     gfx::SpriteId iconCheck = gfx::kInvalidSprite; // Haekchen der Checkbox (M22), fehlt es -> gefuelltes Kaestchen
+    // Kompass-Leiste ueber der Minimap (Kartendrehung, Devlog 034): Drehknoepfe und die Rose je Ausrichtung 0..3
+    gfx::SpriteId iconRotateLeft = gfx::kInvalidSprite, iconRotateRight = gfx::kInvalidSprite;
+    gfx::SpriteId compass[4] = {gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite};
     gfx::SpriteId tabIcon[4] = {gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite, gfx::kInvalidSprite};
 };
 

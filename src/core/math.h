@@ -44,4 +44,24 @@ inline f32 length(Vec2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
 inline Vec2 normalize(Vec2 v) { const f32 l = length(v); return l > 0 ? v / l : Vec2{}; }
 constexpr Vec2 toVec2(IVec2 v) { return {static_cast<f32>(v.x), static_cast<f32>(v.y)}; }
 
+// Vierteldrehung eines *Richtungs*vektors um r Viertel (r mod 4): 1 -> (dy, -dx), 2 -> (-dx, -dy), 3 -> (-dy, dx).
+// Das ist der lineare Teil der Kartendrehung (gfx::ViewRot); hier in core, damit der Ton (audio/soundscape.cpp)
+// das Panorama ohne gfx-Include mitdrehen kann.
+constexpr IVec2 rotQuarter(IVec2 d, int r) {
+    switch (r & 3) {
+    case 1: return {d.y, -d.x};
+    case 2: return {-d.x, -d.y};
+    case 3: return {-d.y, d.x};
+    default: return d;
+    }
+}
+constexpr Vec2 rotQuarter(Vec2 d, int r) {
+    switch (r & 3) {
+    case 1: return {d.y, -d.x};
+    case 2: return {-d.x, -d.y};
+    case 3: return {-d.y, d.x};
+    default: return d;
+    }
+}
+
 } // namespace anno

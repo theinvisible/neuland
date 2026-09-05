@@ -606,7 +606,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     j["worldHash"] = hashHex(sim::worldHash(w));
     j["meta"] = {{"demoActive", meta.demoActive},
                  {"stockIsland", meta.stockIsland},
-                 {"camera", {{"x", meta.camX}, {"y", meta.camY}, {"zoom", meta.zoomLevel}}},
+                 {"camera", {{"x", meta.camX}, {"y", meta.camY}, {"zoom", meta.zoomLevel}, {"rot", meta.camRot}}}, // rot: Devlog 034, optional
                  {"timeScale", meta.timeScale},
                  {"mapName", meta.mapName},
                  {"name", meta.name}, // M22: freier Anzeigename, optional (aeltere Staende haben ihn nicht)
@@ -782,6 +782,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
                 m.camX = numOr<f32>(c, "x", 0.f);
                 m.camY = numOr<f32>(c, "y", 0.f);
                 m.zoomLevel = numOr<int>(c, "zoom", -1);
+                m.camRot = numOr<int>(c, "rot", 0) & 3; // aeltere Staende: 0
             }
             if (mj.contains("mapName") && mj["mapName"].is_string()) m.mapName = mj["mapName"].get<std::string>();
             if (mj.contains("name") && mj["name"].is_string()) m.name = mj["name"].get<std::string>(); // M22

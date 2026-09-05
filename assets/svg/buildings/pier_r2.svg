@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48">
+  <!-- pier r2: Anleger auf einem Wasser-Tile, Planken entlang y, Poller an der -y-Kante. Erzeugt von tools/gen-sprites/gen_rot.py (Kartendrehung, Devlog 034) -->
+  <polygon points="32,41.44 5.12,28 32,14.56 58.88,28" fill="#a07f52"/>
+  <rect x="30.5" y="15.84" width="3" height="10" fill="#6b4a2b"/>
+  <rect x="6.18" y="28" width="3" height="10" fill="#6b4a2b"/>
+  <rect x="54.82" y="28" width="3" height="10" fill="#6b4a2b"/>
+  <line x1="9.6" y1="29.59" x2="35.2" y2="16.79" stroke="#7d5f3a" stroke-width="0.8" opacity="0.8"/>
+  <line x1="13.44" y1="31.51" x2="39.04" y2="18.71" stroke="#7d5f3a" stroke-width="0.8" opacity="0.8"/>
+  <rect x="20.26" y="27.12" width="3" height="6" fill="#4a3a2a"/>
+  <line x1="17.28" y1="33.43" x2="42.88" y2="20.63" stroke="#7d5f3a" stroke-width="0.8" opacity="0.8"/>
+  <line x1="21.12" y1="35.35" x2="46.72" y2="22.55" stroke="#7d5f3a" stroke-width="0.8" opacity="0.8"/>
+  <line x1="24.96" y1="37.27" x2="50.56" y2="24.47" stroke="#7d5f3a" stroke-width="0.8" opacity="0.8"/>
+  <line x1="28.8" y1="39.19" x2="54.4" y2="26.39" stroke="#7d5f3a" stroke-width="0.8" opacity="0.8"/>
+  <rect x="30.5" y="40.16" width="3" height="10" fill="#6b4a2b"/>
+</svg>

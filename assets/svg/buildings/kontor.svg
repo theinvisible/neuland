@@ -1,23 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 160">
-  <!-- 3x3-Footprint: Boden-Raute 192x96 buendig unten (y 64..160), untere Ecke bei x=96. Anti-Seam 0.75 -->
+  <!-- kontor r0: 3x3-Footprint: Boden-Raute 192x96 buendig unten, Tor zur +y-Seite. Erzeugt von tools/gen-sprites/gen_rot.py (Kartendrehung, Devlog 034) -->
   <polygon points="96,63.25 192.75,112 96,160.75 -0.75,112" fill="#c9b48a"/>
   <polygon points="96,70 180,112 96,154 12,112" fill="#d3c09a" opacity="0.6"/>
-  <!-- Waende: links hell, rechts dunkel -->
   <polygon points="24,112 96,148 96,92 24,56" fill="#d8c7a6"/>
   <polygon points="96,148 168,112 168,56 96,92" fill="#b39d78"/>
-  <!-- Dach (Walm): obere Haelfte hell, untere dunkel -->
+  <polygon points="52,126 66,133 66,109 52,102" fill="#5a3b25"/>
+  <polygon points="34,92 42,96 42,84 34,80" fill="#6f8fb0"/>
+  <polygon points="76,113 84,117 84,105 76,101" fill="#6f8fb0"/>
+  <polygon points="158,93 150,97 150,85 158,81" fill="#6f8fb0"/>
+  <polygon points="142,101 134,105 134,93 142,89" fill="#6f8fb0"/>
+  <polygon points="120,112 112,116 112,104 120,100" fill="#6f8fb0"/>
   <polygon points="96,20 168,56 24,56" fill="#9a4536"/>
   <polygon points="24,56 168,56 96,92" fill="#7c3629"/>
-  <!-- Tor und Fenster -->
-  <polygon points="52,118 66,125 66,103 52,96" fill="#5a3b25"/>
-  <g fill="#6f8fb0">
-    <polygon points="34,92 42,96 42,84 34,80"/>
-    <polygon points="76,113 84,117 84,105 76,101"/>
-    <polygon points="112,117 120,113 120,101 112,105"/>
-    <polygon points="134,106 142,102 142,90 134,94"/>
-    <polygon points="150,98 158,94 158,82 150,86"/>
-  </g>
-  <!-- Fahne -->
-  <rect x="95" y="4" width="2" height="18" fill="#4a3a2a"/>
-  <polygon points="97,5 113,9 97,13" fill="#c8362e"/>
+  <rect x="95" y="38" width="2" height="18" fill="#4a3a2a"/>
+  <polygon points="97,39 113,43 97,47" fill="#c8362e"/>
 </svg>

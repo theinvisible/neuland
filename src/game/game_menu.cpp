@@ -132,7 +132,7 @@ bool Game::startMatch(const NewGameDraft& d) {
     mapName_ = defs_.mapgen().name;
     stockIsland_ = cityIsland_ = homeIsland();
     if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor))
-        centerOn(gfx::tileToWorld(static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f));
+        centerOnTile({static_cast<f32>(k->origin.x) + 1.5f, static_cast<f32>(k->origin.y) + 1.5f});
     const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
     log::info("neues spiel auf '{}' ({}), {} Inseln, Startinsel {}, {} Gegner, worldHash {:016x}", mapName_, size, world().islands.size(),
               setup.humanIsland, setup.opponents.size(), sim::worldHash(world()));

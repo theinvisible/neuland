@@ -3,6 +3,7 @@
 
 #include "data/defs.h"
 #include "data/save.h"
+#include "gfx/footprint_draw.h"
 #include "gfx/iso.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
@@ -192,6 +193,202 @@ TEST_CASE("iso: zoomAt ignoriert ungueltige Stufen") {
     cam.zoomLevel = gfx::kZoomLevels - 1;
     cam.zoomAt(gfx::kZoomLevels, {0, 0}, 100, 100);
     CHECK(cam.zoomLevel == gfx::kZoomLevels - 1);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Kartendrehung (Devlog 034): ViewRot ist reine Ansicht — Welt-Tiles <-> View-Tiles, kein Sim-Zustand
+// ---------------------------------------------------------------------------------------------------
+
+TEST_CASE("drehung: toView/fromView sind bijektionen auf einer nicht-quadratischen karte") {
+    const IVec2 size{7, 4};
+    for (int r = 0; r < 4; ++r) {
+        const gfx::ViewRot vr{r, size};
+        const IVec2 vs = vr.viewSize();
+        CHECK(vs.x * vs.y == size.x * size.y);
+        if (r & 1) CHECK(vs == IVec2{size.y, size.x});
+        else CHECK(vs == size);
+        std::vector<int> seen(static_cast<usize>(vs.x * vs.y), 0);
+        for (i32 y = 0; y < size.y; ++y)
+            for (i32 x = 0; x < size.x; ++x) {
+                const IVec2 v = vr.toView({x, y});
+                REQUIRE(v.x >= 0);
+                REQUIRE(v.y >= 0);
+                REQUIRE(v.x < vs.x);
+                REQUIRE(v.y < vs.y);
+                seen[static_cast<usize>(v.y * vs.x + v.x)]++;
+                CHECK(vr.fromView(v) == IVec2{x, y});
+                // Kontinuierlich: Tile-Mitten bleiben Tile-Mitten, ganzzahlige Ecken bleiben ganzzahlig
+                const Vec2 c = vr.toViewF({static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f});
+                CHECK(c.x == doctest::Approx(static_cast<f32>(v.x) + 0.5f));
+                CHECK(c.y == doctest::Approx(static_cast<f32>(v.y) + 0.5f));
+                const Vec2 back = vr.fromViewF(c);
+                CHECK(back.x == doctest::Approx(static_cast<f32>(x) + 0.5f));
+                CHECK(back.y == doctest::Approx(static_cast<f32>(y) + 0.5f));
+            }
+        for (const int n : seen) CHECK(n == 1); // jedes View-Tile genau einmal getroffen
+    }
+    // Zweimal um ein Viertel (das zweite Mal auf der schon gedrehten Karte) = eine halbe Drehung
+    const gfx::ViewRot r1{1, size}, r1b{1, gfx::ViewRot{1, size}.viewSize()}, r2{2, size};
+    for (i32 y = 0; y < size.y; ++y)
+        for (i32 x = 0; x < size.x; ++x) CHECK(r1b.toView(r1.toView({x, y})) == r2.toView({x, y}));
+    // Richtungen: der lineare Teil passt zur Punktabbildung
+    for (int r = 0; r < 4; ++r) {
+        const gfx::ViewRot vr{r, size};
+        for (const IVec2 d : {IVec2{1, 0}, IVec2{0, 1}, IVec2{-1, 0}, IVec2{0, -1}, IVec2{1, 1}})
+            CHECK(vr.toView(IVec2{2, 2} + d) - vr.toView({2, 2}) == vr.rotDir(d));
+    }
+}
+
+TEST_CASE("drehung: toViewRect erhaelt die tile-menge, fromViewRect ist die umkehrung") {
+    const IVec2 size{9, 6};
+    const IVec2 origin{2, 1}, fp{3, 2}; // Werft
+    for (int r = 0; r < 4; ++r) {
+        const gfx::ViewRot vr{r, size};
+        const gfx::ViewRot::Rect2 v = vr.toViewRect(origin, fp);
+        CHECK(v.fp == ((r & 1) ? IVec2{fp.y, fp.x} : fp));
+        // Menge der gedrehten Footprint-Tiles == Menge der Tiles des View-Rechtecks
+        std::vector<IVec2> a, b;
+        for (i32 dy = 0; dy < fp.y; ++dy)
+            for (i32 dx = 0; dx < fp.x; ++dx) a.push_back(vr.toView(origin + IVec2{dx, dy}));
+        for (i32 dy = 0; dy < v.fp.y; ++dy)
+            for (i32 dx = 0; dx < v.fp.x; ++dx) b.push_back(v.origin + IVec2{dx, dy});
+        auto key = [](IVec2 t) { return t.y * 1000 + t.x; };
+        std::sort(a.begin(), a.end(), [&](IVec2 p, IVec2 q) { return key(p) < key(q); });
+        std::sort(b.begin(), b.end(), [&](IVec2 p, IVec2 q) { return key(p) < key(q); });
+        CHECK(a == b);
+        // IRect-Form hin und zurueck
+        const IRect w{origin.x, origin.y, fp.x, fp.y};
+        const IRect vw = vr.toViewRect(w);
+        CHECK(vw.x == v.origin.x);
+        CHECK(vw.y == v.origin.y);
+        CHECK(vw.w == v.fp.x);
+        CHECK(vw.h == v.fp.y);
+        const IRect back = vr.fromViewRect(vw);
+        CHECK(back.x == w.x);
+        CHECK(back.y == w.y);
+        CHECK(back.w == w.w);
+        CHECK(back.h == w.h);
+    }
+}
+
+TEST_CASE("drehung: heading8 stimmt mit kDir8 ueberein, strassenarme permutieren") {
+    for (int r = 0; r < 4; ++r) {
+        const gfx::ViewRot vr{r, {10, 10}};
+        for (int h = 0; h < 8; ++h) {
+            const int vh = vr.heading8(h);
+            CHECK(vh >= 0);
+            CHECK(vh < 8);
+            CHECK(vr.rotDir(sim::kDir8[h]) == sim::kDir8[vh]); // Fahrtrichtung im Bild = gedrehte Welt-Richtung
+        }
+        // Die vier Nachbarn (+x, -x, +y, -y) werden bijektiv aufeinander abgebildet
+        const IVec2 n4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int hit[4] = {0, 0, 0, 0};
+        for (int k = 0; k < 4; ++k)
+            for (int j = 0; j < 4; ++j)
+                if (vr.rotDir(n4[k]) == n4[j]) hit[j]++;
+        for (const int n : hit) CHECK(n == 1);
+    }
+    const gfx::ViewRot half{2, {10, 10}};
+    CHECK(half.rotDir({1, 0}) == IVec2{-1, 0}); // 180 Grad: px <-> nx
+    CHECK(half.rotDir({0, 1}) == IVec2{0, -1}); // py <-> ny
+    CHECK(half.heading8(0) == 4);
+    CHECK(gfx::ViewRot{0, {10, 10}}.heading8(5) == 5);
+}
+
+TEST_CASE("drehung: gedrehte tile-positionen bleiben bei allen zoom x dpi ganzzahlig") {
+    const f32 dpis[] = {1.f, 1.25f, 1.5f, 1.75f, 2.f};
+    for (int r = 0; r < 4; ++r) {
+        const gfx::ViewRot vr{r, {5, 7}};
+        for (const f32 zoom : gfx::kZoomScales)
+            for (const f32 dpi : dpis) {
+                const f32 s = zoom * dpi;
+                for (int ty = 0; ty < 7; ++ty)
+                    for (int tx = 0; tx < 5; ++tx) {
+                        const Vec2 v = vr.toViewF({static_cast<f32>(tx), static_cast<f32>(ty)});
+                        const Vec2 p = gfx::tileToWorld(v.x, v.y) * s;
+                        CHECK(p.x == std::round(p.x));
+                        CHECK(p.y == std::round(p.y));
+                    }
+            }
+    }
+}
+
+TEST_CASE("drehung: picking-rundlauf bildschirm -> welt-tile -> bildschirm bei allen ausrichtungen") {
+    const IVec2 size{200, 125}; // gross genug, dass die Sonden auch bei Zoom 0.5 in der Karten-Raute liegen
+    for (int r = 0; r < 4; ++r) {
+        const gfx::ViewRot vr{r, size};
+        for (int lvl = 0; lvl < gfx::kZoomLevels; ++lvl) {
+            gfx::Camera cam;
+            cam.zoomLevel = lvl;
+            cam.dpiScale = 1.25f;
+            cam.rot = r;
+            const Vec2 mid = vr.toViewF({100.f, 62.5f});
+            cam.center = gfx::tileToWorld(mid.x, mid.y);
+            const Vec2 org = cam.origin(1600, 900);
+            const Vec2 probes[] = {{800.f, 450.f}, {310.f, 120.f}, {1290.f, 700.f}, {803.f, 447.f}};
+            for (const Vec2 p : probes) {
+                const Vec2 v = gfx::worldToTile(cam.screenToWorld(p, org));
+                const IVec2 t = vr.fromView({static_cast<i32>(std::floor(v.x)), static_cast<i32>(std::floor(v.y))});
+                CHECK(t.x >= 0);
+                CHECK(t.y >= 0);
+                CHECK(t.x < size.x);
+                CHECK(t.y < size.y);
+                // Die Rautenmitte dieses Welt-Tiles liegt hoechstens eine halbe Raute vom Pixel entfernt
+                const Vec2 c = vr.toViewF({static_cast<f32>(t.x) + 0.5f, static_cast<f32>(t.y) + 0.5f});
+                const Vec2 q = cam.worldToScreen(gfx::tileToWorld(c.x, c.y), org);
+                CHECK(std::abs(q.x - p.x) <= gfx::kTileW * 0.5f * cam.scale() + 1e-3f);
+                CHECK(std::abs(q.y - p.y) <= gfx::kTileH * 0.5f * cam.scale() + 1e-3f);
+                // und der Pixel liegt wirklich in der Raute dieses Tiles (Rautentest um die Mitte)
+                const f32 dx = std::abs(p.x - q.x) / (gfx::kTileW * 0.5f * cam.scale());
+                const f32 dy = std::abs(p.y - q.y) / (gfx::kTileH * 0.5f * cam.scale());
+                CHECK(dx + dy <= 1.f + 1e-3f);
+            }
+        }
+    }
+}
+
+TEST_CASE("drehung: drehen haelt den weltpunkt unter der viewport-mitte fest") {
+    // Nachbau von Game::rotateView/centerOn: Framebuffer 1600x900, Seitenleiste 300 px rechts -> freier Viewport
+    // 1300x900, seine Mitte (650,450) liegt nicht in der Framebuffer-Mitte.
+    const IVec2 size{64, 48};
+    const Vec2 fbMid{800.f, 450.f}, viewMid{650.f, 450.f};
+    gfx::Camera cam;
+    cam.zoomLevel = 3;
+    cam.dpiScale = 1.5f;
+    auto centerOnTile = [&](Vec2 worldTile) {
+        const Vec2 v = gfx::ViewRot{cam.rot, size}.toViewF(worldTile);
+        cam.center = gfx::tileToWorld(v.x, v.y) + (fbMid - viewMid) / cam.scale();
+    };
+    auto worldUnderViewMid = [&]() {
+        const Vec2 org = cam.origin(1600, 900);
+        return gfx::ViewRot{cam.rot, size}.fromViewF(gfx::worldToTile(cam.screenToWorld(viewMid, org)));
+    };
+    auto rotate = [&](int delta) {
+        const Vec2 pivot = worldUnderViewMid();
+        cam.rot = (cam.rot + delta) & 3;
+        centerOnTile(pivot);
+    };
+    centerOnTile({17.25f, 30.75f});
+    const Vec2 start = worldUnderViewMid();
+    CHECK(start.x == doctest::Approx(17.25f).epsilon(0.01));
+    CHECK(start.y == doctest::Approx(30.75f).epsilon(0.01));
+    const f32 tol = 1.f / cam.scale() / 16.f + 1e-3f; // origin() rundet auf ganze Pixel
+    for (int step = 0; step < 4; ++step) {
+        rotate(+1);
+        const Vec2 now = worldUnderViewMid();
+        CHECK(std::abs(now.x - start.x) <= tol);
+        CHECK(std::abs(now.y - start.y) <= tol);
+    }
+    CHECK(cam.rot == 0); // viermal rechts = Ausgangslage
+    rotate(-1);
+    CHECK(cam.rot == 3);
+    rotate(-1);
+    rotate(+1);
+    rotate(+1);
+    CHECK(cam.rot == 0);
+    const Vec2 end = worldUnderViewMid();
+    CHECK(std::abs(end.x - start.x) <= tol);
+    CHECK(std::abs(end.y - start.y) <= tol);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1166,6 +1363,48 @@ TEST_CASE("iso: entityDepth liegt zwischen den nachbar-streifen") {
     CHECK(gfx::overlayDepth({5, 5}) < gfx::tileDepth({5, 5}));
     CHECK(gfx::overlayDepth({5, 5}) < gfx::footprintStripDepth({5, 5}, {1, 1}, 0)); // Footprint-Tile unter dem Gebaeude
     CHECK(gfx::overlayDepth({6, 5}) > gfx::footprintStripDepth({5, 5}, {1, 1}, 0)); // vorderer Nachbar: ueberlappt am Bildschirm nicht
+}
+
+TEST_CASE("drehung: gespiegelte streifen lesen die quelle rueckwaerts und decken das rechteck luecken los") {
+    // 3x2-Werft bei Scale 1.25: 160 * 1.25 = 200 px, 5 Streifen a 40 px. Gespiegelt liest Ziel-Streifen k den
+    // Quell-Streifen n-1-k und landet bei w - px1 — die Streifen pflastern das Rechteck weiterhin ohne Luecke.
+    for (const bool mirror : {false, true}) {
+        const u32 w = 200;
+        const int n = 5;
+        std::vector<int> covered(w, 0);
+        for (int k = 0; k < n; ++k) {
+            const gfx::StripSpan s = gfx::footprintStripSpan(w, n, k, mirror);
+            CHECK(s.px1 - s.px0 == 40u);
+            const u32 dst = gfx::footprintStripDst(w, s, mirror);
+            CHECK(dst == static_cast<u32>(k) * 40u); // Ziel laeuft immer von links nach rechts
+            CHECK(s.px0 == (mirror ? static_cast<u32>(n - 1 - k) * 40u : static_cast<u32>(k) * 40u));
+            for (u32 x = dst; x < dst + (s.px1 - s.px0); ++x) covered[x]++;
+        }
+        for (const int c : covered) CHECK(c == 1);
+    }
+    // Restbreite (w nicht durch n teilbar) haengt am letzten *Quell*-Streifen, gespiegelt also am ersten Ziel-Streifen
+    const gfx::StripSpan last = gfx::footprintStripSpan(203, 5, 4, false);
+    CHECK(last.px1 == 203u);
+    const gfx::StripSpan firstMirrored = gfx::footprintStripSpan(203, 5, 0, true);
+    CHECK(firstMirrored.px0 == 160u);
+    CHECK(firstMirrored.px1 == 203u);
+    CHECK(gfx::footprintStripDst(203, firstMirrored, true) == 0u);
+    // sliceX + u-Tausch: der gespiegelte Streifen zeigt denselben Atlas-Ausschnitt, nur mit u0 > u1
+    gfx::SpriteRegion r;
+    r.x = 100; r.y = 0; r.w = 200; r.h = 100;
+    r.u0 = 0.25f; r.u1 = 0.75f; r.v0 = 0.f; r.v1 = 1.f;
+    gfx::SpriteRegion a = gfx::sliceX(r, 160, 200);
+    gfx::SpriteRegion b = a;
+    std::swap(b.u0, b.u1);
+    CHECK(a.u0 == doctest::Approx(0.25f + 0.5f * 0.8f));
+    CHECK(a.u1 == doctest::Approx(0.75f));
+    CHECK(b.u0 == a.u1);
+    CHECK(b.u1 == a.u0);
+    // Der transponierte Footprint hat denselben Streifen-Anker: linker Rand = Anker - fp.x*32, Breite (w+h)*32 bleibt
+    const gfx::ViewRot vr{1, {20, 20}};
+    const gfx::ViewRot::Rect2 v = vr.toViewRect({4, 6}, {3, 2});
+    CHECK(gfx::footprintStrips(v.fp) == gfx::footprintStrips({3, 2}));
+    CHECK(gfx::footprintAnchor(v.origin, v.fp).x - gfx::footprintLeft(v.origin, v.fp) == 2 * 32); // Ecke bei h*32 = 64
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -2951,7 +3190,11 @@ TEST_CASE("hud: layout fuer 720p@1 und 4k@2, ganzzahlig bei 1.25/1.5") {
     CHECK(a.minimap.w == 284.f);
     CHECK(a.minimap.h == 180.f);
     CHECK(a.minimap.bottom() == 712.f);
-    CHECK(a.content.bottom() == a.minimap.y - 8.f);
+    // Kompass-Leiste (Devlog 034) zwischen Inhalt und Minimap, je ein Pad Abstand
+    CHECK(a.compass.h == 32.f);
+    CHECK(a.compass.w == 284.f);
+    CHECK(a.compass.bottom() == a.minimap.y - 8.f);
+    CHECK(a.content.bottom() == a.compass.y - 8.f);
     const Rect mm = ui::minimapMapRect(a.minimap, 4.f);
     CHECK(mm.w == 172.f);
     CHECK(mm.h == 172.f);
@@ -3327,6 +3570,72 @@ TEST_CASE("m22: SaveMeta::name geht durch den round-trip, aeltere staende liefer
     CHECK(metaOut2.mapName == "Testkarte");
 }
 
+TEST_CASE("drehung: kompass-leiste liegt ueber der minimap und verschwindet mit ihr") {
+    ui::HudMetrics m;
+    const ui::HudLayout a = ui::computeLayout(1280, 720, 1.25f, m);
+    CHECK(a.compass.h == ui::lp(32.f, 1.25f));
+    CHECK(a.compass.x == a.minimap.x);
+    CHECK(a.compass.w == a.minimap.w);
+    CHECK(a.compass.bottom() == a.minimap.y - ui::lp(8.f, 1.25f));
+    CHECK(a.content.bottom() == a.compass.y - ui::lp(8.f, 1.25f));
+    // Ohne Minimap keine Leiste, der Inhalt reicht bis unten
+    m.minimapH = 0.f;
+    const ui::HudLayout b = ui::computeLayout(1280, 720, 1.f, m);
+    CHECK(b.compass.h == 0.f);
+    CHECK(b.content.bottom() == 712.f);
+    // Leiste abschaltbar, Minimap bleibt
+    m.minimapH = 180.f;
+    m.compassH = 0.f;
+    const ui::HudLayout c = ui::computeLayout(1280, 720, 1.f, m);
+    CHECK(c.compass.h == 0.f);
+    CHECK(c.content.bottom() == c.minimap.y - 8.f);
+    // Sehr niedriges Fenster: die Leiste wird geklemmt, nie negativ
+    const ui::HudLayout d = ui::computeLayout(1280, 260, 1.f, ui::HudMetrics{});
+    CHECK(d.compass.h >= 0.f);
+    CHECK(d.content.h >= 0.f);
+}
+
+TEST_CASE("drehung: SaveMeta::camRot geht durch den round-trip, aeltere staende liefern 0") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::SaveDefs saveDefs = defs.saveDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+
+    data::SaveMeta metaIn;
+    metaIn.camX = 640.f;
+    metaIn.camY = -96.f;
+    metaIn.zoomLevel = 4;
+    metaIn.camRot = 3;
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, metaIn);
+    CHECK(doc["meta"]["camera"]["rot"] == 3);
+    CHECK(data::kSaveVersion == 9); // optional angehaengt wie SaveMeta::name (M22): kein Versionssprung
+
+    sim::World r;
+    data::SaveMeta metaOut;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, metaOut) == data::LoadError::None);
+    CHECK(metaOut.camRot == 3);
+    CHECK(metaOut.camX == 640.f); // camX/camY gehoeren zur Drehung — beide kommen zusammen zurueck
+    CHECK(metaOut.zoomLevel == 4);
+
+    // Stand ohne den Schluessel (v5..v9 vor der Kartendrehung): 0, Kamera sonst unveraendert
+    nlohmann::json old = doc;
+    old["meta"]["camera"].erase("rot");
+    sim::World r2;
+    data::SaveMeta metaOut2;
+    REQUIRE(data::worldFromJson(old, saveDefs, r2, metaOut2) == data::LoadError::None);
+    CHECK(metaOut2.camRot == 0);
+    CHECK(metaOut2.zoomLevel == 4);
+    // Von Hand verbogene Werte werden auf 0..3 gefaltet
+    nlohmann::json odd = doc;
+    odd["meta"]["camera"]["rot"] = 6;
+    sim::World r3;
+    data::SaveMeta metaOut3;
+    REQUIRE(data::worldFromJson(odd, saveDefs, r3, metaOut3) == data::LoadError::None);
+    CHECK(metaOut3.camRot == 2);
+}
+
 
 TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und belegung") {
     using namespace anno::keymap;
@@ -3360,7 +3669,7 @@ TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und bel
     CHECK(actionFor(km, SDLK_X) == Action::Demolish);
     CHECK(actionFor(km, SDLK_3) == Action::Build3);
     // Nicht belegt / 0 => Count
-    CHECK(actionFor(km, SDLK_Q) == Action::Count);
+    CHECK(actionFor(km, SDLK_Z) == Action::Count); // Q ist seit der Kartendrehung belegt (Devlog 034)
     CHECK(actionFor(km, 0) == Action::Count);
 }
 
@@ -3402,7 +3711,10 @@ TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alt
     REQUIRE(c.size() == 1);
     CHECK(c[0] == Action::Demolish);
     CHECK(conflicts(dup, SDLK_X, Action::Demolish).size() == 1);
-    CHECK(conflicts(defaults(), SDLK_Q, Action::Help).empty());
+    CHECK(conflicts(defaults(), SDLK_Z, Action::Help).empty());
+    CHECK(actionFor(defaults(), SDLK_Q) == Action::RotateLeft); // Kartendrehung (Devlog 034)
+    CHECK(actionFor(defaults(), SDLK_E) == Action::RotateRight);
+    CHECK(actionFor(defaults(), SDLK_PAGEUP) == Action::RotateLeft);
 }
 
 TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe stehen") {
@@ -4119,6 +4431,62 @@ TEST_CASE("audio: entfernung daempft, panorama folgt der iso-achse") {
             CHECK(m->pan[i] >= -1.f);
             CHECK(m->pan[i] <= 1.f);
         }
+}
+
+TEST_CASE("drehung: das panorama folgt der kartendrehung, der pegel nicht") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::AudioDefs& ad = defs.audio();
+    const int wcDef = defs.buildingIndex("woodcutter");
+    const int li = ad.layerIndex("woodcutter");
+    REQUIRE(wcDef >= 0);
+    REQUIRE(li >= 0);
+    const usize L = static_cast<usize>(li);
+
+    // Holzfaeller bei Welt +x vom Hoerer: bei Drehung 0 rechts-unten im Bild, bei 90 Grad rechts-oben (also weiter
+    // rechts), bei 180 Grad links-oben, bei 270 Grad links-unten — das Panorama wechselt bei der halben Drehung die Seite
+    sim::World w = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    sim::Building b;
+    b.def = static_cast<u16>(wcDef);
+    b.island = 1;
+    b.origin = {38, 29};
+    b.alive = true;
+    b.status = sim::WorkStatus::Working;
+    w.buildings.push_back(b);
+
+    f32 pan[4], gain[4];
+    for (int r = 0; r < 4; ++r) {
+        audio::ListenerView v = viewAt(30, 30, 20);
+        v.rot = r;
+        audio::Mix m;
+        audio::evaluate(w, defs.buildingDefs(), ad, v, m);
+        pan[r] = m.pan[L];
+        gain[r] = m.gain[L];
+    }
+    CHECK(pan[0] > 0.1f);
+    CHECK(pan[1] > 0.1f);
+    CHECK(pan[2] < -0.1f);
+    CHECK(pan[3] < -0.1f);
+    CHECK(pan[2] == doctest::Approx(-pan[0]).epsilon(0.02));
+    CHECK(pan[3] == doctest::Approx(-pan[1]).epsilon(0.02));
+    for (int r = 1; r < 4; ++r) CHECK(gain[r] == doctest::Approx(gain[0])); // Abstand ist drehungsinvariant
+
+    // Quelle bei Welt (+x, +y) gleich weit: bei 0 und 180 Grad mittig, bei 90 Grad rechts, bei 270 Grad links
+    sim::World diag = makeFlatWorld(60, 60, sim::Terrain::Forest);
+    b.origin = {35, 35};
+    diag.buildings.push_back(b);
+    f32 dpan[4];
+    for (int r = 0; r < 4; ++r) {
+        audio::ListenerView v = viewAt(30, 30, 20);
+        v.rot = r;
+        audio::Mix m;
+        audio::evaluate(diag, defs.buildingDefs(), ad, v, m);
+        dpan[r] = m.pan[L];
+    }
+    CHECK(dpan[0] == doctest::Approx(0.f).epsilon(0.05));
+    CHECK(dpan[2] == doctest::Approx(0.f).epsilon(0.05));
+    CHECK(dpan[1] > 0.1f);
+    CHECK(dpan[3] < -0.1f);
 }
 
 TEST_CASE("audio: slew erreicht das ziel monoton und in endlicher zeit") {
