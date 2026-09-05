@@ -395,6 +395,14 @@ void Game::gui() {
     d.libLevels = st.levels;
     d.libRasterized = st.rasterized;
     d.libCacheHits = st.cacheHits;
+    {
+        const gfx::RasterWorker::Stats rs = raster_.stats();
+        d.rasterThreaded = rs.threaded;
+        d.rasterQueued = rs.queuedUrgent + rs.queuedBackground;
+        d.rasterUrgent = rs.queuedUrgent;
+        d.rasterFailed = st.failed;
+        d.rasterLastMs = rs.lastMs;
+    }
     d.atlasPages = sprites_.pageCount(cam_.scale());
     d.fontGlyphs = font_.glyphCount();
     d.fontPages = font_.pageCount();

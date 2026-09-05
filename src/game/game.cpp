@@ -63,8 +63,11 @@ bool Game::init(App& app) {
     mapName_ = defs_.mapgen().name;
     scanMaps();
 
-    raster_ = gfx::createPlutoSvgRasterizer();
-    if (!sprites_.init(app.gpu().handle(), raster_.get(), paths::asset("svg"))) return false;
+    // Rasterizer-Thread (M23.2): der Worker liefert Bitmaps, die Library packt sie in den Atlas. Er startet
+    // sofort — bis warmBlocking() unten laufen nur Jobs ein, die er ohnehin abarbeiten soll.
+    raster_.init(gfx::createPlutoSvgRasterizer(), !opts_.syncRaster);
+    raster_.start();
+    if (!sprites_.init(app.gpu().handle(), &raster_, paths::asset("svg"))) return false;
     if (!batch_.init(app.gpu().handle(), app.gpu().swapchainFormat())) return false;
 
     const char* names[sim::kTerrainCount] = {"tiles/deep_water", "tiles/water",  "tiles/beach",   "tiles/grass",
@@ -230,6 +233,11 @@ bool Game::init(App& app) {
         sim_.setTimeScale(0.f);
         centerOnTile({static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f});
     }
+    // Start-Aufwaermen (M23.2): die Sprites der Startstufe und der HUD-Skala synchron abwarten — bisher rasterte
+    // der erste Frame sie ohnehin synchron, so ploppen Menue und erster Frame nicht. Danach rastert nur noch
+    // der Worker im Hintergrund.
+    sprites_.warmBlocking(cam_.scale());
+    sprites_.warmBlocking(uiScale());
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
@@ -466,6 +474,7 @@ const sim::Snapshot Game::kEmptySnapshot{};
 
 void Game::shutdown() {
     sim_.stop(); // Sim-Thread zuerst anhalten: danach ruehrt sich an der Welt nichts mehr
+    raster_.stop(); // dann der Rasterizer: offene Jobs verfallen, die Atlanten unten sind danach unbeobachtet
     log::info("Game shutdown after {} ticks", world().tick);
     if (settingsDirty_) settings::save(settings_);
     audio_.shutdown();
@@ -705,6 +714,7 @@ void Game::buildOverlayMask() {
 
 void Game::prepare(gfx::Frame& f) {
     const auto t0 = std::chrono::steady_clock::now();
+    sprites_.integrate(); // fertige Bitmaps des Rasterizer-Threads in die Atlanten, bevor der Frame Regionen aufloest
     batch_.begin();
     {
         const ScopeMs tmr{timings_.overlay};
@@ -867,11 +877,13 @@ void Game::prepare(gfx::Frame& f) {
 
     { const ScopeMs tmr{timings_.hud}; buildHud(f); } // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
 
-    // Atlas-Prewarm (M9): pro Frame hoechstens einen Sprite der Nachbar-Zoomstufen rastern
+    // Atlas-Prewarm (M9, seit M23.2 auf dem Rasterizer-Thread): die Nachbar-Zoomstufen als Hintergrund-Jobs
+    // einreihen — idempotent, der Worker arbeitet sie in Ruhe ab. Bewusst nur +-1: jede Stufe kostet 64 MB
+    // CPU + 64 MB GPU (PLAN.md, Speicher), der Thread macht das Aufwaermen schneller, nicht breiter.
     for (const int dz : {-1, 1}) {
         const int lvl = cam_.zoomLevel + dz;
         if (lvl < 0 || lvl >= gfx::kZoomLevels) continue;
-        if (sprites_.prewarmStep(gfx::kZoomScales[lvl] * cam_.dpiScale)) break;
+        sprites_.prewarm(gfx::kZoomScales[lvl] * cam_.dpiScale);
     }
 
     sprites_.flush(f.cmd);

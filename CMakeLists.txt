@@ -80,6 +80,7 @@ add_executable(anno
     src/gfx/gpu_device.cpp
     src/gfx/shader.cpp
     src/gfx/svg_raster.cpp
+    src/gfx/raster_worker.cpp
     src/gfx/atlas.cpp
     src/gfx/sprite_library.cpp
     src/gfx/sprite_batch.cpp
@@ -147,8 +148,10 @@ if(ANNO_BUILD_TESTS)
     # mit variierender Nebenlaeufigkeit. Muster wie bei ui/info_model.cpp und audio/soundscape.cpp.
     # platform/keymap.cpp ist SDL-*funktions*frei (nur SDL_keycode.h, ein Enum-Header) und kommt darum wie
     # sim_host/sim_runner direkt mit: die Tabelle Aktion->Taste soll headless pruefbar sein (M22).
+    # gfx/raster_worker.cpp ist SDL-frei (nur ISvgRasterizer + Bitmap): der Rasterizer-Thread (M23.2) wird mit einem
+    # Fake-Rasterizer geprueft — Reihenfolge, A/B-Gleichheit zum Inline-Modus, Disk-Cache, Stop mit offenen Jobs.
     add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
-                             src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp)
+                             src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp src/gfx/raster_worker.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)
     target_include_directories(sim_tests PRIVATE $<TARGET_PROPERTY:SDL3::SDL3-static,INTERFACE_INCLUDE_DIRECTORIES>)
     anno_set_warnings(sim_tests)

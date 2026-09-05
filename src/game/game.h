@@ -42,6 +42,7 @@ struct GameOptions {
     bool noAi = false;     // --no-ai: keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)
     bool syncSim = false;  // --sync-sim: Sim inline im Main-Thread statt auf eigenem Thread (A/B-Referenz, M15)
     bool syncAi = false;   // --sync-ai: KI-Parteien inline auf dem Sim-Thread planen (A/B-Referenz, M16)
+    bool syncRaster = false; // --sync-raster: SVGs inline im Main-Thread rastern statt auf dem Worker (A/B-Referenz, M23.2)
     // M20: Partie ohne Menue — --human-island N und --opponent N[:preset] (mehrfach). Aufgeloest in Game::init.
     int humanIsland = 0;                                        // 0 = Default (Insel 1)
     std::vector<std::pair<int, std::string>> opponents;         // (Insel, Preset-ID oder leer = normal)
@@ -229,7 +230,7 @@ private:
     ShipRenderer::Sprites shipSprites_;
     u16 selectedShip_ = 0; // ausgewaehltes Schiff (Nr. + 1), exklusiv zu selected_
 
-    std::unique_ptr<gfx::ISvgRasterizer> raster_;
+    gfx::RasterWorker raster_; // vor sprites_: der Worker liefert ihr Bitmaps und muss sie ueberleben (M23.2)
     gfx::SpriteLibrary sprites_;
     gfx::SpriteBatch batch_;
     gfx::Font font_;

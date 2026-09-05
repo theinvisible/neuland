@@ -55,6 +55,11 @@ struct DebugInfo {
     u64 journalTicks = 0, journalCommands = 0;
     std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
+    // Rasterizer-Thread (M23.2): laeuft der Worker nebenlaeufig, wie viele Jobs warten (davon dringend = sichtbar
+    // gebraucht), wie viele Sprites endgueltig fehlgeschlagen sind, Arbeitszeit des letzten Jobs.
+    bool rasterThreaded = false;
+    u32 rasterQueued = 0, rasterUrgent = 0, rasterFailed = 0;
+    f64 rasterLastMs = 0;
     IVec2 hoverTile{-1, -1};
     InfoLines hoverLines;    // Insel + Gebaeude unter der Maus
     std::string placeText;   // Platzierungs-Feedback im Baumodus (leer = keins)

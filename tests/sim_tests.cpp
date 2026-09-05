@@ -6,6 +6,7 @@
 #include "gfx/footprint_draw.h"
 #include "gfx/iso.h"
 #include "gfx/sprite_library.h"
+#include "gfx/raster_worker.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
 #include "sim/trade.h"
@@ -38,8 +39,11 @@
 #include "ui/ui_layout.h"
 #include "ui/text_edit.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <filesystem>
 #include <fstream>
@@ -7071,6 +7075,193 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
     CHECK_FALSE(m2.migrated);
     CHECK(sim::worldHash(w2) == sim::worldHash(w));
     std::remove(path.c_str());
+}
+
+// --- M23.2: Rasterizer-Thread (gfx/raster_worker.*) — SDL-frei, mit einem Fake-Rasterizer ---------------------------
+namespace {
+// Deterministische Bitmap aus (Datei, Scale): Breite = Dateinamenlaenge, Hoehe = round(scale*4), Pixel aus einem Hash
+// der Position. Protokolliert die Reihenfolge der Aufrufe (fuer "dringend vor Hintergrund").
+struct FakeRasterizer final : gfx::ISvgRasterizer {
+    std::vector<std::string>* order = nullptr;
+    std::mutex mx;
+    std::chrono::microseconds delay{0};
+    bool rasterize(const std::string& file, f32 scale, gfx::Bitmap& out) override {
+        if (file == "kaputt") return false;
+        if (delay.count() > 0) std::this_thread::sleep_for(delay);
+        {
+            std::lock_guard<std::mutex> lk(mx);
+            if (order) order->push_back(file);
+        }
+        out.width = static_cast<u32>(file.size());
+        out.height = static_cast<u32>(std::lround(scale * 4.f));
+        out.pixels.resize(static_cast<usize>(out.width) * out.height * 4);
+        for (usize i = 0; i < out.pixels.size(); ++i) out.pixels[i] = static_cast<u8>((i * 31u + file.size() * 7u) & 0xFF);
+        return true;
+    }
+};
+
+gfx::RasterJob job(u16 id, u32 key, const char* file, bool urgent = false, std::string cache = {}) {
+    return gfx::RasterJob{id, key, static_cast<f32>(key) / 256.f, file, std::move(cache), urgent};
+}
+} // namespace
+
+TEST_CASE("m23: raster-worker — inline-modus liefert das ergebnis sofort, bitmap ist bestimmt") {
+    gfx::RasterWorker w;
+    w.init(std::make_unique<FakeRasterizer>(), /*threaded*/ false);
+    CHECK_FALSE(w.threaded());
+    w.submit(job(3, 256, "haus"));
+    std::vector<gfx::RasterResult> out;
+    w.drain(out);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].id == 3);
+    CHECK(out[0].key == 256);
+    CHECK(out[0].ok);
+    CHECK_FALSE(out[0].fromCache);
+    CHECK(out[0].bmp.width == 4);
+    CHECK(out[0].bmp.height == 4);
+    CHECK(out[0].bmp.pixels.size() == 64);
+    const gfx::RasterWorker::Stats st = w.stats();
+    CHECK(st.done == 1);
+    CHECK_FALSE(st.threaded);
+    // ein zweites drain liefert nichts Neues
+    w.drain(out);
+    CHECK(out.size() == 1);
+}
+
+TEST_CASE("m23: raster-worker — thread-modus liefert jeden job genau einmal und bitgleich zum inline-lauf") {
+    const char* files[] = {"a", "bb", "ccc", "dddd", "eeeee", "ffffff", "ggggggg"};
+    std::vector<gfx::RasterResult> inlineOut, threadOut;
+    {
+        gfx::RasterWorker w;
+        w.init(std::make_unique<FakeRasterizer>(), false);
+        for (u16 i = 0; i < 7; ++i) w.submit(job(i, 128u + 64u * i, files[i]));
+        w.drain(inlineOut);
+    }
+    for (int rep = 0; rep < 3; ++rep) { // mehrfach: ein Race kann zweimal gleich ausgehen (THREADING.md §9)
+        gfx::RasterWorker w;
+        w.init(std::make_unique<FakeRasterizer>(), true);
+        w.start();
+        CHECK(w.threaded());
+        for (u16 i = 0; i < 7; ++i) w.submit(job(i, 128u + 64u * i, files[i]));
+        w.waitIdle();
+        threadOut.clear();
+        w.drain(threadOut);
+        REQUIRE(threadOut.size() == inlineOut.size());
+        std::sort(threadOut.begin(), threadOut.end(), [](const gfx::RasterResult& x, const gfx::RasterResult& y) { return x.id < y.id; });
+        for (usize i = 0; i < inlineOut.size(); ++i) {
+            CHECK(threadOut[i].id == inlineOut[i].id);
+            CHECK(threadOut[i].key == inlineOut[i].key);
+            CHECK(threadOut[i].ok);
+            CHECK(threadOut[i].bmp.width == inlineOut[i].bmp.width);
+            CHECK(threadOut[i].bmp.height == inlineOut[i].bmp.height);
+            CHECK(threadOut[i].bmp.pixels == inlineOut[i].bmp.pixels);
+        }
+        const gfx::RasterWorker::Stats st = w.stats();
+        CHECK(st.done == 7);
+        CHECK(st.queuedUrgent == 0);
+        CHECK(st.queuedBackground == 0);
+        w.stop();
+        CHECK_FALSE(w.threaded());
+    }
+}
+
+TEST_CASE("m23: raster-worker — dringende jobs laufen vor dem hintergrund, hintergrund bleibt fifo") {
+    std::vector<std::string> order;
+    auto fake = std::make_unique<FakeRasterizer>();
+    fake->order = &order;
+    gfx::RasterWorker w;
+    w.init(std::move(fake), true);
+    // Vor start() einreihen: so steht die Warteschlange komplett, bevor der Worker den ersten Job zieht.
+    for (u16 i = 0; i < 5; ++i) w.submit(job(i, 256, ("hg" + std::to_string(i)).c_str(), false));
+    w.submit(job(10, 256, "dringend0", true));
+    w.submit(job(11, 256, "dringend1", true));
+    const gfx::RasterWorker::Stats before = w.stats();
+    CHECK(before.queuedBackground == 5);
+    CHECK(before.queuedUrgent == 2);
+    w.start();
+    w.waitIdle();
+    REQUIRE(order.size() == 7);
+    CHECK(order[0] == "dringend0");
+    CHECK(order[1] == "dringend1");
+    for (int i = 0; i < 5; ++i) CHECK(order[static_cast<usize>(2 + i)] == "hg" + std::to_string(i));
+}
+
+TEST_CASE("m23: raster-worker — disk-cache: zweiter lauf liest die bitmap statt zu rastern") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_m23_cache";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const std::string cache = (dir / "sprite.bin").string();
+
+    std::vector<std::string> order;
+    gfx::RasterResult first, second;
+    {
+        auto fake = std::make_unique<FakeRasterizer>();
+        fake->order = &order;
+        gfx::RasterWorker w;
+        w.init(std::move(fake), false);
+        w.submit(job(1, 320, "muehle", true, cache));
+        std::vector<gfx::RasterResult> out;
+        w.drain(out);
+        REQUIRE(out.size() == 1);
+        first = std::move(out[0]);
+    }
+    CHECK(first.ok);
+    CHECK_FALSE(first.fromCache);
+    CHECK(fs::exists(cache));
+    {
+        auto fake = std::make_unique<FakeRasterizer>();
+        fake->order = &order;
+        gfx::RasterWorker w;
+        w.init(std::move(fake), true);
+        w.start();
+        w.submit(job(1, 320, "muehle", true, cache));
+        w.waitIdle();
+        std::vector<gfx::RasterResult> out;
+        w.drain(out);
+        REQUIRE(out.size() == 1);
+        second = std::move(out[0]);
+    }
+    CHECK(second.ok);
+    CHECK(second.fromCache);
+    CHECK(order.size() == 1); // nur der erste Lauf hat gerastert
+    CHECK(second.bmp.width == first.bmp.width);
+    CHECK(second.bmp.height == first.bmp.height);
+    CHECK(second.bmp.pixels == first.bmp.pixels);
+    // Direktzugriff auf den Cache: kaputte Datei wird abgelehnt
+    {
+        std::ofstream f(cache, std::ios::binary | std::ios::trunc);
+        f << "kein header";
+    }
+    gfx::Bitmap bmp;
+    CHECK_FALSE(gfx::loadCachedBitmap(cache, bmp));
+    fs::remove_all(dir, ec);
+}
+
+TEST_CASE("m23: raster-worker — fehlschlag kommt als ergebnis zurueck, stop mit offenen jobs haengt nicht") {
+    auto fake = std::make_unique<FakeRasterizer>();
+    fake->delay = std::chrono::microseconds(2000); // jeder Job dauert spuerbar
+    gfx::RasterWorker w;
+    w.init(std::move(fake), true);
+    w.start();
+    w.submit(job(0, 256, "kaputt", true));
+    w.waitIdle();
+    std::vector<gfx::RasterResult> out;
+    w.drain(out);
+    REQUIRE(out.size() == 1);
+    CHECK_FALSE(out[0].ok);
+    CHECK(out[0].id == 0);
+    // 200 Jobs einreihen und sofort stoppen: stop() wartet nur den laufenden Job ab und verwirft den Rest
+    for (u16 i = 0; i < 200; ++i) w.submit(job(i, 256, "x", false));
+    const auto t0 = std::chrono::steady_clock::now();
+    w.stop();
+    const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(sec < 0.2); // 200 x 2 ms waeren 0,4 s — es darf nicht die ganze Warteschlange abgearbeitet werden
+    const gfx::RasterWorker::Stats st = w.stats();
+    CHECK(st.queuedBackground == 0);
+    CHECK(st.queuedUrgent == 0);
+    CHECK(st.done < 200);
 }
 
 TEST_CASE("m19: def-validierung — eine strasse mit gebaeude-eigenschaften wird auf die strassen-regel gezwungen") {

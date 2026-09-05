@@ -1,7 +1,7 @@
 #pragma once
 #include "core/types.h"
 #include "gfx/atlas.h"
-#include "gfx/svg_raster.h"
+#include "gfx/raster_worker.h"
 
 #include <string>
 #include <string_view>
@@ -28,6 +28,11 @@ struct RotatedSprite {
 
 // Verwaltet alle SVG-Sprites: Name -> Datei, pro Scale-Stufe ein Atlas, lazy Rasterisierung mit Disk-Cache.
 // Sprite-Namen sind Pfade relativ zu assets/svg ohne Endung, z.B. "tiles/grass".
+//
+// Seit M23.2 rastert nicht die Library, sondern ein `RasterWorker` (eigener Thread, gfx/raster_worker.h):
+// `get()` reiht einen fehlenden Sprite als *dringend* ein und liefert bis zur Ankunft eine ungueltige Region
+// (der Batch verwirft sie), `prewarm()` reiht eine ganze Stufe als Hintergrund ein, `integrate()` packt die
+// fertigen Bitmaps einmal je Frame in den Atlas. Atlas, Regionen und GPU sieht nur der Main-Thread.
 class SpriteLibrary {
 public:
     struct Stats {
@@ -35,9 +40,10 @@ public:
         u32 levels = 0;
         u32 rasterized = 0;   // in dieser Session neu gerastert
         u32 cacheHits = 0;    // aus Disk-Cache geladen
+        u32 failed = 0;       // Rasterisierung fehlgeschlagen (wird nicht erneut versucht)
     };
 
-    bool init(SDL_GPUDevice* dev, ISvgRasterizer* raster, const std::string& svgRoot);
+    bool init(SDL_GPUDevice* dev, RasterWorker* worker, const std::string& svgRoot);
     void shutdown();
 
     SpriteId find(std::string_view name) const;
@@ -45,41 +51,54 @@ public:
     RotatedSprite findRotated(std::string_view name) const;
     const std::string& name(SpriteId id) const { return names_[id]; }
 
-    // Liefert die Region fuer (Sprite, Scale). Rastert bei Bedarf. scale wird auf 1/256 gerundet.
+    // Liefert die Region fuer (Sprite, Scale). Fehlt sie, wird sie dringend angefordert und bis zur Ankunft
+    // eine ungueltige Region geliefert. scale wird auf 1/256 gerundet.
     const SpriteRegion& get(SpriteId id, f32 scale);
+
+    // Fertige Bitmaps des Workers in die Atlanten packen — einmal je Frame, vor dem ersten get() des Frames,
+    // damit Ankoemmlinge noch im selben Frame gezeichnet werden.
+    void integrate();
 
     // Alle Atlanten hochladen — vor dem Render-Pass.
     void flush(SDL_GPUCommandBuffer* cmd);
 
-    // Prewarm (M9): rastert EINEN noch fehlenden Sprite der Scale-Stufe (Hauptthread, ~1 ms). false = Stufe komplett.
-    // Game ruft das einmal pro Frame fuer die Nachbar-Zoomstufen auf, damit der Stufenwechsel nicht ruckelt.
-    bool prewarmStep(f32 scale);
+    // Vorwaermen (M9/M23.2): alle noch fehlenden Sprites der Stufe als Hintergrund-Jobs einreihen. Idempotent
+    // und billig — Game ruft das je Frame fuer die Nachbar-Zoomstufen, damit der Stufenwechsel nicht ruckelt.
+    void prewarm(f32 scale);
+
+    // Start: alle Sprites der Stufe dringend anfordern und auf den Worker warten (Ladebild-Ersatz) — der
+    // erste Frame und das Menue ploppen nicht.
+    void warmBlocking(f32 scale);
 
     const Stats& stats() const { return stats_; }
     u32 pageCount(f32 scale);
     bool dumpAtlas(f32 scale, u32 page, const std::string& pngPath);
 
 private:
+    enum : u8 { kMissing = 0, kRequested = 1, kFailed = 2 };
     struct Level {
         u32 key = 0; // scale * 256
         f32 scale = 1.f;
         SpriteAtlas atlas;
         std::vector<SpriteRegion> regions; // index = SpriteId
+        std::vector<u8> state;             // index = SpriteId; nur fuer ungueltige Regionen von Belang
+        bool prewarmQueued = false;        // alle fehlenden Sprites sind bereits eingereiht
     };
 
     Level& level(f32 scale);
-    bool loadCached(SpriteId id, u32 key, Bitmap& bmp) const;
-    void storeCached(SpriteId id, u32 key, const Bitmap& bmp) const;
+    Level* levelByKey(u32 key);
+    void request(Level& l, SpriteId id, bool urgent);
     std::string cacheFile(SpriteId id, u32 key) const;
 
     SDL_GPUDevice* dev_ = nullptr;
-    ISvgRasterizer* raster_ = nullptr;
+    RasterWorker* worker_ = nullptr;
     std::vector<std::string> names_;
     std::vector<std::string> files_;
     std::vector<u64> fileHash_;
     std::unordered_map<std::string, SpriteId> byName_;
     std::vector<Level> levels_;
     usize lastLevel_ = 0; // Merker fuer level(): innerhalb eines Frames ist scale konstant
+    std::vector<RasterResult> inbox_; // Puffer fuer integrate(), behaelt seine Kapazitaet
     SpriteRegion invalid_{};
     Stats stats_;
 };

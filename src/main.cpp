@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
     bool sizeGiven = false, vsyncGiven = false; // --size / --novsync haben Vorrang vor settings.json
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
-    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --nosound  --novsync  --map <islands.json>
+    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --nosound  --novsync  --map <islands.json>
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -55,6 +55,8 @@ int main(int argc, char** argv) {
             opts.syncSim = true; // Sim inline statt auf eigenem Thread: A/B-Referenz fuer Determinismus (M15)
         } else if (std::strcmp(a, "--sync-ai") == 0) {
             opts.syncAi = true;  // KI inline auf dem Sim-Thread: A/B-Referenz fuer die KI-Threads (M16)
+        } else if (std::strcmp(a, "--sync-raster") == 0) {
+            opts.syncRaster = true; // SVGs inline im Main-Thread rastern: A/B-Referenz fuer den Rasterizer-Thread (M23.2)
         } else if (std::strcmp(a, "--human-island") == 0 && i + 1 < argc) {
             opts.humanIsland = std::atoi(argv[++i]); // Startinsel des Menschen (M20), ueberspringt das Hauptmenue
         } else if (std::strcmp(a, "--opponent") == 0 && i + 1 < argc) {

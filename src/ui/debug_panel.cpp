@@ -65,6 +65,10 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         }
         ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits, %u Atlas-Seiten  |  Font: %u Glyphen, %u Seiten", info.libSprites,
                     info.libLevels, info.libRasterized, info.libCacheHits, info.atlasPages, info.fontGlyphs, info.fontPages);
+        // M23.2: SVGs rastert ein eigener Worker-Thread; der Main-Thread packt nur noch fertige Bitmaps in den Atlas.
+        ImGui::Text("Raster: %s  |  Warteschlange %u (%u dringend)  |  %u fehlgeschlagen  |  letzter Job %.2f ms",
+                    info.rasterThreaded ? "eigener Thread" : "inline (--sync-raster)", info.rasterQueued, info.rasterUrgent,
+                    info.rasterFailed, info.rasterLastMs);
         ImGui::Separator();
         if (info.hoverTile.x >= 0) {
             ImGui::Text("Maus: Tile %d/%d", info.hoverTile.x, info.hoverTile.y);

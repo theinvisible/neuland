@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -16,14 +15,6 @@ namespace fs = std::filesystem;
 namespace anno::gfx {
 
 namespace {
-constexpr u32 kCacheMagic = 0x53564741; // "AGVS"
-struct CacheHeader {
-    u32 magic;
-    u32 width;
-    u32 height;
-    u32 reserved;
-};
-
 bool readAll(const std::string& path, std::vector<u8>& out) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) return false;
@@ -35,9 +26,9 @@ bool readAll(const std::string& path, std::vector<u8>& out) {
 }
 } // namespace
 
-bool SpriteLibrary::init(SDL_GPUDevice* dev, ISvgRasterizer* raster, const std::string& svgRoot) {
+bool SpriteLibrary::init(SDL_GPUDevice* dev, RasterWorker* worker, const std::string& svgRoot) {
     dev_ = dev;
-    raster_ = raster;
+    worker_ = worker;
 
     std::error_code ec;
     for (fs::recursive_directory_iterator it(svgRoot, ec), end; it != end && !ec; it.increment(ec)) {
@@ -89,46 +80,36 @@ SpriteLibrary::Level& SpriteLibrary::level(f32 scale) {
     // gerufen, und die Linearsuche laeuft ueber grosse Level-Objekte (Atlas + Regionenliste) — also
     // ueber lauter Cache-Misses. Index, nicht Zeiger: emplace_back kann levels_ umziehen.
     if (lastLevel_ < levels_.size() && levels_[lastLevel_].key == key) return levels_[lastLevel_];
-    for (usize i = 0; i < levels_.size(); ++i)
-        if (levels_[i].key == key) {
-            lastLevel_ = i;
-            return levels_[i];
-        }
+    if (Level* l = levelByKey(key)) {
+        lastLevel_ = static_cast<usize>(l - levels_.data());
+        return *l;
+    }
     Level& l = levels_.emplace_back();
     l.key = key;
     l.scale = static_cast<f32>(key) / 256.f;
     l.atlas.init(dev_);
     l.regions.resize(names_.size());
+    l.state.assign(names_.size(), kMissing);
     lastLevel_ = levels_.size() - 1;
     stats_.levels = static_cast<u32>(levels_.size());
     log::info("sprites: neue Scale-Stufe {:.4f}", l.scale);
     return l;
 }
 
+SpriteLibrary::Level* SpriteLibrary::levelByKey(u32 key) {
+    for (Level& l : levels_)
+        if (l.key == key) return &l;
+    return nullptr;
+}
+
 std::string SpriteLibrary::cacheFile(SpriteId id, u32 key) const {
     return paths::cache(std::format("atlas/{:016x}_{}.bin", fileHash_[id], key));
 }
 
-bool SpriteLibrary::loadCached(SpriteId id, u32 key, Bitmap& bmp) const {
-    std::vector<u8> bytes;
-    if (!readAll(cacheFile(id, key), bytes) || bytes.size() < sizeof(CacheHeader)) return false;
-    CacheHeader h{};
-    std::memcpy(&h, bytes.data(), sizeof h);
-    if (h.magic != kCacheMagic) return false;
-    const usize expect = static_cast<usize>(h.width) * h.height * 4;
-    if (bytes.size() != sizeof(CacheHeader) + expect) return false;
-    bmp.width = h.width;
-    bmp.height = h.height;
-    bmp.pixels.assign(bytes.begin() + sizeof(CacheHeader), bytes.end());
-    return true;
-}
-
-void SpriteLibrary::storeCached(SpriteId id, u32 key, const Bitmap& bmp) const {
-    std::ofstream f(cacheFile(id, key), std::ios::binary | std::ios::trunc);
-    if (!f) return;
-    const CacheHeader h{kCacheMagic, bmp.width, bmp.height, 0};
-    f.write(reinterpret_cast<const char*>(&h), sizeof h);
-    f.write(reinterpret_cast<const char*>(bmp.pixels.data()), static_cast<std::streamsize>(bmp.pixels.size()));
+void SpriteLibrary::request(Level& l, SpriteId id, bool urgent) {
+    if (l.regions[id].valid() || l.state[id] != kMissing || !worker_) return;
+    l.state[id] = kRequested;
+    worker_->submit(RasterJob{id, l.key, l.scale, files_[id], cacheFile(id, l.key), urgent});
 }
 
 const SpriteRegion& SpriteLibrary::get(SpriteId id, f32 scale) {
@@ -136,31 +117,47 @@ const SpriteRegion& SpriteLibrary::get(SpriteId id, f32 scale) {
     Level& l = level(scale);
     SpriteRegion& r = l.regions[id];
     if (r.valid()) return r;
+    request(l, id, true); // sichtbar gebraucht: vor allen Hintergrund-Jobs
+    return invalid_;
+}
 
-    Bitmap bmp;
-    if (loadCached(id, l.key, bmp)) {
-        ++stats_.cacheHits;
-    } else {
-        if (!raster_->rasterize(files_[id], l.scale, bmp)) return invalid_;
-        ++stats_.rasterized;
-        storeCached(id, l.key, bmp);
+void SpriteLibrary::integrate() {
+    if (!worker_) return;
+    inbox_.clear();
+    worker_->drain(inbox_);
+    for (RasterResult& res : inbox_) {
+        Level* l = levelByKey(res.key);
+        if (!l || res.id >= l->regions.size()) continue; // Stufen werden nie entfernt; nur zur Sicherheit
+        if (l->regions[res.id].valid()) continue;         // Duplikat (kann per state nicht vorkommen)
+        if (!res.ok || !l->atlas.add(res.bmp, l->regions[res.id])) {
+            l->state[res.id] = kFailed; // nicht jeden Frame erneut versuchen
+            ++stats_.failed;
+            log::warn("sprites: {} @ {:.4f} nicht gerastert", names_[res.id], l->scale);
+            continue;
+        }
+        l->state[res.id] = kMissing; // Region ist jetzt gueltig, der Zustand ist damit ohne Belang
+        if (res.fromCache) ++stats_.cacheHits;
+        else ++stats_.rasterized;
     }
-    if (!l.atlas.add(bmp, r)) return invalid_;
-    return r;
 }
 
 void SpriteLibrary::flush(SDL_GPUCommandBuffer* cmd) {
     for (Level& l : levels_) l.atlas.flush(cmd);
 }
 
-bool SpriteLibrary::prewarmStep(f32 scale) {
-    const Level& l = level(scale);
-    for (SpriteId id = 0; id < names_.size(); ++id) {
-        if (l.regions[id].valid()) continue;
-        get(id, scale); // rastert (oder laedt aus dem Cache) genau diesen Sprite
-        return true;
-    }
-    return false;
+void SpriteLibrary::prewarm(f32 scale) {
+    Level& l = level(scale);
+    if (l.prewarmQueued) return;
+    for (SpriteId id = 0; id < names_.size(); ++id) request(l, id, false);
+    l.prewarmQueued = true; // Regionen werden nur gueltig, nie ungueltig: einmal einreihen reicht
+}
+
+void SpriteLibrary::warmBlocking(f32 scale) {
+    Level& l = level(scale);
+    for (SpriteId id = 0; id < names_.size(); ++id) request(l, id, true);
+    l.prewarmQueued = true;
+    if (worker_) worker_->waitIdle();
+    integrate();
 }
 
 u32 SpriteLibrary::pageCount(f32 scale) { return level(scale).atlas.pageCount(); }

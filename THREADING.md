@@ -50,10 +50,10 @@ gebracht, ohne dass das je das Ziel war.
 ## 2. Zielbild
 
 ```
-┌─ Main-/Render-Thread ──────────────────────────────────────────┐
-│  SDL_PollEvent · ImGui · GPU · HUD · Ton nachfüllen · SVG      │
-│  liest: Snapshot(N)            schreibt: Spieler-Commands      │
-└────────────────────────────────────────────────────────────────┘
+┌─ Main-/Render-Thread ──────────────────────────────────────────┐   ┌─ Raster-Worker (M23.2) ─┐
+│  SDL_PollEvent · ImGui · GPU · HUD · Ton nachfüllen · Atlas    │◀─▶│ SVG → Bitmap, Disk-Cache│
+│  liest: Snapshot(N)            schreibt: Spieler-Commands      │   │ kein SDL, keine Sim     │
+└────────────────────────────────────────────────────────────────┘   └─────────────────────────┘
             ↑ Snapshot(N)                  ↓ Commands (Slot 0)
 ┌─ Sim-Thread ───────────────────────────────────────────────────┐
 │  besitzt die World · führt sim::step() bei 10 Hz               │
@@ -675,8 +675,13 @@ ein weiterer Slot; offen bleibt allein die Latenzfrage oben. Weitergebaut wird a
 ([PLAN.md](PLAN.md) „Weiterer Fahrplan"), von denen nur einer überhaupt einen Thread anfasst — der
 Rasterizer-Thread als M23.
 
-Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) ist von dieser Kette unabhängig und
-jederzeit einschiebbar — er berührt die Sim nicht.
+Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) war von dieser Kette unabhängig und ist als
+**M23.2 gebaut** ([Devlog 036](docs/devlog/036-rasterizer-thread.md), `gfx/raster_worker.*`): ein
+Worker-Thread macht aus SVG-Dateien Bitmaps (Disk-Cache lesen, sonst plutosvg), der Main-Thread packt sie
+in den Atlas und lädt hoch. Er berührt die Sim nicht — kein Slot, kein Command, kein Snapshot — und
+folgt trotzdem den Regeln hier: ein Mutex nur um die Übergabe (zwei Queues, R11 sinngemäß), kein
+SDL/GPU vom Worker, `--sync-raster` als Inline-Referenz wie `--sync-sim`, Tests mit Gegenprüfung
+(A/B-Gleichheit Thread/inline, Reihenfolge, Stop mit offenen Jobs) in `sim_tests`.
 
 ## 14. Speicherbudget — der Posten, der sich mit Threads multipliziert
 

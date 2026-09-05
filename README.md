@@ -98,7 +98,7 @@ je Minute und die Bevölkerung je Stufe.
 | `src/sim` | Simulation — headless, kein SDL, deterministisch; `snapshot.*` = was die Leser sehen (M13), `ai.*` = Gegner-KI, `layout.*` = Bauplatz-/Strassensuche (M14) |
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop (reines Rendering, seit M15 ohne Sim-Akkumulator), Fenster, Input, ImGui-Integration |
-| `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer, TTF-Font (stb_truetype) |
+| `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer (`raster_worker.*`: eigener Thread, SDL-frei, getestet), TTF-Font (stb_truetype) |
 | `src/audio` | Ton — SDL-Audio-Stimmen, OGG-Dekoder (stb_vorbis), Musik-Playlist, `soundscape.*` (SDL-frei, getestet) |
 | `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load); `sim_host.*` besitzt als **einziger** die lebende Welt und beantwortet, *was* ein Tick ist, `sim_runner.*` *wann* und *auf welchem Thread* (Sim-Thread, Puffer-Ring, KI-Planer-Threads, Command-Journal). Alle anderen lesen einen `sim::Snapshot` |
 | `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
@@ -426,7 +426,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --nosound --novsync` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
@@ -437,7 +437,9 @@ statt auf ihrem eigenen — die A/B-Referenz, wenn ein Determinismusverdacht im 
 `--sync-sim` denselben `worldHash` und der normale Lauf nicht, liegt es an der Nebenläufigkeit.
 **`--sync-ai`** (M16) macht dasselbe eine Ebene tiefer: die Gegner planen dann inline auf dem
 Sim-Thread statt auf je einem eigenen. Zusammen grenzen die beiden Schalter jeden
-Determinismusverdacht in zwei Läufen ein.
+Determinismusverdacht in zwei Läufen ein. **`--sync-raster`** (M23.2) betrifft nicht die Sim, sondern das
+Bild: SVGs werden dann inline im Main-Thread gerastert statt auf dem Rasterizer-Thread — der Vergleich, wenn
+ein Sprite fehlt oder zu spät erscheint.
 
 **HUD** (M8, eigenes Sprite-UI, kein ImGui): oben eine Leiste mit Gold (±Gold/min), Einwohnern gesamt und je Stufe,
 Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
@@ -458,7 +460,8 @@ neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel (FPS/Frametime, Re
 Tick/Tempo, `worldHash`, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierungstext). Seit M15 steht
 dort auch der Zustand des Sim-Threads (eigener Thread oder `--sync-sim`, Rückstand der Sim-Uhr,
 übersprungene Veröffentlichungen, Umfang des Command-Journals), seit M16 die KI-Planer (Zahl der
-Threads, Denkzeit, Wartezeit an der Barriere) und der Knopf **„Replay pruefen"**: er
+Threads, Denkzeit, Wartezeit an der Barriere), seit M23.2 der Rasterizer-Thread (eigener Thread oder
+`--sync-raster`, Warteschlange, davon dringend, Fehlschläge, Dauer des letzten Jobs) und der Knopf **„Replay pruefen"**: er
 fährt die laufende Sitzung aus ihrem Ursprung nach und vergleicht die Hashes — damit ist auch eine von
 Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 

@@ -1379,9 +1379,20 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    der Shader) wird beim Gather direkt sequenziell in den gemappten Transfer-Buffer geschrieben, damit
    entfällt der 1-MB-`memcpy`. **Kein** Bucket-Sort auf Viertelschritte: `gfx::entityDepth` ist für
    Karren und Schiffe stetig.
-2. **Rasterizer-Thread** (Devlog 017, [THREADING.md](THREADING.md) §12 „jederzeit einschiebbar"):
-   `prewarmStep` rastert einen SVG (~1 ms) mitten in `prepare()`. Der einzige Thread hier, der
-   sachlich begründet ist — wegen **Ruckeln**, nicht Durchsatz; berührt die Sim nicht.
+2. ✅ **Rasterizer-Thread** (Devlog 017, [THREADING.md](THREADING.md) §12 „jederzeit einschiebbar") —
+   fertig, [Devlog 036](docs/devlog/036-rasterizer-thread.md). Anlass: `prewarmStep` rasterte einen SVG
+   (~1 ms) mitten in `prepare()`, und ein Wechsel auf eine kalte Stufe rasterte alle sichtbaren Sprites
+   synchron im Frame. Jetzt: `gfx::RasterWorker` (ein Thread, SDL-frei, in `sim_tests` geprüft) macht aus
+   SVGs Bitmaps — Disk-Cache lesen, sonst plutosvg — und der Main-Thread packt sie in `integrate()` in den
+   Atlas; `get()` fordert Fehlendes *dringend* an und liefert bis zur Ankunft eine ungültige Region,
+   `prewarm()` reiht die Nachbarstufen (weiter nur ±1, Speicher) als Hintergrund ein, der Start wärmt
+   synchron (`warmBlocking`). `--sync-raster` ist die Inline-Referenz. **Ist-Stand** (Release, 1600×900,
+   DPI 1,25, kalter Cache, Mausrad zwei Stufen in 60 ms): `Prepare` direkt nach dem Wechsel 1,32 → **0,23 ms**,
+   eine Sekunde später 0,62 → 0,23 ms (der alte Prewarm lief noch); längster Frame 23 → **18 ms** — und
+   die 18 ms sind kein Rastern mehr, sondern `SpriteAtlas::newPage` (64-MB-Schattenkopie nullen + 4096²-Textur
+   anlegen) auf dem Main-Thread, der nächste Hebel liegt also bei **M18.7** (Atlas-Speicher), nicht im
+   Renderpfad. Eine ganze Stufe (106 Sprites) ist ~75 ms nach dem Wechsel komplett (0,4 ms je Sprite bei
+   Skala 0,94). `worldHash` nach `--demo --skip 600` in allen Läufen `7eb2aee0d9153b1f`.
 3. **Kachelschleife exakt statt AABB** (`game/game.cpp:678-729`, seit M19 zeichnet sie auch die Straßen): läuft über die achsenparallele Box
    um ein gedrehtes Sichtfeld und verwirft rund die Hälfte per Bounds-Check; das `tx`-Intervall je
    Zeile ist geschlossen ausrechenbar. Dazu `drawRect` inlinebar machen (Header oder
@@ -1447,7 +1458,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
    VRAM **für 79 Sprites**, Seiten zu 1–2 % gefüllt, reiner Fixaufwand ohne Bezug zur Kartengröße.
    Das ist Faktor 4, während der ganze Renderpfad um 0,05 ms streitet.
 2. **Renderpfad** → **M23.1–M23.3**. Dort steht das Vollständige (Radix statt `stable_sort`,
-   36-Byte-Nutzlast, exakte Kachelschleife, Rasterizer-Thread); hier nicht wiederholt.
+   36-Byte-Nutzlast, exakte Kachelschleife; der Rasterizer-Thread ist seit Devlog 036 fertig); hier
+   nicht wiederholt.
 3. **Latenz: die Eingabe wird vor der Frame-Wartezeit gelesen.** In `platform/app.cpp` laufen
    `pollEvents` und `game.frame` vor `gpu_.beginFrame`, das erst in
    `SDL_WaitAndAcquireGPUSwapchainTexture` blockiert (`gfx/gpu_device.cpp:58`). Die Eingabe ist beim
@@ -1475,7 +1487,9 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Threads; sie liegt jetzt vor und sagt bei 0,51 ms von 4,17 ms nein. Die vorhandene Nebenläufigkeit
   (Sim-Thread, KI-Threads mit Barriere) ist architektonisch in Ordnung, trägt aber gemessen nichts —
   Tick 3,4 µs, KI-Denkzeit 0,02 ms — und ist Vorsorge für M18/M20, nicht Leistung. Der einzige
-  sachlich begründete Render-Thread bleibt der Rasterizer aus **M23.2**, und der gegen *Ruckeln*.
+  sachlich begründete Render-Thread war der Rasterizer aus **M23.2**, und der gegen *Ruckeln* — seit
+  Devlog 036 gebaut; er hat den Rasteranteil aus dem Frame genommen und dabei gezeigt, dass der
+  verbleibende Ausreißer beim Stufenwechsel das Anlegen der Atlas-Seite ist (→ M18.7).
 - **SIMD/AVX2/AVX-512: bringt hier wenig.** Der Sortierer ist speicher-, nicht rechenlimitiert
   (56-Byte-Records über ~14 Merge-Durchläufe); der Gewinn kommt aus O(n) statt O(n log n), nicht aus
   breiteren Registern. Die Kachelschleife wäre vektorisierbar, müsste dafür aber erst auf SoA
