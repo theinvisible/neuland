@@ -39,7 +39,7 @@ bool isConnected(const World& w, BuildingDefs defs, const Building& b) {
         const usize h = static_cast<usize>(&b - w.buildings.data()); // Handle aus der Adresse (b liegt in w.buildings)
         return h < rs.hubActive.size() && rs.hubActive[h] != 0;
     }
-    return inHubReach(w, defs, b.island, b.owner, b.origin, d.footprint, rs.hubActive);
+    return inHubReach(w, defs, b.island, b.owner, b.origin, footprintOf(defs, b), rs.hubActive);
 }
 
 bool hubConnected(const ProduceScratch& s, u8 island, u8 owner, IVec2 origin, IVec2 fp) {
@@ -109,7 +109,7 @@ void buildIndex(const World& w, BuildingDefs defs, ProduceScratch& s) {
         if (!b.alive || b.def >= defs.size()) continue;
         const BuildingDef& d = defs[b.def];
         if (isActiveHub(i, d)) {
-            const ProduceScratch::Hub hub{static_cast<BuildingHandle>(i), b.island, b.owner, b.origin, d.footprint, d.radius};
+            const ProduceScratch::Hub hub{static_cast<BuildingHandle>(i), b.island, b.owner, b.origin, footprintOf(defs, b), d.radius};
             if (const usize k = hubKey(b); k < hubKeys) s.hubs[s.hubFill[k]++] = hub;
             else s.hubsOther.push_back(hub);
         }
@@ -148,11 +148,12 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
         }
         // Effizienz kommt aus resolveResourceClaims oben — einmal fuer alle, weil sich die Betriebe
         // gegenseitig Tiles wegnehmen und das kein Gebaeude fuer sich allein entscheiden kann.
-        if (!d.hub && !hubConnected(s, b.island, b.owner, b.origin, d.footprint)) {
+        const IVec2 fp = footprintOf(defs, b);
+        if (!d.hub && !hubConnected(s, b.island, b.owner, b.origin, fp)) {
             b.status = WorkStatus::NotConnected;
             continue;
         }
-        if (!d.hub && !hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) {
+        if (!d.hub && !hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, fp)) {
             b.status = WorkStatus::NoRoad;
             continue;
         }

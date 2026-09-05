@@ -36,11 +36,12 @@ u8 adjacentLandIsland(const World& w, IVec2 p) {
 }
 
 PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 player,
-                       std::span<const u8> hubActive, u8* islandOut) {
+                       std::span<const u8> hubActive, u8* islandOut, u8 rot = 0) {
     u8 island = 0;
     bool coastOk = !d.coast;
-    for (i32 dy = 0; dy < d.footprint.y; ++dy) {
-        for (i32 dx = 0; dx < d.footprint.x; ++dx) {
+    const IVec2 fp = rotFootprint(d.footprint, rot); // M23.5: ungerade Drehung transponiert (Werft 3x2 -> 2x3)
+    for (i32 dy = 0; dy < fp.y; ++dy) {
+        for (i32 dx = 0; dx < fp.x; ++dx) {
             const IVec2 p{origin.x + dx, origin.y + dy};
             if (!w.inBounds(p.x, p.y)) return PlaceError::OutOfBounds;
             const Tile& t = w.at(p.x, p.y);
@@ -60,8 +61,8 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
     }
     if (island == 0) {
         // Reines Wasser-Gebaeude (Anleger): Insel des angrenzenden Landes
-        for (i32 dy = 0; dy < d.footprint.y && island == 0; ++dy)
-            for (i32 dx = 0; dx < d.footprint.x && island == 0; ++dx)
+        for (i32 dy = 0; dy < fp.y && island == 0; ++dy)
+            for (i32 dx = 0; dx < fp.x && island == 0; ++dx)
                 island = adjacentLandIsland(w, {origin.x + dx, origin.y + dy});
         if (island == 0) return PlaceError::NoIsland;
     }
@@ -75,7 +76,7 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
         return PlaceError::NoResourceOwner;
     // Territorium (M12): fremdes Baugebiet blockiert immer — auch Kontor/Anleger, die vom eigenen Bauradius
     // ausgenommen sind (buildable=false). Der positive Radius gilt nur fuer baubare Defs, siehe buildings.h.
-    const Territory terr = territoryCheck(w, defs, island, player, origin, d.footprint, hubActive);
+    const Territory terr = territoryCheck(w, defs, island, player, origin, fp, hubActive);
     if (terr == Territory::Foreign) return PlaceError::ForeignTerritory;
     if (d.buildable && terr == Territory::NoOwnHub) return PlaceError::OutOfReach;
     // Baumaterial zuletzt (Geometrie-Fehler haben Vorrang im Ghost-Text)
@@ -149,21 +150,22 @@ const char* placeErrorName(PlaceError e) {
     return "?";
 }
 
-PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, bool allowUnbuildable, u8* islandOut) {
+PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, bool allowUnbuildable, u8* islandOut,
+                    u8 rot) {
     if (def >= defs.size()) return PlaceError::BadDef;
     const BuildingDef& d = defs[def];
     if (!allowUnbuildable && !d.buildable) return PlaceError::NotBuildable;
     RoadScratch& rs = checkScratch();
     roadReach(w, defs, rs);
-    return canPlaceDef(w, defs, d, origin, player, rs.hubActive, islandOut);
+    return canPlaceDef(w, defs, d, origin, player, rs.hubActive, islandOut, rot);
 }
 
 PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, std::span<const u8> hubActive,
-                    bool allowUnbuildable, u8* islandOut) {
+                    bool allowUnbuildable, u8* islandOut, u8 rot) {
     if (def >= defs.size()) return PlaceError::BadDef;
     const BuildingDef& d = defs[def];
     if (!allowUnbuildable && !d.buildable) return PlaceError::NotBuildable;
-    return canPlaceDef(w, defs, d, origin, player, hubActive, islandOut);
+    return canPlaceDef(w, defs, d, origin, player, hubActive, islandOut, rot);
 }
 
 i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize) {
@@ -184,7 +186,7 @@ Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player
         const Building& h = w.buildings[i];
         if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
         if (i >= hubActive.size() || !hubActive[i]) continue;
-        if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) > defs[h.def].radius) continue;
+        if (footprintDistance(origin, fp, h.origin, footprintOf(defs, h)) > defs[h.def].radius) continue;
         if (oldest == 0 || h.builtTick < w.buildings[oldest].builtTick) oldest = i; // strikt: gleiches Alter -> kleineres Handle
     }
     if (oldest == 0) return Territory::NoOwnHub;
@@ -208,7 +210,7 @@ bool inHubReach(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2 o
         const Building& h = w.buildings[i];
         if (!h.alive || h.island != island || h.owner != player || h.def >= defs.size() || !defs[h.def].hub) continue;
         if (i >= hubActive.size() || !hubActive[i]) continue;
-        if (footprintDistance(origin, fp, h.origin, defs[h.def].footprint) <= defs[h.def].radius) return true;
+        if (footprintDistance(origin, fp, h.origin, footprintOf(defs, h)) <= defs[h.def].radius) return true;
     }
     return false;
 }
@@ -239,7 +241,7 @@ void collectHubs(const World& w, BuildingDefs defs, u8 island, std::span<const u
         const Building& h = w.buildings[i];
         if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
         if (i >= hubActive.size() || !hubActive[i]) continue;
-        out.push_back({h.origin, defs[h.def].footprint, defs[h.def].radius, h.owner, h.builtTick});
+        out.push_back({h.origin, footprintOf(defs, h), defs[h.def].radius, h.owner, h.builtTick});
     }
 }
 
@@ -287,7 +289,7 @@ i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island,
     return n;
 }
 
-BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner) {
+BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot) {
     if (def < defs.size() && defs[def].road) {
         log::error("placeBuilding: '{}' ist eine Strasse und kein Gebaeude — placeAny/placeRoad verwenden", defs[def].id);
         return 0;
@@ -311,13 +313,15 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
     b.island = island;
     b.owner = owner;
     b.origin = origin;
+    b.rot = static_cast<u8>(rot & 3); // vor resourceEfficiencyOf: die Effizienz rechnet ueber footprintOf
     b.alive = true;
     b.builtTick = static_cast<u32>(w.tick); // M20: Alter fuer territoryCheck und die Abriss-Karenz der KI
 
     const BuildingDef& d = defs[def];
+    const IVec2 fp = footprintOf(defs, b);
     b.efficiency = resourceEfficiencyOf(w, defs, h);
-    for (i32 dy = 0; dy < d.footprint.y; ++dy)
-        for (i32 dx = 0; dx < d.footprint.x; ++dx) {
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (i32 dx = 0; dx < fp.x; ++dx) {
             Tile& t = w.at(origin.x + dx, origin.y + dy);
             t.building = h;
             if (t.terrain == Terrain::Forest) t.terrain = Terrain::Grass; // Rodung unter dem Footprint
@@ -331,10 +335,10 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
     return h;
 }
 
-bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner) {
+bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot) {
     if (def >= defs.size()) return false;
-    if (defs[def].road) return placeRoad(w, origin, owner);
-    return placeBuilding(w, defs, def, origin, island, owner) != 0;
+    if (defs[def].road) return placeRoad(w, origin, owner); // Strassen sind richtungslos, `rot` faellt weg
+    return placeBuilding(w, defs, def, origin, island, owner, rot) != 0;
 }
 
 void releaseCartReservation(World& w, const Cart& c) {
@@ -350,8 +354,9 @@ bool demolish(World& w, BuildingDefs defs, BuildingHandle handle) {
     const BuildingDef& d = defs[b.def];
     if (d.indestructible) return false;
 
-    for (i32 dy = 0; dy < d.footprint.y; ++dy)
-        for (i32 dx = 0; dx < d.footprint.x; ++dx) {
+    const IVec2 fp = footprintOf(defs, b);
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        for (i32 dx = 0; dx < fp.x; ++dx) {
             Tile& t = w.at(b.origin.x + dx, b.origin.y + dy);
             if (t.building == handle) t.building = 0;
         }
@@ -589,7 +594,7 @@ void claimGroupInto(const World& w, BuildingDefs defs, u16 def, ClaimGrid& g, Bu
     }
     std::sort(order.begin(), order.end(), [&](BuildingHandle a, BuildingHandle b) { return claimBefore(w, a, b); });
     for (const BuildingHandle h : order)
-        walkResourceTiles(w, defs, w.buildings[h].origin, defs[def].footprint, res, w.buildings[h].owner, &g, h,
+        walkResourceTiles(w, defs, w.buildings[h].origin, footprintOf(defs, w.buildings[h]), res, w.buildings[h].owner, &g, h,
                           res.tiles);
 }
 
@@ -623,18 +628,18 @@ void resolveResourceClaims(World& w, BuildingDefs defs) {
             group = b.def;
             g.next();
         }
-        const i32 claimed = walkResourceTiles(w, defs, b.origin, d.footprint, d.resource, b.owner, &g, h, d.resource.tiles);
+        const i32 claimed = walkResourceTiles(w, defs, b.origin, footprintOf(defs, b), d.resource, b.owner, &g, h, d.resource.tiles);
         b.efficiency = efficiencyFromTiles(claimed, d.resource.tiles);
     }
 }
 
-i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self) {
+i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self, u8 rot) {
     if (def >= defs.size() || !defs[def].resource.active()) return 0;
     const BuildingDef& d = defs[def];
     ClaimGrid& g = claimGrid();
     g.begin(w.size);
     claimGroupInto(w, defs, def, g, self); // alle anderen derselben Def nehmen zuerst
-    return walkResourceTiles(w, defs, origin, d.footprint, d.resource, player, &g, self, d.resource.tiles);
+    return walkResourceTiles(w, defs, origin, rotFootprint(d.footprint, rot), d.resource, player, &g, self, d.resource.tiles);
 }
 
 i32 claimedResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h) {
@@ -642,24 +647,24 @@ i32 claimedResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h) {
     if (!b || b->def >= defs.size() || !defs[b->def].resource.active()) return 0;
     // Sich selbst auslassen und dann fragen, was noch frei ist: fuer den Betrieb selbst ist das genau
     // das, was er beansprucht — aeltere Nachbarn haben ihren Teil schon weg.
-    return claimableResourceTiles(w, defs, b->def, b->origin, b->owner, h);
+    return claimableResourceTiles(w, defs, b->def, b->origin, b->owner, h, b->rot);
 }
 
-u8 resourceEfficiency(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player) {
+u8 resourceEfficiency(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, u8 rot) {
     if (def >= defs.size()) return 100;
     if (!defs[def].resource.active()) return 100;
-    return efficiencyFromTiles(claimableResourceTiles(w, defs, def, origin, player, 0), defs[def].resource.tiles);
+    return efficiencyFromTiles(claimableResourceTiles(w, defs, def, origin, player, 0, rot), defs[def].resource.tiles);
 }
 
 void claimedResourceTileList(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self,
-                             std::vector<IVec2>& out) {
+                             std::vector<IVec2>& out, u8 rot) {
     out.clear();
     if (def >= defs.size() || !defs[def].resource.active()) return;
     const BuildingDef& d = defs[def];
     ClaimGrid& g = claimGrid();
     g.begin(w.size);
     claimGroupInto(w, defs, def, g, self);
-    walkResourceTiles(w, defs, origin, d.footprint, d.resource, player, &g, self, d.resource.tiles, &out);
+    walkResourceTiles(w, defs, origin, rotFootprint(d.footprint, rot), d.resource, player, &g, self, d.resource.tiles, &out);
 }
 
 u8 resourceEfficiencyOf(const World& w, BuildingDefs defs, BuildingHandle h) {
@@ -679,7 +684,7 @@ bool coveredByResourceOwner(const World& w, BuildingDefs defs, IVec2 tile, u8 is
         if (!d.resource.active()) continue;
         const bool matches = (ownerDef >= 0 && b.def == static_cast<u16>(ownerDef)) || (ownerTerrain != 0 && (d.resource.terrainMask & ownerTerrain) != 0);
         if (!matches) continue;
-        if (footprintDistance(b.origin, d.footprint, tile, {1, 1}) <= d.resource.radius) return true;
+        if (footprintDistance(b.origin, footprintOf(defs, b), tile, {1, 1}) <= d.resource.radius) return true;
     }
     return false;
 }

@@ -213,7 +213,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         for (usize i = 1; i < w.buildings.size(); ++i) {
             const Building& h = w.buildings[i];
             if (!h.alive || h.island != island || h.owner != player || h.def >= defs.size() || !defs[h.def].hub) continue;
-            const IRect r = reachRect(h.origin, defs[h.def].footprint, defs[h.def].radius);
+            const IRect r = reachRect(h.origin, footprintOf(defs, h), defs[h.def].radius);
             const i32 x0 = std::max(r.x, isl.x), y0 = std::max(r.y, isl.y);
             const i32 x1 = std::min(r.right(), isl.right()), y1 = std::min(r.bottom(), isl.bottom());
             if (x1 > x0 && y1 > y0) s.hubWins.push_back({h.builtTick, {x0, y0, x1 - x0, y1 - y0}});
@@ -238,7 +238,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         const u8 samples = withRoads ? std::max<u8>(1, eco.spotSamples) : u8{1};
         const Building* kontor = w.building(w.city(island, player).kontor);
         const IVec2 kOrigin = kontor ? kontor->origin : IVec2{win.x, win.y};
-        const IVec2 kFp = kontor && kontor->def < defs.size() ? defs[kontor->def].footprint : IVec2{1, 1};
+        const IVec2 kFp = kontor && kontor->def < defs.size() ? footprintOf(defs, *kontor) : IVec2{1, 1};
         bool found = false;
         IVec2 first{-1, -1};
         i64 bestScore = 0;
@@ -348,7 +348,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 for (usize k = 1; k < w.buildings.size() && !hasFarm; ++k) {
                     const Building& f = w.buildings[k];
                     if (!f.alive || f.owner != player || f.island != b.island || f.def != static_cast<u16>(bd.fieldFor)) continue;
-                    if (footprintDistance(b.origin, bd.footprint, f.origin, farm.footprint) <= farm.resource.radius) hasFarm = true;
+                    if (footprintDistance(b.origin, footprintOf(defs, b), f.origin, footprintOf(defs, f)) <= farm.resource.radius) hasFarm = true;
                 }
                 useless = !hasFarm;
             }
@@ -371,7 +371,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (!b.alive || b.owner != player || b.status != WorkStatus::NoRoad) continue;
             if (b.def >= defs.size() || !w.building(w.city(b.island, player).kontor)) continue;
             if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
-            if (!findRoadRoute(s.sandbox, defs, road, b.origin, defs[b.def].footprint, b.island, player, s.layout, s.route))
+            if (!findRoadRoute(s.sandbox, defs, road, b.origin, footprintOf(defs, b), b.island, player, s.layout, s.route))
                 continue;
             if (emitted + s.route.size() > eco.maxCommands) continue; // ganzer Weg oder keiner
             bool paid = true;
@@ -399,7 +399,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             const Building& village = w.buildings[vh];
             const BuildingDef& vd = defs[village.def];
             if (!villageLinked(s.sandbox, defs, village, player)) {
-                if (!findRoadRoute(s.sandbox, defs, road, village.origin, vd.footprint, isl, player, s.layout, s.route, village.owner)) continue;
+                if (!findRoadRoute(s.sandbox, defs, road, village.origin, footprintOf(defs, village), isl, player, s.layout, s.route, village.owner)) continue;
                 if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue;
                 bool paid = true;
                 for (const IVec2 t : s.route) {
@@ -437,7 +437,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         if (!w.building(w.city(b.island, player).kontor) || !s.sandbox.building(static_cast<BuildingHandle>(i))) continue;
         const BuildingDef& bd = defs[b.def];
         if (!bd.resource.active() || b.efficiency >= eco.fieldTarget) continue;
-        const IRect area = reachRect(b.origin, bd.footprint, bd.resource.radius);
+        const IRect area = reachRect(b.origin, footprintOf(defs, b), bd.resource.radius);
         if (!bd.resource.buildingDefs.empty()) {
             if (const i32 fd = fieldDefFor(defs, b.def); fd >= 0 && place(static_cast<u16>(fd), b.island, area, false, eco.maxPlaceTries)) st.goal = AiGoal::Efficiency;
         } else if (bd.resource.terrainMask & terrainBit(Terrain::Forest)) {

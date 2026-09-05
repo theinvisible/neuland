@@ -25,10 +25,10 @@ bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const s
     static thread_local std::vector<Vec2> pts;
     pts.clear();
     pts.reserve(c.path.size() + 2);
-    pts.push_back(footprintCenter(home->origin, defs[home->def].footprint));
+    pts.push_back(footprintCenter(home->origin, sim::footprintOf(defs, *home)));
     for (const IVec2 t : c.path) pts.push_back(tileCenter(t));
     const sim::Building* src = w.building(c.source);
-    if (src && src->origin == c.sourceOrigin && src->def < defs.size()) pts.push_back(footprintCenter(src->origin, defs[src->def].footprint));
+    if (src && src->origin == c.sourceOrigin && src->def < defs.size()) pts.push_back(footprintCenter(src->origin, sim::footprintOf(defs, *src)));
     else pts.push_back(tileCenter(c.sourceOrigin));
     if (c.state == sim::CartState::ToHome) std::reverse(pts.begin(), pts.end());
 

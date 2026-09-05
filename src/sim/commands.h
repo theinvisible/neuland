@@ -18,6 +18,10 @@ namespace anno::sim {
 struct PlaceBuilding {
     u16 def = 0; // Index in den BuildingDefs (KEIN Handle)
     IVec2 origin{};
+    // Drehung 0..3 (M23.5, Building::rot). Steht *hinter* origin, damit die vorhandenen
+    // `PlaceBuilding{def, origin}` gueltig bleiben. Ungerade Drehung transponiert den Footprint
+    // (sim/buildings.h: rotFootprint) — `origin` ist immer oben-links des belegten Rechtecks.
+    u8 rot = 0;
 };
 
 struct Demolish {
@@ -63,6 +67,7 @@ struct Transfer {
 struct FoundKontor {
     u16 ship = 0;
     IVec2 origin{};
+    u8 rot = 0; // Drehung des Kontors (3x3, quadratisch — reine Optik: das Tor wandert)
 };
 
 // Handelsroute setzen (sim/route.h): route.active startet/stoppt, die Konfiguration bleibt beim Stoppen erhalten.

@@ -5,6 +5,7 @@
 #include "data/save.h"
 #include "gfx/footprint_draw.h"
 #include "gfx/iso.h"
+#include "gfx/sprite_library.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
 #include "sim/trade.h"
@@ -30,6 +31,7 @@
 #include "ui/info_model.h"
 #include "ui/party_colors.h"
 #include "ui/minimap_image.h"
+#include "game/build_mode.h"
 #include "game/sim_runner.h"
 #include "platform/keymap.h"
 #include "platform/settings.h"
@@ -3714,7 +3716,12 @@ TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alt
     CHECK(conflicts(defaults(), SDLK_Z, Action::Help).empty());
     CHECK(actionFor(defaults(), SDLK_Q) == Action::RotateLeft); // Kartendrehung (Devlog 034)
     CHECK(actionFor(defaults(), SDLK_E) == Action::RotateRight);
-    CHECK(actionFor(defaults(), SDLK_PAGEUP) == Action::RotateLeft);
+    // Bild hoch/runter traegt seit M23.5 das Tempo; die Kartendrehung kommt mit Q/E aus, damit `,`/`.`
+    // an die Gebaeude-Drehung gehen konnten.
+    CHECK(actionFor(defaults(), SDLK_PAGEUP) == Action::Faster);
+    CHECK(actionFor(defaults(), SDLK_PAGEDOWN) == Action::Slower);
+    CHECK(actionFor(defaults(), SDLK_COMMA) == Action::BuildRotateLeft);
+    CHECK(actionFor(defaults(), SDLK_PERIOD) == Action::BuildRotateRight);
 }
 
 TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe stehen") {
@@ -6555,7 +6562,7 @@ TEST_CASE("m18: pickProducer und pickHub ueber gitter und hub-liste waehlen wie 
             const sim::BuildingDef& hd = defs[home.def];
             if (hd.hub) {
                 for (const bool forHub : {true, false}) {
-                    const sim::BuildingHandle a = sim::logistics_detail::pickProducer(w, defs, s, home, hd, hd.radius, -1, forHub);
+                    const sim::BuildingHandle a = sim::logistics_detail::pickProducer(w, defs, s, home, hd.radius, -1, forHub);
                     const sim::BuildingHandle b = oraclePickProducer(w, defs, s, home, hd, hd.radius, -1, forHub);
                     CHECK(a == b);
                     ++compared;
@@ -6563,12 +6570,12 @@ TEST_CASE("m18: pickProducer und pickHub ueber gitter und hub-liste waehlen wie 
                 }
             } else if (hd.production.processor() || hd.residence) {
                 for (const sim::GoodAmount& in : hd.production.inputs) {
-                    const sim::BuildingHandle a = sim::logistics_detail::pickProducer(w, defs, s, home, hd, hd.fetchRadius, in.first, false);
+                    const sim::BuildingHandle a = sim::logistics_detail::pickProducer(w, defs, s, home, hd.fetchRadius, in.first, false);
                     CHECK(a == oraclePickProducer(w, defs, s, home, hd, hd.fetchRadius, in.first, false));
                     ++compared;
                     nonZero += a != 0;
                 }
-                const sim::BuildingHandle h = sim::logistics_detail::pickHub(w, defs, s, home, hd);
+                const sim::BuildingHandle h = sim::logistics_detail::pickHub(w, defs, s, home);
                 CHECK(h == oraclePickHub(w, defs, s, home, hd));
                 ++compared;
                 nonZero += h != 0;
@@ -9977,4 +9984,219 @@ TEST_CASE("markthaus: jeder AiGoal-Wert ueberlebt den spielstand — auch der ne
         CHECK(static_cast<int>(r.aiState(2).goal) == g);
         CHECK(std::string(sim::aiGoalName(static_cast<sim::AiGoal>(g))) != "?"); // und einen Namen hat er auch
     }
+}
+
+// --- M23.5: Gebaeude-Drehung ------------------------------------------------------------------------------------
+
+namespace {
+// makeTestDefs kennt nur quadratische Footprints — die Transposition zeigt sich erst an einem nicht-quadratischen.
+// kHouse wird hier zur "Werft": 3x2, damit rot 1/3 wirklich ein anderes Rechteck belegen.
+std::vector<sim::BuildingDef> makeRotDefs() {
+    std::vector<sim::BuildingDef> d = makeTestDefs();
+    d[kHouse].residence = false; // sonst zieht die Bevoelkerung ein und der Test misst Nebensachen
+    d[kHouse].footprint = {3, 2};
+    return d;
+}
+// Tiles, die `h` belegt — direkt aus World::tiles gelesen, nicht aus der Def gerechnet.
+std::vector<IVec2> occupiedTiles(const sim::World& w, sim::BuildingHandle h) {
+    std::vector<IVec2> out;
+    for (i32 y = 0; y < w.size.y; ++y)
+        for (i32 x = 0; x < w.size.x; ++x)
+            if (w.at(x, y).building == h) out.push_back({x, y});
+    return out;
+}
+} // namespace
+
+TEST_CASE("m23: rotFootprint transponiert nur bei ungerader drehung, footprintOf liest die gebaeude-drehung") {
+    const IVec2 werft{3, 2}, quad{2, 2};
+    CHECK(sim::rotFootprint(werft, 0) == IVec2{3, 2});
+    CHECK(sim::rotFootprint(werft, 1) == IVec2{2, 3});
+    CHECK(sim::rotFootprint(werft, 2) == IVec2{3, 2});
+    CHECK(sim::rotFootprint(werft, 3) == IVec2{2, 3});
+    for (u8 r = 0; r < 4; ++r) CHECK(sim::rotFootprint(quad, r) == quad); // quadratisch = drehinvariant (haelt den Hash)
+    // Zweimal dieselbe Vierteldrehung ist wieder die Ausgangsform, und die Flaeche bleibt in jeder Stufe gleich
+    for (u8 r = 0; r < 4; ++r) {
+        CHECK(sim::rotFootprint(sim::rotFootprint(werft, r), r) == werft);
+        const IVec2 f = sim::rotFootprint(werft, r);
+        CHECK(f.x * f.y == werft.x * werft.y);
+    }
+    // footprintOf zieht die Drehung aus dem Gebaeude, nicht aus der Def
+    const std::vector<sim::BuildingDef> defs = makeRotDefs();
+    sim::Building b;
+    b.def = kHouse;
+    CHECK(sim::footprintOf(defs, b) == IVec2{3, 2});
+    b.rot = 1;
+    CHECK(sim::footprintOf(defs, b) == IVec2{2, 3});
+}
+
+TEST_CASE("m23: gedrehte werft belegt das transponierte rechteck — canPlace, tiles, abriss") {
+    const std::vector<sim::BuildingDef> defs = makeRotDefs();
+    sim::World w = makeFlatWorld(24, 16);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, kP1) != 0); // Bauradius
+
+    // Gesetzt wird mit rot 1: origin bleibt oben-links, belegt sind 2x3 Tiles
+    const IVec2 at{6, 6};
+    REQUIRE(sim::canPlace(w, defs, kHouse, at, kP1, false, nullptr, 1) == sim::PlaceError::None);
+    const sim::BuildingHandle h = sim::placeBuilding(w, defs, kHouse, at, 1, kP1, 1);
+    REQUIRE(h != 0);
+    CHECK(w.buildings[h].rot == 1);
+    CHECK(sim::footprintOf(defs, w.buildings[h]) == IVec2{2, 3});
+    CHECK(occupiedTiles(w, h).size() == 6);
+    for (i32 dy = 0; dy < 3; ++dy)
+        for (i32 dx = 0; dx < 2; ++dx) CHECK(w.at(at.x + dx, at.y + dy).building == h);
+    CHECK(w.at(at.x + 2, at.y).building == 0); // die dritte Spalte gehoert der *ungedrehten* Werft, nicht dieser
+
+    // Die Drehung entscheidet ueber Passen und Nicht-Passen: eine 2 Tiles breite Luecke nimmt nur rot 1/3
+    sim::World gap = makeFlatWorld(24, 16);
+    REQUIRE(sim::placeBuilding(gap, defs, kKontor, {2, 2}, 1, kP1) != 0);
+    for (i32 y = 5; y < 10; ++y) gap.at(8, y).terrain = sim::Terrain::Mountain; // Wand rechts der Luecke
+    CHECK(sim::canPlace(gap, defs, kHouse, {6, 6}, kP1, false, nullptr, 0) == sim::PlaceError::BadTerrain); // 3 breit passt nicht
+    CHECK(sim::canPlace(gap, defs, kHouse, {6, 6}, kP1, false, nullptr, 1) == sim::PlaceError::None);       // 2 breit passt
+    CHECK(sim::canPlace(gap, defs, kHouse, {6, 6}, kP1, false, nullptr, 3) == sim::PlaceError::None);
+
+    // Abriss gibt genau die belegten Tiles frei — mit der Def-Groesse gerechnet bliebe eine Spalte haengen
+    REQUIRE(sim::demolish(w, defs, h));
+    CHECK(occupiedTiles(w, h).empty());
+    for (i32 dy = 0; dy < 3; ++dy)
+        for (i32 dx = 0; dx < 2; ++dx) CHECK(w.at(at.x + dx, at.y + dy).building == 0);
+}
+
+TEST_CASE("m23: PlaceBuilding traegt die drehung, und die drehung liegt im worldHash") {
+    const std::vector<sim::BuildingDef> defs = makeRotDefs();
+    auto build = [&](u8 rot) {
+        sim::World w = makeFlatWorld(24, 16);
+        sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, kP1);
+        const sim::Command cmds[1] = {sim::PlaceBuilding{kHouse, {6, 6}, rot}};
+        sim::step(w, sim::BuildingDefs(defs), cmds, kP1);
+        return w;
+    };
+    const sim::World a = build(0), b = build(1), a2 = build(0);
+    const sim::Building* ba = a.buildingAt(6, 6);
+    const sim::Building* bb = b.buildingAt(6, 6);
+    REQUIRE(ba);
+    REQUIRE(bb);
+    CHECK(ba->rot == 0);
+    CHECK(bb->rot == 1);
+    // Gegentest (PLAN.md: zu jeder Determinismuszusage gehoert einer): dieselbe Command-Liste, nur die Drehung
+    // anders => *anderer* Hash. Sonst zeigte die Wiederholung darunter nur, dass der Hash nichts bemerkt.
+    CHECK(sim::worldHash(a) != sim::worldHash(b));
+    CHECK(sim::worldHash(a) == sim::worldHash(a2)); // und gleiche Eingabe bleibt gleich
+}
+
+TEST_CASE("m23: save-rundlauf rekonstruiert tile::building einer gedrehten werft") {
+    // data/save.cpp baut Tile::building beim Laden aus dem Footprint neu auf. Ohne die Drehung belegte die
+    // geladene Welt ein anderes Rechteck als die gespeicherte — bei einer 3x2-Werft faellt das sofort auf.
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const data::SaveDefs saveDefs = defs.saveDefs();
+    const i32 shipyard = defs.buildingIndex("shipyard");
+    REQUIRE(shipyard >= 0);
+    REQUIRE(bd[static_cast<usize>(shipyard)].footprint == IVec2{3, 2}); // sonst prueft der Test nichts
+
+    sim::World w = makeFlatWorld(24, 16);
+    for (i32 y = 0; y < w.size.y; ++y) { // Kueste fuer coast=true
+        w.at(11, y).terrain = sim::Terrain::Water;
+        w.at(11, y).island = 0;
+    }
+    const sim::BuildingHandle h = sim::placeBuilding(w, bd, static_cast<u16>(shipyard), {9, 6}, 1, kP1, 1);
+    REQUIRE(h != 0);
+    REQUIRE(sim::footprintOf(bd, w.buildings[h]) == IVec2{2, 3});
+    const u64 h0 = sim::worldHash(w);
+
+    sim::World r;
+    data::SaveMeta meta;
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, {});
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, meta) == data::LoadError::None);
+    CHECK(sim::worldHash(r) == h0);
+    CHECK(r.buildings[h].rot == 1);
+    CHECK(sameTileBuildings(w, r));
+}
+
+TEST_CASE("m23: buildRotSteps — richtungslos gar nicht, ohne gezeichnete ansichten zwei stufen, sonst vier") {
+    // Strasse und Feld sind richtungslos: drehen waere ein Nullbild.
+    CHECK(anno::buildRotSteps(false, IVec2{1, 1}, true) == 1);
+    CHECK(anno::buildRotSteps(true, IVec2{1, 1}, true) == 1);
+    // Ohne gezeichnete Ansichten liefert der Rueckfall bei 180 Grad wieder das Basis-Sprite: zwei sichtbare
+    // Stufen (Basis, gespiegelt), damit jeder Tastendruck etwas aendert.
+    CHECK(anno::buildRotSteps(false, IVec2{2, 2}, false) == 2);
+    CHECK(anno::buildRotSteps(true, IVec2{2, 2}, false) == 4);
+    // Nicht quadratisch: die Drehung aendert die belegte Flaeche, also immer vier Stufen — auch ohne Ansichten.
+    CHECK(anno::buildRotSteps(false, IVec2{3, 2}, false) == 4);
+    CHECK(anno::buildRotSteps(true, IVec2{3, 2}, false) == 4);
+
+    // gfx::RotatedSprite::drawnViews entscheidet die erste Eingabe: alles Rueckfall heisst "nichts gezeichnet"
+    gfx::RotatedSprite fallback;
+    fallback.id[0] = fallback.id[1] = fallback.id[2] = fallback.id[3] = 7;
+    fallback.mirror[1] = fallback.mirror[3] = true;
+    CHECK(fallback.drawnViews() == false);
+    gfx::RotatedSprite drawn = fallback;
+    drawn.id[1] = 8;
+    CHECK(drawn.drawnViews() == true);
+}
+
+TEST_CASE("m23: die zwei zyklen laufen rund, clampRot holt eine stehengebliebene drehung ein") {
+    BuildMode bm; // select() bleibt aussen vor: es haengt am Renderpfad, der Zyklus nicht
+    CHECK(bm.rot() == 0);
+    for (int k = 1; k <= 4; ++k) { // vier Stufen: nach vier Schritten wieder am Anfang
+        bm.rotate(+1, 4);
+        CHECK(bm.rot() == k % 4);
+    }
+    bm.rotate(-1, 4);
+    CHECK(bm.rot() == 3); // rueckwaerts ueber die Null
+    // Zwei Stufen pendeln zwischen 0 und 1 — nicht zwischen 0 und 2, das waere ohne Ansichten das Basis-Sprite
+    bm.clampRot(2);
+    CHECK(bm.rot() == 1);
+    bm.rotate(+1, 2);
+    CHECK(bm.rot() == 0);
+    bm.rotate(-1, 2);
+    CHECK(bm.rot() == 1);
+    // Richtungslos: die Drehung faellt weg und bleibt weg
+    bm.rotate(+1, 1);
+    CHECK(bm.rot() == 1);
+    bm.clampRot(1);
+    CHECK(bm.rot() == 0);
+}
+
+TEST_CASE("m23: alte settings.json zieht das tempo auf bild hoch/runter, damit , und . frei werden") {
+    using namespace anno::keymap;
+    // Eine Datei von vor M23.5: kein buildRotate*, Tempo noch auf `.`/`,`, Kartendrehung mit Zweitbelegung.
+    nlohmann::json old = toJson(defaults());
+    old.erase("buildRotateLeft");
+    old.erase("buildRotateRight");
+    old["faster"] = nlohmann::json::array({".", ""});
+    old["slower"] = nlohmann::json::array({",", ""});
+    old["rotateLeft"] = nlohmann::json::array({"Q", "Bild hoch"});
+    old["rotateRight"] = nlohmann::json::array({"E", "Bild runter"});
+
+    Keymap km = defaults();
+    fromJson(old, km);
+    // `,`/`.` gehoeren jetzt der Gebaeude-Drehung — ohne die Migration waeren sie doppelt belegt und das
+    // Tempo stumm, weil actionFor die erste Aktion nimmt.
+    CHECK(actionFor(km, SDLK_COMMA) == Action::BuildRotateLeft);
+    CHECK(actionFor(km, SDLK_PERIOD) == Action::BuildRotateRight);
+    CHECK(km.at(0, Action::Faster) == SDLK_PAGEUP);
+    CHECK(km.at(0, Action::Slower) == SDLK_PAGEDOWN);
+    CHECK(bound(km, Action::RotateLeft, SDLK_PAGEUP) == false); // bind() hat die Zweitbelegung geraeumt
+    CHECK(bound(km, Action::RotateRight, SDLK_PAGEDOWN) == false);
+    CHECK(km.at(0, Action::RotateLeft) == SDLK_Q); // Q/E bleiben
+    for (anno::usize i = 0; i < kActionCount; ++i)
+        CHECK(conflicts(km, km.at(0, static_cast<Action>(i)), static_cast<Action>(i)).empty());
+
+    // Wer das Tempo selbst umbelegt hat, behaelt seine Wahl — dann ist `,`/`.` ohnehin frei.
+    nlohmann::json custom = old;
+    custom["faster"] = nlohmann::json::array({"F", ""});
+    custom["slower"] = nlohmann::json::array({"G", ""});
+    Keymap km2 = defaults();
+    fromJson(custom, km2);
+    CHECK(km2.at(0, Action::Faster) == SDLK_F);
+    CHECK(km2.at(0, Action::Slower) == SDLK_G);
+    CHECK(actionFor(km2, SDLK_COMMA) == Action::BuildRotateLeft);
+
+    // Eine schon neue Datei wird nicht noch einmal migriert
+    nlohmann::json now = toJson(defaults());
+    now["faster"] = nlohmann::json::array({"F", ""});
+    Keymap km3 = defaults();
+    fromJson(now, km3);
+    CHECK(km3.at(0, Action::Faster) == SDLK_F);
 }

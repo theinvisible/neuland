@@ -515,7 +515,7 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         const sim::Building& b = w.buildings[h];
         if (!b.alive) continue;
         if (b.def >= d.buildings.size()) fail(LoadError::Corrupt, "building: def-Index ausserhalb");
-        const IVec2 fp = d.buildings[b.def].footprint;
+        const IVec2 fp = sim::rotFootprint(d.buildings[b.def].footprint, b.rot); // M23.5: gedrehte Werft belegt 2x3
         for (i32 y = 0; y < fp.y; ++y)
             for (i32 x = 0; x < fp.x; ++x) {
                 const i32 tx = b.origin.x + x, ty = b.origin.y + y;

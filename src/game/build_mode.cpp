@@ -91,9 +91,9 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
         if (def_ >= defs.size()) break;
         if (dragStart_) {
             if (tile.x >= 0) { if (paint_) addPaintTile(tile); else updateDragLine(tile); }
-            for (const IVec2 t : dragTiles_) out.push_back(sim::PlaceBuilding{def_, t});
+            for (const IVec2 t : dragTiles_) out.push_back(sim::PlaceBuilding{def_, t, rot_});
         } else if (tile.x >= 0) {
-            out.push_back(sim::PlaceBuilding{def_, tile}); // Sim validiert erneut (Tick-Anfang)
+            out.push_back(sim::PlaceBuilding{def_, tile, rot_}); // Sim validiert erneut (Tick-Anfang)
         }
         break;
     case Mode::Demolish:
@@ -118,7 +118,7 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
         break;
     case Mode::Found:
         if (tile.x >= 0) {
-            out.push_back(sim::FoundKontor{ship_, tile}); // Sim validiert (canFoundKontor)
+            out.push_back(sim::FoundKontor{ship_, tile, rot_}); // Sim validiert (canFoundKontor)
             mode_ = Mode::None;                            // ein Kontor je Klick
         }
         break;
@@ -133,18 +133,19 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
     if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
     const f32 s = cam.scale();
     const sim::BuildingDefs defs = sd.buildings;
-    // Footprint-Ghost in der gedrehten Ansicht: Blickvariante k (Building::rot ist beim Bauen 0), View-Footprint, ggf. gespiegelt
+    // Footprint-Ghost in der gedrehten Ansicht: Blickvariante = Gebaeude-Drehung + Kartendrehung (M23.5, wie
+    // Game::prepareBuildings), Welt-Footprint erst gedreht, dann in View-Tiles, ggf. gespiegelt.
     auto ghostFootprint = [&](IVec2 origin, IVec2 fp, u32 color) {
         const gfx::RotatedSprite& set = (*sprites.buildings)[def_];
-        const int k = view.r & 3;
-        const gfx::ViewRot::Rect2 v = view.toViewRect(origin, fp);
+        const int k = (rot_ + view.r) & 3;
+        const gfx::ViewRot::Rect2 v = view.toViewRect(origin, sim::rotFootprint(fp, rot_));
         gfx::drawFootprint(batch, lib.get(set.id[k], s), cam, org, v.origin, v.fp, color, gfx::kGhostDepth, set.mirror[k]);
     };
 
     if (mode_ == Mode::Found) {
         if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
         const sim::BuildingDef& d = defs[def_];
-        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_) == sim::PlaceError::None;
+        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_, nullptr, rot_) == sim::PlaceError::None;
         ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
         return;
     }
@@ -160,8 +161,9 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         const sim::BuildingDef& d = defs[b->def];
         const u32 color = d.indestructible ? gfx::rgbaPremul(200, 200, 200, 120) : gfx::kGhostBad;
         const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
-        for (i32 dy = 0; dy < d.footprint.y; ++dy)
-            for (i32 dx = 0; dx < d.footprint.x; ++dx)
+        const IVec2 fp = sim::footprintOf(defs, *b);
+        for (i32 dy = 0; dy < fp.y; ++dy)
+            for (i32 dx = 0; dx < fp.x; ++dx)
                 gfx::drawTileSprite(batch, r, cam, org, view.toView(b->origin + IVec2{dx, dy}), color, gfx::kGhostDepth);
         return;
     }
@@ -192,7 +194,7 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         else drawAt(hover_);
         return;
     }
-    const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive) == sim::PlaceError::None;
+    const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive, false, nullptr, rot_) == sim::PlaceError::None;
     ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
 }
 

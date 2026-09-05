@@ -121,18 +121,31 @@ const char* placeErrorName(PlaceError e);
 // in Reichweite ist — ueberlappende Baugebiete sind fuer beide Parteien gesperrt.
 enum class Territory : u8 { Ok, NoOwnHub, Foreign };
 
+// --- Gebaeude-Drehung (M23.5) -----------------------------------------------------------------------
+//
+// `Building::rot` 0..3 zaehlt Vierteldrehungen. Eine *ungerade* Drehung transponiert den Footprint
+// (Werft 3x2 -> 2x3); `origin` bleibt dabei die obere linke Ecke des belegten Rechtecks, genau wie
+// `gfx::ViewRot::toViewRect` es fuer die Kartendrehung tut. Alle Defs ausser der Werft sind heute
+// quadratisch — fuer sie ist die Transposition ein No-op, und genau das haelt den worldHash.
+constexpr IVec2 rotFootprint(IVec2 fp, u8 rot) { return (rot & 1) ? IVec2{fp.y, fp.x} : fp; }
+
+// Belegte Flaeche eines *gesetzten* Gebaeudes. Die eine Naht: wer `defs[b.def].footprint` roh liest,
+// vergisst die Drehung — deshalb fragt jeder Leser eines lebenden Gebaeudes hier.
+inline IVec2 footprintOf(BuildingDefs defs, const Building& b) { return rotFootprint(defs[b.def].footprint, b.rot); }
+
 // Prueft, ob Def `def` mit Ursprung `origin` fuer `player` (1-basiert) gesetzt werden kann.
 // `islandOut` erhaelt die ermittelte Insel (bei Wasser-Gebaeuden die des angrenzenden Landes).
 // Bauradius: jede *baubare* Def (auch Strasse und Markthaus) muss im `radius` eines lebenden, aktiven Hubs
 // **derselben Partei** auf derselben Insel liegen (Territory::NoOwnHub -> OutOfReach). Zusaetzlich blockiert
 // das Baugebiet jeder *fremden* Partei (Territory::Foreign -> ForeignTerritory) — auch fuer Kontor und
 // Anleger, die vom positiven Radius ausgenommen sind (buildable=false).
+// `rot` (M23.5) dreht den Footprint mit — geprueft wird das Rechteck, das gleich belegt wird.
 PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, bool allowUnbuildable = false,
-                    u8* islandOut = nullptr);
+                    u8* islandOut = nullptr, u8 rot = 0);
 // Wie oben, aber mit bereits berechneter Strassen-Erreichbarkeit (roadReach -> hubActive). Der Ghost prueft
 // je gezogenem Tile — ohne diese Ueberladung liefe je Tile ein kartenweiter BFS.
 PlaceError canPlace(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, std::span<const u8> hubActive,
-                    bool allowUnbuildable = false, u8* islandOut = nullptr);
+                    bool allowUnbuildable = false, u8* islandOut = nullptr, u8 rot = 0);
 
 // Chebyshev-Abstand zweier Footprint-Rechtecke (0 = beruehren/ueberlappen).
 i32 footprintDistance(IVec2 aOrigin, IVec2 aSize, IVec2 bOrigin, IVec2 bSize);
@@ -173,11 +186,11 @@ i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island,
 // "Setze, was die Def sagt" (M19): Strassen-Defs werden zu Tile::roadOwner (roads.h: placeRoad), alles andere zu
 // einem Building. Der eine Dispatcher fuer Command, KI-Sandkasten und Szenario — placeBuilding selbst lehnt
 // Strassen-Defs ab. false, wenn nichts gesetzt wurde (voller Handle-Raum, belegtes Tile).
-bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
+bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot = 0);
 
 // Setzt ohne weitere Pruefung (vorher canPlace!). Berechnet resourceOk. Wald unter dem Footprint wird Gras (Rodung). Gibt Handle zurueck, 0 bei vollem Handle-Raum
 // oder Strassen-Def (Strassen sind keine Gebaeude, siehe placeAny/roads.h).
-BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner);
+BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot = 0);
 
 // Entfernt ein Gebaeude (samt seiner Karren), gibt Footprint-Tiles frei, Slot wandert in die Free-List.
 // false bei indestructible. Die Eigentumspruefung sitzt im Command (sim/commands.cpp), nicht hier —
@@ -224,7 +237,7 @@ void resolveResourceClaims(World& w, BuildingDefs defs);
 
 // Wie viele Tiles koennte ein Betrieb der Def `def` an `origin` beanspruchen? `self` ist sein Handle bzw. **0 fuer
 // einen Neubau** (der ist immer der juengste und bekommt genau die freien Tiles) — das ist die Ghost-Vorschau.
-i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self);
+i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self, u8 rot = 0);
 
 // Wie viele Tiles beansprucht der bestehende Betrieb `h`? Fuer das Panel, damit die angezeigte Tile-Zahl zur
 // Effizienz daneben passt. Aendert die Welt nicht.
@@ -233,11 +246,11 @@ i32 claimedResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h);
 // Dieselbe Frage mit den Tiles selbst — fuer das Radius-Overlay, das nur gruen toenen darf, was der Betrieb
 // wirklich bekommt. `self` 0 = Neubau an `origin` (Ghost).
 void claimedResourceTileList(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self,
-                             std::vector<IVec2>& out);
+                             std::vector<IVec2>& out, u8 rot = 0);
 
 // Effizienz in % fuer einen **Neubau** der Def `def` an `origin`: 100 ohne resource, sonst
 // clamp(beanspruchte*100/tiles, 1, 100), 0 wenn kein Tile mehr frei ist (-> WorkStatus::NoResource).
-u8 resourceEfficiency(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player);
+u8 resourceEfficiency(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, u8 rot = 0);
 
 // Effizienz des **bestehenden** Betriebs `h` (Panel, placeBuilding): wie resourceEfficiency, aber mit seinem eigenen
 // Rang in der Reihenfolge — juengere Nachbarn nehmen ihm nichts weg.

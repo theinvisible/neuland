@@ -45,7 +45,7 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVe
 
 // Platzierungs-Feedback im Baumodus (eine Zeile, Ok/Warn): Bauplatz + Effizienz (+ "rodet N Wald-Tiles"), Wald pflanzen,
 // Roden, Kontor gruenden.
-InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player);
+InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player, u8 rot = 0);
 InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
 InfoLine clearLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
 InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, IVec2 tile);

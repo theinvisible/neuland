@@ -405,14 +405,15 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 |---|---|
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
-| `Q` / `E` (auch `Bild ↑` / `Bild ↓`) | Ansicht in 90°-Schritten links/rechts drehen (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich; der Punkt unter der Viewport-Mitte bleibt stehen, Devlog 034) |
+| `Q` / `E` | Ansicht in 90°-Schritten links/rechts drehen (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich; der Punkt unter der Viewport-Mitte bleibt stehen, Devlog 034) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
 | Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
 | Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
+| `,` / `.` | Im Baumodus: **Gebäude** links/rechts drehen (Devlog 035). Gebäude mit gezeichneten Ansichten (Kontor, Fischer, Mühle, Werft, Anleger) haben vier Stufen, alle anderen zwei (Basis / gespiegelt); Straße und Feld sind richtungslos und drehen nicht. Bei der Werft (3×2) dreht der **Footprint** mit — die Ausrichtung steht in der Bauleiste, dort auch zwei Knöpfe |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
-| `Space` / `,` `.` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste) |
+| `Space` / `Bild ↓` `Bild ↑` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste). Das Tempo lag bis Devlog 035 auf `,`/`.`; eine ältere `settings.json` wird beim Laden einmalig mit umgezogen |
 | `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
 | `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync), „Tasten" (Belegung ändern) und „Sound" |
 | `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
@@ -529,7 +530,8 @@ M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 
 M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
 M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅ ·
 Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029) · KI-Tempo ✅ (Devlog 030) · Arbeitsradius ✅ (Devlog 031) ·
-M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034).
+M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034) ·
+Gebäude-Drehung ✅ (M23.5, Devlog 035).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

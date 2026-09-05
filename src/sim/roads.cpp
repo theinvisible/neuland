@@ -62,7 +62,7 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s) {
     auto activate = [&](BuildingHandle h) {
         const Building& b = w.buildings[h];
         s.hubActive[h] = 1;
-        forEachAdjacent(w, b.origin, defs[b.def].footprint, [&](IVec2 p) {
+        forEachAdjacent(w, b.origin, footprintOf(defs, b), [&](IVec2 p) {
             if (!w.inBounds(p.x, p.y)) return;
             const u32 idx = tileIndex(w, p);
             if (s.reach[idx] != 0 || !isRoadTile(w.tiles[idx], b.owner)) return;

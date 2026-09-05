@@ -28,7 +28,8 @@ bool hasReachableConsumer(const World& w, BuildingDefs defs, ProduceScratch& s, 
     // Rechteck deshalb das Maximum ueber alle Verarbeiter. Ergebnis ist ein bool — die Zellenreihenfolge ist egal.
     bool found = false;
     u64 scanned = 0;
-    s.grid.forEachIn(s.queryRect(reachRect(b.origin, d.footprint, s.maxFetchRadius)), [&](BuildingHandle i) {
+    const IVec2 bfp = footprintOf(defs, b); // M23.5: gedrehte Gebaeude belegen ein anderes Rechteck
+    s.grid.forEachIn(s.queryRect(reachRect(b.origin, bfp, s.maxFetchRadius)), [&](BuildingHandle i) {
         if (found) return;
         ++scanned;
         const Building& p = w.buildings[i];
@@ -38,9 +39,10 @@ bool hasReachableConsumer(const World& w, BuildingDefs defs, ProduceScratch& s, 
         bool wants = false;
         for (const GoodAmount& in : pd.production.inputs) wants = wants || in.first == good;
         if (!wants) return;
-        if (footprintDistance(p.origin, pd.footprint, b.origin, d.footprint) > pd.fetchRadius) return;
-        if (!hasRoadAccess(w, s.roads.reach, p.island, p.owner, p.origin, pd.footprint)) return;
-        if (roadPath(w, defs, p.origin, pd.footprint, b.origin, d.footprint, b.island, b.owner, s.roads, s.tmpPath)) found = true;
+        const IVec2 pfp = footprintOf(defs, p);
+        if (footprintDistance(p.origin, pfp, b.origin, bfp) > pd.fetchRadius) return;
+        if (!hasRoadAccess(w, s.roads.reach, p.island, p.owner, p.origin, pfp)) return;
+        if (roadPath(w, defs, p.origin, pfp, b.origin, bfp, b.island, b.owner, s.roads, s.tmpPath)) found = true;
     });
     simStats().consumerScans += scanned;
     return found;
@@ -61,7 +63,7 @@ bool consumerReachable(const World& w, BuildingDefs defs, ProduceScratch& s, Bui
 // Betrieb mit groesstem verfuegbaren Ausgangspuffer, der `wantGood` (oder alles, -1) liefert, im Radius um `home`.
 // forHub: nur wenn das Insel-Lager Platz hat, und nur dann, wenn der Puffer voll ist oder kein Verarbeiter den
 // Betrieb direkt per Strasse erreicht (Verarbeiter haben Vorrang beim Abholen).
-BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd,
+BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
                             i32 radius, i32 wantGood, bool forHub) {
     BuildingHandle best = 0;
     i32 bestAvail = 0;
@@ -71,7 +73,8 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
     // Kandidaten aus dem Gitter (M18.4), Filter unveraendert. Gleichstand explizit ueber den kleineren Handle: das
     // ist, was der alte handle-aufsteigende Vollscan mit `av > bestAvail` implizit tat — jetzt unabhaengig von der
     // Zellenreihenfolge.
-    s.grid.forEachIn(s.queryRect(reachRect(home.origin, hd.footprint, radius)), [&](BuildingHandle i) {
+    const IVec2 hfp = footprintOf(defs, home);
+    s.grid.forEachIn(s.queryRect(reachRect(home.origin, hfp, radius)), [&](BuildingHandle i) {
         ++scanned;
         const Building& b = w.buildings[i];
         if (!b.alive || b.island != home.island || b.owner != home.owner || b.def >= defs.size() || &b == &home) return;
@@ -81,8 +84,9 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
         const i32 av = available(b);
         if (av <= 0) return;
         if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) return;
-        if (footprintDistance(home.origin, hd.footprint, b.origin, d.footprint) > radius) return;
-        if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) return;
+        const IVec2 bfp = footprintOf(defs, b);
+        if (footprintDistance(home.origin, hfp, b.origin, bfp) > radius) return;
+        if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, bfp)) return;
         if (forHub && b.outStock < d.buffer && consumerReachable(w, defs, s, i, b, d)) return;
         if (av > bestAvail || (av == bestAvail && i < best)) {
             bestAvail = av;
@@ -94,14 +98,15 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
 }
 
 // Naechster aktiver Hub, in dessen Radius `home` liegt (Lager-Fallback fuer Verarbeiter).
-BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
+BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home) {
     BuildingHandle best = 0;
     i32 bestDist = 0;
     u64 scanned = 0;
     // Hub-Liste (island, owner) des Ticks statt Vollscan (M18.4); Gleichstand explizit ueber den kleineren Handle.
+    const IVec2 hfp = footprintOf(defs, home);
     s.forEachHub(home.island, home.owner, [&](const ProduceScratch::Hub& h) {
         ++scanned;
-        const i32 dist = footprintDistance(home.origin, hd.footprint, h.origin, h.size);
+        const i32 dist = footprintDistance(home.origin, hfp, h.origin, h.size);
         if (dist > h.radius) return;
         if (best == 0 || dist < bestDist || (dist == bestDist && h.handle < best)) {
             best = h.handle;
@@ -124,10 +129,10 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
         const usize slot = order[k];
         if (home.inStock[slot] >= hd.inputBuffer) continue;
         const i32 good = hd.production.inputs[slot].first;
-        if (const BuildingHandle src = pickProducer(w, defs, s, home, hd, hd.fetchRadius, good, false))
+        if (const BuildingHandle src = pickProducer(w, defs, s, home, hd.fetchRadius, good, false))
             return {src, false, static_cast<i32>(slot), good}; // `good` auch hier: dispatch braucht es fuer den Lager-Rueckfall
         if (city.stock[static_cast<usize>(good)] > 0)
-            if (const BuildingHandle hub = pickHub(w, defs, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
+            if (const BuildingHandle hub = pickHub(w, defs, s, home)) return {hub, true, static_cast<i32>(slot), good};
     }
     return {};
 }
@@ -138,13 +143,13 @@ Pick pickStockFallback(const World& w, BuildingDefs defs, const ProduceScratch& 
                        const BuildingDef& hd, const Pick& failed) {
     if (failed.fromStock || failed.slot < 0 || failed.good < 0 || !hd.production.processor()) return {};
     if (w.city(home.island, home.owner).stock[static_cast<usize>(failed.good)] <= 0) return {};
-    const BuildingHandle hub = pickHub(w, defs, s, home, hd);
+    const BuildingHandle hub = pickHub(w, defs, s, home);
     if (hub == 0 || hub == failed.source) return {};
     return {hub, true, failed.slot, failed.good};
 }
 
 // Einwohner: Bedarf mit niedrigstem Hausvorrat (< houseBuffer) zuerst, erste vorraetige Alternativ-Ware, nur Hubs.
-Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
+Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home) {
     const PopulationDef& pop = sd.pop();
     if (home.tier >= pop.tiers.size()) return {};
     const PopulationDef::Tier& t = pop.tiers[home.tier];
@@ -158,7 +163,7 @@ Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s,
         if (home.inStock[slot] >= pop.houseBuffer) continue;
         for (const i32 good : t.needs[slot].goods) {
             if (good < 0 || static_cast<usize>(good) >= kMaxGoods || city.stock[static_cast<usize>(good)] <= 0) continue;
-            if (const BuildingHandle hub = pickHub(w, sd.buildings, s, home, hd)) return {hub, true, static_cast<i32>(slot), good};
+            if (const BuildingHandle hub = pickHub(w, sd.buildings, s, home)) return {hub, true, static_cast<i32>(slot), good};
         }
     }
     return {};
@@ -261,13 +266,13 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     Pick p;
     if (hd.village.active) p = pickTrade(w, sd, s, home, hd); // Dorf: keine Betriebe, nur Handel (M21)
     else if (hd.hub) {
-        p.source = pickProducer(w, defs, s, home, hd, hd.radius, -1, true);
+        p.source = pickProducer(w, defs, s, home, hd.radius, -1, true);
         if (p.source == 0) p = pickTrade(w, sd, s, home, hd); // Produzenten haben Vorrang, dann das Dorf (M21)
     } else if (hd.production.processor()) {
         if (hd.production.ship >= 0 && home.residents == 0) return; // Werft (M21): Material erst mit Auftrag, kein Horten
         p = pickForProcessor(w, defs, s, home, hd);
     }
-    else if (hd.residence) p = pickForResident(w, sd, s, home, hd);
+    else if (hd.residence) p = pickForResident(w, sd, s, home);
     if (p.source == 0) return;
 
     // Weg zur Quelle. Scheitert er bei einem Verarbeiter, faellt der Karren aufs Insellager zurueck (Devlog 033):
@@ -278,7 +283,7 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     auto pathTo = [&](const Pick& q) {
         const Building& b = w.buildings[q.source];
         const u8 via = b.owner != home.owner ? b.owner : u8{0}; // Handel: ueber die Strassen der Gegenseite bis an ihr Gebaeude
-        return roadPath(w, defs, home.origin, hd.footprint, b.origin, defs[b.def].footprint, home.island, home.owner,
+        return roadPath(w, defs, home.origin, footprintOf(defs, home), b.origin, footprintOf(defs, b), home.island, home.owner,
                         s.roads, c.path, via);
     };
     if (!pathTo(p)) {
@@ -397,12 +402,12 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
 }
 
 namespace logistics_detail {
-BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd,
+BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
                             i32 radius, i32 wantGood, bool forHub) {
-    return anno::sim::pickProducer(w, defs, s, home, hd, radius, wantGood, forHub);
+    return anno::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub);
 }
-BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd) {
-    return anno::sim::pickHub(w, defs, s, home, hd);
+BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home) {
+    return anno::sim::pickHub(w, defs, s, home);
 }
 } // namespace logistics_detail
 

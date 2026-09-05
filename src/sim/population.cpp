@@ -20,15 +20,15 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
     for (usize i = 1; i < w.buildings.size(); ++i) {
         Building& b = w.buildings[i];
         if (!b.alive || b.def >= bd.size() || !bd[b.def].residence || b.island == 0) continue;
-        const BuildingDef& d = bd[b.def];
         if (b.tier >= pop.tiers.size()) b.tier = static_cast<u8>(pop.tiers.size() - 1);
         const PopulationDef::Tier& t = pop.tiers[b.tier];
         const usize n = std::min(t.needs.size(), kMaxInputs);
 
         // Anbindung wie bei Betrieben: aktiver Hub im Radius + Strasse dorthin (der Einwohner muss zum Markt laufen)
         // ueber die Hub-Liste des Ticks (M18.4) statt inHubReach ueber alle Gebaeude — ergebnisgleich (Test)
-        const bool connected = hubConnected(s, b.island, b.owner, b.origin, d.footprint);
-        const bool road = connected && hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint);
+        const IVec2 fp = footprintOf(defs.buildings, b);
+        const bool connected = hubConnected(s, b.island, b.owner, b.origin, fp);
+        const bool road = connected && hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, fp);
 
         // Verbrauch aus dem Hausvorrat (nur mit Anbindung: ohne Markt gibt es nichts zu verbrauchen)
         if (road) {

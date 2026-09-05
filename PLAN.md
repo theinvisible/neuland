@@ -754,7 +754,8 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Arbeitsradius** | Zwischenschritt nach dem KI-Bautakt ([Devlog 031](docs/devlog/031-arbeitsradius.md)): gleiche Produktionsgebäude teilen ihren `resource.radius` nicht mehr — wer zuerst gebaut hat (`builtTick`, dann Handle, wie `territoryCheck`), beansprucht so viele Tiles, wie er für 100 % braucht (`resource.tiles`), der Rest bleibt für die Jüngeren liegen. **Kein Mindestabstand, keine neue Bauregel**: die Strafe ist allein die Effizienz | nein | **einmalig gebrochen** (`7c959a3dfb186abc` → `8c9e4b56a5662e4f`; `--no-ai` unverändert) | unverändert (v9) |
 | ✅ **M22** | Bedienung ([Devlog 032](docs/devlog/032-m22-bedienung.md)): Checkbox, ziehbarer Scrollbalken, Fokusmodell + Tastatur (Tab/Space/Pfeile), Texteingabe, freie Spielstandsnamen (`SaveMeta::name` + `saveSlug`), zentrale Keymap mit Umbelegen, Gruppen „Anzeige"/„Tasten" | nein | **unverändert** (`8c9e4b56a5662e4f`) | **unverändert** (v9, `meta.name` optional angehängt) |
 | ✅ **Kartendrehung** | Zwischenschritt nach M22 ([Devlog 034](docs/devlog/034-kartendrehung.md)): Ansicht in 90°-Schritten drehen (`Q`/`E`, `Bild ↑/↓`), `gfx::ViewRot` als einzige Naht Welt-Tile ↔ View-Tile, Sprite-Varianten `_r1.._r3` mit Spiegel-Rückfall (`RotatedSprite`), Straßenarme/Schaum/Schiffs-Heading umindiziert, Panorama dreht mit, Minimap bleibt Nord-oben, Kompass-Leiste (Drehknöpfe + Rose, Klick = Norden) | nein | **unverändert** (`f53c7f5f2484c130`) | **unverändert** (v9, `meta.camera.rot` optional angehängt) |
-| ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Gebäude-Rotation, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
+| ✅ **Gebäude-Drehung** | M23.5 vorgezogen ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)): Gebäude beim Bau mit `,`/`.` drehen, `sim::footprintOf` als einzige Naht (ungerade Drehung transponiert den Footprint, Werft 3×2 ↔ 2×3), `rot` in `PlaceBuilding`/`FoundKontor`, Zyklus je nach Sprite (`buildRotSteps`: 1 richtungslos, 2 Spiegel-Rückfall, 4 gezeichnete Ansichten), Tempo zieht auf `Bild ↑/↓` (einmalige `settings.json`-Migration) | nein | **unverändert** (`f53c7f5f2484c130`, `--no-ai` `5323d1e69719bc58`) | **unverändert** (v9, `Building::rot` lag schon drin) |
+| ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
 **Kartenziel:** 512×512 wird jetzt eingeführt — groß genug, dass die Skalierungsposten sichtbar
@@ -1338,6 +1339,35 @@ Spiegel-Streifen, Kompass-Layout). `worldHash` 30 min `f53c7f5f2484c130` (= Devl
 
 ---
 
+### ✅ Gebäude-Drehung — M23.5 vorgezogen (fertig)
+
+**Sichtbar:** Im Baumodus drehen `,`/`.` das Gebäude unter der Maus; der Ghost zeigt es sofort. Die
+Bauleiste nennt die Ausrichtung und hat zwei Knöpfe. Bei der Werft (3×2, als einzige nicht quadratisch)
+dreht der **Footprint** mit — sie passt sich damit der Küstenlage an. Tempo liegt jetzt auf `Bild ↑`/`Bild ↓`.
+
+Details in [Devlog 035](docs/devlog/035-gebaeude-drehung.md). Kern: **eine** Naht `sim::footprintOf`
+(`sim/buildings.h`) beantwortet „welche Fläche belegt dieses Gebäude"; 35 Fundstellen, die vorher
+`defs[b.def].footprint` roh lasen, fragen jetzt dort. `origin` bleibt oben-links des belegten Rechtecks —
+dieselbe Konvention wie `ViewRot::toViewRect`, deshalb komponieren Gebäude- und Kartendrehung zu dem
+Variantenindex `(b.rot + cam.rot) & 3`, den die Renderseite seit Devlog 034 schon wählte. `rot` wandert
+als angehängter Parameter mit Vorgabe 0 durch die Platzierungs-API und als drittes Feld in
+`PlaceBuilding`/`FoundKontor` — jeder bestehende Aufruf blieb gültig.
+
+Wie viele Stufen ein Def anbietet, sagt `buildRotSteps` (`game/build_mode.h`, reine Funktion, geprüft):
+**1** für richtungslose Defs (Straße, Feld), **4** bei gezeichneten Ansichten oder nicht-quadratischem
+Footprint, sonst **2** (Basis ↔ Spiegelung — `rot 2` wäre ohne eigenes Bild wieder die Basis).
+
+**Warum der Hash hält:** alle Defs außer der Werft sind quadratisch, dort ist `rotFootprint` die
+Identität; KI, Szenario und Startaufbau drehen nicht. Der Anleger wird deshalb bewusst **nicht** zum
+Wasser ausgerichtet — das trüge `rot != 0` in den Startaufbau.
+
+**Ist-Stand:** 232 Tests (vorher 225), 7 neue mit `m23:`-Präfix (Transposition, gedrehte Werft in
+`canPlace`/Tiles/Abriss, `rot` im Command **mit Gegentest am Hash**, Save-Rundlauf gegen
+`save.cpp:518`, `buildRotSteps`, Zyklen/`clampRot`, Keymap-Migration). `worldHash` 30 min
+`f53c7f5f2484c130`, `--no-ai` `5323d1e69719bc58` — beide unverändert. `kSaveVersion` 9.
+
+---
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1361,11 +1391,8 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    Vulkan-Treiber festnageln. Dabei mitprüfen, ob **VSync im Betrieb umschaltbar** ist: auf D3D12
    geht es nicht (M22), auf Vulkan sollte `SDL_SetGPUSwapchainParameters` durchgehen — dann wird aus
    der Start-Einstellung ein Schalter (`GpuDevice::setVsync` ist heute ausdrücklich init-only).
-5. **Gebäude-Rotation:** `Building::rot` ist in Save **und** `worldHash` (`sim/world.cpp:29`) schon
-   enthalten und immer 0 — Rotation nutzbar zu machen ist **kein** Hash-Bruch. Die Render-Seite steht
-   seit der Kartendrehung (Devlog 034): `RotatedSprite` je Def, `ViewRot::toViewRect` (w/h-Tausch),
-   Spiegel-Rückfall, Variante = `(b.rot + cam.rot) & 3`. Nötig bleibt der Sim-Teil: `rot` in
-   `PlaceBuilding`, Footprint-Transposition in `canPlace`/`reachRect`, Hotkey im BuildMode.
+5. ✅ **Gebäude-Rotation** — vorgezogen und fertig, siehe eigener Abschnitt unten
+   ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)).
 6. **Ton/Assets:** Ducking der Musik unter lauten Effekten, Ereignis-Jingles über den Aufstieg hinaus,
    Stil-Pass Grafik.
 
@@ -1380,7 +1407,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21; M18 und M22 blieben unverändert; der `--no-ai`-Hash brach zuletzt bei den Flüssen und dann erst wieder mit dem Logistik-Rückfall der KI-Markthäuser):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt bei den Flüssen und dann erst wieder mit dem Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1504,7 +1531,6 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Bürgern knapp (`belowStock food 60`), eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
   mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet (→ **M23**)
-- Gebäude-Rotation (`Building::rot` ist Feld, ungenutzt) — braucht gespiegelte Sprites (→ **M23**)
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.
   Seit M9 fährt ein Rechtsklick auf ein Gebäude einer besiedelten Insel zu deren Anleger (`islandPier`); Klick ins
   Inselinnere ohne Gebäude bleibt „nächstes Wasser-Tile"

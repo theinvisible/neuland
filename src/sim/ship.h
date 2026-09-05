@@ -71,9 +71,9 @@ void dockShip(World& w, BuildingDefs bdefs, Ship& s);
 // mehrere Parteien duerfen dieselbe Insel besiedeln —, Schiff nicht unterwegs und im NavDef::foundRadius zum Footprint (ShipTooFar),
 // Kontor-cost.materials im Laderaum (NoMaterials). `islandOut` = Insel des Platzes.
 PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin,
-                          u8* islandOut = nullptr);
+                          u8* islandOut = nullptr, u8 rot = 0);
 // Fuehrt aus (vorher canFoundKontor): Kontor + Anleger setzen, Material aus dem Laderaum, cost.money abziehen,
 // Schiff dockt, wenn der neue Anleger nebenan liegt. false, wenn canFoundKontor fehlschlaegt.
-bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin);
+bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin, u8 rot = 0);
 
 } // namespace anno::sim

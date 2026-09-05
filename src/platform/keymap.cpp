@@ -27,11 +27,15 @@ constexpr Entry kEntries[kActionCount] = {
     {"cameraFast", "Kamera schnell", SDLK_LSHIFT, SDLK_RSHIFT},
     {"zoomIn", "Näher heran", SDLK_PLUS, SDLK_KP_PLUS},
     {"zoomOut", "Weiter weg", SDLK_MINUS, SDLK_KP_MINUS},
-    {"rotateLeft", "Ansicht links drehen", SDLK_Q, SDLK_PAGEUP},   // Kartendrehung (Devlog 034)
-    {"rotateRight", "Ansicht rechts drehen", SDLK_E, SDLK_PAGEDOWN},
+    {"rotateLeft", "Ansicht links drehen", SDLK_Q, 0},   // Kartendrehung (Devlog 034)
+    {"rotateRight", "Ansicht rechts drehen", SDLK_E, 0},
+    // Gebaeude-Drehung (M23.5) erbt `,`/`.` von Schneller/Langsamer, die dafuer auf Bild hoch/runter ziehen —
+    // dort war bis dahin die Zweitbelegung der Kartendrehung, die mit Q/E auskommt.
+    {"buildRotateLeft", "Gebäude links drehen", SDLK_COMMA, 0},
+    {"buildRotateRight", "Gebäude rechts drehen", SDLK_PERIOD, 0},
     {"pause", "Pause", SDLK_SPACE, 0},
-    {"faster", "Schneller", SDLK_PERIOD, 0},
-    {"slower", "Langsamer", SDLK_COMMA, 0},
+    {"faster", "Schneller", SDLK_PAGEUP, 0},
+    {"slower", "Langsamer", SDLK_PAGEDOWN, 0},
     {"nextShip", "Nächstes Schiff", SDLK_TAB, 0},
     {"nextIsland", "Nächste Insel", SDLK_N, 0},
     {"demolish", "Abreißen", SDLK_X, 0},
@@ -176,6 +180,23 @@ json toJson(const Keymap& km) {
     return out;
 }
 
+// Eine settings.json von *vor* M23.5 kennt buildRotate* nicht: dort halten Schneller/Langsamer noch `.`/`,`,
+// die jetzt die Vorgabe der Gebaeude-Drehung sind. Ohne diesen Schritt waere die Taste doppelt belegt und das
+// Tempo stumm (actionFor nimmt die erste Aktion). Umgezogen wird nur, was noch auf der alten Vorgabe steht —
+// wer selbst umbelegt hat, behaelt seine Wahl. bind() raeumt die neue Taste zugleich aus der Kartendrehung.
+namespace {
+void migrateBuildRotate(const json& j, Keymap& km) {
+    if (j.contains("buildRotateLeft") || j.contains("buildRotateRight")) return; // schon neu
+    const Keymap def = defaults();
+    const u32 rotL = def.at(0, Action::BuildRotateLeft), rotR = def.at(0, Action::BuildRotateRight);
+    for (const Action a : {Action::Faster, Action::Slower})
+        for (int s = 0; s < kSlots; ++s)
+            if (km.at(s, a) == rotL || km.at(s, a) == rotR) km.at(s, a) = 0;
+    if (km.at(0, Action::Faster) == 0) bind(km, 0, Action::Faster, def.at(0, Action::Faster));
+    if (km.at(0, Action::Slower) == 0) bind(km, 0, Action::Slower, def.at(0, Action::Slower));
+}
+} // namespace
+
 void fromJson(const json& j, Keymap& km) {
     if (!j.is_object()) return;
     for (usize i = 0; i < kActionCount; ++i) {
@@ -189,6 +210,7 @@ void fromJson(const json& j, Keymap& km) {
             else if (const u32 k = keyFromName(name); k != 0) km.key[s][i] = k;
         }
     }
+    migrateBuildRotate(j, km);
 }
 
 } // namespace anno::keymap

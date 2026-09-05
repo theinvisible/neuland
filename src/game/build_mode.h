@@ -16,6 +16,15 @@ namespace anno {
 
 namespace data { class Defs; }
 
+// Sichtbare Drehstufen eines Gebaeude-Defs (M23.5). 1 = richtungslos (Strasse, Feld) — drehen waere ein
+// Nullbild. 4 = es gibt gezeichnete Ansichten (`_r1.._r3.svg`, gfx::RotatedSprite::drawnViews) **oder** der
+// Footprint ist nicht quadratisch, weil die Drehung dann die belegte Flaeche aendert (Werft 3x2 <-> 2x3).
+// Sonst 2: ohne gezeichnete Ansichten liefert der Rueckfall bei 180 Grad wieder das Basis-Sprite, ein
+// 4er-Zyklus zeigte also zweimal "nichts passiert". Zwei Stufen sind Basis und Spiegelung — beide sichtbar.
+constexpr u8 buildRotSteps(bool drawnViews, IVec2 fp, bool directionless) {
+    return directionless ? u8{1} : ((drawnViews || fp.x != fp.y) ? u8{4} : u8{2});
+}
+
 // Bau-Interaktion: Auswahl im Baumenue, Ghost unter der Maus (gruen/rot), Strassen-Drag (L-Linie), Felder/Wald
 // als Mal-Drag (alle ueberfahrenen Tiles), Roden (Wald -> Gras, Mal-Drag), Abriss. Veraendert die Welt nie direkt — erzeugt nur sim::Commands.
 class BuildMode {
@@ -28,6 +37,17 @@ public:
     };
 
     void select(u16 def);
+    // Gebaeude drehen (M23.5). `steps` aus buildRotSteps — bei 2 pendelt es zwischen 0 und 1, nicht 0 und 2:
+    // rot 2 waere ohne gezeichnete Ansichten wieder das Basis-Sprite. Reine Arithmetik und deshalb hier im
+    // Header — so prueft sim_tests den Zyklus, ohne den Renderpfad dazuzulinken.
+    void rotate(int delta, u8 steps) {
+        if (steps <= 1) return;
+        const int n = steps;
+        rot_ = static_cast<u8>(((rot_ + delta) % n + n) % n);
+    }
+    // Nach einem Def-Wechsel: die stehengebliebene Drehung auf den Zyklus des neuen Defs holen.
+    void clampRot(u8 steps) { rot_ = steps <= 1 ? u8{0} : static_cast<u8>(rot_ % steps); }
+    u8 rot() const { return rot_; }
     void demolishMode();
     void plantMode();
     void clearMode(); // Roden: Wald -> Gras im eigenen Baugebiet, Mal-Drag wie Plant (Devlog 027)
@@ -59,6 +79,7 @@ private:
 
     Mode mode_ = Mode::None;
     u16 def_ = 0;
+    u8 rot_ = 0; // Drehung des Ghosts 0..3; bleibt ueber select() hinweg stehen (Haeuserzeile in einer Ausrichtung)
     u16 ship_ = 0; // Mode::Found: Schiff, das das Kontor gruendet
     IVec2 hover_{-1, -1};
     std::optional<IVec2> dragStart_; // Strassen (L-Linie), Felder/Wald (Malen)

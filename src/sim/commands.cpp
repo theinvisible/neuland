@@ -38,12 +38,12 @@ struct Applier {
 
     void operator()(const PlaceBuilding& c) const {
         u8 island = 0;
-        const PlaceError err = canPlace(w, defs, c.def, c.origin, player, false, &island);
+        const PlaceError err = canPlace(w, defs, c.def, c.origin, player, false, &island, c.rot);
         if (err != PlaceError::None) {
             log::debug("cmd PlaceBuilding {} @ {}/{} abgelehnt: {}", c.def, c.origin.x, c.origin.y, placeErrorName(err));
             return;
         }
-        placeAny(w, defs, c.def, c.origin, island, player); // Strasse -> Tile-Byte, sonst Building (M19)
+        placeAny(w, defs, c.def, c.origin, island, player, c.rot); // Strasse -> Tile-Byte, sonst Building (M19)
         payCost(w, defs[c.def], island, player, c.origin); // Bruecke kostet bridgeCost (Devlog 029)
     }
 
@@ -118,7 +118,7 @@ struct Applier {
         Ship* s = ownShip(c.ship, "FoundKontor");
         if (!s) return;
         s->route.active = false;
-        foundKontor(w, defs, sd.ships, sd.navDef(), c.ship, c.origin);
+        foundKontor(w, defs, sd.ships, sd.navDef(), c.ship, c.origin, c.rot);
     }
 
     void operator()(const SetRoute& c) const {

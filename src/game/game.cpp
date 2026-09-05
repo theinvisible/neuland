@@ -656,13 +656,14 @@ void Game::buildOverlayMask() {
     // unteilbar, aeltere Betriebe derselben Art haben ihren Teil schon weg (sim/buildings.h). `self` 0 = Neubau,
     // also die Ghost-Vorschau. Ohne das zeigte das Overlay Tiles als gezaehlt, die dem Nachbarn gehoeren.
     std::vector<IVec2> claimed;
-    auto markClaimed = [&](IVec2 origin, u16 def, u8 owner, sim::BuildingHandle self) {
+    auto markClaimed = [&](IVec2 origin, u16 def, u8 owner, sim::BuildingHandle self, u8 rot) {
         const sim::BuildingDef& d = bd[def];
-        forRect(sim::reachRect(origin, d.footprint, d.resource.radius), [&](i32 x, i32 y, u8& o) {
-            if (x >= origin.x && x < origin.x + d.footprint.x && y >= origin.y && y < origin.y + d.footprint.y) return;
+        const IVec2 fp = sim::rotFootprint(d.footprint, rot); // Ghost wie Gebaeude: gedrehter Footprint (M23.5)
+        forRect(sim::reachRect(origin, fp, d.resource.radius), [&](i32 x, i32 y, u8& o) {
+            if (x >= origin.x && x < origin.x + fp.x && y >= origin.y && y < origin.y + fp.y) return;
             o |= kOvArea;
         });
-        sim::claimedResourceTileList(world(), bd, def, origin, owner, self, claimed);
+        sim::claimedResourceTileList(world(), bd, def, origin, owner, self, claimed, rot);
         for (const IVec2 t : claimed)
             if (world().inBounds(t.x, t.y)) overlay_[static_cast<usize>(t.y) * world().size.x + t.x] |= kOvHit;
     };
@@ -671,7 +672,7 @@ void Game::buildOverlayMask() {
         for (usize i = 1; i < world().buildings.size(); ++i) {
             const sim::Building& h = world().buildings[i];
             if (h.alive && h.def < bd.size() && bd[h.def].resource.active() && pred(bd[h.def], h.def))
-                markResource(h.origin, bd[h.def].footprint, bd[h.def].resource);
+                markResource(h.origin, sim::footprintOf(bd, h), bd[h.def].resource);
         }
     };
 
@@ -679,22 +680,23 @@ void Game::buildOverlayMask() {
     // eigenen Kontor) haben einen Bauradius.
     if (selMarks) {
         const sim::BuildingDef& d = bd[selB->def];
-        if (d.hub && snap().hubIsActive(selected_)) markReach(selB->origin, d.footprint, d.radius, selB->island);
-        if (d.resource.active()) markClaimed(selB->origin, selB->def, selB->owner, selected_);
+        if (d.hub && snap().hubIsActive(selected_)) markReach(selB->origin, sim::footprintOf(bd, *selB), d.radius, selB->island);
+        if (d.resource.active()) markClaimed(selB->origin, selB->def, selB->owner, selected_, selB->rot);
     }
     if (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() < bd.size()) {
         for (usize i = 1; i < world().buildings.size(); ++i) {
             const sim::Building& h = world().buildings[i];
             if (h.alive && h.def < bd.size() && bd[h.def].hub && snap().hubIsActive(static_cast<sim::BuildingHandle>(i)))
-                markReach(h.origin, bd[h.def].footprint, bd[h.def].radius, h.island);
+                markReach(h.origin, sim::footprintOf(bd, h), bd[h.def].radius, h.island);
         }
         const sim::BuildingDef& sel = bd[buildMode_.selectedDef()];
         if (sel.field && sel.fieldFor >= 0) // Felder: Radien aller passenden Hoefe
             markOwners([&](const sim::BuildingDef&, u16 def) { return static_cast<i32>(def) == sel.fieldFor; });
         const IVec2 hv = mouseOnUi() ? IVec2{-1, -1} : hoveredTile();
         if (hv.x >= 0) {
-            if (sel.hub) markReach(hv, sel.footprint, sel.radius, world().at(hv.x, hv.y).island);
-            if (sel.resource.active()) markClaimed(hv, buildMode_.selectedDef(), snap().viewPlayer, 0);
+            const u8 grot = buildMode_.rot();
+            if (sel.hub) markReach(hv, sim::rotFootprint(sel.footprint, grot), sel.radius, world().at(hv.x, hv.y).island);
+            if (sel.resource.active()) markClaimed(hv, buildMode_.selectedDef(), snap().viewPlayer, 0, grot);
         }
     }
     if (buildMode_.mode() == BuildMode::Mode::Plant || buildMode_.mode() == BuildMode::Mode::Clear) // Wald pflanzen/Roden: Radien aller Holzfaeller (welcher Wald ernaehrt wen?)
@@ -826,7 +828,7 @@ void Game::prepare(gfx::Frame& f) {
     // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
     if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
         const gfx::SpriteRegion& r = sprites_.get(cursorSprite_, s);
-        const IVec2 fp = defs_.buildings()[sel->def].footprint;
+        const IVec2 fp = sim::footprintOf(defs_.buildingDefs(), *sel);
         for (i32 dy = 0; dy < fp.y; ++dy)
             for (i32 dx = 0; dx < fp.x; ++dx)
                 gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(sel->origin + IVec2{dx, dy}), gfx::kWhite, gfx::kGhostDepth - 1.f);
@@ -912,7 +914,7 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         const gfx::RotatedSprite& set = d.residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
         const int k = (b.rot + vr.r) & 3;
         const gfx::SpriteRegion& r = sprites_.get(set.id[k], s);
-        const gfx::ViewRot::Rect2 v = vr.toViewRect(b.origin, d.footprint); // View-Footprint (bei 90/270 transponiert)
+        const gfx::ViewRot::Rect2 v = vr.toViewRect(b.origin, sim::footprintOf(bd, b)); // View-Footprint (Gebaeude-Drehung + 90/270 transponiert)
         const Rect rc = gfx::footprintScreenRect(r, cam_, org, v.origin, v.fp);
         if (rc.right() < 0 || rc.x > vw || rc.bottom() < 0 || rc.y > vh) continue;
         ++visibleBuildings_;

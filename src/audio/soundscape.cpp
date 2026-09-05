@@ -26,7 +26,7 @@ f32 isoPan(Vec2 listener, Vec2 at, f32 halfWidth, int rot) {
 
 // Mittelpunkt eines Gebaeude-Footprints in Kachelkoordinaten.
 Vec2 buildingCenter(const sim::Building& b, sim::BuildingDefs bd) {
-    const IVec2 fp = b.def < bd.size() ? bd[b.def].footprint : IVec2{1, 1};
+    const IVec2 fp = b.def < bd.size() ? sim::footprintOf(bd, b) : IVec2{1, 1};
     return {static_cast<f32>(b.origin.x) + static_cast<f32>(fp.x) * 0.5f,
             static_cast<f32>(b.origin.y) + static_cast<f32>(fp.y) * 0.5f};
 }

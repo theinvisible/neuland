@@ -38,6 +38,9 @@ std::string fmt(const char* f, ...) {
     return buf;
 }
 constexpr f32 kToastSeconds = 3.0f;
+// Ausrichtung eines Gebaeudes in Worten (M23.5). rot 0 = wie gezeichnet; die Himmelsrichtung ist die des
+// Blicks bei Kartendrehung 0 — dieselbe Rose wie im Kompass ueber der Minimap.
+constexpr const char* kFacingName[4] = {"Nord", "Ost", "Süd", "West"};
 } // namespace
 
 // --- Hilfen -----------------------------------------------------------------------------------------------------
@@ -77,6 +80,26 @@ void Game::rotateView(int delta) {
     centerOnTile(pivot);
 }
 
+// --- Gebaeude-Drehung (M23.5) --------------------------------------------------------------------------------
+//
+// Die Regel selbst steht in build_mode.h (buildRotSteps, geprueft); hier kommen die beiden Eingaben zusammen:
+// gezeichnete Ansichten aus den Sprites und Footprint/Richtungslosigkeit aus der Def.
+u8 Game::buildRotSteps(u16 def) const {
+    const auto& b = defs_.buildings();
+    if (def >= b.size() || def >= buildingSprite_.size()) return 1;
+    return anno::buildRotSteps(buildingSprite_[def].drawnViews(), b[def].footprint, b[def].road || b[def].field);
+}
+
+void Game::selectBuild(u16 def) {
+    buildMode_.select(def);
+    buildMode_.clampRot(buildRotSteps(def)); // Drehung bleibt stehen, passt sich aber dem neuen Zyklus an
+}
+
+void Game::rotateBuild(int delta) {
+    if (buildMode_.mode() != BuildMode::Mode::Place && buildMode_.mode() != BuildMode::Mode::Found) return;
+    buildMode_.rotate(delta, buildRotSteps(buildMode_.selectedDef()));
+}
+
 // Das Tempo gehoert seit M15 der Sim-Uhr, nicht mehr dem Akkumulator im Render-Loop.
 // Im Menue steht die Sim (M20): ein Tempo-Wunsch wird gemerkt und beim "Weiter" angewendet.
 void Game::setTimeScale(f32 s) {
@@ -114,7 +137,7 @@ void Game::focusNextIsland() {
         const sim::Building* kontor = world().building(world().city(id, localPlayer_).kontor);
         if (!kontor) continue;
         stockIsland_ = id;
-        const IVec2 fp = kontor->def < defs_.buildings().size() ? defs_.buildings()[kontor->def].footprint : IVec2{3, 3};
+        const IVec2 fp = kontor->def < defs_.buildings().size() ? sim::footprintOf(defs_.buildingDefs(), *kontor) : IVec2{3, 3};
         centerOnTile({static_cast<f32>(kontor->origin.x) + fp.x * 0.5f, static_cast<f32>(kontor->origin.y) + fp.y * 0.5f});
         return;
     }
@@ -223,13 +246,15 @@ void Game::event(const SDL_Event& e) {
             break;
         case keymap::Action::RotateLeft: rotateView(-1); break;  // Kartendrehung (Devlog 034), reine Ansicht
         case keymap::Action::RotateRight: rotateView(+1); break;
+        case keymap::Action::BuildRotateLeft: rotateBuild(-1); break;  // Gebaeude-Drehung (M23.5), Sim-Zustand
+        case keymap::Action::BuildRotateRight: rotateBuild(+1); break;
         case keymap::Action::Build1: case keymap::Action::Build2: case keymap::Action::Build3:
         case keymap::Action::Build4: case keymap::Action::Build5: case keymap::Action::Build6:
         case keymap::Action::Build7: case keymap::Action::Build8: case keymap::Action::Build9: {
             // menuOrder wird nur hier gebraucht — vorher baute sie jeder Tastendruck neu auf
             const std::vector<u16> order = BuildMode::menuOrder(defs_);
             const usize idx = static_cast<usize>(act) - static_cast<usize>(keymap::Action::Build1);
-            if (idx < order.size()) { buildMode_.select(order[idx]); tab_ = Tab::Build; }
+            if (idx < order.size()) { selectBuild(order[idx]); tab_ = Tab::Build; }
             break;
         }
         default: break; // Kameratasten werden gehalten abgefragt (Game::frame), nicht als Flanke
@@ -388,7 +413,7 @@ void Game::gui() {
             d.hoverLines.insert(d.hoverLines.end(), bl.begin(), bl.end());
         }
         switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: d.placeText = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), d.hoverTile, localPlayer_).text; break;
+        case BuildMode::Mode::Place: d.placeText = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), d.hoverTile, localPlayer_, buildMode_.rot()).text; break;
         case BuildMode::Mode::Plant: d.placeText = ui::plantLine(defs_, snap(), d.hoverTile, localPlayer_).text; break;
         case BuildMode::Mode::Clear: d.placeText = ui::clearLine(defs_, snap(), d.hoverTile, localPlayer_).text; break;
         case BuildMode::Mode::Found: d.placeText = ui::foundLine(defs_, snap(), buildMode_.foundShip(), d.hoverTile).text; break;
@@ -850,8 +875,8 @@ void Game::buildFeedback(usize firstNewCommand) {
     for (usize i = firstNewCommand; i < commands_.size(); ++i) {
         const sim::Command& c = commands_[i];
         if (const auto* p = std::get_if<sim::PlaceBuilding>(&c)) {
-            const sim::PlaceError err = sim::canPlace(world(), bd, p->def, p->origin, localPlayer_);
-            if (err == sim::PlaceError::None) flash(p->origin, p->def < bd.size() ? bd[p->def].footprint : IVec2{1, 1}, true);
+            const sim::PlaceError err = sim::canPlace(world(), bd, p->def, p->origin, localPlayer_, false, nullptr, p->rot);
+            if (err == sim::PlaceError::None) flash(p->origin, p->def < bd.size() ? sim::rotFootprint(bd[p->def].footprint, p->rot) : IVec2{1, 1}, true);
             else if (error.empty()) error = sim::placeErrorName(err);
         } else if (const auto* d = std::get_if<sim::Demolish>(&c)) {
             const sim::Building* b = world().buildingAt(d->tile.x, d->tile.y);
@@ -860,7 +885,7 @@ void Game::buildFeedback(usize firstNewCommand) {
                 continue;
             }
             if (b->def < bd.size() && bd[b->def].indestructible) { if (error.empty()) error = "unzerstörbar"; }
-            else flash(b->origin, b->def < bd.size() ? bd[b->def].footprint : IVec2{1, 1}, false);
+            else flash(b->origin, b->def < bd.size() ? sim::footprintOf(bd, *b) : IVec2{1, 1}, false);
         } else if (const auto* pf = std::get_if<sim::PlantForest>(&c)) {
             const sim::PlaceError err = sim::canPlantForest(world(), bd, pf->tile, localPlayer_);
             if (err == sim::PlaceError::None) flash(pf->tile, {1, 1}, true);
@@ -870,9 +895,9 @@ void Game::buildFeedback(usize firstNewCommand) {
             if (err == sim::PlaceError::None) flash(cf->tile, {1, 1}, false); // roter Blitz + Abriss-Klang wie beim Abreissen
             else if (error.empty()) error = std::string("Roden: ") + sim::placeErrorName(err);
         } else if (const auto* fk = std::get_if<sim::FoundKontor>(&c)) {
-            const sim::PlaceError err = sim::canFoundKontor(world(), bd, defs_.shipDefs(), defs_.nav(), fk->ship, fk->origin);
+            const sim::PlaceError err = sim::canFoundKontor(world(), bd, defs_.shipDefs(), defs_.nav(), fk->ship, fk->origin, nullptr, fk->rot);
             const i32 kd = sim::kontorDefIndex(bd);
-            if (err == sim::PlaceError::None) flash(fk->origin, kd >= 0 ? bd[static_cast<usize>(kd)].footprint : IVec2{3, 3}, true);
+            if (err == sim::PlaceError::None) flash(fk->origin, kd >= 0 ? sim::rotFootprint(bd[static_cast<usize>(kd)].footprint, fk->rot) : IVec2{3, 3}, true);
             else if (error.empty()) error = std::string("Kontor gründen: ") + sim::placeErrorName(err);
         }
     }
@@ -905,6 +930,9 @@ void Game::hudHelp() {
         {fmt("%s–%s  Gebäude wählen · %s  Abreißen · Esc  Abbrechen/Abwählen",
              keys(keymap::Action::Build1).c_str(), keys(keymap::Action::Build9).c_str(),
              keys(keymap::Action::Demolish).c_str()),
+         ui::Tone::Normal},
+        {fmt("%s / %s  Gebäude drehen (im Baumodus)", keys(keymap::Action::BuildRotateLeft).c_str(),
+             keys(keymap::Action::BuildRotateRight).c_str()),
          ui::Tone::Normal},
         {"Bauen-Tab: Wald pflanzen / Roden (Ziehen = mehrere Tiles) · Bauen auf Wald rodet von selbst", ui::Tone::Normal},
         {"LMB  bauen / Gebäude oder Schiff wählen", ui::Tone::Normal},
@@ -1108,7 +1136,10 @@ void Game::hudTopBar() {
     if (rightButton("tb-x1", gfx::kInvalidSprite, "1×", true, ts == 1.f)) setTimeScale(1.f);
     if (rightButton("tb-pause", ts == 0.f ? hudSprites_.iconPlay : hudSprites_.iconPause, ts == 0.f ? ">" : "||", true, ts == 0.f))
         setTimeScale(ts == 0.f ? 1.f : 0.f);
-    hud_.tooltip({{ts == 0.f ? "Weiter (Space)" : "Pause (Space)", ui::Tone::Normal}, {"Tempo: , langsamer  . schneller", ui::Tone::Dim}});
+    hud_.tooltip({{ts == 0.f ? "Weiter (Space)" : "Pause (Space)", ui::Tone::Normal},
+                  {"Tempo: " + keymap::keyName(settings_.keys.at(0, keymap::Action::Slower)) + " langsamer  " +
+                       keymap::keyName(settings_.keys.at(0, keymap::Action::Faster)) + " schneller",
+                   ui::Tone::Dim}});
 
     // Toast in der Mitte
     if (realTime_ < toastUntil_ && !toast_.empty()) {
@@ -1205,7 +1236,7 @@ void Game::hudBuildTab() {
         const bool selected = buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == def;
         char id[32];
         std::snprintf(id, sizeof id, "build#%u", def);
-        if (hud_.gridCell(id, r, buildingSprite_[def].base(), hotkey <= 9 ? hotkey : 0, selected, true)) buildMode_.select(def);
+        if (hud_.gridCell(id, r, buildingSprite_[def].base(), hotkey <= 9 ? hotkey : 0, selected, true)) selectBuild(def);
         hud_.tooltip(ui::buildingDatasheetLines(defs_, def));
         ++hotkey;
         ++cellIdx;
@@ -1222,6 +1253,15 @@ void Game::hudBuildTab() {
     hud_.tooltip({{"Wald → Gras im eigenen Baugebiet (Ziehen = mehrere Tiles). Kostenlos.", ui::Tone::Dim},
                   {"Bauen auf Wald rodet von selbst — das Werkzeug ist für Fläche ohne Bauabsicht.", ui::Tone::Dim}});
     hud_.spacing(4);
+    // Gebaeude drehen (M23.5): nur aktiv, wenn das gewaehlte Def mehr als eine Ansicht hat (buildRotSteps)
+    r = hud_.row(hud_.metrics().buttonH);
+    const bool canRot = (buildMode_.mode() == BuildMode::Mode::Place || buildMode_.mode() == BuildMode::Mode::Found) &&
+                        buildRotSteps(buildMode_.selectedDef()) > 1;
+    if (hud_.button("act-rot-l", "Drehen (,)", {r.x, r.y, half, bh}, canRot, false)) rotateBuild(-1);
+    hud_.tooltip({{"Gebäude gegen den Uhrzeigersinn drehen", ui::Tone::Dim}});
+    if (hud_.button("act-rot-r", "Drehen (.)", {r.x + half + bgap, r.y, half, bh}, canRot, false)) rotateBuild(+1);
+    hud_.tooltip({{"Gebäude im Uhrzeigersinn drehen", ui::Tone::Dim}});
+    hud_.spacing(4);
     r = hud_.row(hud_.metrics().buttonH);
     if (hud_.button("act-demolish", "Abreißen (X)", {r.x, r.y, content.w, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
         buildMode_.demolishMode();
@@ -1231,7 +1271,12 @@ void Game::hudBuildTab() {
     hud_.spacing(6);
     switch (buildMode_.mode()) {
     case BuildMode::Mode::None: hud_.labelRow("Modus: –", ui::col::textDim); break;
-    case BuildMode::Mode::Place: hud_.labelRow("Modus: " + (buildMode_.selectedDef() < b.size() ? b[buildMode_.selectedDef()].name : std::string("?")) + " setzen"); break;
+    case BuildMode::Mode::Place: {
+        std::string line = "Modus: " + (buildMode_.selectedDef() < b.size() ? b[buildMode_.selectedDef()].name : std::string("?")) + " setzen";
+        if (buildRotSteps(buildMode_.selectedDef()) > 1) line += std::string(" · Ausrichtung: ") + kFacingName[buildMode_.rot() & 3];
+        hud_.labelRow(line);
+        break;
+    }
     case BuildMode::Mode::Demolish: hud_.labelRow("Modus: Abreißen"); break;
     case BuildMode::Mode::Plant: hud_.labelRow("Modus: Wald pflanzen"); break;
     case BuildMode::Mode::Clear: hud_.labelRow("Modus: Roden"); break;
@@ -1241,7 +1286,7 @@ void Game::hudBuildTab() {
         const IVec2 h = hoveredTile();
         ui::InfoLine l;
         switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_); break;
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_, buildMode_.rot()); break;
         case BuildMode::Mode::Plant: l = ui::plantLine(defs_, snap(), h, localPlayer_); break;
         case BuildMode::Mode::Clear: l = ui::clearLine(defs_, snap(), h, localPlayer_); break;
         case BuildMode::Mode::Found: l = ui::foundLine(defs_, snap(), buildMode_.foundShip(), h); break;
@@ -1250,7 +1295,7 @@ void Game::hudBuildTab() {
         if (!l.text.empty()) hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
     }
     hud_.labelRow("LMB setzen · Ziehen: Straße, Felder, Wald, Roden", ui::col::textDim, hud_.smallPx());
-    hud_.labelRow("RMB/Esc abbrechen · Bauen nur im Bauradius", ui::col::textDim, hud_.smallPx());
+    hud_.labelRow("RMB/Esc abbrechen · , / . drehen · Bauen nur im Bauradius", ui::col::textDim, hud_.smallPx());
 }
 
 void Game::hudStockTab() {
@@ -1417,7 +1462,7 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
                                                        : (buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == actions[j].second);
             if (hud_.button(id, actions[j].first, {r.x + static_cast<f32>(j - k) * (half + bgap), r.y, half, bh}, true, toggled)) {
                 if (actions[j].second < 0) buildMode_.plantMode();
-                else buildMode_.select(static_cast<u16>(actions[j].second));
+                else selectBuild(static_cast<u16>(actions[j].second));
             }
         }
         hud_.spacing(4);
@@ -1761,7 +1806,7 @@ void Game::hudIslandInfo() {
         const IVec2 h = hoveredTile();
         ui::InfoLine l;
         switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_); break;
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_, buildMode_.rot()); break;
         case BuildMode::Mode::Plant: l = ui::plantLine(defs_, snap(), h, localPlayer_); break;
         case BuildMode::Mode::Clear: l = ui::clearLine(defs_, snap(), h, localPlayer_); break;
         case BuildMode::Mode::Found: l = ui::foundLine(defs_, snap(), buildMode_.foundShip(), h); break;

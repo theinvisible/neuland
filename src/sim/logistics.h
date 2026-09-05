@@ -33,9 +33,9 @@ const char* cartStateName(CartState s);
 // Nur fuer sim_tests (M18.4): die Auswahlfunktionen gegen ein Orakel (den alten linearen Vollscan) pruefen.
 // Kein oeffentlicher Vertrag — Signaturen folgen logistics.cpp.
 namespace logistics_detail {
-BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd,
+BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
                             i32 radius, i32 wantGood, bool forHub);
-BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home, const BuildingDef& hd);
+BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home);
 } // namespace logistics_detail
 
 } // namespace anno::sim

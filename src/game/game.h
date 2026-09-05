@@ -121,6 +121,12 @@ private:
     // startMatch/startScenario/applyLoadResult, ein Cache waere eine Falle; zwei Ints je Aufruf kosten nichts.
     gfx::ViewRot view() const { return {cam_.rot, world().size}; }
     void rotateView(int delta);   // +-1 Viertel; der Weltpunkt unter der Viewport-Mitte bleibt stehen
+
+    // Gebaeude-Drehung (M23.5): wie viele Stufen bietet dieses Def? Braucht die Sprites (gezeichnete Ansichten)
+    // und die Def (Footprint, richtungslos) — deshalb hier und nicht im BuildMode.
+    u8 buildRotSteps(u16 def) const;
+    void selectBuild(u16 def);    // Def waehlen und die stehengebliebene Drehung auf seinen Zyklus holen
+    void rotateBuild(int delta);  // `,`/`.` im Baumodus
     u8 cameraIsland() const;      // besiedelte Insel um die Viewport-Mitte (Stadt-Tab), 0 = keine in der Naehe
     void setTimeScale(f32 s);
     void toast(std::string text, bool warn = false);

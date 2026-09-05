@@ -50,7 +50,7 @@ u16 placeStartShip(World& w, BuildingDefs bdefs, ShipDefs sdefs, u16 def, u8 isl
     if (island == 0 || island > w.islands.size() || !validPlayer(owner)) return 0;
     const Building* kontor = w.building(w.city(island, owner).kontor);
     if (!kontor || kontor->def >= bdefs.size()) return 0;
-    const IVec2 kfp = bdefs[kontor->def].footprint;
+    const IVec2 kfp = footprintOf(bdefs, *kontor);
     const IVec2 kc{kontor->origin.x * 2 + kfp.x, kontor->origin.y * 2 + kfp.y}; // Kontor-Mitte, verdoppelt (Integer)
 
     const BuildingHandle pier = islandPier(w, bdefs, island, owner); // eigener Anleger der Insel
@@ -224,26 +224,28 @@ void dockShip(World& w, BuildingDefs bdefs, Ship& s) { arrive(w, bdefs, s); }
 
 // --- Kontor gruenden ----------------------------------------------------------------------------------------
 
-PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin, u8* islandOut) {
+PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin, u8* islandOut,
+                          u8 rot) {
     const i32 kontorDef = kontorDefIndex(bdefs);
     if (kontorDef < 0 || ship == 0 || ship > w.ships.size() || w.ships[ship - 1].def >= sdefs.size()) return PlaceError::BadDef;
     const Ship& s = w.ships[ship - 1];
     const BuildingDef& d = bdefs[static_cast<usize>(kontorDef)];
     u8 island = 0;
     if (!validPlayer(s.owner)) return PlaceError::NotOwner;
-    const PlaceError err = canPlace(w, bdefs, static_cast<u16>(kontorDef), origin, s.owner, true, &island);
+    const PlaceError err = canPlace(w, bdefs, static_cast<u16>(kontorDef), origin, s.owner, true, &island, rot);
     if (err != PlaceError::None) return err;
     if (islandOut) *islandOut = island;
     // Mehrere Parteien duerfen dieselbe Insel besiedeln — nur ein *zweites eigenes* Kontor ist verboten.
     if (island == 0 || w.city(island, s.owner).kontor != 0) return PlaceError::IslandSettled;
-    if (s.state == ShipState::Moving || footprintDistance(posTile(s.pos), {1, 1}, origin, d.footprint) > nav.foundRadius) return PlaceError::ShipTooFar;
+    if (s.state == ShipState::Moving || footprintDistance(posTile(s.pos), {1, 1}, origin, rotFootprint(d.footprint, rot)) > nav.foundRadius)
+        return PlaceError::ShipTooFar;
     if (!holdHas(s, d.cost.materials)) return PlaceError::NoMaterials;
     return PlaceError::None;
 }
 
-bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin) {
+bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin, u8 rot) {
     u8 island = 0;
-    const PlaceError err = canFoundKontor(w, bdefs, sdefs, nav, ship, origin, &island);
+    const PlaceError err = canFoundKontor(w, bdefs, sdefs, nav, ship, origin, &island, rot);
     if (err != PlaceError::None) {
         log::debug("cmd FoundKontor @ {}/{} abgelehnt: {}", origin.x, origin.y, placeErrorName(err));
         return false;
@@ -253,9 +255,9 @@ bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav
     Ship& s = w.ships[ship - 1];
     for (const GoodAmount& m : d.cost.materials) unloadHold(s, m.first, m.second); // Material verbaut
     w.player(s.owner).money -= d.cost.money;
-    const BuildingHandle h = placeBuilding(w, bdefs, static_cast<u16>(kontorDef), origin, island, s.owner);
+    const BuildingHandle h = placeBuilding(w, bdefs, static_cast<u16>(kontorDef), origin, island, s.owner, rot);
     BuildingHandle pier = 0;
-    if (pierDef >= 0) pier = placePierNextTo(w, bdefs, origin, d.footprint, island, static_cast<u16>(pierDef), s.owner);
+    if (pierDef >= 0) pier = placePierNextTo(w, bdefs, origin, rotFootprint(d.footprint, rot), island, static_cast<u16>(pierDef), s.owner);
     log::info("Kontor gegruendet auf '{}' bei {}/{} (Handle {}, Anleger {})", w.islands[island - 1].name, origin.x, origin.y, h, pier);
     dockShip(w, bdefs, s); // Docked, wenn der neue Anleger nebenan liegt, sonst Idle
     return true;

@@ -68,7 +68,8 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     if (b.def >= bd.size()) return out;
     const sim::BuildingDef& d = bd[b.def];
     add(out, Tone::Title, d.name);
-    add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", d.footprint.x, d.footprint.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
+    const IVec2 fp = sim::footprintOf(bd, b); // gedrehtes Gebaeude (M23.5): 3x2 wird 2x3
+    add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", fp.x, fp.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
     if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, b.owner));
     if (d.village.active) { // Eingeborenendorf (M21): Angebot, Nachfrage, Anschluss, eigene Auftraege
         const sim::IslandCity& shop = snap.world.city(b.island, b.owner);
@@ -97,7 +98,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
         for (usize i = 1; i < snap.world.buildings.size(); ++i) {
             const sim::Building& o = snap.world.buildings[i];
             if (!o.alive || i == handle || o.island != b.island || o.owner != b.owner || o.def >= bd.size()) continue; // Strassen sind seit M19 keine Gebaeude
-            if (sim::footprintDistance(b.origin, d.footprint, o.origin, bd[o.def].footprint) <= d.radius) ++inReach;
+            if (sim::footprintDistance(b.origin, fp, o.origin, sim::footprintOf(bd, o)) <= d.radius) ++inReach;
         }
         if (b.status == sim::WorkStatus::NoRoad) {
             add(out, Tone::Warn, "Straße zum Kontor: nein → inaktiv");
@@ -125,7 +126,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             // Beansprucht, nicht bloss vorhanden: der Arbeitsradius ist unteilbar, aeltere Betriebe derselben Art
             // haben ihren Teil schon weg. Sonst stuende hier "Effizienz 25 % (30/12 Tiles)".
             const i32 mine = sim::claimedResourceTiles(snap.world, bd, handle);
-            const i32 all = sim::countResourceTiles(snap.world, bd, b.origin, d.footprint, d.resource, b.owner);
+            const i32 all = sim::countResourceTiles(snap.world, bd, b.origin, fp, d.resource, b.owner);
             std::string line = fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, mine, d.resource.tiles, d.resource.radius);
             if (all > mine) line += fmt(" · %d an ältere Betriebe", all - mine);
             add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn, line);
@@ -275,16 +276,17 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVe
     return out;
 }
 
-InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player) {
+InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player, u8 rot) {
     if (def >= defs.buildings().size()) return {"", Tone::Dim};
     if (!snap.world.inBounds(tile.x, tile.y)) return {"Bauplatz: ausserhalb", Tone::Dim};
     const sim::BuildingDefs bd = defs.buildingDefs();
-    const sim::PlaceError err = sim::canPlace(snap.world, bd, def, tile, player, snap.hubActive);
+    const sim::PlaceError err = sim::canPlace(snap.world, bd, def, tile, player, snap.hubActive, false, nullptr, rot);
     const sim::BuildingDef& d = defs.buildings()[def];
     if (err != sim::PlaceError::None) return {fmt("Bauplatz: %s", sim::placeErrorName(err)), Tone::Warn};
     int forest = 0; // Rodung: Wald unter dem Footprint wird beim Setzen Gras
-    for (i32 dy = 0; dy < d.footprint.y; ++dy)
-        for (i32 dx = 0; dx < d.footprint.x; ++dx)
+    const IVec2 gfp = sim::rotFootprint(d.footprint, rot);
+    for (i32 dy = 0; dy < gfp.y; ++dy)
+        for (i32 dx = 0; dx < gfp.x; ++dx)
             if (snap.world.inBounds(tile.x + dx, tile.y + dy) && snap.world.at(tile.x + dx, tile.y + dy).terrain == sim::Terrain::Forest) ++forest;
     if (d.road && sim::isRiver(snap.world.at(tile.x, tile.y).terrain)) { // Bruecke (Devlog 029): eigener Preis
         const sim::BuildingDef::Cost& c = sim::costAt(snap.world, d, tile);
@@ -293,7 +295,7 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
             if (m.first >= 0 && static_cast<usize>(m.first) < defs.goods().size()) cost += fmt(", %d %s", m.second, defs.goods()[static_cast<usize>(m.first)].name.c_str());
         return {fmt("Brücke möglich · %s", cost.c_str()), Tone::Ok};
     }
-    std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, def, tile, player)) : std::string("Bauplatz frei");
+    std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, def, tile, player, rot)) : std::string("Bauplatz frei");
     if (forest > 0) text += fmt(" · rodet %d Wald-Tile%s", forest, forest == 1 ? "" : "s");
     return {text, Tone::Ok};
 }

@@ -38,7 +38,7 @@ bool villageLinked(const World& w, BuildingDefs defs, const RoadScratch& rs, con
     if (!validPlayer(player) || village.def >= defs.size() || rs.reach.size() != w.tiles.size()) return false;
     const BuildingDef& d = defs[village.def];
     if (!d.village.active || village.owner == player) return false;
-    const IRect r = reachRect(village.origin, d.footprint, d.village.roads + 1);
+    const IRect r = reachRect(village.origin, footprintOf(defs, village), d.village.roads + 1);
     const i32 x0 = std::max(0, r.x), x1 = std::min(w.size.x - 1, r.right() - 1);
     const i32 y0 = std::max(0, r.y), y1 = std::min(w.size.y - 1, r.bottom() - 1);
     constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -95,9 +95,10 @@ void updateTrade(World& w, const SimDefs& d) {
         if (bd.production.ship >= 0 && b.residents > 0 && static_cast<usize>(bd.production.ship) < d.ships.size()) {
             const u32 goal = static_cast<u32>(bd.production.cycleTicks) * kProgressScale;
             if (b.progress < goal) continue;
-            const IVec2 tile = waterNextTo(w, b.origin, bd.footprint);
+            const IVec2 wfp = footprintOf(defs, b); // gedrehte Werft (M23.5): 3x2 oder 2x3
+            const IVec2 tile = waterNextTo(w, b.origin, wfp);
             if (tile.x < 0) continue; // kein Wasser nebenan (bei coast-Defs unmoeglich): Auftrag bleibt stehen
-            const IVec2 c{b.origin.x * 2 + bd.footprint.x, b.origin.y * 2 + bd.footprint.y}; // Werft-Mitte, verdoppelt
+            const IVec2 c{b.origin.x * 2 + wfp.x, b.origin.y * 2 + wfp.y}; // Werft-Mitte, verdoppelt
             const u8 heading = dirIndex(tile.x * 2 + 1 - c.x, tile.y * 2 + 1 - c.y);       // von der Werft weg
             if (spawnShip(w, d.ships, static_cast<u16>(bd.production.ship), tile, heading, b.owner) == 0) continue;
             --b.residents;

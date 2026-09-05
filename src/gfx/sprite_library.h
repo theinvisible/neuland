@@ -21,6 +21,9 @@ struct RotatedSprite {
     bool mirror[4] = {false, false, false, false};
     SpriteId base() const { return id[0]; }
     bool valid() const { return id[0] != kInvalidSprite; }
+    // Gibt es *gezeichnete* Varianten, oder ist alles Rueckfall (Basis/gespiegelt)? Entscheidet, wie viele
+    // Drehstufen die Gebaeude-Rotation anbietet (M23.5, game/build_mode.h: buildRotSteps).
+    bool drawnViews() const { return id[1] != id[0] || id[2] != id[0] || id[3] != id[0]; }
 };
 
 // Verwaltet alle SVG-Sprites: Name -> Datei, pro Scale-Stufe ein Atlas, lazy Rasterisierung mit Disk-Cache.
