@@ -1414,6 +1414,112 @@ TEST_CASE("drehung: gespiegelte streifen lesen die quelle rueckwaerts und decken
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Picking: der Treffertest muss exakt umkehren, was drawFootprint zeichnet (Devlog 038)
+// ---------------------------------------------------------------------------------------------------
+
+TEST_CASE("picking: footprintStripAt kehrt die Streifenabbildung exakt um") {
+    // Gegenprobe zur Vorwaertsabbildung: erst hinschreiben, welcher Ziel-Pixel zu welchem Streifen und
+    // welchem Quell-Pixel gehoert, dann pruefen, dass footprintStripAt genau das zurueckliefert.
+    for (const bool mirror : {false, true}) {
+        for (int n = 1; n <= 8; ++n) {
+            const auto un = static_cast<u32>(n);
+            for (const u32 w : {un * 40u, un * 40u + 3u, un * 16u}) { // teilbar, Restbreite, kleinste Zoomstufe
+                std::vector<int> owner(w, -1);
+                std::vector<u32> srcPx(w, 0u);
+                for (int k = 0; k < n; ++k) {
+                    const gfx::StripSpan sp = gfx::footprintStripSpan(w, n, k, mirror);
+                    const u32 dst = gfx::footprintStripDst(w, sp, mirror);
+                    for (u32 i = 0; i < sp.px1 - sp.px0; ++i) {
+                        owner[dst + i] = k;
+                        srcPx[dst + i] = mirror ? sp.px1 - 1 - i : sp.px0 + i; // gespiegelt liest der Streifen rueckwaerts
+                    }
+                }
+                for (u32 dx = 0; dx < w; ++dx) {
+                    const gfx::StripHit h = gfx::footprintStripAt(w, n, dx, mirror);
+                    CHECK(h.strip == owner[dx]);
+                    CHECK(h.px == srcPx[dx]);
+                }
+            }
+        }
+    }
+    // Restbreite gespiegelt: sie haengt am letzten *Quell*-Streifen, also am ersten *Ziel*-Streifen — dort ist
+    // Ziel 0 um rem breiter und alle folgenden Ziel-Offsets sind um rem verschoben. Der teilbare Fall oben
+    // wuerde eine Regression hier nicht sehen.
+    const u32 w = 203, stripPx = 40, rem = 3;
+    CHECK(gfx::footprintStripDst(w, gfx::footprintStripSpan(w, 5, 0, true), true) == 0u);
+    for (int k = 1; k < 5; ++k)
+        CHECK(gfx::footprintStripDst(w, gfx::footprintStripSpan(w, 5, k, true), true) == static_cast<u32>(k) * stripPx + rem);
+    CHECK(gfx::footprintStripAt(w, 5, 42, true).strip == 0);   // letzter Pixel des breiten ersten Ziel-Streifens
+    CHECK(gfx::footprintStripAt(w, 5, 43, true).strip == 1);
+}
+
+TEST_CASE("picking: footprintHitTest trifft den Streifen, den drawFootprint zeichnet") {
+    gfx::Camera cam;
+    cam.zoomLevel = 2; // Scale 1.0
+    cam.dpiScale = 1.f;
+    const Vec2 org{500.f, 300.f};
+    const IVec2 origin{7, 3}, fp{3, 2}; // Werft: viewBox 160x112 bei Scale 1.0
+    const int n = gfx::footprintStrips(fp);
+    gfx::SpriteRegion r;
+    r.w = 160;
+    r.h = 112;
+    r.u0 = 0.f;
+    r.v0 = 0.f;
+    r.u1 = 1.f;
+    r.v1 = 1.f;
+    const Rect rc = gfx::footprintScreenRect(r, cam, org, origin, fp);
+    const f32 x0 = std::round(rc.x), y0 = std::round(rc.y);
+    for (const bool mirror : {false, true}) {
+        for (int k = 0; k < n; ++k) {
+            const gfx::StripSpan sp = gfx::footprintStripSpan(r.w, n, k, mirror);
+            const u32 dst = gfx::footprintStripDst(r.w, sp, mirror);
+            const gfx::FootprintHit h = gfx::footprintHitTest(r, cam, org, origin, fp, mirror,
+                                                              {x0 + static_cast<f32>(dst) + 0.5f, y0 + 10.5f});
+            CHECK(h.hit);
+            CHECK(h.strip == k); // dieselbe Tiefe, mit der der Renderer diesen Streifen sortiert
+            CHECK(h.depth == doctest::Approx(gfx::footprintStripDepth(origin, fp, k)));
+            CHECK(h.sy == 10u); // y ist 1:1, nie gespiegelt
+            CHECK(h.sx >= sp.px0);
+            CHECK(h.sx < sp.px1);
+        }
+        // Ecken: das gerundete Rechteck gehoert dazu, ein Pixel daneben nicht mehr
+        CHECK(gfx::footprintHitTest(r, cam, org, origin, fp, mirror, {x0, y0}).hit);
+        CHECK(gfx::footprintHitTest(r, cam, org, origin, fp, mirror, {x0 + 159.f, y0 + 111.f}).hit);
+        CHECK_FALSE(gfx::footprintHitTest(r, cam, org, origin, fp, mirror, {x0 - 1.f, y0}).hit);
+        CHECK_FALSE(gfx::footprintHitTest(r, cam, org, origin, fp, mirror, {x0 + 160.f, y0}).hit);
+        CHECK_FALSE(gfx::footprintHitTest(r, cam, org, origin, fp, mirror, {x0, y0 - 1.f}).hit);
+        CHECK_FALSE(gfx::footprintHitTest(r, cam, org, origin, fp, mirror, {x0, y0 + 112.f}).hit);
+    }
+}
+
+TEST_CASE("picking: inflate zieht Rand und UV nach allen Seiten mit") {
+    gfx::SpriteRegion r;
+    r.x = 10;
+    r.y = 20;
+    r.w = 100;
+    r.h = 50;
+    const f32 inv = 1.f / 4096.f;
+    r.u0 = 10 * inv;
+    r.v0 = 20 * inv;
+    r.u1 = 110 * inv;
+    r.v1 = 70 * inv;
+    const gfx::SpriteRegion big = gfx::inflate(r, gfx::kOutlineRadius);
+    const auto t = gfx::kOutlineRadius;
+    CHECK(big.x == r.x - t);
+    CHECK(big.y == r.y - t);
+    CHECK(big.w == r.w + 2 * t);
+    CHECK(big.h == r.h + 2 * t);
+    CHECK(big.u0 == doctest::Approx(static_cast<f32>(10 - t) * inv)); // UV bleibt auf Texelkanten -> Taps auf Texelmitten
+    CHECK(big.u1 == doctest::Approx(static_cast<f32>(110 + t) * inv));
+    CHECK(big.v0 == doctest::Approx(static_cast<f32>(20 - t) * inv));
+    CHECK(big.v1 == doctest::Approx(static_cast<f32>(70 + t) * inv));
+    // Zu nah am Seitenrand (Minimap-Atlas hat Padding 0): unveraendert statt Underflow
+    gfx::SpriteRegion tight = r;
+    tight.x = 1;
+    CHECK(gfx::inflate(tight, gfx::kOutlineRadius).x == 1u);
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Bauradius: Kontor/Markthaus bestimmen, wo gebaut werden darf
 // ---------------------------------------------------------------------------------------------------
 

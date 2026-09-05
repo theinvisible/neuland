@@ -54,8 +54,9 @@ bool BuildMode::paintDrag(sim::BuildingDefs defs) const {
     return mode_ == Mode::Plant || mode_ == Mode::Clear || (mode_ == Mode::Place && def_ < defs.size() && defs[def_].field);
 }
 
-void BuildMode::hover(IVec2 tile) {
+void BuildMode::hover(IVec2 tile, IVec2 building) {
     hover_ = tile;
+    hoverBuilding_ = building;
     if (!dragStart_ || tile.x < 0) return;
     if (paint_) addPaintTile(tile);
     else updateDragLine(tile);
@@ -84,7 +85,7 @@ void BuildMode::leftDown(IVec2 tile, sim::BuildingDefs defs) {
     dragTiles_.assign(1, tile);
 }
 
-void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out) {
+void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out) {
     switch (mode_) {
     case Mode::None: break;
     case Mode::Place:
@@ -96,10 +97,13 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
             out.push_back(sim::PlaceBuilding{def_, tile, rot_}); // Sim validiert erneut (Tick-Anfang)
         }
         break;
-    case Mode::Demolish:
-        // Gebaeude oder eigene Strasse/Bruecke (Devlog 029 schliesst die Luecke aus Devlog 027: die Sim konnte Strassen seit M19 abreissen)
-        if (tile.x >= 0 && (snap.world.buildingAt(tile.x, tile.y) || sim::isRoadOfAt(snap.world, tile.x, tile.y, snap.viewPlayer))) out.push_back(sim::Demolish{tile});
+    case Mode::Demolish: {
+        // Gebaeude oder eigene Strasse/Bruecke (Devlog 029 schliesst die Luecke aus Devlog 027: die Sim konnte Strassen seit M19 abreissen).
+        // Der Sprite-Treffer geht vor: abgerissen wird, was markiert war — nicht das Tile hinter dem Dach (Devlog 038).
+        const IVec2 t = building.x >= 0 ? building : tile;
+        if (t.x >= 0 && (snap.world.buildingAt(t.x, t.y) || sim::isRoadOfAt(snap.world, t.x, t.y, snap.viewPlayer))) out.push_back(sim::Demolish{t});
         break;
+    }
     case Mode::Plant:
         if (dragStart_) {
             if (tile.x >= 0) addPaintTile(tile);
@@ -130,7 +134,7 @@ void BuildMode::leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs 
 
 void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
                           const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
-    if (mode_ == Mode::None || hover_.x < 0 || !sprites.buildings) return;
+    if (mode_ == Mode::None || !sprites.buildings) return;
     const f32 s = cam.scale();
     const sim::BuildingDefs defs = sd.buildings;
     // Footprint-Ghost in der gedrehten Ansicht: Blickvariante = Gebaeude-Drehung + Kartendrehung (M23.5, wie
@@ -142,19 +146,13 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         gfx::drawFootprint(batch, lib.get(set.id[k], s), cam, org, v.origin, v.fp, color, gfx::kGhostDepth, set.mirror[k]);
     };
 
-    if (mode_ == Mode::Found) {
-        if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
-        const sim::BuildingDef& d = defs[def_];
-        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_, nullptr, rot_) == sim::PlaceError::None;
-        ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
-        return;
-    }
-
     if (mode_ == Mode::Demolish) {
-        const sim::Building* b = snap.world.buildingAt(hover_.x, hover_.y);
         if (sprites.cursor == gfx::kInvalidSprite) return;
+        // Sprite-Treffer vor Boden-Raute: ragt ein Dach ueber ein Nachbar-Tile, markiert es trotzdem sein Gebaeude.
+        const sim::Building* b = hoverBuilding_.x >= 0 ? snap.world.buildingAt(hoverBuilding_.x, hoverBuilding_.y)
+                                                      : (hover_.x >= 0 ? snap.world.buildingAt(hover_.x, hover_.y) : nullptr);
         if (!b) { // eigene Strasse/Bruecke (Devlog 029)
-            if (sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player))
+            if (hover_.x >= 0 && sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player))
                 gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, view.toView(hover_), gfx::kGhostBad, gfx::kGhostDepth);
             return;
         }
@@ -165,6 +163,15 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         for (i32 dy = 0; dy < fp.y; ++dy)
             for (i32 dx = 0; dx < fp.x; ++dx)
                 gfx::drawTileSprite(batch, r, cam, org, view.toView(b->origin + IVec2{dx, dy}), color, gfx::kGhostDepth);
+        return;
+    }
+    if (hover_.x < 0) return; // alles Weitere setzt eine Boden-Raute unter der Maus voraus
+
+    if (mode_ == Mode::Found) {
+        if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
+        const sim::BuildingDef& d = defs[def_];
+        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_, nullptr, rot_) == sim::PlaceError::None;
+        ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
         return;
     }
 

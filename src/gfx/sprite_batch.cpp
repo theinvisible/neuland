@@ -36,9 +36,16 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
         pipelines_[1] = makePipeline(vs, wfs, target);
         SDL_ReleaseGPUShader(dev, wfs);
     }
+    // Auswahl-Kontur (Devlog 038): ebenfalls optional — fehlt sie, zeigt die Auswahl nur die Grundriss-Rauten.
+    if (SDL_GPUShader* ofs = loadShader(dev, "outline.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1)) {
+        pipelines_[2] = makePipeline(vs, ofs, target);
+        SDL_ReleaseGPUShader(dev, ofs);
+    }
     SDL_ReleaseGPUShader(dev, vs);
-    if (pipelines_[1]) flagMask_ = kFlagWater;
+    if (pipelines_[1]) flagMask_ |= kFlagWater; // |=, sonst loescht die zweite Pipeline das Bit der ersten
     else log::warn("water shader fehlt oder baut nicht — Wasser statisch");
+    if (pipelines_[2]) flagMask_ |= kFlagOutline;
+    else log::warn("outline shader fehlt oder baut nicht — Auswahl ohne Kontur");
 
     SDL_GPUBufferCreateInfo binfo{};
     binfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
@@ -67,7 +74,8 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
     }
 
     sprites_.reserve(capacity);
-    log::info("sprite batch: capacity {} ({} KB), Wasser-Pipeline {}", capacity, binfo.size / 1024, pipelines_[1] ? "ja" : "nein");
+    log::info("sprite batch: capacity {} ({} KB), Wasser-Pipeline {}, Kontur-Pipeline {}", capacity, binfo.size / 1024,
+              pipelines_[1] ? "ja" : "nein", pipelines_[2] ? "ja" : "nein");
     return true;
 }
 
@@ -178,7 +186,7 @@ void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u3
     s.depth = depth;
     s.texture = r.texture;
     s.clip = clip;
-    s.flags = flags & flagMask_; // Wasser-Flag nur, wenn die Pipeline existiert (sonst Sprite-Pipeline)
+    s.flags = flags & flagMask_; // Pipeline-Flags nur, wenn es die Pipeline gibt (sonst Sprite-Pipeline)
     sprites_.push_back(s);
 }
 
@@ -212,7 +220,8 @@ void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
     SDL_EndGPUCopyPass(copy);
 }
 
-void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water) {
+void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water,
+                         const OutlineParams& outline) {
     if (runs_.empty()) return;
     SDL_GPUBufferBinding vb{vbo_, 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
@@ -223,9 +232,12 @@ void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32
     for (const Run& run : runs_) {
         if (run.flags != curFlags) { // Pipeline-Wechsel: Uniforms neu pushen
             curFlags = run.flags;
-            SDL_BindGPUGraphicsPipeline(pass, pipelines_[curFlags & kFlagWater]);
+            SDL_BindGPUGraphicsPipeline(pass, pipelines_[pipeIndex(curFlags)]);
             SDL_PushGPUVertexUniformData(cmd, 0, &u, sizeof u);
-            if (curFlags & kFlagWater) SDL_PushGPUFragmentUniformData(cmd, 0, &water, sizeof water);
+            // Wasser und Kontur teilen sich Fragment-Slot 0 mit verschiedenen Nutzlasten. Weil jeder Wechsel neu
+            // pusht, ist jede Reihenfolge sicher — auch ein Ruecksprung auf Wasser.
+            if (curFlags & kFlagOutline) SDL_PushGPUFragmentUniformData(cmd, 0, &outline, sizeof outline);
+            else if (curFlags & kFlagWater) SDL_PushGPUFragmentUniformData(cmd, 0, &water, sizeof water);
         }
         if (run.clip != curClip) {
             curClip = run.clip;

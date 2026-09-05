@@ -36,12 +36,24 @@ struct SpriteInstance {
 static_assert(sizeof(SpriteInstance) == 56);
 
 constexpr u32 kFlagWater = 1u;
+// Auswahl-Kontur (Devlog 038, outline.frag): faerbt den Ring ausserhalb der Silhouette. Der Radius haengt am
+// Atlas-Padding — ein Fragment t Texel ausserhalb tastet bis t + radius Texel hinaus, zwischen zwei Sprites
+// liegen 2*padding Texel, also muss padding >= kOutlineRadius sein (SpriteLibrary::level gibt 4 vor).
+constexpr u32 kFlagOutline = 2u;
+constexpr u32 kOutlineRadius = 2u;
 
 // Fragment-Uniforms der Wasser-Pipeline (water.frag.hlsl, cbuffer Water): Kamera-Ursprung, Zeit [0,16), Scale.
 struct WaterParams {
     f32 origin[2] = {0.f, 0.f};
     f32 time = 0.f;
     f32 scale = 1.f;
+};
+
+// Fragment-Uniforms der Kontur-Pipeline (outline.frag.hlsl, cbuffer Outline): Texelgroesse + Ringbreite.
+struct OutlineParams {
+    f32 texel[2] = {0.f, 0.f}; // 1 / Atlas-Seitengroesse
+    f32 radius = static_cast<f32>(kOutlineRadius);
+    f32 pad0 = 0.f;
 };
 
 // Sammelt Sprites pro Frame, sortiert nach Tiefe, ein Draw-Call pro (Textur, Clip, Pipeline)-Run.
@@ -55,6 +67,10 @@ public:
     void draw(const SpriteRegion& r, f32 x, f32 y, u32 color = kWhite, f32 depth = 0.f, u32 flags = 0);
     void drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color = kWhite, f32 depth = 0.f, u32 flags = 0);
     bool hasWater() const { return pipelines_[1] != nullptr; }
+    // Fehlt die Kontur-Pipeline, ist Maskieren *kein* brauchbarer Rueckfall (anders als bei Wasser): der
+    // aufgeblasene, getoente Sprite wuerde als normale Kopie gezeichnet, also ein deckender Klecks. Aufrufer
+    // muessen das hier pruefen und die Kontur weglassen; flagMask_ ist nur die zweite Verteidigungslinie.
+    bool hasOutline() const { return pipelines_[2] != nullptr; }
 
     // Clip-Stack (Scissor in Framebuffer-px): alle folgenden Sprites werden auf das Rechteck beschnitten
     // (Schnitt mit dem aktuellen Clip); komplett ausserhalb liegende Sprites werden verworfen. Weltcode nutzt
@@ -64,8 +80,9 @@ public:
 
     // Sortiert + laedt in den Vertex-Buffer. Ausserhalb eines Render-Pass aufrufen.
     void upload(SDL_GPUCommandBuffer* cmd);
-    // Zeichnet innerhalb des Render-Pass. `water` nur fuer Runs mit kFlagWater.
-    void render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water = {});
+    // Zeichnet innerhalb des Render-Pass. `water` nur fuer Runs mit kFlagWater, `outline` nur fuer kFlagOutline.
+    void render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water = {},
+                const OutlineParams& outline = {});
 
     u32 count() const { return static_cast<u32>(sprites_.size()); }
     u32 drawCalls() const { return static_cast<u32>(runs_.size()); }
@@ -81,12 +98,13 @@ private:
         u32 first, count;
     };
     SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat target);
+    static constexpr u32 pipeIndex(u32 flags) { return (flags & kFlagOutline) ? 2u : (flags & kFlagWater) ? 1u : 0u; }
     std::vector<IRect> clips_;    // Index 0 = kein Clip
     std::vector<u32> clipStack_;  // aktueller Clip = back()
 
     SDL_GPUDevice* dev_ = nullptr;
-    SDL_GPUGraphicsPipeline* pipelines_[2] = {nullptr, nullptr}; // [0] sprite.frag, [1] water.frag (optional)
-    u32 flagMask_ = 0;                                           // kFlagWater nur, wenn die Wasser-Pipeline existiert
+    SDL_GPUGraphicsPipeline* pipelines_[3] = {nullptr, nullptr, nullptr}; // [0] sprite.frag, [1] water.frag, [2] outline.frag
+    u32 flagMask_ = 0;                                                    // je Bit nur, wenn die Pipeline existiert
     SDL_GPUBuffer* vbo_ = nullptr;
     SDL_GPUTransferBuffer* tbo_ = nullptr;
     SDL_GPUSampler* sampler_ = nullptr;

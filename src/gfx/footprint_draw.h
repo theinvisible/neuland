@@ -5,6 +5,8 @@
 #include "gfx/iso.h"
 #include "gfx/sprite_batch.h"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace anno::gfx {
@@ -30,6 +32,24 @@ constexpr StripSpan footprintStripSpan(u32 w, int n, int k, bool mirror) {
 // Ziel-x (relativ zum Sprite-Rechteck) des Quellbereichs [px0, px1): gespiegelt liegt er bei w - px1.
 constexpr u32 footprintStripDst(u32 w, StripSpan s, bool mirror) { return mirror ? w - s.px1 : s.px0; }
 
+// Umkehrung von footprintStripSpan/footprintStripDst: welcher *Ziel*-Streifen deckt das Ziel-Pixel dx, und
+// welches Quell-Pixel der Region liegt dort? Die Ziel->Quell-Abbildung ist streifenunabhaengig — gespiegelt
+// liest Ziel-Streifen k den Quell-Streifen n-1-k und liegt bei w - px1; eingesetzt bleibt fuer jedes k genau
+// px = w - 1 - dx. Die Restbreite haengt am letzten Quell-Streifen, gespiegelt also am ersten Ziel-Streifen,
+// weshalb die Ziel-Offsets dort um rem verschoben sind — der min() faengt genau das ab.
+struct StripHit {
+    int strip;
+    u32 px;
+};
+constexpr StripHit footprintStripAt(u32 w, int n, u32 dx, bool mirror) {
+    if (n <= 0 || dx >= w) return {0, 0};
+    const u32 stripPx = w / static_cast<u32>(n);
+    if (stripPx == 0) return {0, 0}; // Sprite schmaler als seine Streifenzahl: kann nur eine leere Region sein
+    const u32 px = mirror ? w - 1 - dx : dx;
+    const auto src = static_cast<int>(std::min<u32>(px / stripPx, static_cast<u32>(n - 1)));
+    return {mirror ? n - 1 - src : src, px};
+}
+
 // Zeichnet einen Mehr-Tile-Sprite (Konvention siehe iso.h) in (w+h) Streifen mit eigener Tiefe.
 // depthOverride >= 0 zeichnet alle Streifen mit dieser Tiefe (Ghost).
 // mirror spiegelt horizontal (Kartendrehung 90/270 Grad ohne gezeichnete Variante): Streifen in umgekehrter
@@ -39,15 +59,47 @@ inline void drawFootprint(SpriteBatch& batch, const SpriteRegion& r, const Camer
                           u32 color = kWhite, f32 depthOverride = -1.f, bool mirror = false) {
     if (!r.valid()) return;
     const Rect rc = footprintScreenRect(r, cam, org, origin, fp);
+    // Einmal runden, dann ganzzahlige Streifen-Offsets addieren — nicht je Streifen runden lassen: std::round
+    // ist "half away from zero", fuer rc.x == -0.5 gilt round(rc.x + dst) != round(rc.x) + dst und zwischen
+    // Streifen 0 und 1 klaffte ein Pixel. footprintHitTest rundet genauso, sonst driften Bild und Treffer.
+    const f32 x0 = std::round(rc.x), y0 = std::round(rc.y);
     const int n = footprintStrips(fp);
     for (int k = 0; k < n; ++k) {
         const StripSpan sp = footprintStripSpan(r.w, n, k, mirror);
         SpriteRegion s = sliceX(r, sp.px0, sp.px1);
         if (mirror) std::swap(s.u0, s.u1);
         const f32 depth = depthOverride >= 0 ? depthOverride : footprintStripDepth(origin, fp, k);
-        batch.drawRect(s, rc.x + static_cast<f32>(footprintStripDst(r.w, sp, mirror)), rc.y, static_cast<f32>(sp.px1 - sp.px0), rc.h,
+        batch.drawRect(s, x0 + static_cast<f32>(footprintStripDst(r.w, sp, mirror)), y0, static_cast<f32>(sp.px1 - sp.px0), rc.h,
                        color, depth);
     }
+}
+
+// Treffertest gegen die gezeichnete Silhouette: welcher Streifen deckt den Bildschirmpunkt, und welches Pixel
+// der Region liegt dort? Die Alpha-Abfrage bleibt draussen (der Atlas gehoert der SpriteLibrary) — so ist die
+// ganze Geometrie headless pruefbar. origin/fp sind View-Koordinaten wie bei drawFootprint.
+struct FootprintHit {
+    bool hit = false;
+    int strip = 0;      // gezeichneter Streifen
+    u32 sx = 0, sy = 0; // Pixel in der Region (Quellkoordinaten, mirror beruecksichtigt)
+    f32 depth = 0.f;    // Sortiertiefe dieses Streifens — damit entscheidet sich, wer oben liegt
+};
+inline FootprintHit footprintHitTest(const SpriteRegion& r, const Camera& cam, Vec2 org, IVec2 origin, IVec2 fp, bool mirror,
+                                     Vec2 p) {
+    FootprintHit h;
+    if (r.w == 0 || r.h == 0) return h;
+    const Rect rc = footprintScreenRect(r, cam, org, origin, fp);
+    // Nicht rc.contains(p): rc.x/rc.y sind ungerundet und weichen am linken/oberen Rand um bis zu ein Pixel von
+    // den tatsaechlich gezeichneten Pixeln ab. Dieselbe Rundung wie drawFootprint ist per Konstruktion exakt.
+    const i32 dx = static_cast<i32>(std::floor(p.x)) - static_cast<i32>(std::round(rc.x));
+    const i32 dy = static_cast<i32>(std::floor(p.y)) - static_cast<i32>(std::round(rc.y));
+    if (dx < 0 || dy < 0 || static_cast<u32>(dx) >= r.w || static_cast<u32>(dy) >= r.h) return h;
+    const StripHit s = footprintStripAt(r.w, footprintStrips(fp), static_cast<u32>(dx), mirror);
+    h.hit = true;
+    h.strip = s.strip;
+    h.sx = s.px;
+    h.sy = static_cast<u32>(dy); // y ist 1:1, der Sprite wird nie vertikal skaliert
+    h.depth = footprintStripDepth(origin, fp, s.strip);
+    return h;
 }
 
 // Zeichnet einen 1x1-Tile-Sprite (64 breit, Anker Rauten-Unterkante) auf Tile t.

@@ -756,6 +756,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Kartendrehung** | Zwischenschritt nach M22 ([Devlog 034](docs/devlog/034-kartendrehung.md)): Ansicht in 90°-Schritten drehen (`Q`/`E`, `Bild ↑/↓`), `gfx::ViewRot` als einzige Naht Welt-Tile ↔ View-Tile, Sprite-Varianten `_r1.._r3` mit Spiegel-Rückfall (`RotatedSprite`), Straßenarme/Schaum/Schiffs-Heading umindiziert, Panorama dreht mit, Minimap bleibt Nord-oben, Kompass-Leiste (Drehknöpfe + Rose, Klick = Norden) | nein | **unverändert** (`f53c7f5f2484c130`) | **unverändert** (v9, `meta.camera.rot` optional angehängt) |
 | ✅ **Gebäude-Drehung** | M23.5 vorgezogen ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)): Gebäude beim Bau mit `,`/`.` drehen, `sim::footprintOf` als einzige Naht (ungerade Drehung transponiert den Footprint, Werft 3×2 ↔ 2×3), `rot` in `PlaceBuilding`/`FoundKontor`, Zyklus je nach Sprite (`buildRotSteps`: 1 richtungslos, 2 Spiegel-Rückfall, 4 gezeichnete Ansichten), Tempo zieht auf `Bild ↑/↓` (einmalige `settings.json`-Migration) | nein | **unverändert** (`f53c7f5f2484c130`, `--no-ai` `5323d1e69719bc58`) | **unverändert** (v9, `Building::rot` lag schon drin) |
 | ✅ **KI-Produktionsketten** | Zwischenschritt nach M23.5 ([Devlog 037](docs/devlog/037-ki-produktionsketten.md)): normal/schwer setzen Kettengebäude zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii` `[10]` / `[5, 10]`) und bewerten nach **Transportweg** (neue Straße + `roadPath` zum Partner) statt Kontornähe; Partnerwahl „wenigste Gegenstücke im Karrenradius"; Markthaus-Score wiegt Landgewinn gegen Straße (20 Tiles je Straßentile); leicht wählt wie M20 | nein | **einmalig gebrochen** (`f53c7f5f2484c130` → `d46d4363444f21c5`; `--no-ai` unverändert) | unverändert (v9, `AiEconomyDef` ist Def-Datum) |
+| ✅ **Auswahl per Sprite** | Zwischenschritt nach den KI-Produktionsketten ([Devlog 038](docs/devlog/038-auswahl-per-sprite.md)): der Klick trifft die **Silhouette** des gezeichneten Sprites statt der Bodenraute (`gfx::footprintHitTest` als exakte Umkehr von `drawFootprint`, Alpha aus der CPU-Kopie des Atlas), die Auswahl bekommt eine Kontur (`outline.frag`, dritte Pipeline) **zusätzlich** zu den Grundrissrauten; Abriss und Schiffsauswahl ebenso pixelgenau, Schiff gegen Gebäude über die Sortiertiefe | nein | **unverändert** (reiner Ansichtscode, kein `anno_core`-Quelltext berührt) | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1403,6 +1404,39 @@ Abnahme auf der 160er-Karte: schwer steht dichter als leicht, ≥ ⅔ direkt). H
 „Ketten: N Verarbeiter, M mit direktem Weg, Abstand" und listet die ohne Weg. `kSaveVersion` 9.
 
 ---
+
+### ✅ Auswahl per Sprite — Zwischenschritt nach den KI-Produktionsketten (fertig)
+
+**Auftrag (2026-09-05):** Ein Klick soll das Gebäude treffen, dessen **Sprite** man sieht — nicht das Boden-Tile.
+Bisher war nur der Grundriss anklickbar, und genau die vom Dach verdeckten Tiles fingen den Klick. Der
+Auswahlmarker soll dem Umriss des Sprites folgen. Details in
+[Devlog 038](docs/devlog/038-auswahl-per-sprite.md).
+
+**Kern:** `gfx::footprintStripAt`/`footprintHitTest` (`gfx/footprint_draw.h`) kehren die Streifenzerlegung von
+`drawFootprint` **exakt** um — einschließlich Spiegelung bei 90°/270° und der Restbreite bei
+nicht-viertelzahliger DPI-Skalierung; beide Seiten teilen sich dieselben Helfer, damit Bild und Treffer nicht
+driften können. Das Alpha kommt aus der ohnehin vorhandenen CPU-Kopie des Atlas
+(`SpriteAtlas::alphaAt`) — kein GPU-Readback, keine zweite Rasterisierung. `Game::pickBuilding` läuft über alle
+lebenden Gebäude hinter einem rein arithmetischen Grobfilter (kein Cache aus dem Vorframe: `event` kommt vor
+`prepare`) und nimmt den Kandidaten mit der größten Streifentiefe — derselben, mit der der Renderer sortiert.
+`ShipRenderer::hit` testet ebenfalls Alpha und liefert `entityDepth` zurück, sodass Schiff gegen Gebäude über
+die Tiefe entschieden wird statt über die Reihenfolge. Der Abrissmodus bekommt das getroffene Gebäude als
+Ziel gereicht; die Bauplatzierung bleibt bewusst tile-basiert.
+
+**Kontur:** `shaders/outline.frag.hlsl` als dritte `SpriteBatch`-Pipeline (`kFlagOutline`, `OutlineParams`,
+`hasOutline()` als Pflicht-Prüfung — Maskieren wäre hier ein deckender Klecks statt eines stillen Rückfalls).
+Ein Quad je Auswahl, Region um `kOutlineRadius` aufgeblasen (`gfx::inflate`). Dafür muss der Atlasrand
+stimmen: `SpriteAtlas::add` markiert jetzt die **ganze Zelle** als dirty statt nur des Sprite-Rechtecks — das
+Padding stand auf der GPU vorher uninitialisiert, was erst auffällt, wenn ein Shader dorthin tastet.
+`SpriteLibrary` legt seine Atlanten mit Padding 4 an (Invariante `padding >= kOutlineRadius`).
+
+**Nebenbefund:** `drawFootprint` rundete je Streifen einzeln; wegen „half away from zero" klaffte bei
+`rc.x == -0.5f` ein Pixel zwischen Streifen 0 und 1. Jetzt wird einmal gerundet.
+
+**Ist-Stand:** Klick auf Dach/Turm wählt das Gebäude, Klick daneben hebt auf; Kontur sitzt in allen vier
+Kartendrehungen und bei den gespiegelten Varianten am Sprite-Rand; Bildrate unverändert (der Treffertest
+läuft nur beim Klick, im Abrissmodus zusätzlich je Frame für die Markierung). Hash und Save-Format
+unberührt — es wurde keine Datei aus `src/sim`, `src/data` oder `src/core` angefasst.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

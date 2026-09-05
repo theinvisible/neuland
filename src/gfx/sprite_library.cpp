@@ -87,7 +87,10 @@ SpriteLibrary::Level& SpriteLibrary::level(f32 scale) {
     Level& l = levels_.emplace_back();
     l.key = key;
     l.scale = static_cast<f32>(key) / 256.f;
-    l.atlas.init(dev_);
+    // Padding 4 statt der Vorgabe 2: die Auswahl-Kontur (gfx/sprite_batch.h kFlagOutline) tastet bis
+    // kOutlineRadius Texel *ausserhalb* der Region ab. Zwischen zwei Sprites liegen 2*padding Texel, die
+    // Bedingung ist also padding >= kOutlineRadius — 4 laesst Luft, ohne dass die Seite spuerbar voller wird.
+    l.atlas.init(dev_, 4096, 4);
     l.regions.resize(names_.size());
     l.state.assign(names_.size(), kMissing);
     lastLevel_ = levels_.size() - 1;
@@ -159,6 +162,14 @@ void SpriteLibrary::warmBlocking(f32 scale) {
     if (worker_) worker_->waitIdle();
     integrate();
 }
+
+u8 SpriteLibrary::alphaAt(SpriteId id, f32 scale, u32 px, u32 py) {
+    if (id >= names_.size()) return 0;
+    Level& l = level(scale);
+    return l.atlas.alphaAt(l.regions[id], px, py);
+}
+
+u32 SpriteLibrary::atlasPageSize(f32 scale) { return level(scale).atlas.pageSize(); }
 
 u32 SpriteLibrary::pageCount(f32 scale) { return level(scale).atlas.pageCount(); }
 

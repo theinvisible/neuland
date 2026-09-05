@@ -8,6 +8,9 @@
 
 namespace anno {
 
+// Wie Game::pickBuilding: der Antialiasing-Saum soll keine Klicks fangen (Devlog 038).
+constexpr u8 kPickAlpha = 32;
+
 Vec2 ShipRenderer::position(const sim::Ship& s, sim::ShipDefs defs, f32 alpha) {
     Vec2 p{static_cast<f32>(s.pos.x) / sim::kPosScale, static_cast<f32>(s.pos.y) / sim::kPosScale};
     if (s.state != sim::ShipState::Moving || s.def >= defs.size() || s.pathIdx >= s.path.size()) return p;
@@ -58,16 +61,28 @@ void ShipRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const 
 }
 
 u16 ShipRenderer::hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view, const sim::World& w,
-                      sim::ShipDefs defs, f32 alpha, Vec2 screenPx) const {
+                      sim::ShipDefs defs, f32 alpha, Vec2 screenPx, f32* outDepth) const {
     u16 best = 0;
+    f32 bestDepth = 0.f;
     for (usize i = 0; i < w.ships.size(); ++i) {
         const sim::Ship& ship = w.ships[i];
         const gfx::SpriteId id = sp.heading[static_cast<usize>(view.heading8(ship.heading % 8))];
         if (id == gfx::kInvalidSprite) continue;
         const gfx::SpriteRegion& r = lib.get(id, cam.scale());
         if (!r.valid()) continue;
-        if (spriteRect(r, cam, org, view.toViewF(position(ship, defs, alpha))).contains(screenPx)) best = static_cast<u16>(i + 1);
+        const Vec2 pos = view.toViewF(position(ship, defs, alpha));
+        const Rect rc = spriteRect(r, cam, org, pos);
+        // Dieselbe Rundung wie beim Zeichnen (SpriteBatch::drawRect), sonst ist der Test am Rand ein Pixel daneben.
+        const i32 dx = static_cast<i32>(std::floor(screenPx.x)) - static_cast<i32>(std::round(rc.x));
+        const i32 dy = static_cast<i32>(std::floor(screenPx.y)) - static_cast<i32>(std::round(rc.y));
+        if (dx < 0 || dy < 0 || static_cast<u32>(dx) >= r.w || static_cast<u32>(dy) >= r.h) continue;
+        const f32 depth = gfx::entityDepth(pos);
+        if (best != 0 && depth < bestDepth) continue;
+        if (lib.alphaAt(id, cam.scale(), static_cast<u32>(dx), static_cast<u32>(dy)) <= kPickAlpha) continue;
+        best = static_cast<u16>(i + 1);
+        bestDepth = depth;
     }
+    if (outDepth) *outDepth = bestDepth;
     return best;
 }
 

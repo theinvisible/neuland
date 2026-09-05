@@ -292,19 +292,32 @@ void Game::event(const SDL_Event& e) {
             const IVec2 t = onUi ? IVec2{-1, -1} : hoveredTile(); // Bau-Drag, der ueber dem HUD endet, setzt nichts
             if (buildMode_.active()) {
                 const usize before = commands_.size();
-                buildMode_.leftUp(t, snap(), defs_.buildingDefs(), commands_);
+                // Abriss zielt auf den Sprite (Devlog 038), alle anderen Modi auf die Boden-Raute.
+                const IVec2 pick = (!onUi && buildMode_.mode() == BuildMode::Mode::Demolish) ? pickedOrigin(pickBuilding(mousePx_))
+                                                                                            : IVec2{-1, -1};
+                buildMode_.leftUp(t, pick, snap(), defs_.buildingDefs(), commands_);
                 buildFeedback(before);
             } else if (!onUi) {
-                // Klick auf ein Schiff waehlt es aus (vor Gebaeuden), sonst Gebaeude; Strasse/frei hebt auf
+                // Schiff und Gebaeude werden beide pixelgenau getestet; wer oben liegt, entscheidet die
+                // Sortiertiefe — dieselbe, mit der gezeichnet wurde (Devlog 038). Vorher gewann das Schiff
+                // immer, auch mit einer transparenten Ecke ueber einem Gebaeude. Strasse/frei hebt auf.
                 const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-                const u16 ship = ships_.hit(sprites_, shipSprites_, cam_, org, view(), world(), defs_.shipDefs(), tickAlpha_, mousePx_);
-                if (ship) {
+                f32 shipDepth = 0.f, buildingDepth = 0.f;
+                const u16 ship = ships_.hit(sprites_, shipSprites_, cam_, org, view(), world(), defs_.shipDefs(), tickAlpha_, mousePx_,
+                                            &shipDepth);
+                const sim::BuildingHandle hit = pickBuilding(mousePx_, &buildingDepth);
+                if (ship && (!hit || shipDepth > buildingDepth)) {
                     selectedShip_ = ship;
                     selected_ = 0;
                     showInfoTab();
+                } else if (hit) {
+                    selectedShip_ = 0;
+                    selectBuilding(hit);
+                    if (selected_) showInfoTab();
+                    else clearSelection();
                 } else if (t.x >= 0) {
                     selectedShip_ = 0;
-                    selectTile(t);
+                    selectTile(t); // Rueckfall: Boden-Raute (Strasse, freies Tile) — hebt die Auswahl auf
                     if (selected_) showInfoTab();
                     else clearSelection();
                 }
@@ -404,6 +417,8 @@ void Game::gui() {
         d.rasterLastMs = rs.lastMs;
     }
     d.atlasPages = sprites_.pageCount(cam_.scale());
+    d.waterPipeline = batch_.hasWater();
+    d.outlinePipeline = batch_.hasOutline();
     d.fontGlyphs = font_.glyphCount();
     d.fontPages = font_.pageCount();
     d.audioReady = audio_.ready();

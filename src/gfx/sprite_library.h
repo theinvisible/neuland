@@ -70,6 +70,12 @@ public:
     // erste Frame und das Menue ploppen nicht.
     void warmBlocking(f32 scale);
 
+    // Alpha eines Pixels der Region von (Sprite, Scale) — Treffertest gegen die Silhouette (Devlog 038).
+    // Ist die Region noch nicht da, kommt 0: was nicht gezeichnet ist, kann auch nicht getroffen werden.
+    u8 alphaAt(SpriteId id, f32 scale, u32 px, u32 py);
+    // Kantenlaenge einer Atlas-Seite dieser Stufe (Texelgroesse fuer die Kontur-Pipeline).
+    u32 atlasPageSize(f32 scale);
+
     const Stats& stats() const { return stats_; }
     u32 pageCount(f32 scale);
     bool dumpAtlas(f32 scale, u32 page, const std::string& pngPath);

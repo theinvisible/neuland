@@ -55,6 +55,9 @@ struct DebugInfo {
     u64 journalTicks = 0, journalCommands = 0;
     std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
+    // Optionale Pipelines (die Shader-Blobs liegen eingecheckt in shaders/compiled). Fehlt eine, faellt sie
+    // still zurueck — Wasser wird statisch, die Auswahl zeigt nur die Grundriss-Rauten statt der Kontur.
+    bool waterPipeline = false, outlinePipeline = false;
     // Rasterizer-Thread (M23.2): laeuft der Worker nebenlaeufig, wie viele Jobs warten (davon dringend = sichtbar
     // gebraucht), wie viele Sprites endgueltig fehlgeschlagen sind, Arbeitszeit des letzten Jobs.
     bool rasterThreaded = false;

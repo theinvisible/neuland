@@ -33,6 +33,11 @@ constexpr u8 kOvHit = 4;   // gezaehltes Rohstoff-Tile -> Terrain-Sprite gruen g
 constexpr u32 kReachColor = gfx::rgbaPremul(70, 150, 255, 100);
 constexpr u32 kAreaColor = gfx::rgbaPremul(255, 210, 80, 80);
 constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
+// Auswahl (Devlog 038): Kontur entlang der Sprite-Silhouette, und ab welchem Alpha ein Pixel als getroffen gilt.
+// Nicht 0: der Antialiasing-Saum eines Sprites reicht ein bis zwei Pixel ueber die sichtbare Kante hinaus und
+// finge sonst Klicks, die eigentlich dem Nachbarn gelten.
+constexpr u32 kSelectOutline = gfx::rgbaPremul(255, 240, 140, 230);
+constexpr u8 kPickAlpha = 32;
 // Vier Nachbarn in Welt-Richtungen; Reihenfolge = roadArm_ / foamSprite_ (+x, -x, +y, -y)
 constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
@@ -545,7 +550,10 @@ void Game::frame(f64 dt) {
     frameDt_ = dt;
     realTime_ += dt;
     hud_.setViewport(app_->stats().pixelWidth, app_->stats().pixelHeight, uiScale());
-    buildMode_.hover(mouseOnUi() ? IVec2{-1, -1} : hoveredTile());
+    // Im Abriss-Modus zeigt die Markierung auf das Gebaeude, das der Klick auch trifft — also auf den Sprite,
+    // nicht auf die Boden-Raute. Nur dort: die Platzier-Modi bauen auf den Boden und bleiben tile-basiert.
+    const bool pickForDemolish = buildMode_.mode() == BuildMode::Mode::Demolish && !mouseOnUi();
+    buildMode_.hover(mouseOnUi() ? IVec2{-1, -1} : hoveredTile(), pickForDemolish ? pickedOrigin(pickBuilding(mousePx_)) : IVec2{-1, -1});
     if (const IVec2 h = hoveredTile(); h.x >= 0 && !mouseOnUi()) { // Insel unter der Maus merken (Info-Tab, sticky)
         stickyTile_ = h;
         if (const sim::Island* isl = world().islandAt(h.x, h.y)) stickyIsland_ = isl->id;
@@ -614,14 +622,65 @@ const sim::Building* Game::selectedBuilding() {
     return nullptr;
 }
 
-void Game::selectTile(IVec2 t) {
+void Game::selectBuilding(sim::BuildingHandle h) {
     selected_ = 0;
-    if (!world().inBounds(t.x, t.y)) return;
-    const sim::BuildingHandle h = world().at(t.x, t.y).building;
     const sim::Building* b = world().building(h);
     if (!b || b->def >= defs_.buildings().size()) return; // Strassen sind keine Gebaeude (M19): Klick darauf hebt auf
     selected_ = h;
     selectedOrigin_ = b->origin;
+}
+
+void Game::selectTile(IVec2 t) {
+    selected_ = 0;
+    if (!world().inBounds(t.x, t.y)) return;
+    selectBuilding(world().at(t.x, t.y).building);
+}
+
+// Treffertest gegen die gezeichnete Silhouette (Devlog 038). Ohne das faengt die Boden-Raute den Klick: alles,
+// was ein Sprite ueber seinen Footprint hinaus nach oben zeichnet (Dach, Turm, Mast), waere unklickbar, und
+// genau die davon verdeckten Tiles waeren es stattdessen.
+//
+// Laeuft ueber alle lebenden Gebaeude statt ueber eine im letzten prepare() gefuellte Liste: `event` kommt vor
+// `prepare`, eine solche Liste waere beim Rand-Scrollen einen Frame alt und muesste bei jedem Weltwechsel
+// (Laden, neue Partie) geleert werden. Der Grobfilter unten ist rein arithmetisch, die Sprite-Library sieht
+// nur echte Kandidaten — auf einer grossen Karte sind das eine Handvoll statt Tausender.
+// Ursprungs-Tile eines Handles ({-1,-1} = keins) — sim::Demolish adressiert ueber ein Tile, nicht ueber ein Handle.
+IVec2 Game::pickedOrigin(sim::BuildingHandle h) const {
+    const sim::Building* b = world().building(h);
+    return b ? b->origin : IVec2{-1, -1};
+}
+
+sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) {
+    const f32 s = cam_.scale();
+    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    const gfx::ViewRot vr = view();
+    sim::BuildingHandle best = 0;
+    f32 bestDepth = 0.f;
+    for (usize i = 1; i < world().buildings.size(); ++i) {
+        const sim::Building& b = world().buildings[i];
+        if (!b.alive || b.def >= bd.size()) continue;
+        const gfx::ViewRot::Rect2 v = vr.toViewRect(b.origin, sim::footprintOf(bd, b));
+        // Grobfilter ohne Region, exakt aus der Sprite-Konvention (iso.h): der Sprite haengt nur nach *oben*
+        // ueber seine Boden-Raute, nie darunter, und seine Breite ist genau (fp.x + fp.y) * 32 Welt-Pixel.
+        const Vec2 anchor = cam_.worldToScreen(gfx::footprintAnchor(v.origin, v.fp), org);
+        if (screenPx.y > anchor.y) continue;
+        const f32 left = anchor.x - static_cast<f32>(v.fp.x * (gfx::kTileW / 2)) * s;
+        if (screenPx.x < left || screenPx.x >= left + static_cast<f32>((v.fp.x + v.fp.y) * (gfx::kTileW / 2)) * s) continue;
+
+        const gfx::RotatedSprite& set = bd[b.def].residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
+        const int k = (b.rot + vr.r) & 3;
+        const gfx::SpriteId id = set.id[k];
+        const gfx::SpriteRegion& r = sprites_.get(id, s);
+        if (!r.valid()) continue; // noch nicht gerastert: was nicht gezeichnet ist, kann nicht getroffen werden
+        const gfx::FootprintHit h = gfx::footprintHitTest(r, cam_, org, v.origin, v.fp, set.mirror[k], screenPx);
+        if (!h.hit || h.depth < bestDepth) continue; // >= : bei gleicher Tiefe gewinnt der spaeter gezeichnete
+        if (sprites_.alphaAt(id, s, h.sx, h.sy) <= kPickAlpha) continue;
+        best = static_cast<sim::BuildingHandle>(i);
+        bestDepth = h.depth;
+    }
+    if (outDepth) *outDepth = bestDepth;
+    return best;
 }
 
 // Radius-Flaechen: Auswahl (Hub -> Bauradius, Betrieb -> Rohstoff-Radius + gezaehlte Tiles) und im Baumodus der
@@ -835,13 +894,34 @@ void Game::prepare(gfx::Frame& f) {
     ships_.draw(batch_, sprites_, shipSprites_, cam_, org, vr, world(), defs_.shipDefs(), tickAlpha_, selectedShip_);
     addMs(timings_.tiles, tTiles0);
 
-    // Auswahl-Marker: Tile-Cursor auf allen Footprint-Tiles
-    if (const sim::Building* sel = selectedBuilding(); sel && cursorSprite_ != gfx::kInvalidSprite && sel->def < defs_.buildings().size()) {
-        const gfx::SpriteRegion& r = sprites_.get(cursorSprite_, s);
-        const IVec2 fp = sim::footprintOf(defs_.buildingDefs(), *sel);
-        for (i32 dy = 0; dy < fp.y; ++dy)
-            for (i32 dx = 0; dx < fp.x; ++dx)
-                gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(sel->origin + IVec2{dx, dy}), gfx::kWhite, gfx::kGhostDepth - 1.f);
+    // Auswahl-Marker: Kontur entlang der Sprite-Silhouette (Devlog 038) plus Tile-Cursor auf allen
+    // Footprint-Tiles — die Kontur zeigt, *was* angeklickt wurde, die Rauten, *welche Tiles* belegt sind.
+    if (const sim::Building* sel = selectedBuilding(); sel && sel->def < defs_.buildings().size()) {
+        const sim::BuildingDefs bd = defs_.buildingDefs();
+        const IVec2 fp = sim::footprintOf(bd, *sel);
+        const gfx::ViewRot::Rect2 v = vr.toViewRect(sel->origin, fp);
+        // Ein einziger Quad, nicht gestreift: die Kontur liegt ohnehin ueber der ganzen Welt.
+        if (batch_.hasOutline()) {
+            const gfx::RotatedSprite& set =
+                bd[sel->def].residence && sel->tier < tierSprite_.size() ? tierSprite_[sel->tier] : buildingSprite_[sel->def];
+            const int k = (sel->rot + vr.r) & 3;
+            const gfx::SpriteRegion& sr = sprites_.get(set.id[k], s);
+            if (sr.valid()) {
+                const f32 t = static_cast<f32>(gfx::kOutlineRadius);
+                const Rect rc = gfx::footprintScreenRect(sr, cam_, org, v.origin, v.fp);
+                gfx::SpriteRegion big = gfx::inflate(sr, gfx::kOutlineRadius);
+                if (set.mirror[k]) std::swap(big.u0, big.u1); // spiegeln *nach* dem Aufblasen
+                // Wie drawFootprint erst runden, dann verschieben — round(rc.x - t) waere bei rc.x == -0.5 daneben.
+                batch_.drawRect(big, std::round(rc.x) - t, std::round(rc.y) - t, static_cast<f32>(big.w), static_cast<f32>(big.h),
+                                kSelectOutline, gfx::kGhostDepth - 1.f, gfx::kFlagOutline);
+            }
+        }
+        if (cursorSprite_ != gfx::kInvalidSprite) {
+            const gfx::SpriteRegion& r = sprites_.get(cursorSprite_, s);
+            for (i32 dy = 0; dy < fp.y; ++dy)
+                for (i32 dx = 0; dx < fp.x; ++dx)
+                    gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(sel->origin + IVec2{dx, dy}), gfx::kWhite, gfx::kGhostDepth - 1.f);
+        }
     }
 
     if (!mouseOnUi()) {
@@ -958,7 +1038,11 @@ void Game::render(gfx::Frame& f) {
     water.origin[1] = org.y;
     water.time = static_cast<f32>(std::fmod(realTime_, 16.0)); // Shader-Frequenzen sind Vielfache von 2*pi/16
     water.scale = cam_.scale();
-    batch_.render(f.cmd, f.pass, f.width, f.height, water);
+    gfx::OutlineParams outline;
+    const f32 texel = 1.f / static_cast<f32>(std::max(1u, sprites_.atlasPageSize(cam_.scale())));
+    outline.texel[0] = texel;
+    outline.texel[1] = texel;
+    batch_.render(f.cmd, f.pass, f.width, f.height, water, outline);
 }
 
 // Rechtsklick-Ziel: Anleger -> dorthin; Kontor/Gebaeude einer besiedelten Insel -> deren Anleger; sonst das Tile selbst

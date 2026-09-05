@@ -32,9 +32,12 @@ public:
     void draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
               const sim::World& w, sim::ShipDefs defs, f32 alpha, u16 selected) const;
 
-    // Schiff unter dem Bildschirm-Pixel (Sprite-Rechteck um den Fuss), 0 = keins. Bei Ueberlappung das zuletzt gezeichnete.
+    // Schiff unter dem Bildschirm-Pixel, 0 = keins. Getestet wird gegen die *Silhouette* des Sprites, nicht
+    // gegen sein Rechteck (Devlog 038) — sonst fingen die transparenten Ecken Klicks, die dem Gebaeude dahinter
+    // gelten. `outDepth` liefert die Sortiertiefe des Treffers, damit der Aufrufer Schiff gegen Gebaeude
+    // abwaegen kann, statt Schiffe blind vorzuziehen.
     u16 hit(gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view, const sim::World& w,
-            sim::ShipDefs defs, f32 alpha, Vec2 screenPx) const;
+            sim::ShipDefs defs, f32 alpha, Vec2 screenPx, f32* outDepth = nullptr) const;
 
 private:
     static Rect spriteRect(const gfx::SpriteRegion& r, const gfx::Camera& cam, Vec2 org, Vec2 pos);

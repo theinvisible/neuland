@@ -109,6 +109,12 @@ private:
     // Auswahl: lebendes Gebaeude zu selected_ (Handle-Reuse nach Abriss wird ueber origin erkannt), sonst nullptr + reset.
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
+    void selectBuilding(sim::BuildingHandle h); // Handle + Ursprung setzen (Strassen/tote Handles: hebt auf)
+    // Gebaeude unter dem Bildschirm-Pixel — gegen die *Silhouette* des gezeichneten Sprites, nicht gegen die
+    // Boden-Raute (Devlog 038). Liefert zusaetzlich die Sortiertiefe des getroffenen Streifens, damit der
+    // Aufrufer gegen Schiffe abwaegen kann. 0 = kein Treffer.
+    sim::BuildingHandle pickBuilding(Vec2 screenPx, f32* outDepth = nullptr);
+    IVec2 pickedOrigin(sim::BuildingHandle h) const; // Ursprungs-Tile dazu, {-1,-1} = keins
     void clearSelection();
     void showInfoTab();           // Auswahl -> Info-Tab (merkt sich den vorigen Tab)
     void buildOverlayMask();      // overlay_ pro Frame aus Auswahl + Baumodus

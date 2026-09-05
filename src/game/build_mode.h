@@ -59,9 +59,12 @@ public:
     bool active() const { return mode_ != Mode::None; }
     u16 selectedDef() const { return def_; }
 
-    void hover(IVec2 tile); // (-1,-1) = ausserhalb der Karte
+    // `tile` = Boden-Raute unter der Maus, (-1,-1) = ausserhalb der Karte. `building` = Ursprungs-Tile des
+    // Gebaeudes, dessen *Sprite* unter der Maus liegt (Devlog 038), (-1,-1) = keins — nur der Abriss nutzt es:
+    // gebaut wird auf den Boden, abgerissen wird, was man sieht.
+    void hover(IVec2 tile, IVec2 building = {-1, -1});
     void leftDown(IVec2 tile, sim::BuildingDefs defs);
-    void leftUp(IVec2 tile, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out);
+    void leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out);
 
     // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
     // `view` = Kartendrehung: hover_/Drag-Tiles sind Welt-Tiles, gezeichnet wird in View-Tiles (Devlog 034).
@@ -82,6 +85,7 @@ private:
     u8 rot_ = 0; // Drehung des Ghosts 0..3; bleibt ueber select() hinweg stehen (Haeuserzeile in einer Ausrichtung)
     u16 ship_ = 0; // Mode::Found: Schiff, das das Kontor gruendet
     IVec2 hover_{-1, -1};
+    IVec2 hoverBuilding_{-1, -1}; // Sprite-Treffer unter der Maus (Abriss-Markierung)
     std::optional<IVec2> dragStart_; // Strassen (L-Linie), Felder/Wald (Malen)
     std::vector<IVec2> dragTiles_;
     bool paint_ = false;             // aktueller Drag ist Malen (Felder/Wald) statt L-Linie
