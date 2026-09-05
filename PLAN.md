@@ -755,6 +755,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **M22** | Bedienung ([Devlog 032](docs/devlog/032-m22-bedienung.md)): Checkbox, ziehbarer Scrollbalken, Fokusmodell + Tastatur (Tab/Space/Pfeile), Texteingabe, freie Spielstandsnamen (`SaveMeta::name` + `saveSlug`), zentrale Keymap mit Umbelegen, Gruppen „Anzeige"/„Tasten" | nein | **unverändert** (`8c9e4b56a5662e4f`) | **unverändert** (v9, `meta.name` optional angehängt) |
 | ✅ **Kartendrehung** | Zwischenschritt nach M22 ([Devlog 034](docs/devlog/034-kartendrehung.md)): Ansicht in 90°-Schritten drehen (`Q`/`E`, `Bild ↑/↓`), `gfx::ViewRot` als einzige Naht Welt-Tile ↔ View-Tile, Sprite-Varianten `_r1.._r3` mit Spiegel-Rückfall (`RotatedSprite`), Straßenarme/Schaum/Schiffs-Heading umindiziert, Panorama dreht mit, Minimap bleibt Nord-oben, Kompass-Leiste (Drehknöpfe + Rose, Klick = Norden) | nein | **unverändert** (`f53c7f5f2484c130`) | **unverändert** (v9, `meta.camera.rot` optional angehängt) |
 | ✅ **Gebäude-Drehung** | M23.5 vorgezogen ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)): Gebäude beim Bau mit `,`/`.` drehen, `sim::footprintOf` als einzige Naht (ungerade Drehung transponiert den Footprint, Werft 3×2 ↔ 2×3), `rot` in `PlaceBuilding`/`FoundKontor`, Zyklus je nach Sprite (`buildRotSteps`: 1 richtungslos, 2 Spiegel-Rückfall, 4 gezeichnete Ansichten), Tempo zieht auf `Bild ↑/↓` (einmalige `settings.json`-Migration) | nein | **unverändert** (`f53c7f5f2484c130`, `--no-ai` `5323d1e69719bc58`) | **unverändert** (v9, `Building::rot` lag schon drin) |
+| ✅ **KI-Produktionsketten** | Zwischenschritt nach M23.5 ([Devlog 037](docs/devlog/037-ki-produktionsketten.md)): normal/schwer setzen Kettengebäude zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii` `[10]` / `[5, 10]`) und bewerten nach **Transportweg** (neue Straße + `roadPath` zum Partner) statt Kontornähe; Partnerwahl „wenigste Gegenstücke im Karrenradius"; Markthaus-Score wiegt Landgewinn gegen Straße (20 Tiles je Straßentile); leicht wählt wie M20 | nein | **einmalig gebrochen** (`f53c7f5f2484c130` → `d46d4363444f21c5`; `--no-ai` unverändert) | unverändert (v9, `AiEconomyDef` ist Def-Datum) |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1368,6 +1369,41 @@ Wasser ausgerichtet — das trüge `rot != 0` in den Startaufbau.
 
 ---
 
+### ✅ KI-Produktionsketten — Zwischenschritt nach M23.5 (fertig)
+
+**Auftrag (2026-09-05):** Die Gegner sollen Kettengebäude möglichst nah beieinander bzw. mit möglichst wenig
+Transportweg bauen, und je höher die Stufe, desto besser. Details in
+[Devlog 037](docs/devlog/037-ki-produktionsketten.md).
+
+**Kern (`sim/ai.cpp`):** `chainPartner` sucht für die zu setzende Def den eigenen Betrieb auf der Insel, der einen
+Input liefert oder den Output verbraucht — gewählt wird der mit den **wenigsten** Gebäuden dieser Def in seinem
+`fetchRadius` (die zweite Mühle geht zum Hof ohne Mühle), Tiebreak `builtTick`, Handle. `placeInTerritory` sucht
+zuerst in **Kettenfenstern** (`reachRect(Partner, r)` je `economy[].chainRadii`, geschnitten mit den Hub-Fenstern),
+dann wie bisher im Baugebiet; `findSpot` bewertet mit Partner nach dem **Transportweg**, so wie ihn der Karren fährt:
+neue Straße plus `roadPath` vom Routenende zum Partner, nur im `fetchRadius` und nur mit Straßenweg (sonst „geht übers
+Lager", Strafe 200 + Luftlinie). Kein neues Feld in `AiState`, kein Save-Bump; leicht (`chainRadii` leer) nimmt den
+Pfad von M20. Nebenbefund, behoben: der **Markthaus-Score** `Weg×1000 − Landgewinn` ließ ein gespartes Straßentile
+100 Tiles Land überstimmen (Gewinn 57 statt 166 → Insel mit 11 Häusern „ausgereizt", Wachstum stand); jetzt
+`Weg×20 − Gewinn`, für alle Stufen.
+
+**Zahlen (Heimatinsel, 90 min):** Verarbeiter mit direktem Karrenweg normal 2/8 → **6/7**, schwer 4/7 → **8/10**,
+mittlerer Abstand schwer 5,0 → **3,3**; Gold normal 48,0 k → 50,3 k, schwer 45,0 k → **57,6 k**, Steuern/min schwer
+826 → 967. Tempo bei Minute 20 unverändert (Häuser leicht/normal/schwer 12/15/15 → 12/15/16). Denkzeit je Runde
+0,06–0,08 ms wie vorher; `roadPath`-Aufrufe der Karren **sinken** (schwer 22,7 k → 11,2 k), weil mehr Karren direkt
+fahren. Untersucht und **verworfen**: eine Ladungsreserve, damit die KI ihr Holz nicht verbaut, bevor die
+Kolonie-Ladung (60) zusammen ist — sie brachte nach 90 min nochmals +5 %/+4 % Gold, kostete aber bei Minute 20 sechs
+Häuser und damit das Tempo-Versprechen der Stufen (Zahlen im Devlog, Offen).
+
+**Ist-Stand:** 242 Tests (vorher 237), 5 neue `kette:` (Mühle am Hof mit Straßenweg + Gegenprobe ohne Radien;
+Partnerwahl; Transportweg schlägt Kontornähe an der Hub-Topologie aus Devlog 033; Arbeitsgrenze mit Kettenfenstern;
+Abnahme auf der 160er-Karte: schwer steht dichter als leicht, ≥ ⅔ direkt). Hash **einmalig gebrochen:**
+`6c120d1977f7ba8f` → **`d82f95beabe8bfb6`** (15 min), `f53c7f5f2484c130` → **`d46d4363444f21c5`** (30 min);
+`--no-ai` `5323d1e69719bc58` **unverändert**. Spiel `--demo --skip 9000` mit Threads, `--sync-sim`, `--sync-ai`, beide
+= Headless 15 min; 512² mit vier Gegnern 60 min `6a6cf168562c2bb0` ×2. `sim_headless --list` zeigt je KI-Partei
+„Ketten: N Verarbeiter, M mit direktem Weg, Abstand" und listet die ohne Weg. `kSaveVersion` 9.
+
+---
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1418,7 +1454,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt bei den Flüssen und dann erst wieder mit dem Logistik-Rückfall der KI-Markthäuser):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt bei den Flüssen und dann erst wieder mit dem Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt

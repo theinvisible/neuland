@@ -6083,8 +6083,8 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "6c120d1977f7ba8f"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Markthaeuser, Devlog 033; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "f53c7f5f2484c130"); // sim_headless --minutes 30 (KI-Markthaeuser, Devlog 033; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "d82f95beabe8bfb6"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Produktionsketten, Devlog 037; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "d46d4363444f21c5"); // sim_headless --minutes 30 (KI-Produktionsketten, Devlog 037; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
     CHECK(hex16(noAi.hashEnd) == "5323d1e69719bc58"); // sim_headless --minutes 30 --no-ai (Logistik-Rueckfall, Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
@@ -6670,7 +6670,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "f53c7f5f2484c130"); // KI-Markthaeuser (Devlog 033); Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "d46d4363444f21c5"); // KI-Produktionsketten (Devlog 037); KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -7421,7 +7421,10 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[0].maxPlaceTries == 400);   // nicht ueberschrieben: Grundwert
     CHECK(a.economy[2].thinkTicks == 60);
     CHECK(a.economy[2].maxCommands == 18);
-    CHECK(a.economy[2].spotSamples == 4);
+    CHECK(a.economy[2].spotSamples == 6);       // Devlog 037: mehr Kandidaten, damit die Kettenbewertung etwas zu waehlen hat
+    CHECK(a.economy[0].chainRadii.empty());     // Produktionsketten (Devlog 037): leicht aus ...
+    CHECK(a.economy[1].chainRadii == std::vector<i32>{10});    // ... normal im Karrenradius ...
+    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 10}); // ... schwer erst dicht, dann im Karrenradius
     CHECK(a.expansion[1].sea);
     CHECK(a.expansion[2].triggerHouses == 1);
     CHECK(a.expansion[1].cargo.size() == 2);
@@ -10175,6 +10178,265 @@ TEST_CASE("markthaus: jeder AiGoal-Wert ueberlebt den spielstand — auch der ne
         CHECK(static_cast<int>(r.aiState(2).goal) == g);
         CHECK(std::string(sim::aiGoalName(static_cast<sim::AiGoal>(g))) != "?"); // und einen Namen hat er auch
     }
+}
+
+// --- Produktionsketten (Devlog 037): Kettengebaeude nah beieinander, Stufe = Qualitaet ---------------------------
+
+namespace {
+// KI-Def fuer die Kettentests: eine einzige Regel (der Verarbeiter), alle drei Stufen gleich, Kettenradien schaltbar.
+sim::AiDef makeChainAi(std::vector<i32> radii, u8 spotSamples = 2, u16 def = kMill, i32 atLeast = 1) {
+    sim::AiDef a = makeBehaviourAi(false, false, spotSamples);
+    for (sim::AiEconomyDef& e : a.economy) e.chainRadii = radii;
+    sim::AiRule r;
+    r.def = def;
+    r.atLeast = atLeast;
+    r.atMost = atLeast;
+    r.needsInputOnIsland = true;
+    a.rules = {r};
+    return a;
+}
+
+// Erstes lebendes Gebaeude der Def von Partei 2, das nicht an `except` steht; nullptr wenn keins.
+const sim::Building* ownBuilding(const sim::World& w, u16 def, IVec2 except = {-1, -1}) {
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (b.alive && b.owner == 2 && b.def == def && b.origin != except) return &b;
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("kette: die muehle steht am hof und erreicht ihn per strasse — ohne chainRadii bleibt alles wie m20") {
+    // makeAiWorld: KI-Kontor {22,14} (Footprint 22..24/14..16); Radius 10 statt der gestutzten 3, damit das Fenster
+    // Platz fuer eine Wahl hat. Insel 1 ist x < 30, das Baugebiet des Menschen endet bei 13/13.
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 10;
+    const auto pop = makeTestPop();
+    const IVec2 farm{27, 5};
+    auto world = [&] {
+        sim::World w = makeAiWorld(defs, pop);
+        w.city(1, 2).stock[gWood] = 2000;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kFarm, farm, 1, 2) != 0);          // Hof oben rechts, weit vom Kontor
+        for (i32 y = 7; y <= 14; ++y) REQUIRE(sim::placeRoad(w, {27, y}, 2));   // Stich vom Hof nach unten ...
+        for (i32 x = 25; x <= 26; ++x) REQUIRE(sim::placeRoad(w, {x, 14}, 2));  // ... und ans Kontor (25/14 liegt neben 24/14)
+        return w;
+    };
+    auto run = [&](const sim::AiDef& ai) {
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world();
+        sim::resetSimStats();
+        for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
+        return w;
+    };
+
+    const sim::AiDef on = makeChainAi({5});
+    sim::World w = run(on);
+    const sim::Building* mill = ownBuilding(w, kMill);
+    REQUIRE(mill != nullptr);
+    CHECK(sim::footprintDistance(mill->origin, {2, 2}, farm, {2, 2}) <= 5); // im engen Kettenfenster ...
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    std::vector<IVec2> path;
+    CHECK(sim::roadPath(w, defs, mill->origin, {2, 2}, farm, {2, 2}, 1, 2, rs, path)); // ... und der Karren kommt hin
+    CHECK(sim::simStats().ai[1].chainSearches >= 1);
+    CHECK(sim::simStats().ai[1].chainHits == 1);
+    CHECK(sim::simStats().ai[1].chainDirect == 1);
+    CHECK(sim::worldHash(run(on)) == sim::worldHash(w)); // deterministisch
+
+    // Gegenprobe: ohne Kettenradien laeuft die Platzwahl von M20 — keine Partnersuche, kein Kettenfenster.
+    const sim::AiDef off = makeChainAi({});
+    sim::World plain = run(off);
+    REQUIRE(ownBuilding(plain, kMill) != nullptr);
+    CHECK(sim::simStats().ai[1].chainSearches == 0);
+    CHECK(sim::simStats().ai[1].chainHits == 0);
+    CHECK(sim::simStats().ai[1].chainDirect == 0);
+}
+
+TEST_CASE("kette: partnerwahl — die zweite muehle geht zum hof ohne muehle") {
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 10;
+    const auto pop = makeTestPop();
+    const IVec2 farmA{12, 12}, millA{15, 12}, farmB{28, 28};
+    sim::World w = makeFlatWorld(80, 40); // Insel 1 ist x < 40
+    sim::initEconomy(w, pop);
+    w.player(2).kind = sim::PlayerKind::Ai;
+    w.player(2).money = 100000;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {20, 20}, 1, 2) != 0); // Footprint 20..22/20..22, Fenster 10..32
+    w.city(1, 2).stock[gWood] = 2000;
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, farmA, 1, 2) != 0);
+    REQUIRE(sim::placeBuilding(w, defs, kMill, millA, 1, 2) != 0); // Hof A hat seine Muehle (Abstand 1)
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, farmB, 1, 2) != 0); // Hof B: 11 von Muehle A entfernt, also ohne
+    CHECK(sim::footprintDistance(farmB, {2, 2}, millA, {2, 2}) > defs[kMill].fetchRadius);
+    for (i32 x = 12; x <= 19; ++x) REQUIRE(sim::placeRoad(w, {x, 14}, 2)); // A und Muehle A ...
+    for (i32 y = 15; y <= 20; ++y) REQUIRE(sim::placeRoad(w, {19, y}, 2)); // ... ans Kontor (19/20 neben 20/20)
+    for (i32 y = 22; y <= 28; ++y) REQUIRE(sim::placeRoad(w, {27, y}, 2)); // B (27/28 neben 28/28) ...
+    for (i32 x = 23; x <= 26; ++x) REQUIRE(sim::placeRoad(w, {x, 22}, 2)); // ... ans Kontor (23/22 neben 22/22)
+
+    const sim::AiDef ai = makeChainAi({5, 10}, 2, kMill, 2); // Ziel 2 Muehlen, eine steht
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &ai;
+    for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
+    const sim::Building* mill = ownBuilding(w, kMill, millA);
+    REQUIRE(mill != nullptr);
+    const i32 toB = sim::footprintDistance(mill->origin, {2, 2}, farmB, {2, 2});
+    const i32 toA = sim::footprintDistance(mill->origin, {2, 2}, farmA, {2, 2});
+    CHECK(toB <= 5);  // im engen Fenster um B
+    CHECK(toB < toA); // und nicht bei A, obwohl A der aeltere Hof ist
+}
+
+TEST_CASE("kette: transportweg schlaegt kontornaehe — hinter dem hub gibt es keinen strassenweg") {
+    // Topologie aus "markthaus: verarbeiter faellt aufs lager zurueck": Netz A am Kontor, Netz B am Markthaus, verbunden
+    // nur ueber das Markthaus. Der Hof haengt an Netz B. Zwei Taschen im Gebirge sind die einzigen Bauplaetze:
+    // P1 an Netz A, 3 vom Kontor, ohne Strassenweg zum Hof; P2 an Netz B, 11 vom Kontor, 12 Strassentiles zum Hof.
+    // Beide liegen im fetchRadius (10) des Hofs — die Luftlinie sieht keinen Unterschied, der Karren schon.
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    const IVec2 farm{8, 13}, p1{8, 5}, p2{16, 13};
+    auto world = [&] {
+        sim::World w = makeFlatWorld(60, 20);
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        for (i32 x = 0; x < 60; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 1}, 1, 2) != 0); // Footprint 2..4/1..3, Radius 12
+        w.city(1, 2).stock[gWood] = 2000;
+        for (i32 x = 5; x <= 12; ++x) REQUIRE(sim::placeRoad(w, {x, 3}, 2));   // Netz A am Kontor
+        REQUIRE(sim::placeRoad(w, {8, 4}, 2));                                  // Stich zu P1
+        REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {13, 3}, 1, 2) != 0);   // Footprint 13..14/3..4
+        for (i32 x = 15; x <= 18; ++x) REQUIRE(sim::placeRoad(w, {x, 4}, 2));   // Netz B am Markthaus ...
+        for (i32 y = 5; y <= 15; ++y) REQUIRE(sim::placeRoad(w, {18, y}, 2));   // ... aussen herum nach unten ...
+        for (i32 x = 8; x <= 17; ++x) REQUIRE(sim::placeRoad(w, {x, 15}, 2));   // ... und unter den Hof
+        REQUIRE(sim::placeBuilding(w, defs, kFarm, farm, 1, 2) != 0);           // Footprint 8..9/13..14, Strasse 8/15
+        // Alles andere Gebirge: nur die beiden Taschen bleiben bebaubar
+        for (i32 y = 1; y < 20; ++y)
+            for (i32 x = 0; x < 30; ++x) {
+                const bool pocket = (x >= p1.x && x < p1.x + 2 && y >= p1.y && y < p1.y + 2) || (x >= p2.x && x < p2.x + 2 && y >= p2.y && y < p2.y + 2);
+                if (!pocket && !sim::isRoadAt(w, x, y) && !w.buildingAt(x, y)) w.at(x, y).terrain = sim::Terrain::Mountain;
+            }
+        // Der Aufbau ist der behauptete: P1 ohne, P2 mit Strassenweg zum Hof, beide in seinem fetchRadius.
+        sim::RoadScratch rs;
+        sim::roadReach(w, defs, rs);
+        std::vector<IVec2> path;
+        CHECK_FALSE(sim::roadPath(w, defs, p1, {2, 2}, farm, {2, 2}, 1, 2, rs, path));
+        CHECK(sim::roadPath(w, defs, p2, {2, 2}, farm, {2, 2}, 1, 2, rs, path));
+        CHECK(sim::footprintDistance(p1, {2, 2}, farm, {2, 2}) <= defs[kMill].fetchRadius);
+        CHECK(sim::footprintDistance(p2, {2, 2}, farm, {2, 2}) <= defs[kMill].fetchRadius);
+        CHECK(sim::canPlace(w, defs, kMill, p1, 2, rs.hubActive) == sim::PlaceError::None);
+        CHECK(sim::canPlace(w, defs, kMill, p2, 2, rs.hubActive) == sim::PlaceError::None);
+        return w;
+    };
+    auto run = [&](const sim::AiDef& ai) {
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world();
+        sim::resetSimStats();
+        for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
+        return w;
+    };
+    // Mit Kettenradius: der Transportweg entscheidet — P2, obwohl P1 am Kontor liegt.
+    sim::World on = run(makeChainAi({10}, 4));
+    const sim::Building* mill = ownBuilding(on, kMill);
+    REQUIRE(mill != nullptr);
+    CHECK(mill->origin == p2);
+    CHECK(sim::simStats().ai[1].chainDirect == 1);
+    // Gegenprobe ohne Kettenradius: gleich langer Weg (0 neue Tiles), Tiebreak Kontornaehe — P1.
+    sim::World off = run(makeChainAi({}, 4));
+    const sim::Building* plain = ownBuilding(off, kMill);
+    REQUIRE(plain != nullptr);
+    CHECK(plain->origin == p1);
+}
+
+TEST_CASE("kette: die arbeitsgrenze gilt auch mit kettenfenstern") {
+    // Wie "m14: abgebrochen wird nach arbeitseinheiten": maxPlaceTries 1 muss auch dann beissen, wenn Kettenfenster
+    // dazukommen — das Budget wird auf alle Fenster verteilt, nie je Fenster neu gewaehrt.
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 10;
+    const auto pop = makeTestPop();
+    sim::World w = makeAiWorld(defs, pop);
+    w.city(1, 2).stock[gWood] = 2000;
+    w.player(2).money = 100000;
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, {27, 5}, 1, 2) != 0);
+    for (i32 y = 7; y <= 14; ++y) REQUIRE(sim::placeRoad(w, {27, y}, 2));
+    for (i32 x = 25; x <= 26; ++x) REQUIRE(sim::placeRoad(w, {x, 14}, 2));
+    for (int t = 0; t < 5; ++t) sim::step(w, sim::SimDefs{defs, &pop}, sim::kNoCommands); // Status der Gebaeude steht
+
+    sim::AiDef wide = makeChainAi({5, 10}, 4);
+    sim::SimDefs sdWide{defs, &pop};
+    sdWide.ai = &wide;
+    sim::resetSimStats();
+    std::vector<sim::Command> many;
+    sim::aiCommands(w, sdWide, 2, w.aiState(2), many);
+    const u64 wideTiles = sim::simStats().layoutTiles;
+    CHECK(!many.empty());
+    CHECK(sim::simStats().ai[1].chainSearches == 1); // die Partnersuche lief, die Kettenfenster waren im Spiel
+
+    sim::AiDef narrow = makeChainAi({5, 10}, 4);
+    for (sim::AiEconomyDef& e : narrow.economy) e.maxPlaceTries = 1;
+    sim::SimDefs sdNarrow{defs, &pop};
+    sdNarrow.ai = &narrow;
+    sim::resetSimStats();
+    std::vector<sim::Command> few;
+    sim::aiCommands(w, sdNarrow, 2, w.aiState(2), few);
+    CHECK(sim::simStats().layoutTiles < wideTiles); // ob mit einem Tile je Fenster ein Platz gefunden wird, ist Glueck — die Arbeit nicht
+    CHECK(sim::simStats().layoutTiles <= 3 * 4 * 2); // je Fenster (2 Ketten + 1 Hub) hoechstens ein Tile je Kandidatenaufruf (spotSamples*2)
+}
+
+TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an die produzenten als die leichte (160er-karte, 30 min)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    struct Chains { int processors = 0, direct = 0; i64 distSum = 0; };
+    // Je Verarbeiter der KI auf der Heimatinsel: Abstand zum naechsten eigenen Produzenten seines Inputs, und ob der
+    // Karren ihn direkt erreicht (fetchRadius + Strassenweg) — dieselbe Frage wie `sim_headless` unter "Ketten:".
+    auto measure = [&](sim::AiProfile p) {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        sim::MatchSetup m = sim::defaultMatch(sd, true);
+        m.opponents[0].profile = p;
+        REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
+        for (u64 t = 0; t < 30 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        const sim::BuildingDefs bd = sd.buildings;
+        const u8 home = sim::homeIslandOf(w, 2);
+        sim::RoadScratch rs;
+        sim::roadReach(w, bd, rs);
+        std::vector<IVec2> path;
+        Chains c;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const sim::Building& b = w.buildings[i];
+            if (!b.alive || b.owner != 2 || b.island != home || !bd[b.def].production.processor()) continue;
+            const IVec2 bfp = sim::footprintOf(bd, b);
+            i32 best = -1;
+            bool direct = false;
+            for (usize j = 1; j < w.buildings.size(); ++j) {
+                const sim::Building& q = w.buildings[j];
+                if (!q.alive || q.owner != 2 || q.island != home || !bd[q.def].production.active()) continue;
+                if (bd[q.def].production.outputGood != bd[b.def].production.inputs[0].first) continue;
+                const IVec2 qfp = sim::footprintOf(bd, q);
+                const i32 dist = sim::footprintDistance(b.origin, bfp, q.origin, qfp);
+                if (best < 0 || dist < best) best = dist;
+                if (!direct && dist <= bd[b.def].fetchRadius && sim::roadPath(w, bd, b.origin, bfp, q.origin, qfp, home, 2, rs, path)) direct = true;
+            }
+            if (best < 0) continue; // ohne Produzenten auf der Insel (needsInputOnIsland verhindert das)
+            ++c.processors;
+            c.distSum += best;
+            c.direct += direct;
+        }
+        return c;
+    };
+    const Chains easy = measure({1, 1, 1}), hard = measure({3, 3, 3});
+    REQUIRE(easy.processors >= 4);
+    REQUIRE(hard.processors >= 4);
+    // Gemessen (2026-09-05, ohne Demo-Siedlung): leicht 5 von 7 direkt, schwer 6 von 9 — die leichte KI baut kompakt und
+    // ohne See, ihre Quote ist Glueck der kleinen Siedlung. Was die Stufe verspricht, ist der **Abstand**: schwer steht
+    // dichter (3,3 gegen 5,1 Tiles in der Demo-Partie), und mindestens zwei Drittel ihrer Verarbeiter holen direkt.
+    CHECK(hard.direct * 3 >= hard.processors * 2);
+    CHECK(hard.distSum * easy.processors < easy.distSum * hard.processors);
+    MESSAGE("kette: leicht " << easy.direct << "/" << easy.processors << " direkt, Abstand " << easy.distSum << "/" << easy.processors
+                             << "; schwer " << hard.direct << "/" << hard.processors << " direkt, Abstand " << hard.distSum << "/" << hard.processors);
 }
 
 // --- M23.5: Gebaeude-Drehung ------------------------------------------------------------------------------------

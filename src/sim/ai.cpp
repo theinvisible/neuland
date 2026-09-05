@@ -34,6 +34,10 @@ struct AiScratch {
         IRect rect{};
     };
     std::vector<HubWin> hubWins;
+    // Produktionsketten (Devlog 037): Fenster um den Kettenpartner der laufenden Platzsuche (je Radius aus
+    // eco.chainRadii, geschnitten mit den Hub-Fenstern), und der Strassenweg, den findSpot je Kandidat misst.
+    std::vector<IRect> chainWins;
+    std::vector<IVec2> tmpPath;
 };
 AiScratch& scratch() {
     static thread_local AiScratch s;
@@ -79,6 +83,48 @@ bool producibleWith(BuildingDefs defs, u32 mask, i32 good, int depth = 0) {
 i64 bboxDist2(const IRect& a, const IRect& b) {
     const i64 dx = (2 * a.x + a.w) - (2 * b.x + b.w), dy = (2 * a.y + a.h) - (2 * b.y + b.h);
     return dx * dx + dy * dy;
+}
+
+// Kettenpartner (Devlog 037) fuer Def `def` auf der Insel: ein eigener lebender Betrieb, der einen Input von `def`
+// erzeugt oder den Output von `def` verbraucht. `fetchOut` ist der fetchRadius des Verarbeiters in diesem Paar — nur
+// bis dahin holt sein Karren direkt beim Produzenten (sim/logistics.h), also ist das der Abstand, der zaehlt.
+// Gewaehlt wird der Partner mit den **wenigsten** Gebaeuden der Def `def` in diesem Radius (die zweite Muehle geht
+// zum Hof ohne Muehle, der dritte Hof zur Muehle mit den wenigsten Hoefen), Tiebreak aeltester (builtTick), dann
+// kleinster Handle — dieselbe Rangfolge wie territoryCheck. 0 = kein Partner (Fischer, Holzfaeller, Haus, der erste
+// Hof): dann gilt die Platzwahl von M20 unveraendert. Gelesen wird der Sandkasten, damit ein in dieser Runde
+// gesetztes Gebaeude schon zaehlt. Aufwand O(Partner x Gebaeude der Def) — beides kleine Teilmengen.
+BuildingHandle chainPartner(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, i32& fetchOut) {
+    if (def >= defs.size() || !defs[def].production.active()) return 0;
+    const BuildingDef::Production& mine = defs[def].production;
+    BuildingHandle best = 0;
+    i32 bestCount = 0;
+    u32 bestTick = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& p = w.buildings[i];
+        if (!p.alive || p.owner != player || p.island != island || p.def >= defs.size()) continue;
+        const BuildingDef& pd = defs[p.def];
+        if (!pd.production.active()) continue;
+        i32 fetch = -1;
+        for (const GoodAmount& in : mine.inputs)
+            if (in.first == pd.production.outputGood) fetch = std::max(fetch, defs[def].fetchRadius); // p liefert mir
+        for (const GoodAmount& in : pd.production.inputs)
+            if (in.first == mine.outputGood) fetch = std::max(fetch, pd.fetchRadius); // p verbraucht, was ich mache
+        if (fetch < 0) continue;
+        const IVec2 pfp = footprintOf(defs, p);
+        i32 count = 0;
+        for (usize j = 1; j < w.buildings.size(); ++j) {
+            const Building& c = w.buildings[j];
+            if (!c.alive || c.owner != player || c.island != island || c.def != def) continue;
+            if (footprintDistance(c.origin, footprintOf(defs, c), p.origin, pfp) <= fetch) ++count;
+        }
+        if (best == 0 || count < bestCount || (count == bestCount && p.builtTick < bestTick)) {
+            best = static_cast<BuildingHandle>(i);
+            bestCount = count;
+            bestTick = p.builtTick;
+            fetchOut = fetch;
+        }
+    }
+    return best;
 }
 
 } // namespace
@@ -226,6 +272,36 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         if (newestFirst) std::reverse(s.hubWins.begin(), s.hubWins.end());
     };
 
+    // Kettenpartner der laufenden Platzsuche (Devlog 037). Setzt placeInTerritory, wenn `eco.chainRadii` nicht leer
+    // ist und chainPartner einen findet; solange `on` gilt, bewertet findSpot den Transportweg zu diesem Gebaeude
+    // statt der Kontornaehe. `spotDirect` merkt sich, ob der Sieger den Partner direkt per Strasse erreicht (Statistik).
+    struct Chain {
+        bool on = false;
+        IVec2 origin{}, fp{1, 1};
+        i32 fetch = 0;
+    } chain;
+    bool spotDirect = false;
+
+    // Kettenfenster: je Radius aus eco.chainRadii das reachRect um den Partner (jeder Ursprung darin hat
+    // footprintDistance <= r zum Partner), geschnitten mit jedem Hub-Fenster — ausserhalb des Baugebiets lehnt
+    // canPlace ohnehin ab, die Tries waeren verschenkt. Reihenfolge: engster Radius zuerst, darin aeltester Hub
+    // zuerst; leere Schnitte und Duplikate (kleiner Radius ganz in einem Hub) fallen weg.
+    auto chainWindows = [&]() {
+        s.chainWins.clear();
+        for (const i32 r : eco.chainRadii) {
+            const IRect cr = reachRect(chain.origin, chain.fp, r);
+            for (const AiScratch::HubWin& hw : s.hubWins) {
+                const i32 x0 = std::max(cr.x, hw.rect.x), y0 = std::max(cr.y, hw.rect.y);
+                const i32 x1 = std::min(cr.right(), hw.rect.right()), y1 = std::min(cr.bottom(), hw.rect.bottom());
+                if (x1 <= x0 || y1 <= y0) continue;
+                const IRect win{x0, y0, x1 - x0, y1 - y0};
+                bool dup = false;
+                for (const IRect& o : s.chainWins) dup = dup || (o.x == win.x && o.y == win.y && o.w == win.w && o.h == win.h);
+                if (!dup) s.chainWins.push_back(win);
+            }
+        }
+    };
+
     // Bauplatz suchen — mit Qualitaet (M20): `spotSamples` gueltige Kandidaten ab zufaelligem Offset einsammeln
     // (jeder weitere ab dem Tile hinter dem letzten Treffer, wie buildSettlement) und den mit dem kuerzesten
     // Strassenweg nehmen, Tiebreak Chebyshev-Abstand zum Kontor der Insel. `spotSamples 1` ist der erste
@@ -239,7 +315,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         const Building* kontor = w.building(w.city(island, player).kontor);
         const IVec2 kOrigin = kontor ? kontor->origin : IVec2{win.x, win.y};
         const IVec2 kFp = kontor && kontor->def < defs.size() ? footprintOf(defs, *kontor) : IVec2{1, 1};
-        bool found = false;
+        bool found = false, bestDirect = false;
         IVec2 first{-1, -1};
         i64 bestScore = 0;
         const u32 maxCalls = static_cast<u32>(samples) * 2; // resourceCheck-Verwerfungen begrenzen die Arbeit
@@ -264,17 +340,51 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             //  - Hub (Markthaus): **Landgewinn**, gross ist gut. Ein Gebaeude, dessen Zweck die
             //    Grenzverschiebung ist, gehoert an den Rand — die Kontornaehe waere hier genau falsch.
             //    hubGain zaehlt hoechstens (2*radius + fp)^2 Tiles, bei Radius 10 also 484 < 1000.
-            const i64 tie = defs[def].hub ? -hubGain(s.sandbox, defs, def, cand, island, s.layout.roads.hubActive)
-                                          : footprintDistance(cand, defs[def].footprint, kOrigin, kFp);
-            const i64 score = static_cast<i64>(s.route.size()) * 1000 + tie;
+            i64 score = 0;
+            bool direct = false;
+            if (defs[def].hub) {
+                // Hub (Markthaus, Devlog 037): Landgewinn und Strassenlaenge in **einer** Waehrung — ein neues
+                // Strassentile wiegt 20 Tiles Bauland. Bis dahin stand der Weg mit Faktor 1000 vorn, und ein einziges
+                // gespartes Strassentile schlug 100 Tiles Land: die normale KI setzte ihr erstes Markthaus fuer
+                // Gewinn 57 statt 166, die Insel war mit 11 Haeusern "ausgereizt", und die Wachstumsphase stand.
+                score = static_cast<i64>(s.route.size()) * 20 - hubGain(s.sandbox, defs, def, cand, island, s.layout.roads.hubActive);
+            } else {
+            i64 primary = static_cast<i64>(s.route.size());
+            i64 tie = footprintDistance(cand, defs[def].footprint, kOrigin, kFp);
+            if (chain.on) {
+                // Produktionskette (Devlog 037): erstes Kriterium ist der **Transportweg** zum Partner, so wie ihn der
+                // Karren faehrt — die neue Strasse plus der bestehende Strassenweg von ihrem Ende zum Partner. Den
+                // misst roadPath ab dem letzten Routen-Tile (Pseudo-Footprint 1x1; Route leer: ab dem Kandidaten selbst),
+                // nur ueber erreichbare eigene Strassen und nicht durch Hub-Footprints — exakt die Karrenlogik. Kein Weg
+                // oder Partner ausserhalb des fetchRadius heisst "geht ueber das Lager": Strafe 200 plus Luftlinie, damit
+                // unter solchen Plaetzen wenigstens der naechste gewinnt. Kontornaehe und neue Strassen werden zum Tiebreak.
+                const IVec2 fp = defs[def].footprint;
+                const i32 cheb = footprintDistance(cand, fp, chain.origin, chain.fp);
+                const IVec2 fromO = s.route.empty() ? cand : s.route.back();
+                const IVec2 fromFp = s.route.empty() ? fp : IVec2{1, 1};
+                if (cheb <= chain.fetch &&
+                    roadPath(s.sandbox, defs, fromO, fromFp, chain.origin, chain.fp, island, player, s.layout.roads, s.tmpPath)) {
+                    primary += static_cast<i64>(s.tmpPath.size());
+                    direct = true;
+                } else {
+                    primary += 200 + cheb;
+                }
+                tie = std::min<i64>(999, static_cast<i64>(s.route.size()) * 20 + tie);
+            }
+            score = primary * 1000 + tie;
+            }
             if (!found || score < bestScore) {
                 found = true;
                 bestScore = score;
+                bestDirect = direct;
                 origin = cand;
                 s.bestRoute = s.route;
             }
         }
-        if (found) s.route = s.bestRoute;
+        if (found) {
+            s.route = s.bestRoute;
+            spotDirect = bestDirect;
+        }
         return found;
     };
 
@@ -311,18 +421,44 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     // Das Mindestbudget darf den eingestellten Wert nie *ueberschreiten* — sonst waere `maxPlaceTries` als
     // Arbeitsgrenze wirkungslos, sobald jemand sie klein setzt (Test "abgebrochen wird nach Arbeitseinheiten").
     auto windowTries = [&]() {
-        const auto n = static_cast<u32>(std::max<usize>(1, s.hubWins.size()));
+        const auto n = static_cast<u32>(std::max<usize>(1, s.hubWins.size() + s.chainWins.size()));
         return std::min(eco.maxPlaceTries, std::max(64u, eco.maxPlaceTries / n));
     };
 
     // Bauen im ganzen eigenen Baugebiet der Insel: Fenster fuer Fenster, in der Reihenfolge, die
     // `hubWindows` gesetzt hat. Das erste Fenster, das einen Platz hergibt, gewinnt — beim Aufbau ist das
     // das Kontorgebiet, und erst wenn das voll ist, wird im Markthausgebiet gebaut.
+    //
+    // Produktionsketten (Devlog 037): hat das Gebaeude einen Kettenpartner auf der Insel und ist die Stufe
+    // kettenbewusst (eco.chainRadii nicht leer), kommen **zuerst** die Fenster um den Partner dran — engster Radius
+    // zuerst —, und findSpot bewertet nach Transportweg. Erst wenn dort nichts geht, das ganze Baugebiet wie
+    // bisher (weiter mit Partner-Bewertung: auch dann soll der naechste Platz gewinnen). Nur fuer Gebaeude mit
+    // Strasse; Felder (withRoads false) haengen ohnehin an ihrem Hof.
     auto placeInTerritory = [&](u16 def, u8 island, bool withRoads) {
+        s.chainWins.clear();
+        chain.on = false;
+        if (emitted >= eco.maxCommands || def >= defs.size() || !affordable(s.sandbox, defs[def], island, player, eco.reserveMoney))
+            return false; // dieselbe Vorpruefung wie place(); spart die Partnersuche, wenn ohnehin kein Geld da ist
+        if (withRoads && !eco.chainRadii.empty()) {
+            i32 fetch = 0;
+            if (const BuildingHandle ph = chainPartner(s.sandbox, defs, def, island, player, fetch)) {
+                const Building& p = s.sandbox.buildings[ph];
+                chain = {true, p.origin, footprintOf(defs, p), fetch};
+                chainWindows();
+                ++ps.chainSearches;
+            }
+        }
         const u32 tries = windowTries();
-        for (const AiScratch::HubWin& hw : s.hubWins)
-            if (place(def, island, hw.rect, withRoads, tries)) return true;
-        return false;
+        bool ok = false;
+        for (const IRect& r : s.chainWins)
+            if (place(def, island, r, withRoads, tries)) { ok = true; ++ps.chainHits; break; }
+        if (!ok)
+            for (const AiScratch::HubWin& hw : s.hubWins)
+                if (place(def, island, hw.rect, withRoads, tries)) { ok = true; break; }
+        if (ok && chain.on && spotDirect) ++ps.chainDirect;
+        chain.on = false;
+        s.chainWins.clear();
+        return ok;
     };
 
     // --- 0. Umplanen: nutzlose Betriebe abreissen (M20, nur mit eco.demolish) -----------------------------------
@@ -510,7 +646,6 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             };
             const bool timedOut = w.tick - sea.since > exp.phaseTimeoutTicks;
             const usize colonies = s.islands.size() - 1;
-
             switch (sea.phase) {
             case AiSeaPhase::Idle: {
                 if (colonies >= exp.maxColonies || s.goods.empty() || fullHouses < exp.triggerHouses) break;

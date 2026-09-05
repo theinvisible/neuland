@@ -386,11 +386,48 @@ int main(int argc, char** argv) {
             const sim::AiState& st = world.aiState(p);
             const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(st.profile) : nullptr;
             const sim::AiPartyStats& ps = sim::simStats().ai[p - 1];
-            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu, Wald geschont %llu\n",
+            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu, Wald geschont %llu, Ketten %llu/%llu/%llu (Suchen/Fenster/direkt)\n",
                         pr ? pr->id.c_str() : "frei", st.profile.economy, st.profile.expansion, st.profile.combat, sim::aiSeaPhaseName(st.sea.phase), st.sea.island,
                         static_cast<unsigned long long>(ps.rounds), static_cast<unsigned long long>(ps.commands), static_cast<unsigned long long>(ps.placeTries),
                         static_cast<unsigned long long>(ps.spotSamples), static_cast<unsigned long long>(ps.demolishes), static_cast<unsigned long long>(ps.seaCommands),
-                        static_cast<unsigned long long>(ps.forestSpared));
+                        static_cast<unsigned long long>(ps.forestSpared), static_cast<unsigned long long>(ps.chainSearches),
+                        static_cast<unsigned long long>(ps.chainHits), static_cast<unsigned long long>(ps.chainDirect));
+            // Produktionsketten (Devlog 037): wie nah stehen die Verarbeiter der Partei an ihren Produzenten? "direkt" heisst,
+            // was der Karren braucht: ein eigener Produzent des (ersten) Inputs im fetchRadius **und** ein Strassenweg dorthin.
+            {
+                sim::RoadScratch rs;
+                sim::roadReach(world, bd, rs);
+                std::vector<IVec2> path;
+                int processors = 0, direct = 0, distSum = 0, orphans = 0;
+                for (usize i = 1; i < world.buildings.size(); ++i) {
+                    const sim::Building& b = world.buildings[i];
+                    if (!b.alive || b.owner != p || b.def >= bd.size() || !bd[b.def].production.processor()) continue;
+                    const sim::BuildingDef& d = bd[b.def];
+                    const IVec2 bfp = sim::footprintOf(bd, b);
+                    ++processors;
+                    int bestDist = -1;
+                    bool anyDirect = false;
+                    for (usize j = 1; j < world.buildings.size(); ++j) {
+                        const sim::Building& q = world.buildings[j];
+                        if (!q.alive || q.owner != p || q.island != b.island || q.def >= bd.size()) continue;
+                        const sim::BuildingDef& qd = bd[q.def];
+                        if (!qd.production.active() || qd.production.outputGood != d.production.inputs[0].first) continue;
+                        const IVec2 qfp = sim::footprintOf(bd, q);
+                        const int dist = sim::footprintDistance(b.origin, bfp, q.origin, qfp);
+                        if (bestDist < 0 || dist < bestDist) bestDist = dist;
+                        if (!anyDirect && dist <= d.fetchRadius && sim::roadPath(world, bd, b.origin, bfp, q.origin, qfp, b.island, p, rs, path))
+                            anyDirect = true;
+                    }
+                    if (bestDist < 0) ++orphans;
+                    else distSum += bestDist;
+                    if (anyDirect) ++direct;
+                    if (list && !anyDirect)
+                        std::printf("    Kette ohne direkten Weg: %s @%d/%d (Insel %u), naechster Produzent %d entfernt\n", d.id.c_str(), b.origin.x, b.origin.y, b.island, bestDist);
+                }
+                if (processors > 0)
+                    std::printf("  Ketten: %d Verarbeiter, %d mit direktem Weg zum Produzenten, mittlerer Abstand %.1f, %d ohne Produzenten auf der Insel\n",
+                                processors, direct, processors > orphans ? static_cast<f64>(distSum) / static_cast<f64>(processors - orphans) : 0.0, orphans);
+            }
             if (aiTiming && aiRounds[p - 1] > 0)
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
                             static_cast<unsigned long long>(aiRounds[p - 1]));

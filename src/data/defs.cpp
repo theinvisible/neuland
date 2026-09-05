@@ -130,6 +130,11 @@ void Defs::loadAi(const std::string& file) {
         e.failsBeforeGiveUp = static_cast<u16>(std::max(1, o.value("failsBeforeGiveUp", static_cast<int>(e.failsBeforeGiveUp))));
         e.fieldTarget = static_cast<u8>(std::clamp(o.value("fieldTarget", static_cast<int>(e.fieldTarget)), 1, 100));
         e.spotSamples = static_cast<u8>(std::clamp(o.value("spotSamples", static_cast<int>(e.spotSamples)), 1, 16));
+        if (o.contains("chainRadii") && o["chainRadii"].is_array()) { // Devlog 037: Kettenfenster, leer = aus
+            e.chainRadii.clear();
+            for (const json& r : o["chainRadii"])
+                if (r.is_number_integer() && r.get<int>() >= 1 && r.get<int>() <= 32) e.chainRadii.push_back(r.get<int>());
+        }
         e.resourceCheck = o.value("resourceCheck", e.resourceCheck);
         e.keepForest = o.value("keepForest", e.keepForest);
         e.demolish = o.value("demolish", e.demolish);

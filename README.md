@@ -307,7 +307,12 @@ Hauptmenü oder `--opponent N:preset`; die Zahlen je Stufe stehen in `ai.json` (
 Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub). Wald ist seit Devlog 027 **rodbar**: Werkzeug
 „Roden" oder einfach darauf bauen (das Tile wird Gras) — nur im eigenen Baugebiet, kostenlos. Die Bauplatzsuche von
 Szenario und KI nimmt Wald erst, wenn es ohne ihn keinen Platz gibt; normal/schwer schonen dabei den Wald ihrer
-Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt später nach.
+Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt später nach. **Produktionsketten
+(Devlog 037):** normal und schwer setzen Kettengebäude (Hof ↔ Mühle, Mühle ↔ Bäckerei, Schaffarm ↔ Weberei, Zuckerfarm ↔
+Brennerei) zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii`, normal `[10]` = Karrenradius, schwer `[5, 10]`)
+und bewerten den Platz nach dem **Transportweg** (neue Straße plus Straßenweg zum Partner, wie ihn der Karren fährt) statt
+nach Kontornähe; leicht (`chainRadii` leer) wählt wie bisher. `sim_headless --list` zeigt je KI-Partei unter „Ketten:",
+wie viele Verarbeiter ihren Produzenten direkt erreichen.
 
 **Flüsse und Brücken (Devlog 029):** Jede Insel hat Flüsse (`islands*.json`: `twoRiversRadius` 25 — große Inseln zwei,
 kleine einen; je Insel `rivers` überschreibbar). Sie entspringen einem Berg, laufen 1–2 Tiles breit zur Küste und münden ins
@@ -534,7 +539,8 @@ M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Thre
 M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅ ·
 Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029) · KI-Tempo ✅ (Devlog 030) · Arbeitsradius ✅ (Devlog 031) ·
 M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034) ·
-Gebäude-Drehung ✅ (M23.5, Devlog 035).
+Gebäude-Drehung ✅ (M23.5, Devlog 035) · Rasterizer-Thread ✅ (M23.2, Devlog 036) ·
+KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

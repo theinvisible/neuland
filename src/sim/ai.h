@@ -59,6 +59,11 @@ struct AiEconomyDef {
     u16 failsBeforeGiveUp = 3;
     u8 fieldTarget = 100;      // Felder nachlegen, bis die Hof-Effizienz das erreicht (leicht: "zu wenige Felder je Hof")
     u8 spotSamples = 1;        // Bauplatzqualitaet: beste von N Kandidaten (kuerzester Strassenweg); 1 = erster Treffer
+    // Produktionsketten (Devlog 037): Suchfenster um den Kettenpartner (eigener Produzent eines Inputs oder Verbraucher
+    // des Outputs), je Eintrag ein Radius, engster zuerst; erst danach das ganze Baugebiet. Leer = aus (Platzwahl wie
+    // M20, bitgleich). Mit Partner bewertet findSpot den **Transportweg** (neue Strasse + bestehender Strassenweg zum
+    // Partner) statt der Kontornaehe. Die Stufe steckt in den Radien und in spotSamples, nicht in einem Bonus.
+    std::vector<i32> chainRadii;
     bool resourceCheck = false; // keinen Betrieb mit Effizienz 0 setzen (Holzfaeller ohne Wald)
     bool keepForest = false;    // Rodung (Devlog 027): keinen Bauplatz auf Wald im Radius eines eigenen Holzfaellers nehmen
     bool demolish = false;      // Abriss-Phase aktiv
