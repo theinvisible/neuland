@@ -9,8 +9,8 @@ Abgestimmt vorab: **Kontur plus Grundrissrauten** (nicht statt), und die Pixelge
 den **Abrissmodus** und die **Schiffsauswahl**. Keine Hover-Vorschau. Die Bauplatzierung bleibt bewusst
 tile-basiert — man baut auf den Boden, nicht auf Sprites.
 
-![Kontor ausgewählt: die Kontur folgt der Silhouette bis zur Dachspitze, die Rauten zeigen weiterhin die
-3×3 belegten Tiles](img/038-kontur.png)
+![Kontor ausgewählt: die Kontur folgt der Silhouette bis zur Dachspitze, die blassen Rauten darunter zeigen
+die 3×3 belegten Tiles](img/038-kontur.png)
 
 ## Ausgangslage
 
@@ -36,8 +36,9 @@ Hinabbildung, und `drawFootprint` benutzt dieselben Helfer:
 
 ```cpp
 constexpr StripHit footprintStripAt(u32 w, int n, u32 dx, bool mirror) {
+    if (n <= 0 || dx >= w) return {0, 0};
     const u32 stripPx = w / static_cast<u32>(n);
-    if (n <= 0 || stripPx == 0 || dx >= w) return {0, 0};
+    if (stripPx == 0) return {0, 0}; // Sprite schmaler als seine Streifenzahl: kann nur eine leere Region sein
     const u32 px = mirror ? w - 1 - dx : dx;   // in beiden Faellen dieselbe einfache Abbildung
     const auto src = static_cast<int>(std::min<u32>(px / stripPx, static_cast<u32>(n - 1)));
     return {mirror ? n - 1 - src : src, px};
@@ -80,6 +81,12 @@ Bounding-Box ist.
 `color * saturate(nachbarAlpha - eigenesAlpha)` aus — ein Ring außerhalb der Silhouette, das Sprite selbst
 bleibt frei. Nur acht Richtungen abzutasten reichte nicht: an konvexen Ecken reicht dann kein Tastpunkt in
 die Silhouette zurück und der Ring bekommt diagonale Löcher.
+
+Nach dem ersten Blick nachjustiert: `kOutlineRadius` 2 → **3**, die Kontur in vollem Weiß, dafür die
+Grundrissrauten auf Tint-Alpha 90 heruntergedimmt. Die Kontur beantwortet „was habe ich angeklickt", die
+Rauten nur noch „welche Tiles belegt das" — gleich laut wären es zwei Marker, die um dieselbe Aufmerksamkeit
+streiten. Weiß trägt dabei über alle Untergründe: Sand, Wasser, Wald und die hellen Hauswände selbst. Der
+Radius bleibt unter dem Atlas-Padding (4), die Invariante hält.
 
 Gezeichnet wird **ein** Quad je Auswahl (nicht gestreift — die Kontur liegt ohnehin über der Welt), mit der
 um `kOutlineRadius` aufgeblasenen Region (`gfx::inflate`, neu neben `sliceX`). Ohne das Aufblasen wäre der

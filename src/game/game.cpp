@@ -36,7 +36,11 @@ constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
 // Auswahl (Devlog 038): Kontur entlang der Sprite-Silhouette, und ab welchem Alpha ein Pixel als getroffen gilt.
 // Nicht 0: der Antialiasing-Saum eines Sprites reicht ein bis zwei Pixel ueber die sichtbare Kante hinaus und
 // finge sonst Klicks, die eigentlich dem Nachbarn gelten.
-constexpr u32 kSelectOutline = gfx::rgbaPremul(255, 240, 140, 230);
+constexpr u32 kSelectOutline = gfx::rgbaPremul(255, 255, 255, 255);
+// Die Rauten sind seit der Kontur nur noch die Nebenauskunft ("welche Tiles belegt das?") und werden
+// heruntergedimmt — sonst streiten zwei Marker um dieselbe Aufmerksamkeit. Der Sprite ui/tile_cursor ist
+// bereits blass (fill-opacity 0.18 + Kontur), der Tint multipliziert das noch einmal.
+constexpr u32 kSelectFootprint = gfx::rgbaPremul(255, 255, 255, 90);
 constexpr u8 kPickAlpha = 32;
 // Vier Nachbarn in Welt-Richtungen; Reihenfolge = roadArm_ / foamSprite_ (+x, -x, +y, -y)
 constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -920,7 +924,8 @@ void Game::prepare(gfx::Frame& f) {
             const gfx::SpriteRegion& r = sprites_.get(cursorSprite_, s);
             for (i32 dy = 0; dy < fp.y; ++dy)
                 for (i32 dx = 0; dx < fp.x; ++dx)
-                    gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(sel->origin + IVec2{dx, dy}), gfx::kWhite, gfx::kGhostDepth - 1.f);
+                    gfx::drawTileSprite(batch_, r, cam_, org, vr.toView(sel->origin + IVec2{dx, dy}), kSelectFootprint,
+                                        gfx::kGhostDepth - 1.f);
         }
     }
 
