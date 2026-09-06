@@ -420,7 +420,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
 | `Space` / `Bild ↓` `Bild ↑` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste). Das Tempo lag bis Devlog 035 auf `,`/`.`; eine ältere `settings.json` wird beim Laden einmalig mit umgezogen |
 | `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
-| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte), „Tasten" (Belegung ändern) und „Sound" |
+| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte, unter Linux auch Videotreiber), „Tasten" (Belegung ändern) und „Sound" |
 | `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
 | `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
@@ -486,7 +486,11 @@ Spielminuten; die Beschriftung des Autosave-Slots im Spielstand-Panel folgt), Ra
 (400–1600 px/s, Shift verdoppelt weiterhin), HUD-Größe (Automatik = Display-Skalierung, sonst 100–200 %, wirkt
 sofort). **Anzeige**: Fenstergröße (Dropdown; im Vollbild gesperrt, eine freie Größe steht als Platzhalter darin),
 Vollbild und VSync sowie **Grafikkarte** — „Integrierte GPU bevorzugen" plus die Zeile, auf welcher GPU es gerade
-läuft. Fenstergröße und Vollbild wirken sofort, VSync und Grafikkarte erst nach dem Neustart (das Fenster sagt es).
+läuft. Nur unter Linux zusätzlich **Videotreiber** (Automatik / Wayland / X11) mit der Zeile, welcher gerade läuft:
+unter KWin/Wayland bricht das Vollbild auf Notebooks mit Hybrid-Grafik ein, XWayland nicht. Fenstergröße und Vollbild
+wirken sofort, VSync und Grafikkarte erst nach dem Neustart (das Fenster sagt es); der Videotreiber steht mit
+`SDL_Init` fest, dort bietet das Fenster darum einen Knopf „Jetzt neu starten" an (zweiter Klick führt aus —
+ungesicherter Spielstand geht verloren). `SDL_VIDEO_DRIVER=x11` in der Umgebung geht der Einstellung vor.
 **Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\anno-poc\settings.json` (gehört zum
 Rechner, nicht zum Spielstand) und wird erst beim Loslassen des Reglers geschrieben. `--uiscale` auf der
 Kommandozeile überschreibt die eingestellte HUD-Größe — dafür gibt es einen Hinweis im Fenster.

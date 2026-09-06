@@ -4,6 +4,7 @@
 #include "platform/app.h"
 #include "sim/world.h"
 
+#include <SDL3/SDL_video.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -27,8 +28,12 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         ImGui::Text("%.0f fps  %.2f ms   Frames %llu", s.fps, s.frameMs, static_cast<unsigned long long>(s.frames));
         ImGui::PlotLines("##ft", history.data(), static_cast<int>(history.size()), head, nullptr, 0.f, 33.3f, ImVec2(240, 40));
         const gfx::GpuDevice& gpu = info.app->gpu();
+        // Zwei verschiedene Dinge in der Klammer: womit gerendert wird (SDL_GPU-Backend) und worauf
+        // ausgegeben wird (SDL-Videotreiber, unter Linux wayland oder x11 — das macht im Vollbild auf
+        // Notebooks mit Hybrid-Grafik einen grossen Unterschied, siehe Videotreiber-Einstellung).
         // Der Adaptername kommt vom Systemtreiber und ist nicht garantiert ASCII -> falten (eiserne Regel 6).
-        ImGui::Text("GPU %s (%s)", asciiFold(gpu.deviceName()).c_str(), gpu.driver());
+        const char* video = SDL_GetCurrentVideoDriver(); // nullptr nur ohne initialisiertes Video
+        ImGui::Text("GPU %s (%s / %s)", asciiFold(gpu.deviceName()).c_str(), gpu.driver(), video ? video : "?");
         ImGui::Text("%u x %u px  DPI %.2f  Density %.2f  UI %.2f", s.pixelWidth, s.pixelHeight, s.displayScale,
                     s.pixelDensity, info.uiScale);
         ImGui::Separator();

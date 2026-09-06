@@ -61,6 +61,15 @@ struct NewGame {
 inline constexpr IVec2 kWindowSizes[] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
 inline constexpr int kWindowSizeCount = static_cast<int>(std::size(kWindowSizes));
 
+// Videotreiber-Wahl (M23, nur Linux wirksam). Leerer Wert = Automatik, dann sucht SDL selbst.
+// Reihenfolge ist die Reihenfolge im Auswahlfeld.
+struct VideoDriverOption {
+    const char* value;
+    const char* label;
+};
+inline constexpr VideoDriverOption kVideoDrivers[] = {{"", "Automatik"}, {"wayland", "Wayland"}, {"x11", "X11 (XWayland)"}};
+inline constexpr int kVideoDriverCount = static_cast<int>(std::size(kVideoDrivers));
+
 struct Display {
     int width = 1600, height = 900;
     bool fullscreen = false;
@@ -68,6 +77,13 @@ struct Display {
     // Hybrid-Grafik (Notebook mit iGPU + dedizierter GPU): die integrierte GPU bevorzugen. Wie VSync eine
     // Start-Einstellung — das GPU-Geraet entsteht einmal beim Start (gfx/gpu_device.cpp).
     bool preferLowPowerGpu = false;
+    // Videotreiber, einer der Werte aus kVideoDrivers; leer = Automatik. Wirkt nur unter Linux (Wayland
+    // gegen XWayland) und ist die strengste Start-Einstellung von allen: SDL waehlt den Treiber genau
+    // einmal, beim ersten SDL_Init(SDL_INIT_VIDEO). Ein Wechsel braucht darum einen neuen Prozess
+    // (Knopf "Jetzt neu starten" im Einstellungen-Fenster, ausgefuehrt in main.cpp).
+    // Das Feld gibt es auf allen Plattformen, damit eine unter Linux geschriebene settings.json den
+    // Schluessel nicht verliert, wenn sie unter Windows einmal neu geschrieben wird.
+    std::string videoDriver;
 };
 
 struct Settings {

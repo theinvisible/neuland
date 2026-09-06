@@ -64,6 +64,7 @@ struct ScopeMs {
 bool Game::init(App& app) {
     app_ = &app;
     log::info("Game init");
+    videoDriverAtStart_ = settings_.display.videoDriver; // Vergleichswert fuer die Neustart-Warnung
 
     if (!defs_.load(paths::asset("defs"))) return false;
     if (!opts_.mapFile.empty() && !defs_.loadIslands(opts_.mapFile)) return false; // --map: andere Karte, gleiche Defs

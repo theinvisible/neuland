@@ -5,11 +5,18 @@
 #include "platform/settings.h"
 
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_video.h>
 
 #include <cstdlib>
 #include <cstring>
 #include <string>
+
+#ifdef __linux__
+#include <cerrno>
+#include <unistd.h>
+#endif
 
 int main(int argc, char** argv) {
     anno::AppConfig cfg;
@@ -88,31 +95,60 @@ int main(int argc, char** argv) {
 
     anno::log::info("anno-poc starting");
     // Einstellungen **vor** dem Fenster lesen (M22): Fenstergroesse, Vollbild und VSync gehen in die
-    // AppConfig, sonst muesste das Fenster nach dem Start springen. paths::init braucht SDL_GetPrefPath,
-    // SDL_Init ist referenzgezaehlt — App::init ruft es gleich noch einmal.
+    // AppConfig, sonst muesste das Fenster nach dem Start springen. Ohne SDL_Init davor: paths::init
+    // braucht nur SDL_GetBasePath/SDL_GetPrefPath, und die kommen ohne initialisiertes SDL aus. Wichtig
+    // ist das fuer die Videotreiber-Wahl unten — der Treiber steht ab dem ersten SDL_Init(SDL_INIT_VIDEO)
+    // fest, und das ist seither das in App::init.
     anno::settings::Settings settings;
-    if (SDL_Init(SDL_INIT_VIDEO)) {
-        anno::paths::init();
-        anno::settings::load(settings);
-        if (!sizeGiven) {
-            cfg.width = settings.display.width;
-            cfg.height = settings.display.height;
-        }
-        if (!vsyncGiven) cfg.vsync = settings.display.vsync;
-        if (!gpuGiven) cfg.preferLowPowerGpu = settings.display.preferLowPowerGpu;
-        cfg.fullscreen = settings.display.fullscreen;
-    } else {
-        anno::log::warn("SDL_Init failed: {} — Einstellungen kommen erst nach dem Fenster", SDL_GetError());
+    anno::paths::init();
+    anno::settings::load(settings);
+    if (!sizeGiven) {
+        cfg.width = settings.display.width;
+        cfg.height = settings.display.height;
     }
+    if (!vsyncGiven) cfg.vsync = settings.display.vsync;
+    if (!gpuGiven) cfg.preferLowPowerGpu = settings.display.preferLowPowerGpu;
+    cfg.fullscreen = settings.display.fullscreen;
+
+#ifdef __linux__
+    // Videotreiber vorgeben (nur Linux: Wayland gegen XWayland). Der zweite Name ist der Rueckfall —
+    // ohne ihn scheitert SDL_Init hart, wenn die Wahl auf diesem System nicht geht, und eine einmal
+    // gespeicherte Fehlwahl haette das Spiel unstartbar gemacht. SDL_SetHint scheitert absichtlich,
+    // wenn SDL_VIDEO_DRIVER (oder das SDL2-Erbe SDL_VIDEODRIVER) gesetzt ist: die Umgebungsvariable
+    // behaelt Vorrang, wie --size und --novsync vor settings.json.
+    if (!settings.display.videoDriver.empty()) {
+        const std::string chain = settings.display.videoDriver == "x11" ? "x11,wayland" : "wayland,x11";
+        if (!SDL_SetHint(SDL_HINT_VIDEO_DRIVER, chain.c_str()))
+            anno::log::info("Videotreiber: Umgebungsvariable hat Vorrang ({})", SDL_GetError());
+    }
+#endif
 
     anno::App app;
     if (!app.init(cfg)) {
         app.shutdown();
         return 1;
     }
+#ifdef __linux__
+    if (const char* cur = SDL_GetCurrentVideoDriver();
+        cur && !settings.display.videoDriver.empty() && settings.display.videoDriver != cur)
+        anno::log::warn("Videotreiber {} nicht aktiv (nicht verfuegbar oder ueberstimmt) — laeuft auf {}",
+                        settings.display.videoDriver, cur);
+#endif
 
     anno::Game game(opts, settings);
     const int rc = app.run(game);
     app.shutdown();
+#ifdef __linux__
+    // Der Videotreiber steht ab SDL_Init fest — ein Wechsel geht nur ueber einen neuen Prozess.
+    // Hier ist alles heruntergefahren (Sim- und Rasterizer-Thread, GPU, SDL_Quit) und Game::shutdown hat
+    // die Einstellungen bereits geschrieben; execv ersetzt das Prozessabbild, es bleibt kein Zombie.
+    if (game.restartRequested()) {
+        // Der neue Wert steht schon in settings.json (Game haelt eine eigene Kopie und hat sie in
+        // Game::shutdown geschrieben) — hier nicht aus `settings` loggen, die ist an der Stelle veraltet.
+        anno::log::info("Neustart angefordert — Prozess wird mit derselben Argumentliste neu gestartet");
+        execv("/proc/self/exe", argv); // dieselbe Argumentliste wie beim Start
+        anno::log::error("Neustart fehlgeschlagen: {}", std::strerror(errno));
+    }
+#endif
     return rc;
 }

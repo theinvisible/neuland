@@ -41,8 +41,8 @@ bool App::init(const AppConfig& cfg) {
     SDL_GetWindowSizeInPixels(window_, &pw, &ph);
     stats_.pixelWidth = static_cast<u32>(pw);
     stats_.pixelHeight = static_cast<u32>(ph);
-    log::info("Window {}x{} px, displayScale={:.2f}, pixelDensity={:.2f}", pw, ph, stats_.displayScale,
-              stats_.pixelDensity);
+    log::info("Window {}x{} px, video={}, displayScale={:.2f}, pixelDensity={:.2f}", pw, ph,
+              SDL_GetCurrentVideoDriver(), stats_.displayScale, stats_.pixelDensity);
     return true;
 }
 

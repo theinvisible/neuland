@@ -651,9 +651,10 @@ void Game::hudSettingsPanel() {
     const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y};
     const f32 pad = hud_.s(12);
     const f32 w = std::min(area.w - hud_.s(40), hud_.s(620));
-    // 420 statt der frueheren 380: die Gruppe "Anzeige" hat seit der GPU-Wahl ein paar Zeilen mehr.
-    // Die Aufloesung steckt in einem Dropdown, sonst waeren es fuenf Zeilen allein dafuer.
-    const f32 h = std::min(area.h - hud_.s(40), hud_.s(420));
+    // 520: die Gruppe "Anzeige" ist seit GPU- und (unter Linux) Videotreiber-Wahl die laengste.
+    // Aufloesung und Treiber stecken je in einem Dropdown, sonst waeren es acht Zeilen allein dafuer.
+    // Ein Scrollbereich geht dort nicht — seine Schere wuerde die aufgeklappten Listen abschneiden.
+    const f32 h = std::min(area.h - hud_.s(40), hud_.s(520));
     if (w <= hud_.s(200) || h <= hud_.s(160)) return; // Fenster zu klein zum Anzeigen
     const Rect box{std::round(area.x + (area.w - w) * 0.5f), std::round(area.y + (area.h - h) * 0.5f), w, h};
     hud_.beginOverlay();
@@ -813,6 +814,53 @@ void Game::hudSettingsDisplay() {
                   ui::col::textDim, small);
     if (d.preferLowPowerGpu != app_->gpu().preferLowPower())
         hud_.labelRow("Die GPU-Wahl wirkt nach dem Neustart", ui::col::textWarn, small);
+
+#ifdef __linux__
+    // Videotreiber (M23): unter KWin/Wayland bricht das Vollbild auf Hybrid-Notebooks ein, XWayland nicht.
+    // Nur Linux — anderswo gibt es die Wahl nicht. Strengste Start-Einstellung: SDL legt den Treiber beim
+    // ersten SDL_Init(SDL_INIT_VIDEO) fest, ein Wechsel braucht einen neuen Prozess (main.cpp).
+    hud_.spacing(6);
+    hud_.labelRow("Videotreiber", ui::col::textDim, small);
+    static std::vector<std::string> drvLabels; // Beschriftungen wechseln nie
+    static std::vector<std::string> drvValues;
+    if (drvLabels.empty()) {
+        for (const settings::VideoDriverOption& o : settings::kVideoDrivers) {
+            // Nur anbieten, was in dieses SDL einkompiliert ist. Die beiden Funktionen brauchen kein
+            // initialisiertes SDL, sie laufen die statische Backend-Liste ab. "Automatik" gilt immer.
+            bool have = *o.value == '\0';
+            for (int i = 0; !have && i < SDL_GetNumVideoDrivers(); ++i)
+                have = SDL_strcmp(SDL_GetVideoDriver(i), o.value) == 0;
+            if (!have) continue;
+            drvLabels.emplace_back(o.label);
+            drvValues.emplace_back(o.value);
+        }
+    }
+    int drvIdx = 0;
+    for (usize i = 0; i < drvValues.size(); ++i)
+        if (drvValues[i] == d.videoDriver) drvIdx = static_cast<int>(i);
+    if (hud_.combo("set-vdrv", hud_.row(26), drvLabels, drvIdx)) {
+        d.videoDriver = drvValues[static_cast<usize>(drvIdx)];
+        restartAsk_ = false; // andere Wahl: Rueckfrage von vorn
+        changed = true;
+    }
+    if (const char* cur = SDL_GetCurrentVideoDriver()) hud_.labelRow(fmt("aktuell: %s", cur), ui::col::textDim, small);
+    if (d.videoDriver != videoDriverAtStart_) {
+        hud_.labelRow("Wirkt nach einem Neustart des Spiels", ui::col::textWarn, small);
+        // Zweiter Klick fuehrt aus (Muster vom Loeschen im Spielstand-Panel): der Knopf sitzt zwischen
+        // Auswahlfeldern, an denen man beim Stoebern vorbeiklickt, und ein Fehlklick kostet die Partie.
+        const Rect r = hud_.row(28);
+        if (hud_.button("set-restart", restartAsk_ ? "Sicher? Ungesicherter Stand geht verloren" : "Jetzt neu starten",
+                        {r.x, r.y, std::min(r.w, hud_.s(320)), r.h}, true, restartAsk_)) {
+            if (restartAsk_) {
+                restartRequested_ = true;
+                app_->requestQuit(); // main.cpp fuehrt den Neustart nach dem Herunterfahren aus
+            }
+            restartAsk_ = true;
+        }
+    } else {
+        restartAsk_ = false;
+    }
+#endif
 
     if (changed) {
         applyDisplaySettings();

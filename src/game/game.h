@@ -58,6 +58,9 @@ public:
     explicit Game(const GameOptions& opts = {}, const settings::Settings& settings = {}) : opts_(opts), settings_(settings) {}
 
     bool init(App& app) override;
+    // true = das Einstellungen-Fenster hat einen Neustart angefordert (Videotreiber gewechselt).
+    // main.cpp wertet das nach app.shutdown() aus.
+    bool restartRequested() const { return restartRequested_; }
     void shutdown() override;
     void beginFrame(f64 dt) override;
     void frame(f64 dt) override;
@@ -174,6 +177,12 @@ private:
     data::SaveInfo fixedInfo_[2]{};
     std::string saveName_;         // Textfeld im Spielstand-Panel
     std::string saveDeleteAsk_;    // Datei, deren Loeschen auf den zweiten Klick wartet
+    // Videotreiber-Wechsel (M23, nur Linux): der Wert beim Programmstart, damit das Einstellungen-Fenster
+    // erkennt, ob die Auswahl inzwischen davon abweicht. Der Vergleich gegen SDL_GetCurrentVideoDriver()
+    // taugt dafuer nicht — bei "Automatik" gibt es nichts zu vergleichen.
+    std::string videoDriverAtStart_;
+    bool restartRequested_ = false; // main.cpp startet den Prozess nach dem Herunterfahren neu
+    bool restartAsk_ = false;       // Neustart-Knopf wartet auf den zweiten Klick
 
     // HUD (game_hud.cpp): einmal pro Frame in prepare(), Aktionen wirken direkt (Commands, BuildMode, Auswahl).
     void buildHud(const gfx::Frame& f);

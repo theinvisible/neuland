@@ -56,6 +56,13 @@ void load(Settings& s) {
         p.fullscreen = d.value("fullscreen", p.fullscreen);
         p.vsync = d.value("vsync", p.vsync);
         p.preferLowPowerGpu = d.value("preferLowPowerGpu", p.preferLowPowerGpu);
+        // Nur bekannte Treibernamen uebernehmen: ein Tippfehler in der Datei wuerde SDL_Init sonst hart
+        // scheitern lassen ("<name> not available") und das Spiel unstartbar machen.
+        const std::string drv = d.value("videoDriver", p.videoDriver);
+        p.videoDriver.clear();
+        for (const VideoDriverOption& o : kVideoDrivers)
+            if (drv == o.value) p.videoDriver = drv;
+        if (!drv.empty() && p.videoDriver.empty()) log::warn("settings: unbekannter videoDriver \"{}\" — Automatik", drv);
     }
     // M22: Tastenbelegung. Unbekannte Namen lassen die Vorgabe stehen — eine von Hand verdrehte
     // settings.json darf das Spiel nie unbedienbar machen.
@@ -103,7 +110,8 @@ void save(const Settings& s) {
                       {"height", s.display.height},
                       {"fullscreen", s.display.fullscreen},
                       {"vsync", s.display.vsync},
-                      {"preferLowPowerGpu", s.display.preferLowPowerGpu}}},
+                      {"preferLowPowerGpu", s.display.preferLowPowerGpu},
+                      {"videoDriver", s.display.videoDriver}}},
                     {"keys", keymap::toJson(s.keys)},
                     {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}, {"villages", s.newGame.villages}}}};
     const std::string path = paths::cache(kFile);
