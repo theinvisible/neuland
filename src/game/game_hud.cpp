@@ -651,7 +651,9 @@ void Game::hudSettingsPanel() {
     const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y};
     const f32 pad = hud_.s(12);
     const f32 w = std::min(area.w - hud_.s(40), hud_.s(620));
-    const f32 h = std::min(area.h - hud_.s(40), hud_.s(380));
+    // 420 statt der frueheren 380: die Gruppe "Anzeige" hat seit der GPU-Wahl ein paar Zeilen mehr.
+    // Die Aufloesung steckt in einem Dropdown, sonst waeren es fuenf Zeilen allein dafuer.
+    const f32 h = std::min(area.h - hud_.s(40), hud_.s(420));
     if (w <= hud_.s(200) || h <= hud_.s(160)) return; // Fenster zu klein zum Anzeigen
     const Rect box{std::round(area.x + (area.w - w) * 0.5f), std::round(area.y + (area.h - h) * 0.5f), w, h};
     hud_.beginOverlay();
@@ -772,23 +774,26 @@ void Game::hudSettingsDisplay() {
     const u32 small = hud_.smallPx();
     bool changed = false;
 
+    // Kein beginScroll hier: die aufgeklappte Liste des Dropdowns wuerde an dessen Schere abgeschnitten.
     hud_.labelRow("Fenstergröße", ui::col::textDim, small);
     // Aktuelle Groesse anzeigen, auch wenn sie (per --size oder gezogenem Fenster) nicht in der Liste steht
     int curW = 0, curH = 0;
     SDL_GetWindowSize(app_->window(), &curW, &curH);
-    for (int i = 0; i < settings::kWindowSizeCount; ++i) {
-        const IVec2 sz = settings::kWindowSizes[i];
-        char id[24];
-        std::snprintf(id, sizeof id, "set-res#%d", i);
-        const bool sel = !d.fullscreen && curW == sz.x && curH == sz.y;
-        if (hud_.selectableRow(id, hud_.row(24), fmt("%d x %d", sz.x, sz.y), sel) && !d.fullscreen) {
-            d.width = sz.x;
-            d.height = sz.y;
-            changed = true;
-        }
+    static std::vector<std::string> resNames; // Beschriftungen wechseln nie — einmal aufbauen reicht
+    if (resNames.empty())
+        for (int i = 0; i < settings::kWindowSizeCount; ++i)
+            resNames.push_back(fmt("%d x %d", settings::kWindowSizes[i].x, settings::kWindowSizes[i].y));
+    int resIdx = -1;
+    for (int i = 0; i < settings::kWindowSizeCount; ++i)
+        if (curW == settings::kWindowSizes[i].x && curH == settings::kWindowSizes[i].y) resIdx = i;
+    // Im Vollbild ist die Wahl gesperrt statt wirkungslos. Steht die laufende Groesse nicht in der Liste
+    // (--size, von Hand gezogenes Fenster), zeigt sie der Platzhalter.
+    if (hud_.combo("set-res", hud_.row(26), resNames, resIdx, fmt("%d x %d", curW, curH), !d.fullscreen)) {
+        d.width = settings::kWindowSizes[resIdx].x;
+        d.height = settings::kWindowSizes[resIdx].y;
+        changed = true;
     }
     if (d.fullscreen) hud_.labelRow("(im Vollbild bestimmt der Bildschirm die Größe)", ui::col::textDim, small);
-    else if (curW != d.width || curH != d.height) hud_.labelRow(fmt("aktuell %d x %d", curW, curH), ui::col::textDim, small);
     hud_.spacing(6);
 
     if (hud_.checkbox("set-full", hud_.row(26), "Vollbild", d.fullscreen)) changed = true;
@@ -797,6 +802,17 @@ void Game::hudSettingsDisplay() {
     if (d.vsync != app_->gpu().vsync())
         hud_.labelRow("VSync wirkt nach dem Neustart (der Grafiktreiber lässt es nicht im Betrieb umschalten)",
                       ui::col::textWarn, small);
+    hud_.spacing(6);
+
+    // Grafikkarte: nur bei Hybrid-Grafik interessant, darum mit der laufenden GPU danebengeschrieben.
+    // Wie VSync eine Start-Einstellung — das GPU-Gerät entsteht einmal beim Start (gfx/gpu_device.cpp).
+    hud_.labelRow("Grafikkarte", ui::col::textDim, small);
+    if (hud_.checkbox("set-lowpower", hud_.row(26), "Integrierte GPU bevorzugen", d.preferLowPowerGpu)) changed = true;
+    hud_.labelRow(fmt("aktuell: %s (%s)", app_->gpu().deviceName(), app_->gpu().driver()), ui::col::textDim, small);
+    hud_.labelRow("Hängt der Bildschirm an der integrierten GPU, ist sie oft die schnellere Wahl",
+                  ui::col::textDim, small);
+    if (d.preferLowPowerGpu != app_->gpu().preferLowPower())
+        hud_.labelRow("Die GPU-Wahl wirkt nach dem Neustart", ui::col::textWarn, small);
 
     if (changed) {
         applyDisplaySettings();

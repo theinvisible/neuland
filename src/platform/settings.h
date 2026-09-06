@@ -65,6 +65,9 @@ struct Display {
     int width = 1600, height = 900;
     bool fullscreen = false;
     bool vsync = true;
+    // Hybrid-Grafik (Notebook mit iGPU + dedizierter GPU): die integrierte GPU bevorzugen. Wie VSync eine
+    // Start-Einstellung — das GPU-Geraet entsteht einmal beim Start (gfx/gpu_device.cpp).
+    bool preferLowPowerGpu = false;
 };
 
 struct Settings {

@@ -6,16 +6,27 @@
 
 namespace anno::gfx {
 
-bool GpuDevice::init(SDL_Window* window, bool vsync) {
+bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
     win_ = window;
+    preferLowPower_ = preferLowPower;
 #ifdef NDEBUG
     const bool debugMode = false;
 #else
     const bool debugMode = true;
 #endif
-    dev_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, debugMode, nullptr);
+    // Ueber Properties statt SDL_CreateGPUDevice, weil nur dieser Weg die GPU-Wahl kennt: preferlowpower
+    // bevorzugt die integrierte GPU. Auf Notebooks mit Hybrid-Grafik ist das oft die schnellere Wahl —
+    // haengt der Bildschirm an der iGPU, muss sonst jedes Bild von der dedizierten GPU herueberkopiert
+    // werden (gemessen unter KWin/Wayland: 66 fps auf der dGPU gegen 165 fps auf der iGPU).
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debugMode);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, preferLowPower);
+    dev_ = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
     if (!dev_) {
-        log::error("SDL_CreateGPUDevice failed: {}", SDL_GetError());
+        log::error("SDL_CreateGPUDeviceWithProperties failed: {}", SDL_GetError());
         return false;
     }
     if (!SDL_ClaimWindowForGPUDevice(dev_, win_)) {
@@ -26,8 +37,8 @@ bool GpuDevice::init(SDL_Window* window, bool vsync) {
     setVsync(vsync);
     initialized_ = true; // ab jetzt lehnt setVsync ab (siehe dort)
 
-    log::info("GPU device: {} | driver={} swapchainFormat={} vsync={}", deviceName(), driver(),
-              static_cast<int>(swapchainFormat()), vsync_ ? 1 : 0);
+    log::info("GPU device: {} | driver={} swapchainFormat={} vsync={} lowpower={}", deviceName(), driver(),
+              static_cast<int>(swapchainFormat()), vsync_ ? 1 : 0, preferLowPower_ ? 1 : 0);
     return true;
 }
 
@@ -63,6 +74,7 @@ void GpuDevice::shutdown() {
     }
     dev_ = nullptr;
     win_ = nullptr;
+    preferLowPower_ = false;
     initialized_ = false;
 }
 

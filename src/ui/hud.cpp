@@ -208,6 +208,8 @@ void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale, f32 dt) {
     widgets_ = 0;
     tooltipSet_ = false;
     lastHovered_ = false;
+    if (!comboSeen_) comboOpen_ = 0; // ihr Widget kam nicht mehr vor
+    comboSeen_ = false;
     inScroll_ = false;
     clip_ = {0.f, 0.f, static_cast<f32>(fbW), static_cast<f32>(fbH)};
 }
@@ -383,6 +385,10 @@ Hud::WidgetId Hud::makeId(const char* id) const {
 
 bool Hud::mouseInClip(Vec2 p) const { return !inScroll_ || clip_.contains(p); }
 
+// Solange eine Combo-Liste offen ist, gehoert ihre Flaeche ihr allein — sonst bekaeme das Widget
+// darunter denselben Klick. Waehrend die Liste selbst zeichnet (comboDrawing_) gilt das nicht.
+bool Hud::popupBlocks(Vec2 p) const { return comboOpen_ != 0 && !comboDrawing_ && comboPopup_.contains(p); }
+
 // Fokus-Anmeldung (M22). Die Reihenfolge dieser Liste ist die Tab-Ordnung (ausgewertet in onKey);
 // hier faellt nur ab, ob dieses Widget gerade den Fokus hat — und der Rahmen, damit man es sieht.
 bool Hud::focusable(WidgetId id, Rect r, bool enabled) {
@@ -422,7 +428,7 @@ bool Hud::activated(WidgetId id) {
 
 bool Hud::behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held) {
     ++widgets_;
-    const bool inside = r.contains(in_.pos) && mouseInClip(in_.pos);
+    const bool inside = r.contains(in_.pos) && mouseInClip(in_.pos) && !popupBlocks(in_.pos);
     hover = enabled && inside && (active_ == 0 || active_ == id);
     if (hover && in_.pressed[0]) active_ = focused_ = id; // Klick macht aktiv und setzt den Fokus (M22)
     held = active_ == id && (in_.down[0] || in_.pressed[0]);
@@ -634,6 +640,68 @@ bool Hud::checkbox(const char* id, Rect r, std::string_view label, bool& value, 
 
 // Texteingabe (M22). Der Kern (Caret, Auswahl, UTF-8) sitzt in ui/text_edit.h und ist headless
 // geprueft; hier kommt nur dazu, was die Schrift braucht: Caret-x, Rollen und der Klick auf ein Byte.
+// Auswahlfeld. Zu ist es eine Zeile; offen liegt die Liste auf der Tooltip-Ebene darueber, damit sie die
+// folgenden Zeilen verdeckt statt sie zu verschieben. Ein Klick daneben schliesst wieder.
+bool Hud::combo(const char* id, Rect r, std::span<const std::string> items, int& index, std::string_view placeholder, bool enabled) {
+    const WidgetId wid = makeId(id);
+    r = rounded(r);
+    bool hover = false, held = false;
+    bool clicked = behave(wid, r, enabled, hover, held);
+    if (focusable(wid, r, enabled) && activated(wid)) clicked = true;
+    buttonFrame(r, enabled, hover, held, comboOpen_ == wid);
+
+    const f32 arrowW = s(8), arrowH = s(4), gap = s(8);
+    const bool hasSel = index >= 0 && index < static_cast<int>(items.size());
+    const std::string cur = hasSel ? items[static_cast<usize>(index)] : std::string(placeholder);
+    const u32 curCol = !enabled ? col::textDim : (hasSel ? col::text : col::textDim);
+    text(font_ && font_->valid() ? font_->ellipsize(cur, bodyPx(), r.w - s(12) - arrowW - gap) : cur, r.x + s(6),
+         r.y + std::round((r.h - lineHeight(bodyPx())) * 0.5f), bodyPx(), curCol);
+    // Dreieck aus Fuellungen statt eines Glyphs: das HUD-Font fuehrt kein verlaessliches Pfeilzeichen.
+    const f32 ax = r.right() - gap - arrowW, ay = r.y + std::round((r.h - arrowH) * 0.5f);
+    const int steps = std::max(1, static_cast<int>(std::lround(arrowH)));
+    for (int i = 0; i < steps; ++i) {
+        const f32 t = static_cast<f32>(i) / static_cast<f32>(steps);
+        fill({ax + arrowW * 0.5f * t, ay + static_cast<f32>(i), arrowW * (1.f - t), 1.f}, col::textDim, Layer::Icon);
+    }
+
+    if (clicked && enabled) comboOpen_ = comboOpen_ == wid ? 0 : wid;
+    if (!enabled) comboOpen_ = comboOpen_ == wid ? 0 : comboOpen_;
+    if (comboOpen_ != wid || items.empty()) return false;
+    comboSeen_ = true;
+
+    // Nach unten aufklappen, wenn dort Platz ist, sonst nach oben.
+    const f32 pad = s(2), popH = r.h * static_cast<f32>(items.size()) + 2 * pad;
+    Rect pop{r.x, r.bottom() + pad, r.w, popH};
+    if (pop.bottom() > lay_.viewport.bottom()) pop.y = std::max(0.f, r.y - pad - popH);
+    comboPopup_ = pop;
+    comboDrawing_ = true;
+    panel(pop, gfx::kWhite, Layer::TooltipBg);
+    blockMouse(pop);
+
+    bool changed = false;
+    for (usize i = 0; i < items.size(); ++i) {
+        const Rect rr{pop.x + pad, pop.y + pad + static_cast<f32>(i) * r.h, pop.w - 2 * pad, r.h};
+        const WidgetId rid = (wid ^ (0x9E3779B9u * static_cast<u32>(i + 1))) | 1u;
+        bool rh = false, rheld = false;
+        const bool rclick = behave(rid, rr, true, rh, rheld);
+        const bool sel = static_cast<int>(i) == index;
+        if (sel) fill(rr, col::selected, Layer::TooltipIcon);
+        else if (rh) fill(rr, col::hover, Layer::TooltipIcon);
+        text(font_ && font_->valid() ? font_->ellipsize(items[i], bodyPx(), rr.w - s(8)) : items[i], rr.x + s(4),
+             rr.y + std::round((rr.h - lineHeight(bodyPx())) * 0.5f), bodyPx(), sel ? col::textTitle : col::text,
+             Layer::TooltipText);
+        if (rclick) {
+            changed = static_cast<int>(i) != index;
+            index = static_cast<int>(i);
+            comboOpen_ = 0;
+        }
+    }
+    comboDrawing_ = false;
+    // Klick weder in die Liste noch auf das Feld: zuklappen.
+    if (in_.pressed[0] && !pop.contains(in_.pos) && !r.contains(in_.pos)) comboOpen_ = 0;
+    return changed;
+}
+
 bool Hud::textField(const char* id, Rect r, std::string& value, usize maxBytes, std::string_view placeholder) {
     const WidgetId wid = makeId(id);
     bool hover = false, held = false;

@@ -14,6 +14,7 @@ struct AppConfig {
     int height = 900;
     bool vsync = true;
     bool fullscreen = false; // M22: aus settings.json, vor dem Fenster gelesen
+    bool preferLowPowerGpu = false; // Hybrid-Grafik: integrierte GPU bevorzugen (settings.json / --lowpower)
 };
 
 class App;

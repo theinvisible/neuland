@@ -30,7 +30,7 @@ bool App::init(const AppConfig& cfg) {
         return false;
     }
 
-    if (!gpu_.init(window_, cfg.vsync)) return false;
+    if (!gpu_.init(window_, cfg.vsync, cfg.preferLowPowerGpu)) return false;
     if (!initImGui()) return false;
 
     SDL_ShowWindow(window_);

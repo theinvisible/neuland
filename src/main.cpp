@@ -15,10 +15,10 @@ int main(int argc, char** argv) {
     anno::AppConfig cfg;
     cfg.title = "anno-poc";
     anno::GameOptions opts;
-    bool sizeGiven = false, vsyncGiven = false; // --size / --novsync haben Vorrang vor settings.json
+    bool sizeGiven = false, vsyncGiven = false, gpuGiven = false; // --size / --novsync / --lowpower haben Vorrang vor settings.json
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
-    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --nosound  --novsync  --map <islands.json>
+    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --nosound  --novsync  --lowpower  --map <islands.json>
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -78,6 +78,9 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(a, "--novsync") == 0) {
             cfg.vsync = false;
             vsyncGiven = true;
+        } else if (std::strcmp(a, "--lowpower") == 0) {
+            cfg.preferLowPowerGpu = true; // Hybrid-Grafik: auf der iGPU rendern (A/B-Referenz zur dedizierten GPU)
+            gpuGiven = true;
         } else {
             anno::log::warn("unbekanntes Argument: {}", a);
         }
@@ -96,6 +99,7 @@ int main(int argc, char** argv) {
             cfg.height = settings.display.height;
         }
         if (!vsyncGiven) cfg.vsync = settings.display.vsync;
+        if (!gpuGiven) cfg.preferLowPowerGpu = settings.display.preferLowPowerGpu;
         cfg.fullscreen = settings.display.fullscreen;
     } else {
         anno::log::warn("SDL_Init failed: {} — Einstellungen kommen erst nach dem Fenster", SDL_GetError());

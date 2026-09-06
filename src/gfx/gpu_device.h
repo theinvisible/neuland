@@ -18,12 +18,17 @@ struct Frame {
 
 class GpuDevice {
 public:
-    bool init(SDL_Window* window, bool vsync);
+    // preferLowPower waehlt bei Hybrid-Grafik die integrierte GPU. Wie VSync eine **Start-Einstellung**:
+    // das Geraet entsteht genau einmal, ein Wechsel braucht einen Neustart.
+    bool init(SDL_Window* window, bool vsync, bool preferLowPower = false);
     // Present-Modus setzen. Wirkt nur waehrend init: der D3D12-Backend laesst fuer ein Fenster, das schon
     // gezeichnet hat, keine neue Swapchain zu (Details in gpu_device.cpp). VSync ist darum eine
     // Start-Einstellung — das Einstellungen-Fenster sagt "wirkt nach Neustart".
     bool setVsync(bool vsync);
     bool vsync() const { return vsync_; }
+    // Womit das laufende Geraet erzeugt wurde — das Einstellungen-Fenster vergleicht damit und sagt
+    // "wirkt nach dem Neustart", wenn der Haken davon abweicht.
+    bool preferLowPower() const { return preferLowPower_; }
     void shutdown();
 
     // Holt Command-Buffer + Swapchain-Textur. false = Fenster minimiert / nichts zu zeichnen
@@ -45,6 +50,7 @@ private:
     SDL_GPUDevice* dev_ = nullptr;
     SDL_Window* win_ = nullptr;
     bool vsync_ = true;
+    bool preferLowPower_ = false;
     bool initialized_ = false; // init durch: danach ist der Present-Modus festgenagelt
 };
 

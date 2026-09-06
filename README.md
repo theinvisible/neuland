@@ -420,7 +420,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
 | `Space` / `Bild ↓` `Bild ↑` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste). Das Tempo lag bis Devlog 035 auf `,`/`.`; eine ältere `settings.json` wird beim Laden einmalig mit umgezogen |
 | `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
-| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync), „Tasten" (Belegung ändern) und „Sound" |
+| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte), „Tasten" (Belegung ändern) und „Sound" |
 | `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
 | `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
@@ -431,13 +431,14 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --nosound --novsync` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --nosound --novsync --lowpower` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
 einem 1080p-Monitor) und geht damit der Einstellung „HUD-Größe" vor, sonst gilt diese bzw. die
-Display-Skalierung des Fensters. **`--sync-sim`** (M15) lässt die Sim inline im Main-Thread laufen
+Display-Skalierung des Fensters. **`--lowpower`** rendert auf der integrierten GPU (siehe „Grafikkarte" unten) und
+geht der Einstellung vor. **`--sync-sim`** (M15) lässt die Sim inline im Main-Thread laufen
 statt auf ihrem eigenen — die A/B-Referenz, wenn ein Determinismusverdacht im Raum steht: liefert
 `--sync-sim` denselben `worldHash` und der normale Lauf nicht, liegt es an der Nebenläufigkeit.
 **`--sync-ai`** (M16) macht dasselbe eine Ebene tiefer: die Gegner planen dann inline auf dem
@@ -483,7 +484,10 @@ Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 Gruppen, rechts deren Werte. **Allgemein**: Autosave-Intervall (feste Stufen aus / 1 / 2 / 5 / 10 / 15 / 30
 Spielminuten; die Beschriftung des Autosave-Slots im Spielstand-Panel folgt), Rand-Scrollen an/aus, Scrolltempo
 (400–1600 px/s, Shift verdoppelt weiterhin), HUD-Größe (Automatik = Display-Skalierung, sonst 100–200 %, wirkt
-sofort). **Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\anno-poc\settings.json` (gehört zum
+sofort). **Anzeige**: Fenstergröße (Dropdown; im Vollbild gesperrt, eine freie Größe steht als Platzhalter darin),
+Vollbild und VSync sowie **Grafikkarte** — „Integrierte GPU bevorzugen" plus die Zeile, auf welcher GPU es gerade
+läuft. Fenstergröße und Vollbild wirken sofort, VSync und Grafikkarte erst nach dem Neustart (das Fenster sagt es).
+**Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\anno-poc\settings.json` (gehört zum
 Rechner, nicht zum Spielstand) und wird erst beim Loslassen des Reglers geschrieben. `--uiscale` auf der
 Kommandozeile überschreibt die eingestellte HUD-Größe — dafür gibt es einen Hinweis im Fenster.
 

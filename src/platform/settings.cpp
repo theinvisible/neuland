@@ -55,6 +55,7 @@ void load(Settings& s) {
         p.height = std::clamp(d.value("height", p.height), 480, 16384);
         p.fullscreen = d.value("fullscreen", p.fullscreen);
         p.vsync = d.value("vsync", p.vsync);
+        p.preferLowPowerGpu = d.value("preferLowPowerGpu", p.preferLowPowerGpu);
     }
     // M22: Tastenbelegung. Unbekannte Namen lassen die Vorgabe stehen — eine von Hand verdrehte
     // settings.json darf das Spiel nie unbedienbar machen.
@@ -101,7 +102,8 @@ void save(const Settings& s) {
                      {{"width", s.display.width},
                       {"height", s.display.height},
                       {"fullscreen", s.display.fullscreen},
-                      {"vsync", s.display.vsync}}},
+                      {"vsync", s.display.vsync},
+                      {"preferLowPowerGpu", s.display.preferLowPowerGpu}}},
                     {"keys", keymap::toJson(s.keys)},
                     {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}, {"villages", s.newGame.villages}}}};
     const std::string path = paths::cache(kFile);

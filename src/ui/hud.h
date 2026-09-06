@@ -146,6 +146,13 @@ public:
     bool selectableRow(const char* id, Rect r, std::string_view label, bool selected);
     // Checkbox (M22): Kaestchen + Beschriftung, kippt `value` beim Klick. Rueckgabe = geaendert.
     bool checkbox(const char* id, Rect r, std::string_view label, bool& value, bool enabled = true);
+    // Auswahlfeld mit aufklappender Liste; true, sobald ein anderer Eintrag gewaehlt wurde. Spart die
+    // Zeilen einer ausgeschriebenen Liste. Die offene Liste zeichnet auf der Tooltip-Ebene ueber alles,
+    // was nach ihr kommt, und nimmt diesen Widgets den Klick weg (behave -> popupBlocks).
+    // **Nicht in einem beginScroll benutzen** — dessen Schere schnitte die Liste ab.
+    // placeholder steht im Feld, solange index auf keinen Eintrag zeigt (< 0).
+    bool combo(const char* id, Rect r, std::span<const std::string> items, int& index,
+               std::string_view placeholder = {}, bool enabled = true);
     // Texteingabe (M22): einzeilig, Caret/Auswahl/Zwischenablage; `text` wird direkt gepflegt.
     // Rueckgabe true bei Enter (Bestaetigen). `maxBytes` kappt an der UTF-8-Zeichengrenze.
     bool textField(const char* id, Rect r, std::string& value, usize maxBytes = 64, std::string_view placeholder = {});
@@ -179,6 +186,7 @@ private:
     void buttonFrame(Rect r, bool enabled, bool hover, bool held, bool toggled);
     std::vector<std::string> wrap(std::string_view utf8, u32 fontPx, f32 maxW);
     bool mouseInClip(Vec2 p) const;
+    bool popupBlocks(Vec2 p) const; // Punkt liegt unter einer offenen Combo-Liste
 
     gfx::SpriteBatch* batch_ = nullptr;
     gfx::SpriteLibrary* lib_ = nullptr;
@@ -227,6 +235,12 @@ private:
     bool inScroll_ = false;
     Rect clip_{}, clipPrev_{}; // clipPrev_: Stand vor beginScroll — endScroll setzt darauf zurueck (M22;
                                // vorher hart auf die Seitenleiste, falsch fuer Overlay-Panels)
+
+    // Offene Combo-Liste (hoechstens eine). comboSeen_ faellt auf false, wenn ihr Widget einen Frame lang
+    // nicht gezeichnet wurde (Fenster zu, Gruppe gewechselt) — dann klappt sie von selbst zu.
+    WidgetId comboOpen_ = 0;
+    Rect comboPopup_{};
+    bool comboDrawing_ = false, comboSeen_ = false;
 
     InfoLines tooltip_;
     bool tooltipSet_ = false;
