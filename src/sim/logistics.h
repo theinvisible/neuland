@@ -16,7 +16,8 @@
 //  Verarbeiter-Karren (production.inputs nicht leer): fuer den Input-Slot mit dem niedrigsten Fuellstand
 //    (< inputBuffer) sucht er einen Produzenten dieser Ware im fetchRadius (Strassenzugang, verfuegbar > 0),
 //    ersatzweise einen aktiven Hub im Hub-Radius mit Bestand im Insel-Lager (kein Reservieren, geladen wird bei
-//    Ankunft). Ankunft zu Hause: inStock[slot] += Menge.
+//    Ankunft). Geladen wird hoechstens, was noch in den Puffer passt (Devlog 040) — sonst stuenden nach 5 + 4 am
+//    Ende 9 in einem Puffer, der 6 fasst. Ankunft zu Hause: inStock[slot] += Menge.
 //  Einwohner (Haus mit BuildingDef::residence, carts 1): wie ein Verarbeiter-Karren, aber Slots = Beduerfnisse der
 //    Stufe (PopulationDef) und Quelle **nur** ein aktiver Hub im Radius mit Bestand einer der Alternativ-Waren;
 //    Kapazitaet/Tempo = walkerCapacity/walkerSpeed (in cartCapacity/cartSpeed des Haus-Defs).

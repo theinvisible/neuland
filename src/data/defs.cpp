@@ -605,6 +605,16 @@ bool Defs::loadBuildings(const std::string& file) {
         def.retryTicks = lg.retry;
         def.buffer = std::max(1, b.value("buffer", lg.outBuf));
         def.inputBuffer = std::max(1, b.value("inputBuffer", lg.inBuf));
+        // Der Eingangspuffer ist seit Devlog 040 eine echte Obergrenze: der Karren laedt nur, was noch hineinpasst.
+        // Liegt er unter dem Bedarf eines Zyklus, koennte der Betrieb nie starten (production.cpp verlangt
+        // inStock[k] >= inputs[k].second) — frueher rettete ihn das Ueberschiessen. Deshalb hier anheben statt
+        // stillschweigend blockieren; keine heutige Def ist betroffen (Werft 12 bei Bedarf 12/8, sonst Bedarf 1).
+        for (const sim::GoodAmount& in : def.production.inputs)
+            if (in.second > def.inputBuffer) {
+                log::warn("defs: '{}' braucht {} je Zyklus, inputBuffer war {} — auf {} angehoben", def.id, in.second,
+                          def.inputBuffer, in.second);
+                def.inputBuffer = in.second;
+            }
         def.fetchRadius = std::max(0, b.value("fetchRadius", lg.fetch));
         def.residence = b.value("residence", false);
         def.upkeepH = static_cast<i32>(b.value("upkeep", 0.0) * 100.0 + 0.5);

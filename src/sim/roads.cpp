@@ -111,6 +111,11 @@ bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, u8 p
     return ok;
 }
 
+bool isConnectedRoadAt(const World& w, const std::vector<u8>& reach, u8 island, u8 player, IVec2 p) {
+    if (reach.size() != w.tiles.size() || !w.inBounds(p.x, p.y)) return false;
+    return reach[tileIndex(w, p)] == island && roadOwnerAt(w, p.x, p.y) == player;
+}
+
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
               u8 player, RoadScratch& s, std::vector<IVec2>& path, u8 viaOwner) {
     (void)defs; // seit M19 unbenutzt (Strasse = Tile-Byte); Signatur bleibt fuer die Aufrufer stabil

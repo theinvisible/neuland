@@ -354,7 +354,8 @@ Demo für `islands_512.json` (Zeitleiste auf die längere Überfahrt gestreckt).
 
 Häuser (`residence: true` in `buildings.json`) haben einen **Einwohner-Karren**, der beim aktiven Kontor/Markthaus
 im Radius (Straße nötig) Waren aus dem Insel-Lager holt (`walkerSpeed`, `walkerCapacity`) und im Hausvorrat
-(`inStock`, max `houseBuffer`) ablegt. Verbrauch läuft pro Tick aus dem Vorrat. Grundbedürfnisse erfüllt und
+(`inStock`, max `houseBuffer`) ablegt — er lädt nur, was dort noch hineinpasst, `houseBuffer` ist also Schwelle
+und Obergrenze zugleich (dasselbe gilt für `inputBuffer` der Verarbeiter). Verbrauch läuft pro Tick aus dem Vorrat. Grundbedürfnisse erfüllt und
 Steuer ≤ `growthMaxTax` ⇒ Zuzug; ein Grundbedürfnis fehlt oder Steuer > `stayMaxTax` ⇒ Abwanderung; volles Haus mit
 **allen** Bedürfnissen für `advanceTicks` ⇒ nächste Stufe (Sprite wechselt, Einwohner bleiben); Grundbedarf
 `declineTicks` lang unerfüllt ⇒ eine Stufe zurück. Steuern: `residents × taxPerResidentPerMinute ×

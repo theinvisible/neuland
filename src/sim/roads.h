@@ -50,6 +50,11 @@ void roadReach(const World& w, BuildingDefs defs, RoadScratch& s);
 // Hat der Footprint einen 4er-Nachbarn, der eine vom eigenen Kontor erreichbare **eigene** Strasse ist?
 bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, u8 player, IVec2 origin, IVec2 fp);
 
+// Liegt auf `p` eine **eigene, vom eigenen Kontor erreichbare** Strasse? Dieselbe Bedingung, die
+// hasRoadAccess je Nachbartile prueft — als Einzelabfrage fuer die Wegsuche (sim/layout.cpp): dort ist
+// "Anschluss" das Ziel, und eine abgehaengte eigene Strasse ist keiner.
+bool isConnectedRoadAt(const World& w, const std::vector<u8>& reach, u8 island, u8 player, IVec2 p);
+
 // Kuerzester Strassenweg (BFS) von einer eigenen Strasse neben dem Footprint zu einer Strasse neben einem
 // eigenen Hub der Insel. `path` = Strassen-Tiles vom Gebaeude zum Hub; `hubOut` = Handle des erreichten Hubs.
 bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u8 player, RoadScratch& s,

@@ -38,7 +38,8 @@ struct PopulationDef {
     i32 moveOutTicks = 200;      // -1 Einwohner, wenn ein Grundbeduerfnis fehlt oder Steuer > stayMaxTax
     i32 advanceTicks = 900;      // alle Beduerfnisse erfuellt bei vollem Haus -> naechste Stufe
     i32 declineTicks = 1200;     // Grundbeduerfnis so lange unerfuellt -> eine Stufe zurueck
-    i32 houseBuffer = 4;         // Hausvorrat je Bedarf (Einheiten), bis dahin holt der Einwohner nach
+    i32 houseBuffer = 4;         // Hausvorrat je Bedarf (Einheiten): Nachbestellschwelle **und** Obergrenze — der
+                                 // Einwohner geht darunter los und laedt nur, was noch hineinpasst (Devlog 040)
     i32 growthMaxTax = 120;      // Prozent
     i32 stayMaxTax = 160;        // Prozent
     bool active() const { return !tiers.empty(); }

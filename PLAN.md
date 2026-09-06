@@ -1438,6 +1438,76 @@ Kartendrehungen und bei den gespiegelten Varianten am Sprite-Rand; Bildrate unve
 läuft nur beim Klick, im Abrissmodus zusätzlich je Frame für die Markierung). Hash und Save-Format
 unberührt — es wurde keine Datei aus `src/sim`, `src/data` oder `src/core` angefasst.
 
+### ✅ KI-Anschluss und Brücken — Zwischenschritt nach der Auswahl per Sprite (fertig)
+
+**Auftrag (2026-09-06):** Im Spielstand „rene22" baute der Gegner *normal* keine Markthäuser mehr, und beim
+Gegner *leicht* fehlte eine Brücke über den Fluss, sodass der halbe Ort ohne Anschluss dastand. Zwei
+Beobachtungen, drei Ursachen. Details in [Devlog 039](docs/devlog/039-ki-anschluss-und-bruecken.md).
+
+**Kern:** Der Ziel-Test der Wegsuche (`sim/layout.cpp`) akzeptierte **jede** eigene Straße und **jeden**
+eigenen Hub — auch abgehängte. Ein Gebäude, das an seinem eigenen toten Straßenstummel klebt, bekam damit eine
+*leere* Route: die Anbindungsphase baute nichts, das Gebäude blieb für immer `NoRoad`, die fehlende Brücke
+entstand nie. Ziel ist jetzt **Anschluss** — `isConnectedRoadAt` (neu in `sim/roads.h`, dieselbe Bedingung wie
+`hasRoadAccess`) oder ein Tile neben einem **aktiven** Hub. Kostenlos, weil `s.roads` an beiden Einstiegen
+schon durch `roadReach` gefüllt ist.
+
+**Bezahlt wird als Paket:** `packageAffordable` (`sim/ai.cpp`) rechnet Gebäude und ganzen Weg vorher zusammen
+— Brücken kosten 40 Gold **und 3 Holz**, `payCost` klemmt das Insel-Lager bei 0, und der Sandkasten merkte
+einen Fehlbetrag deshalb nicht. Genau so entstehen Straßen, die am Ufer enden. Gilt für `place()`, die
+Erweiterungsphase, die Anbindung und den Dorfanschluss.
+
+**Zwei Deckel weg:** Die Erweiterungsphase zählte auch *inaktive* Markthäuser als erfüllt (Partei 3 hielt sich
+mit zwei toten Hubs für fertig); gezählt wird jetzt nur, was `Building::status` als angeschlossen ausweist.
+Und `keepForest` galt als absolutes Veto — auf einer zugebauten Insel lagen alle verbliebenen Bauplätze auf
+eigenem Holzfäller-Wald, also baute die normale KI gar nichts mehr. Für **Hubs** gilt die Schonung nicht mehr:
+das Markthaus ist die Grenzverschiebung und darf roden, alle anderen Gebäude schonen weiter.
+
+**Balancing (Grundsatz 4):** `house.atMost: 16` ist aus `assets/defs/ai.json` entfallen — es deckelte über
+`markthaus.perHouses: 4` auch die Markthäuser bei 4, und beide KI-Parteien standen exakt darauf. Die
+Schwierigkeit läuft nicht über feste Obergrenzen; gedeckelt wird von der Insel über `minGain`.
+
+**Ist-Stand (rene22, 20 Spielminuten vorher/nachher):** Partei 2 „normal" 14 → 189 Commands, 16 → 53 Häuser,
+2 → 8 Markthäuser; Partei 3 „leicht" 0 → 61 Commands, 16 → 32 Häuser, 1/9 → 4/9 Verarbeiter mit direktem Weg.
+Gebäude im Status „Keine Straße" auf der ganzen Karte: 6 → **0**. Brücken: Insel 5 von 1 auf 2, Insel 3 von 0
+auf 1. Der Spielstand heilt beim Weiterspielen von selbst, keine Migration nötig.
+
+**Hash (Verifikation 7):** Die KI-Referenzen der 160er-Karte brechen absichtlich —
+`d82f95beabe8bfb6` → `358835ef457d4f3c` (15 min), `d46d4363444f21c5` → `0b15989fcec9f0df` (30 min).
+Der `--no-ai`-Lauf (`5323d1e69719bc58`) und beide `firstCitizenTick` bleiben unverändert; Save-Format
+unberührt.
+
+### ✅ Puffer sind Obergrenzen — Zwischenschritt nach KI-Anschluss und Brücken (fertig)
+
+**Auftrag (2026-09-06):** „bei den häusern scheint noch ein bug zu sein, diese können normal nur 6 stück
+lagern, oft ist das aber drüber." Details in [Devlog 040](docs/devlog/040-puffer-sind-obergrenzen.md).
+
+**Befund:** `houseBuffer` (6) und `inputBuffer` (4) waren nur Nachbestellschwellen, keine Obergrenzen.
+`pickForResident`/`pickForProcessor` schicken den Karren los, *solange* der Puffer darunter liegt;
+`load()` lud dann aber immer `cartCapacity`, und `unload()` buchte ungeklemmt auf. Aus 5 + 4 werden 9. Im
+Spielstand „rene22": 22 Haus-Slots über 6, sechs Verarbeiter über 4. `README.md` behauptete seit jeher
+„max `houseBuffer`" — die Doku beschrieb eine Invariante, die der Code nie hatte. Entstanden in Devlog 014,
+als `walkerCapacity` 2 → 4 und `houseBuffer` 4 → 6 ging: vorher teilte 2 die 4 glatt auf.
+
+**Kern:** `roomFor` (`sim/logistics.cpp`) als dritter Summand im `std::min` — beim Beladen aus dem Lager,
+beim Beladen beim Produzenten und schon bei der **Reservierung** in `dispatch()`. Geklemmt wird beim
+Beladen und nicht beim Abladen: die Ware ist dort schon aus dem Lager genommen und beim Handel bezahlt, ein
+Clamp würde sie vernichten (zwei bestehende Erhaltungstests halten das fest). Für Hub und Handel
+(`inputSlot < 0`) bleibt alles wie bisher — dort klemmt `unload()` auf die Inselkapazität.
+
+**Leitplanke:** `data/defs.cpp` hebt beim Laden einen `inputBuffer` an, der unter dem Bedarf eines Zyklus
+liegt (`log::warn`) — sonst könnte so ein Betrieb mit dem Deckel nie starten. Keine ausgelieferte Def ist
+betroffen (Werft trifft mit Puffer 12 bei Bedarf 12/8 exakt).
+
+**Ist-Stand:** Frisches 30-Minuten-Spiel — kein Haus über 6, kein Verarbeiter über 4. Balancing praktisch
+unverändert: Einwohner im Mittel 227,3 → 223,3 (−1,7 %, im Rauschen), Betriebe „aktiv" 0,802 → **0,820**
+(Rohstoffe bleiben im Insel-Lager statt in übervollen Eingangspuffern), Gold nach 30 Minuten 8653 → 8657,
+erster Bürger unverändert Tick 5751. `houseBuffer` bleibt 6. Alte Spielstände werden nicht migriert; ihre
+Überbestände zehren sich ab.
+
+**Hash (Verifikation 7):** Diesmal bricht auch der Menschen-Pfad. 15 min `358835ef457d4f3c` →
+`c727504e883af865`, 30 min `0b15989fcec9f0df` → `393f62b2ef1ae9f2`, 30 min `--no-ai`
+`5323d1e69719bc58` → `ffc1147572d42e9c`. Beide `firstCitizenTick` unverändert; Save-Format unberührt.
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:

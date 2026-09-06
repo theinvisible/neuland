@@ -84,7 +84,9 @@ struct BuildingDef {
     // Pull-Logistik (sim/logistics.h). Defaults aus dem "logistics"-Block in buildings.json, per Def ueberschreibbar.
     i32 carts = 0;        // Karren dieses Gebaeudes (Hub: holt bei Betrieben im `radius`; Verarbeiter: holt Inputs)
     i32 buffer = 4;       // Ausgangspuffer (Einheiten); voll => StorageFull
-    i32 inputBuffer = 4;  // Eingangspuffer je Input (Verarbeiter holt nach, solange darunter)
+    i32 inputBuffer = 4;  // Eingangspuffer je Input: Schwelle **und** Obergrenze (Verarbeiter holt nach, solange
+                          // darunter, und laedt nur, was noch hineinpasst — Devlog 040). Nie kleiner als der
+                          // Bedarf eines Zyklus; der Loader hebt sonst an.
     i32 fetchRadius = 10; // Verarbeiter: Chebyshev-Radius, in dem er bei Produzenten abholt
     i32 cartSpeed = 20;   // Hundertstel-Tiles pro Tick (2 Tiles/s)
     i32 cartCapacity = 2; // Einheiten pro Fahrt

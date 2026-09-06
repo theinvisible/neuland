@@ -1921,7 +1921,8 @@ TEST_CASE("logistics: kette bis nahrung im lager mit kontor-karren, puffer-grenz
         for (const sim::BuildingHandle h : {farm, mill, bakery}) {
             REQUIRE(w.buildings[h].outStock <= 4);
             REQUIRE(w.buildings[h].outReserved <= w.buildings[h].outStock);
-            REQUIRE(w.buildings[h].inStock[0] <= 4 + 2); // Nachholen unter 4 plus eine Ladung
+            REQUIRE(w.buildings[h].inStock[0] <= 4); // der Eingangspuffer ist eine echte Obergrenze, keine Schwelle
+                                                     // (bis Devlog 040 stand hier 4 + 2: "Nachholen unter 4 plus eine Ladung")
         }
         REQUIRE(w.islands[0].city(1).stock[gFood] <= 100);
     }
@@ -1934,6 +1935,39 @@ TEST_CASE("logistics: kette bis nahrung im lager mit kontor-karren, puffer-grenz
 // ---------------------------------------------------------------------------------------------------
 // M5: Bevoelkerung, Beduerfnisse, Geld, Aufstieg
 // ---------------------------------------------------------------------------------------------------
+
+// Devlog 040: `inputBuffer` ist eine echte Obergrenze, keine blosse Nachbestellschwelle. Disponiert wird
+// unterhalb der Schwelle, geladen wurde aber immer `cartCapacity` — der freie Platz zu Hause kam in der
+// Rechnung nicht vor. Die Test-Defs haben cartCapacity 2 bei inputBuffer 4; 2 teilt 4, deshalb war der
+// Ueberlauf hier nie zu sehen. Mit 3 geht es nicht auf, und genau das prueft dieser Fall.
+TEST_CASE("logistics: der eingangspuffer laeuft nicht ueber — geladen wird nur, was passt") {
+    auto defs = makeTestDefs();
+    defs[kMill].cartCapacity = 3;
+    defs[kMill].inputBuffer = 4;
+    defs[kMill].production.inputs = {{gGrain, 99}}; // startet nie einen Zyklus: der Puffer wird nur gefuellt, nie geleert
+    const auto pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    w.islands[0].city(1).stock[gGrain] = 20;
+    const sim::BuildingHandle mill = place1(w, defs, kMill, {4, 4}, 1); // Pfad (4,3) = 1 Tile = 10 Ticks je Richtung
+    REQUIRE(mill != 0);
+    placeRoad(w, defs, {4, 3});
+
+    run(w, sd, 21);
+    CHECK(w.buildings[mill].inStock[0] == 3);              // erste Fahrt: volle Ladung
+    CHECK(w.islands[0].city(1).stock[gGrain] == 17);
+    run(w, sd, 21);
+    CHECK(w.buildings[mill].inStock[0] == 4);              // zweite Fahrt: nur noch 1 — vorher waeren es 6
+    CHECK(w.islands[0].city(1).stock[gGrain] == 16);       // und nur 1 aus dem Lager genommen, nicht 3
+    for (int t = 0; t < 300; ++t) {
+        sim::step(w, sd, sim::kNoCommands);
+        REQUIRE(w.buildings[mill].inStock[0] <= defs[kMill].inputBuffer);
+        REQUIRE(w.islands[0].city(1).stock[gGrain] + w.buildings[mill].inStock[0] == 20); // nichts vernichtet
+    }
+    CHECK(w.buildings[mill].inStock[0] == 4);
+}
 
 TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhaus-karren, unterhalt") {
     data::Defs defs;
@@ -2006,6 +2040,37 @@ TEST_CASE("population: einwohner holt beim kontor ab (exakte laufzeit), zuzug al
     CHECK(w.buildings[house].residents == 8);
     CHECK(w.buildings[house].tier == 0);
     CHECK(w.player(1).money > 1000); // Steuern sind geflossen
+}
+
+TEST_CASE("population: der hausvorrat laeuft nicht ueber — 6 sind 6, nicht 9") {
+    // Die Kombination aus den echten Defs: walkerCapacity 4 bei houseBuffer 6. 4 teilt 6 nicht, also blieb bis
+    // Devlog 040 aus 5 + 4 ein Vorrat von 9 stehen — das Panel zeigte "Vorrat 9/6", README sagte "max houseBuffer".
+    auto defs = makeTestDefs();
+    defs[kHouse].cartCapacity = 4;
+    auto pop = makeTestPop();
+    pop.houseBuffer = 6;
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    w.islands[0].city(1).stock[gFood] = 20;
+    const sim::BuildingHandle house = place1(w, defs, kHouse, {4, 4}, 1);
+    REQUIRE(house != 0);
+    placeRoad(w, defs, {4, 3});
+
+    run(w, sd, 21);
+    CHECK(w.buildings[house].inStock[0] == 4);        // erste Ladung voll
+    run(w, sd, 21);
+    CHECK(w.buildings[house].inStock[0] == 6);        // zweite nur noch 2 — vorher 8, mit der dritten 9
+    CHECK(w.islands[0].city(1).stock[gFood] == 14);   // exakt 6 aus dem Lager, kein Schwund
+    // Ueber die ganze Zuzugs- und Verbrauchsphase: der Vorrat bleibt unter der Grenze, und er wird auch erreicht.
+    i32 seenMax = 0;
+    for (int t = 0; t < 3000; ++t) {
+        sim::step(w, sd, sim::kNoCommands);
+        for (usize k = 0; k < 2; ++k) REQUIRE(w.buildings[house].inStock[k] <= pop.houseBuffer);
+        seenMax = std::max(seenMax, w.buildings[house].inStock[0]);
+    }
+    CHECK(seenMax == pop.houseBuffer);
 }
 
 TEST_CASE("population: verbrauch exakt, ohne nachschub fehlt der bedarf und einwohner ziehen aus") {
@@ -6200,11 +6265,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "d82f95beabe8bfb6"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Produktionsketten, Devlog 037; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "d46d4363444f21c5"); // sim_headless --minutes 30 (KI-Produktionsketten, Devlog 037; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "c727504e883af865"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Puffer-Deckel, Devlog 040; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "393f62b2ef1ae9f2"); // sim_headless --minutes 30 (Puffer-Deckel, Devlog 040; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "5323d1e69719bc58"); // sim_headless --minutes 30 --no-ai (Logistik-Rueckfall, Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "ffc1147572d42e9c"); // sim_headless --minutes 30 --no-ai (Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -6787,7 +6852,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "d46d4363444f21c5"); // KI-Produktionsketten (Devlog 037); KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "393f62b2ef1ae9f2"); // Puffer-Deckel (Devlog 040); KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -7427,6 +7492,48 @@ TEST_CASE("m19: def-validierung — eine strasse mit gebaeude-eigenschaften wird
     CHECK(d.radius == 0);
     CHECK(d.cost.money == 5); // was Strassen behalten: Kosten, Terrain, Sprite, Kategorie
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("defs: inputBuffer unter dem zyklusbedarf wird auf den bedarf angehoben") {
+    // Seit dem Deckel (Devlog 040) holt der Karren nur, was in den Puffer passt. Waere der Puffer kleiner als der
+    // Bedarf eines Zyklus, koennte der Betrieb nie starten (production.cpp verlangt inStock[k] >= inputs[k].second)
+    // — vorher rettete ihn das Ueberschiessen. Der Loader hebt deshalb an, statt still zu blockieren.
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_inbuf_defs";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    fs::copy(fs::path(kDefsDir), dir, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    nlohmann::json j;
+    {
+        std::ifstream in(dir / "buildings.json");
+        REQUIRE(in.good());
+        in >> j;
+    }
+    bool patched = false;
+    for (nlohmann::json& b : j["buildings"])
+        if (b.value("id", "") == "bakery") {
+            b["production"]["input"] = {{"flour", 5}}; // Bedarf 5 bei Default-Puffer 4
+            patched = true;
+        }
+    REQUIRE(patched);
+    {
+        std::ofstream out(dir / "buildings.json");
+        out << j.dump(1);
+    }
+    data::Defs defs;
+    REQUIRE(defs.load(dir.string()));
+    const sim::BuildingDef& bakery = defs.buildings()[static_cast<usize>(defs.buildingIndex("bakery"))];
+    CHECK(bakery.inputBuffer == 5);
+    fs::remove_all(dir, ec);
+
+    // Die ausgelieferten Defs erfuellen die Invariante ohne Anhebung — die Werft trifft sie exakt (Puffer 12,
+    // Bedarf 12 Holz / 8 Stoff), alle uebrigen brauchen 1 je Zyklus.
+    data::Defs shipped;
+    REQUIRE(shipped.load(kDefsDir));
+    for (const sim::BuildingDef& d : shipped.buildings())
+        for (const sim::GoodAmount& in : d.production.inputs) CHECK(d.inputBuffer >= in.second);
+    CHECK(shipped.buildings()[static_cast<usize>(shipped.buildingIndex("shipyard"))].inputBuffer == 12);
 }
 
 TEST_CASE("m19: minimap — strassen-tile ist ein tile-byte und bleibt klasse Road") {
@@ -9849,6 +9956,137 @@ TEST_CASE("fluss: die ki baut die bruecke — kontor am einen ufer, bauland nur 
     CHECK(sim::worldHash(v) == sim::worldHash(w));
 }
 
+// Abgehaengte Strassen (rene22, Insel 5): die Wegsuche zielt auf **Anschluss**, nicht auf irgendein eigenes
+// Strassen-Byte. Vorher meldete findRoadRoute fuer ein Gebaeude, das an seinem eigenen toten Stummel klebt,
+// einen leeren Weg — die KI baute nichts, das Gebaeude blieb fuer immer NoRoad und die Bruecke entstand nie.
+TEST_CASE("fluss: eine abgehaengte strasse ist kein anschluss — die wegsuche zielt aufs erreichbare netz") {
+    const auto defs = makeBridgeDefs(makeTestDefs());
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
+    w.city(1, 1).stock[gWood] = 100;
+    riverColumn(w, 8, 9, 0, 11);                                    // zwei Tiles breit, ueber die ganze Insel
+    for (i32 x = 4; x <= 7; ++x) REQUIRE(sim::placeRoad(w, {x, 2}, kP1)); // Netz am Kontor
+    REQUIRE(sim::placeRoad(w, {13, 2}, kP1));                       // Stummel jenseits des Flusses: eigen, aber abgehaengt
+    REQUIRE(place1(w, defs, kWoodcutter, {14, 1}, 1) != 0);         // klebt am Stummel
+
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    CHECK(sim::isRoadOfAt(w, 13, 2, kP1));                                    // die Strasse ist da ...
+    CHECK_FALSE(sim::isConnectedRoadAt(w, rs.reach, 1, kP1, {13, 2}));        // ... aber nicht am Kontor
+    CHECK(sim::isConnectedRoadAt(w, rs.reach, 1, kP1, {7, 2}));
+    CHECK_FALSE(sim::hasRoadAccess(w, rs.reach, 1, kP1, {14, 1}, {2, 2}));
+
+    sim::LayoutScratch ls;
+    std::vector<IVec2> route;
+    REQUIRE(sim::findRoadRoute(w, defs, kRoad, {14, 1}, {2, 2}, 1, kP1, ls, route));
+    CHECK_FALSE(route.empty()); // der tote Stummel ist kein Ziel — sonst waere hier nichts zu tun
+    int bridges = 0;
+    for (const IVec2 t : route) bridges += w.at(t.x, t.y).terrain == sim::Terrain::River;
+    CHECK(bridges == 2); // der einzige Weg ans Netz fuehrt ueber den Fluss
+
+    // Dasselbe fuer Hubs: ein Markthaus ohne Strasse zum Kontor ist selbst nicht angeschlossen und taugt
+    // deshalb auch nicht als Anschlusspunkt.
+    sim::World v = w;
+    REQUIRE(place1(v, defs, kMarkthaus, {11, 6}, 1) != 0);
+    sim::roadReach(v, defs, rs);
+    CHECK(rs.hubActive[static_cast<usize>(v.at(11, 6).building)] == 0);
+    REQUIRE(sim::findRoadRoute(v, defs, kRoad, {14, 6}, {2, 2}, 1, kP1, ls, route));
+    CHECK_FALSE(route.empty());
+    bridges = 0;
+    for (const IVec2 t : route) bridges += v.at(t.x, t.y).terrain == sim::Terrain::River;
+    CHECK(bridges == 2);
+    // Sobald die Bruecke steht, ist der Stummel Netz — und der Holzfaeller braucht keine neue Strasse mehr.
+    REQUIRE(sim::placeRoad(w, {8, 2}, kP1));
+    REQUIRE(sim::placeRoad(w, {9, 2}, kP1));
+    for (i32 x = 10; x <= 12; ++x) REQUIRE(sim::placeRoad(w, {x, 2}, kP1));
+    sim::roadReach(w, defs, rs);
+    CHECK(sim::isConnectedRoadAt(w, rs.reach, 1, kP1, {13, 2}));
+    CHECK(sim::hasRoadAccess(w, rs.reach, 1, kP1, {14, 1}, {2, 2}));
+}
+
+namespace {
+// Die Lage aus rene22 im Kleinen: KI-Kontor am einen Ufer, ein Betrieb samt abgehaengtem Strassenstummel am
+// anderen. Ohne Bruecke bleibt er ohne Anschluss; die Anbindungsphase muss sie bauen.
+struct StrandedWorld {
+    sim::World w;
+    sim::BuildingHandle wc = 0;
+};
+StrandedWorld makeStrandedWorld(sim::BuildingDefs defs, const sim::PopulationDef& pop, i32 wood) {
+    StrandedWorld r;
+    r.w = makeFlatWorld(40, 20);
+    sim::initEconomy(r.w, pop);
+    r.w.player(1).kind = sim::PlayerKind::Human;
+    r.w.player(2).kind = sim::PlayerKind::Ai;
+    r.w.player(2).money = 1000;
+    REQUIRE(sim::placeBuilding(r.w, defs, kKontor, {1, 8}, 1, 2) != 0);
+    r.w.city(1, 2).stock[gWood] = wood;
+    riverColumn(r.w, 10, 11, 0, 19);
+    for (i32 x = 4; x <= 9; ++x) REQUIRE(sim::placeRoad(r.w, {x, 8}, 2));
+    REQUIRE(sim::placeRoad(r.w, {13, 8}, 2)); // Stummel, an dem nichts haengt
+    r.wc = sim::placeBuilding(r.w, defs, kWoodcutter, {14, 8}, 1, 2);
+    REQUIRE(r.wc != 0);
+    return r;
+}
+} // namespace
+
+TEST_CASE("fluss: die ki baut die fehlende bruecke nach — der abgehaengte siedlungsteil kommt zurueck ans netz") {
+    auto defs = makeBridgeDefs(makeAiDefs());
+    defs[kKontor].radius = 12; // das andere Ufer muss im Bauradius liegen
+    const auto pop = makeTestPop();
+    sim::AiDef aiDef = makeTestAi();
+    aiDef.rules = {}; // kein Wohnungsbau, keine Versorgung — sichtbar bleibt allein Phase 1
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+
+    StrandedWorld r = makeStrandedWorld(defs, pop, 200);
+    sim::World& w = r.w;
+    run(w, sd, 5);
+    REQUIRE(w.buildings[r.wc].status == sim::WorkStatus::NoRoad); // Ausgangslage: Stummel ja, Anschluss nein
+    const i64 money0 = w.player(2).money;
+
+    run(w, sd, 400);
+    CHECK(sim::isBridgeAt(w, 10, 8));
+    CHECK(sim::isBridgeAt(w, 11, 8));
+    CHECK(sim::roadOwnerAt(w, 10, 8) == 2);
+    CHECK(w.buildings[r.wc].status != sim::WorkStatus::NoRoad);
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    CHECK(sim::hasRoadAccess(w, rs.reach, 1, 2, {14, 8}, {2, 2}));
+    CHECK(w.player(2).money <= money0 - 2 * 40); // zwei Brueckentiles bezahlt
+    CHECK(w.city(1, 2).stock[gWood] <= 200 - 2 * 4);
+    // Deterministisch: derselbe Lauf noch einmal
+    StrandedWorld r2 = makeStrandedWorld(defs, pop, 200);
+    run(r2.w, sd, 405);
+    CHECK(sim::worldHash(r2.w) == sim::worldHash(w));
+}
+
+TEST_CASE("fluss: unbezahlbare bruecke — die ki baut lieber gar nichts als eine strasse, die am ufer endet") {
+    auto defs = makeBridgeDefs(makeAiDefs());
+    defs[kKontor].radius = 12;
+    const auto pop = makeTestPop();
+    sim::AiDef aiDef = makeTestAi();
+    aiDef.rules = {};
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+
+    // Holz reicht fuer **ein** Brueckentile (4), nicht fuer beide: frueher baute die Anbindungsphase Tile fuer
+    // Tile, bis das Material ausging — und liess die Strasse mitten im Fluss enden.
+    StrandedWorld r = makeStrandedWorld(defs, pop, 6);
+    sim::World& w = r.w;
+    run(w, sd, 400);
+    for (i32 y = 0; y < 20; ++y)
+        for (i32 x = 10; x <= 11; ++x) CHECK_FALSE(sim::isBridgeAt(w, x, y));
+    CHECK(w.buildings[r.wc].status == sim::WorkStatus::NoRoad);
+    CHECK(w.city(1, 2).stock[gWood] == 6); // nichts angefangen, nichts bezahlt
+
+    // Mit genug Holz laeuft dieselbe Runde durch
+    w.city(1, 2).stock[gWood] = 20;
+    run(w, sd, 200);
+    CHECK(sim::isBridgeAt(w, 10, 8));
+    CHECK(sim::isBridgeAt(w, 11, 8));
+    CHECK(w.buildings[r.wc].status != sim::WorkStatus::NoRoad);
+}
+
 TEST_CASE("fluss: textmodell, minimap und save — 'Fluss', 'Brücke möglich', 'Brücke von', River-Klasse, RLE mit river") {
     // Textmodell mit den echten Defs auf einer flachen Welt
     data::Defs defs;
@@ -10206,6 +10444,114 @@ TEST_CASE("markthaus: die erweiterungsphase baut nach landgewinn, die insel deck
         sim::World w = world(60);
         for (int t = 0; t < 200; ++t) sim::step(w, sd, sim::kNoCommands);
         CHECK(markthaeuser(w) == 0); // 0 Haeuser => Ziel 0
+    }
+}
+
+TEST_CASE("markthaus: ein abgehaengtes markthaus zaehlt nicht als erfuellt — sonst hoert die ki fuer immer auf") {
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 12;
+    const auto pop = makeTestPop();
+    const sim::AiDef ai = makeExpandAi(20, 0, 1); // Ziel: 1 Markthaus
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &ai;
+
+    auto world = [&]() {
+        sim::World w = makeFlatWorld(60, 30); // Insel 1 = x 0..29
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {10, 15}, 1, 2) != 0);
+        w.city(1, 2).stock[gWood] = 2000;
+        return w;
+    };
+    auto count = [&](const sim::World& w, int& active) {
+        sim::RoadScratch rs;
+        sim::roadReach(w, defs, rs);
+        int n = active = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            if (!w.buildings[i].alive || w.buildings[i].owner != 2 || w.buildings[i].def != kMarkthaus) continue;
+            ++n;
+            active += rs.hubActive[i] != 0;
+        }
+        return n;
+    };
+
+    // Ein Markthaus ausserhalb des Kontorradius, ohne Strasse: es ist inaktiv und bleibt es auch (die
+    // Anbindungsphase findet keinen Weg, weil ringsum kein eigenes Baugebiet liegt). Genau die Lage aus rene22.
+    {
+        sim::World w = world();
+        REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {27, 15}, 1, 2) != 0);
+        int active = 0;
+        REQUIRE(count(w, active) == 1);
+        REQUIRE(active == 0);
+        run(w, sd, 300);
+        CHECK(count(w, active) == 2); // der tote Hub zaehlt nicht, also entsteht ein echter
+        CHECK(active >= 1);           // ... und das Ziel ist erst mit einem *angeschlossenen* erfuellt
+        for (usize i = 1; i < w.buildings.size(); ++i) { // der neue steht im Baugebiet, nicht beim toten
+            const sim::Building& b = w.buildings[i];
+            if (b.alive && b.owner == 2 && b.def == kMarkthaus && b.origin.x != 27) CHECK(b.origin.x <= 25);
+        }
+    }
+    // Gegenprobe: ist das vorhandene Markthaus per Strasse am Kontor, ist das Ziel erfuellt und nichts passiert.
+    {
+        sim::World w = world();
+        REQUIRE(sim::placeBuilding(w, defs, kMarkthaus, {14, 15}, 1, 2) != 0);
+        REQUIRE(sim::placeRoad(w, {13, 16}, 2)); // Kontor (10..12) <-> Strasse <-> Markthaus (14..15)
+        int active = 0;
+        REQUIRE(count(w, active) == 1);
+        REQUIRE(active == 1);
+        run(w, sd, 300);
+        CHECK(count(w, active) == 1);
+        CHECK(active == 1);
+    }
+}
+
+TEST_CASE("markthaus: keepForest darf die erweiterung nicht sperren — der hub rodet, das wohnhaus nicht") {
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 12;
+    defs[kWoodcutter].resource.radius = 30; // ein Holzfaeller deckt die ganze Insel: jeder Bauplatz ist "sein" Wald
+    const auto pop = makeTestPop();
+
+    auto world = [&]() {
+        sim::World w = makeFlatWorld(60, 30, sim::Terrain::Forest);
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {10, 15}, 1, 2) != 0);
+        REQUIRE(sim::placeBuilding(w, defs, kWoodcutter, {14, 15}, 1, 2) != 0);
+        w.city(1, 2).stock[gWood] = 2000;
+        return w;
+    };
+    auto countOf = [&](const sim::World& w, u16 def) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) n += w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == def;
+        return n;
+    };
+
+    // Markthaus: der Hub ist die Grenzverschiebung, er darf roden — sonst friert eine zugebaute Insel die
+    // Partei ein (rene22, Insel 3: alle verbliebenen Plaetze lagen auf eigenem Holzfaellerwald).
+    {
+        sim::AiDef ai = makeExpandAi(20);
+        for (sim::AiEconomyDef& e : ai.economy) e.keepForest = true;
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world();
+        run(w, sd, 300);
+        CHECK(countOf(w, kMarkthaus) == 1);
+        CHECK(w.aiState(2).goal == sim::AiGoal::Expand);
+    }
+    // Wohnhaus: hier bleibt die Schonung, wie sie war — der Wald des eigenen Holzfaellers ueberlebt.
+    {
+        sim::AiDef ai = makeExpandAi(20);
+        for (sim::AiEconomyDef& e : ai.economy) e.keepForest = true;
+        ai.rules = {{kHouse, 1, 1, 40}};
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world();
+        sim::resetSimStats();
+        run(w, sd, 300);
+        CHECK(countOf(w, kHouse) == 0);
+        CHECK(sim::simStats().forestSpared > 0); // verworfen, nicht "kein Platz gefunden"
     }
 }
 

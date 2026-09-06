@@ -235,6 +235,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     s.sandbox = w; // Folgebauten duerfen sich innerhalb einer Runde nicht ueberlappen
     const i32 roadDef = roadDefIndex(defs);
     const u16 road = roadDef >= 0 ? static_cast<u16>(roadDef) : u16{0xFFFF};
+    constexpr u16 kNoDef = 0xFFFF; // "kein Gebaeude" fuer packageAffordable (Phase 1/1b binden nur an)
     u32 emitted = 0;
 
     // Suchfenster: **je aktivem eigenem Hub sein Baugebiet**, nicht mehr ein festes Quadrat um das Kontor.
@@ -323,8 +324,13 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             IVec2 cand{};
             // Rodung (Devlog 027): findBuildSpot nimmt Wald nur, wenn es ohne ihn keinen Platz gibt; mit keepForest bleibt
             // Wald stehen, der einen eigenen Holzfaeller speist — die leichte KI rodet ihn zu und pflanzt spaeter nach.
+            // `keepForest` gilt **nicht** fuer Hubs: ein Markthaus, dessen ganzer Zweck die Grenzverschiebung ist,
+            // darf den Wald eines eigenen Holzfaellers roden. Sonst friert eine zugebaute Insel die Partei ein —
+            // rene22, Insel 3: alle 9 verbliebenen Bauplaetze lagen auf eigenem Holzfaellerwald, die normale KI
+            // verwarf sie ausnahmslos und baute gar nichts mehr. Die Kaskade in findBuildSpot probiert ohnehin erst
+            // jeden waldfreien Platz; gerodet wird nur, wenn es keinen anderen gibt.
             if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, tries, withRoads, road,
-                               s.layout, cand, s.route, eco.keepForest))
+                               s.layout, cand, s.route, eco.keepForest && !defs[def].hub))
                 break;
             if (found && cand == first) break; // einmal herum
             if (!found) first = cand;
@@ -388,6 +394,31 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         return found;
     };
 
+    // Kostet das **Paket** aus Gebaeude und Strassenweg mehr, als Partei und Insel hergeben? Eine Bruecke
+    // kostet Holz (Devlog 029, bridgeCost), eine Strasse nur Geld. `payCost` klemmt das Insel-Lager bei 0, der
+    // Sandkasten merkt einen Fehlbetrag also nicht — in der echten Welt lehnt canPlace das Bruecken-Tile mangels
+    // Material ab, und uebrig bleibt ein Gebaeude mit einer Strasse, die am Ufer endet (rene22, Insel 5).
+    // Deshalb wird das ganze Paket **vorher** gerechnet: entweder alles oder gar nichts. Gerechnet wird gegen den
+    // Sandkasten, damit frueher Gebautes derselben Runde mitzaehlt.
+    // `def >= defs.size()` (kNoDef) heisst "nur der Weg" — Phase 1 und 1b binden an, ohne etwas zu bauen.
+    auto packageAffordable = [&](u16 def, IVec2 origin, u8 island, bool withRoads) {
+        std::array<i32, kMaxGoods> need{};
+        auto add = [&](const BuildingDef::Cost& c, i64& money) {
+            money += c.money;
+            for (const GoodAmount& m : c.materials)
+                if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods) need[static_cast<usize>(m.first)] += m.second;
+        };
+        i64 money = 0;
+        if (def < defs.size()) add(costAt(s.sandbox, defs[def], origin), money);
+        if (withRoads && road < defs.size())
+            for (const IVec2 t : s.route) add(costAt(s.sandbox, defs[road], t), money);
+        if (s.sandbox.player(player).money - money < eco.reserveMoney) return false;
+        const IslandCity& city = s.sandbox.city(island, player);
+        for (usize g = 0; g < kMaxGoods; ++g)
+            if (need[g] > city.stock[g]) return false;
+        return true;
+    };
+
     // Ein Gebaeude setzen: im Sandkasten pruefen und buchen, damit die naechste Entscheidung derselben
     // Runde den Platz und die Kosten schon sieht. Nach aussen geht nur der Command.
     // Gebaeude und Strassenweg sind ein *Paket*: passt der Weg nicht mehr ins Command-Budget, wird gar nicht
@@ -400,6 +431,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         if (!findSpot(def, island, win, withRoads, origin, tries)) return false;
         const usize needed = 1 + (withRoads ? s.route.size() : 0);
         if (emitted + needed > eco.maxCommands) return false;
+        if (!packageAffordable(def, origin, island, withRoads)) return false; // ganzer Weg bezahlt oder gar nicht
         placeAny(s.sandbox, defs, def, origin, island, player);
         payCost(s.sandbox, defs[def], island, player, origin);
         out.push_back(PlaceBuilding{def, origin});
@@ -509,16 +541,21 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
             if (!findRoadRoute(s.sandbox, defs, road, b.origin, footprintOf(defs, b), b.island, player, s.layout, s.route))
                 continue;
-            if (emitted + s.route.size() > eco.maxCommands) continue; // ganzer Weg oder keiner
-            bool paid = true;
+            // Leere Route heisst "nichts zu tun" — das darf hier nicht vorkommen: das Gebaeude steht auf NoRoad,
+            // also hat es keinen Anschluss (findRoadRoute zielt seit dem Fix auf ein *erreichbares* Netz). Der Guard
+            // haelt fest, dass eine leere Route nie als Anbindung durchgeht (Muster wie in 1b).
+            if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue; // ganzer Weg oder keiner
+            // ... und "ganzer Weg oder keiner" gilt auch fuers Geld. Vorher lief die Schleife tileweise mit
+            // `affordable` und brach beim ersten unbezahlbaren Tile ab — bei einer Bruecke (40 Gold + Holz) endete
+            // die neue Strasse dann genau am Ufer, und der Betrieb blieb ohne Anschluss.
+            if (!packageAffordable(kNoDef, {}, b.island, true)) continue;
             for (const IVec2 t : s.route) {
-                if (!affordable(s.sandbox, defs[static_cast<usize>(road)], b.island, player, eco.reserveMoney, t)) { paid = false; break; }
                 placeRoad(s.sandbox, t, player);
                 payCost(s.sandbox, defs[static_cast<usize>(road)], b.island, player, t);
                 out.push_back(PlaceBuilding{road, t});
                 ++emitted;
             }
-            if (paid) st.goal = AiGoal::Connect;
+            st.goal = AiGoal::Connect;
         }
 
     // --- 1b. Dorfanschluss und Kaufauftraege (M21, nur mit exp.trade): je eigene Insel mit Dorf erst die Strasse
@@ -537,15 +574,14 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (!villageLinked(s.sandbox, defs, village, player)) {
                 if (!findRoadRoute(s.sandbox, defs, road, village.origin, footprintOf(defs, village), isl, player, s.layout, s.route, village.owner)) continue;
                 if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue;
-                bool paid = true;
+                if (!packageAffordable(kNoDef, {}, isl, true)) continue; // ganzer Weg oder keiner, auch beim Geld
                 for (const IVec2 t : s.route) {
-                    if (!affordable(s.sandbox, defs[static_cast<usize>(road)], isl, player, eco.reserveMoney, t)) { paid = false; break; }
                     placeRoad(s.sandbox, t, player);
                     payCost(s.sandbox, defs[static_cast<usize>(road)], isl, player, t);
                     out.push_back(PlaceBuilding{road, t});
                     ++emitted;
                 }
-                if (paid) st.goal = AiGoal::Trade;
+                st.goal = AiGoal::Trade;
                 continue; // Auftraege erst, wenn die Strasse steht
             }
             if (w.player(player).money < eco.reserveMoney) continue;
@@ -829,7 +865,11 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 const Building& b = w.buildings[i];
                 if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
                 if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
-                if (b.def == r.def) ++have;
+                // Nur **aktive** Hubs zaehlen. Ein Markthaus ohne Strasse zum Kontor hat keinen Bauradius, es
+                // erweitert also nichts; zaehlte es mit, haelt sich die KI mit toten Hubs fuer fertig und hoert
+                // dauerhaft auf zu erweitern (rene22, Insel 5: 4 Markthaeuser, 2 davon abgehaengt).
+                // Building::status traegt genau das — production.cpp setzt fuer hub && !hubActive NoRoad.
+                if (b.def == r.def && !(defs[b.def].hub && b.status == WorkStatus::NoRoad)) ++have;
                 if (defs[b.def].residence) ++houses;
             }
             i32 target = r.atLeast + (r.perHouses > 0 ? houses / r.perHouses : 0);
@@ -845,6 +885,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 if (hubGain(s.sandbox, defs, r.def, origin, island, s.layout.roads.hubActive) < r.minGain) continue;
                 const usize needed = 1 + s.route.size();
                 if (emitted + needed > eco.maxCommands) break;
+                if (!packageAffordable(r.def, origin, island, true)) continue; // Bruecke im Weg? dann lieber gar nicht
                 placeAny(s.sandbox, defs, r.def, origin, island, player);
                 payCost(s.sandbox, defs[r.def], island, player, origin);
                 out.push_back(PlaceBuilding{r.def, origin});

@@ -14,11 +14,18 @@ bool insideFootprint(IVec2 p, IVec2 origin, IVec2 fp) {
     return p.x >= origin.x && p.x < origin.x + fp.x && p.y >= origin.y && p.y < origin.y + fp.y;
 }
 
-// Liegt neben p ein lebender *eigener* Hub der Insel?
-bool nextToHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player) {
+// Liegt neben p ein lebender *eigener* und **aktiver** Hub der Insel? Aktiv heisst: am eigenen Kontor
+// (roadReach -> hubActive). Ein Markthaus ohne Strasse zum Kontor ist selbst nicht angeschlossen und taugt
+// deshalb auch nicht als Anschlusspunkt fuer den naechsten Bau — sonst wuerde die Wegsuche einen abgehaengten
+// Siedlungsteil in sich selbst "anschliessen". Der Handle kommt aus dem Tile (Muster: adjacentHub in roads.cpp).
+bool nextToActiveHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player, std::span<const u8> hubActive) {
     for (const IVec2 n : kN4) {
-        const Building* b = w.buildingAt(p.x + n.x, p.y + n.y);
-        if (b && b->island == island && b->owner == player && b->def < defs.size() && defs[b->def].hub) return true;
+        const IVec2 q = p + n;
+        if (!w.inBounds(q.x, q.y)) continue;
+        const BuildingHandle h = w.at(q.x, q.y).building;
+        if (h == 0 || h >= w.buildings.size() || h >= hubActive.size() || !hubActive[h]) continue;
+        const Building& b = w.buildings[h];
+        if (b.alive && b.island == island && b.owner == player && b.def < defs.size() && defs[b.def].hub) return true;
     }
     return false;
 }
@@ -51,7 +58,13 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
         u8 isl = 0;
         return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
     };
-    auto isGoal = [&](IVec2 p) { return isRoadOfAt(w, p.x, p.y, player) || nextToHub(w, defs, p, island, player); };
+    // Ziel ist **Anschluss**, nicht "irgendein eigenes Strassen-Byte": eine eigene, aber vom Kontor abgehaengte
+    // Strasse zaehlt nicht (isConnectedRoadAt, dieselbe Bedingung wie hasRoadAccess). Sonst meldet findRoadRoute
+    // fuer ein Gebaeude, das an seinem eigenen toten Stummel klebt, einen **leeren** Weg — die KI baut nichts,
+    // das Gebaeude bleibt fuer immer NoRoad, und die fehlende Bruecke ueber den Fluss entsteht nie (rene22, Insel 5).
+    auto isGoal = [&](IVec2 p) {
+        return isConnectedRoadAt(w, s.roads.reach, island, player, p) || nextToActiveHub(w, defs, p, island, player, s.roads.hubActive);
+    };
     auto push = [&](IVec2 p, u32 from) {
         if (!walkable(p)) return;
         const u32 i = idx(p);

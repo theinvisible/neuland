@@ -13,6 +13,21 @@ namespace {
 
 i32 available(const Building& b) { return b.outStock - b.outReserved; }
 
+// Wie viel passt zu Hause noch in den Ziel-Slot? Hub und Handel (inputSlot < 0) laden ins Insel-Lager — dort
+// klemmt erst unload() auf die Inselkapazitaet, der Ueberschuss verfaellt (Devlog 008); hier ist die Antwort
+// deshalb "so viel du tragen kannst". Ein Verarbeiter fasst `inputBuffer` je Input, ein Wohnhaus `houseBuffer`
+// je Bedarf.
+//
+// Ohne diese Grenze holt der Karren immer `cartCapacity` — obwohl er nur losgeschickt wurde, *weil* der Puffer
+// unter der Schwelle lag. Aus 5 + 4 werden dann 9 bei houseBuffer 6: genau der Wert, den das Panel als
+// "Vorrat 9/6" zeigt und den README als unmoeglich beschreibt. Geklemmt wird beim **Beladen** und nicht beim
+// Abladen: was gar nicht erst aus dem Lager genommen wird, kann auch nicht verfallen.
+i32 roomFor(const SimDefs& sd, const Building& home, const BuildingDef& hd, i32 slot) {
+    if (slot < 0 || static_cast<usize>(slot) >= kMaxInputs) return hd.cartCapacity; // Hub/Handel: kein Slot-Puffer
+    const i32 buffer = hd.residence ? sd.pop().houseBuffer : hd.inputBuffer;
+    return std::max(0, buffer - home.inStock[static_cast<usize>(slot)]);
+}
+
 struct Pick {
     BuildingHandle source = 0;
     bool fromStock = false;
@@ -303,7 +318,9 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     c.state = CartState::ToSource;
     c.reserved = 0;
     if (!p.fromStock) {
-        c.reserved = std::min(available(src), hd.cartCapacity);
+        // Nur reservieren, was auch mitgenommen werden darf — sonst blockiert der Karren fremden Ausgangspuffer
+        // fuer eine Menge, die zu Hause gar nicht mehr in den Puffer passt.
+        c.reserved = std::min({available(src), hd.cartCapacity, roomFor(sd, home, hd, p.slot)});
         w.buildings[p.source].outReserved += c.reserved;
     }
 }
@@ -316,13 +333,14 @@ void load(World& w, const SimDefs& sd, Cart& c, const Building& home, const Buil
     if (valid && c.fromStock) {
         if (src->island == home.island && src->owner == home.owner && defs[src->def].hub) {
             i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
-            c.amount = std::min(hd.cartCapacity, st);
+            c.amount = std::min({hd.cartCapacity, st, roomFor(sd, home, hd, c.inputSlot)});
             st -= c.amount;
         } else if (src->island == home.island && defs[src->def].hub && c.good >= 0 && static_cast<usize>(c.good) < kMaxGoods) {
             tradeLoad(w, sd, c, home, hd, *src); // fremdes Hub-Lager = Handel (M21)
         }
     } else if (valid && defs[src->def].production.outputGood == c.good) {
-        const i32 take = std::min(c.reserved, src->outStock);
+        // Platz neu lesen: seit der Reservierung kann zu Hause verbraucht *und* geliefert worden sein.
+        const i32 take = std::min({c.reserved, src->outStock, roomFor(sd, home, hd, c.inputSlot)});
         src->outStock -= take;
         src->outReserved = std::max(0, src->outReserved - c.reserved);
         c.amount = take;
@@ -334,6 +352,13 @@ void load(World& w, const SimDefs& sd, Cart& c, const Building& home, const Buil
 
 // Abladen zu Hause. Hub: ins Insel-Lager bis zur Kapazitaet — der Ueberschuss verfaellt (wie in Anno; ein wartender
 // Karren wuerde die gesamte Abholung der Insel blockieren). Verarbeiter: in den Eingangspuffer.
+//
+// Hier wird **nicht** auf `inputBuffer`/`houseBuffer` geklemmt, obwohl es die naheliegende Stelle waere: die Ware
+// ist beim Beladen schon aus dem Lager genommen (und beim Handel bezahlt), ein Clamp wuerde sie also vernichten.
+// Die Grenze zieht deshalb `roomFor` beim Beladen, und sie ist exakt, solange ein Verarbeiter/Wohnhaus genau
+// **einen** Karren hat (data/defs.cpp: Default 1). Mit mehreren Karren auf denselben Slot waere sie nur noch
+// naeherungsweise — dafuer braeuchte es eine Ziel-Reservierung analog zu Building::outReserved, und die kostet
+// ein Feld in Building (sizeof == 72 ist per static_assert festgenagelt, also eine Save-Aenderung).
 void unload(World& w, const ProduceScratch& s, Cart& c, Building& home, const BuildingDef& hd) {
     if (c.amount > 0 && c.good >= 0) {
         if (hd.hub) {
