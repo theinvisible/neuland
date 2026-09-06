@@ -34,6 +34,20 @@ bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
         return false;
     }
 
+#ifdef __linux__
+    // 3 statt SDL-Vorgabe 2 — nur auf Linux, der Grund gilt nur dort. Haengt der Bildschirm an der
+    // integrierten GPU und rendert das Spiel auf der dedizierten (Notebook mit Hybrid-Grafik), schiebt der
+    // Kernel die Swapchain-Puffer in den Systemspeicher; der Zugriff darueber hat hohe Latenz, und im
+    // **Vollbild** gibt KWin sie zusaetzlich spaet frei. Mit nur zwei Puffern wartet beginFrame dann auf
+    // einen freien, verpasst den Vblank und faellt auf jeden 2.-3. — gemessen 12,4 ms allein im
+    // SDL_WaitAndAcquireGPUSwapchainTexture. Der dritte Puffer versteckt die Latenz.
+    // Gemessen (KWin 6.6.6/Wayland, RTX 5070 rendert, Panel an der Intel, Vollbild 2560x1600):
+    // 63 fps mit 2, 154 fps mit 3. Fenster, XWayland und iGPU sind in beiden Faellen gleich schnell.
+    // Preis ist ein Frame mehr Eingabelatenz. Windows bleibt bei der SDL-Vorgabe: dort treibt die
+    // dedizierte GPU das Panel direkt (MUX), die Uebergabe entfaellt und zwei Puffer reichen.
+    // Hintergrund: https://zamundaaa.github.io/wayland/2026/07/31/fixing-multi-gpu.html
+    SDL_SetGPUAllowedFramesInFlight(dev_, 3);
+#endif
     setVsync(vsync);
     initialized_ = true; // ab jetzt lehnt setVsync ab (siehe dort)
 
