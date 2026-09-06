@@ -21,6 +21,9 @@ constexpr u32 rgbaPremul(u8 r, u8 g, u8 b, u8 a) {
 }
 constexpr u32 kGhostOk = rgbaPremul(90, 230, 90, 170);
 constexpr u32 kGhostBad = rgbaPremul(240, 70, 70, 170);
+// Auswahl-Kontur (Devlog 038): deckendes Weiss, traegt ueber Sand, Wasser, Wald und helle Hauswaende.
+// Hier und nicht beim Aufrufer, weil sie inzwischen Gebaeude *und* Schiffe markiert.
+constexpr u32 kSelectOutline = rgbaPremul(255, 255, 255, 255);
 
 // Instanz-Layout, muss zu sprite.vert.hlsl passen: die ersten 36 Bytes (rect, uv, color) liest der Shader,
 // der Rest (depth, texture, clip) dient nur Sortierung und Run-Bildung. Pitch = sizeof.

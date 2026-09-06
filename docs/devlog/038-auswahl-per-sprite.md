@@ -108,6 +108,39 @@ falsch: eine transparente Ecke des Schiffssprites über einem Gebäude fing den 
 Alphatest, und entschieden wird über die Tiefe — `entityDepth` und Streifentiefe liegen im selben
 Tiefenraum, der Vergleich ist genau das, was man sieht.
 
+**Nachtrag, einen Tag später: für den Gleichstand stimmte genau dieser Satz nicht.** Gemeldet wurde, ein
+Schiff am Anleger sei „nur sehr schwer auswählbar". Ursache war der strikte Vergleich
+`shipDepth > buildingDepth`. Ein angedocktes Schiff steht **exakt** auf dem Anleger-Tile — der Anleger ist
+1×1 auf Wasser, `isNavigable` prüft nur das Terrain und nicht `Tile::building`, also blockiert er nichts,
+und jeder Zielpfad (Rechtsklick, Handelsroute, KI, Szenario, sogar das Startschiff) zeigt auf
+`pier->origin`. Das Schiff hält auf der Tile-Mitte, `tileCenterQ` liefert immer fx = fy = 0,5, und damit
+ist der Gleichstand nicht Zufall, sondern der Normalfall:
+
+| | Tiefe |
+|---|---|
+| Anleger 1×1, beide Streifen | `footprintStripDepth` = s + 0,5 |
+| Schiff auf Tile-Mitte | `entityDepth` = s + 0,25 + 0,25·(0,5+0,5) = s + 0,5 |
+
+Der Renderer löst den Gleichstand zugunsten des Schiffs auf (`stable_sort`, und `ships_.draw` füllt den
+Batch nach `prepareBuildings`), der Klick löste ihn zugunsten des Gebäudes auf — Bild und Auswahl
+widersprachen sich. Klickbar blieb nur, wo der Anleger transparent ist; sein Plankendeck deckt aber fast
+die volle Rautenbreite, übrig war ein Fenster von grob 9 × 18 px bei Zoom 1,0.
+
+Die Korrektur ist `shipDepth >= buildingDepth` — dieselbe Regel wie im Bild: bei gleicher Tiefe gewinnt,
+wer später in den Batch geht. Die Ränder bleiben scharf getrennt, weil ein Tile Abstand 1,0 in der Tiefe
+bedeutet: Schiff dahinter (s−0,5) verliert, Schiff davor (s+1,5) gewinnt, beides wie bisher. Wer neben den
+Rumpf auf das Deck klickt, wählt weiterhin den Anleger — der Alphatest bleibt unberührt.
+
+Zwei Folgen daraus: Die Auswahl-Raute des Schiffs liegt auf `overlayDepth` und damit **unter** dem
+Plankendeck — am Anleger sah man gar nicht, dass der Klick gewirkt hat. Das ausgewählte Schiff bekommt
+deshalb dieselbe Kontur wie ein ausgewähltes Gebäude (`gfx::kSelectOutline` ist dafür aus `game.cpp` nach
+`sprite_batch.h` gewandert). Und der Wimpel — ausgerechnet der Teil, den der Anleger garantiert nicht
+verdeckt — wurde zwar gezeichnet, gehörte aber nicht zur Trefferfläche; jetzt prüft `ShipRenderer::hit`
+Rumpf und Wimpel über dasselbe Lambda, und `pennantRect` hält Zeichnen und Treffen an einer Stelle.
+
+Die Tiefen-Tests deckten nur **Nachbar**-Tiles ab — genau die Lücke, in die der Fehler fiel. Jetzt ist der
+Gleichstand selbst festgenagelt, samt der Prämisse, dass `tileCenterQ` exakt die Tile-Mitte liefert.
+
 Der Abrissmodus bekommt das getroffene Gebäude als zusätzliches Ziel gereicht (`BuildMode::hover`/`leftUp`);
 ist keines getroffen, bleibt der Tile-Weg für eigene Straßen und Brücken. Die Markierung zeigt damit
 dasselbe Gebäude, das der Klick abreißt. Der Demolish-Block in `drawGhost` musste dafür vor die

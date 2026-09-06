@@ -301,12 +301,17 @@ void Game::event(const SDL_Event& e) {
                 // Schiff und Gebaeude werden beide pixelgenau getestet; wer oben liegt, entscheidet die
                 // Sortiertiefe — dieselbe, mit der gezeichnet wurde (Devlog 038). Vorher gewann das Schiff
                 // immer, auch mit einer transparenten Ecke ueber einem Gebaeude. Strasse/frei hebt auf.
+                // Der Gleichstand gehoert dem Schiff (>=), und zwar aus derselben Regel: SpriteBatch::upload
+                // sortiert *stabil*, und ships_.draw fuellt den Batch nach prepareBuildings — bei gleicher Tiefe
+                // liegt das Schiff also oben. Das ist kein Randfall, sondern der Normalfall am Anleger: der steht
+                // 1x1 auf Wasser und blockiert die Navigation nicht, das Schiff haelt auf der Tile-Mitte, und
+                // entityDepth (s + 0.25 + 0.25*(fx+fy)) trifft dort exakt die Streifentiefe s + 0.5.
                 const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
                 f32 shipDepth = 0.f, buildingDepth = 0.f;
                 const u16 ship = ships_.hit(sprites_, shipSprites_, cam_, org, view(), world(), defs_.shipDefs(), tickAlpha_, mousePx_,
                                             &shipDepth);
                 const sim::BuildingHandle hit = pickBuilding(mousePx_, &buildingDepth);
-                if (ship && (!hit || shipDepth > buildingDepth)) {
+                if (ship && (!hit || shipDepth >= buildingDepth)) {
                     selectedShip_ = ship;
                     selected_ = 0;
                     showInfoTab();

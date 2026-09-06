@@ -1361,6 +1361,17 @@ TEST_CASE("iso: entityDepth liegt zwischen den nachbar-streifen") {
     CHECK(gfx::footprintStripDepth({4, 5}, {1, 1}, 0) < gfx::entityDepth({5.f, 5.f}));
     CHECK(gfx::footprintStripDepth({6, 4}, {1, 1}, 0) < gfx::entityDepth({5.75f, 5.75f}));
     CHECK(gfx::footprintStripDepth({6, 4}, {1, 1}, 0) > gfx::entityDepth({5.25f, 5.25f}));
+    // Einheit *auf* dem Gebaeude-Tile: exakter Gleichstand (beide s + 0.5). Das ist der Normalfall
+    // "Schiff am Anleger" — der Anleger ist 1x1 auf Wasser und blockiert die Navigation nicht, das Schiff
+    // haelt auf der Tile-Mitte (tileCenterQ, s.u.). Der Gleichstand gehoert dem Schiff: SpriteBatch::upload
+    // sortiert stabil und ships_.draw fuellt den Batch nach prepareBuildings. Genau deshalb prueft der
+    // Klickpfad (game_hud.cpp) shipDepth >= buildingDepth und nicht >.
+    CHECK(gfx::entityDepth({5.5f, 5.5f}) == doctest::Approx(gfx::footprintStripDepth({5, 5}, {1, 1}, 0)));
+    // Die Praemisse dazu: ein angedocktes Schiff steht exakt auf der Tile-Mitte, der Gleichstand ist also
+    // deterministisch und nicht dem Zufall der Sub-Tile-Position geschuldet.
+    const IVec2 q = sim::tileCenterQ({5, 5});
+    CHECK(static_cast<f32>(q.x) / sim::kPosScale == doctest::Approx(5.5f));
+    CHECK(static_cast<f32>(q.y) / sim::kPosScale == doctest::Approx(5.5f));
     // Boden-Layer liegt vor allem
     CHECK(gfx::kGroundDepth < gfx::entityDepth({0.f, 0.f}));
     CHECK(gfx::kRoadDepth < gfx::tileDepth({0, 0}));

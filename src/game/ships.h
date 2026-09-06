@@ -41,6 +41,7 @@ public:
 
 private:
     static Rect spriteRect(const gfx::SpriteRegion& r, const gfx::Camera& cam, Vec2 org, Vec2 pos);
+    static Rect pennantRect(const gfx::SpriteRegion& pr, Rect shipRect);
 };
 
 } // namespace anno

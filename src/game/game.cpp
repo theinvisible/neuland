@@ -33,14 +33,13 @@ constexpr u8 kOvHit = 4;   // gezaehltes Rohstoff-Tile -> Terrain-Sprite gruen g
 constexpr u32 kReachColor = gfx::rgbaPremul(70, 150, 255, 100);
 constexpr u32 kAreaColor = gfx::rgbaPremul(255, 210, 80, 80);
 constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
-// Auswahl (Devlog 038): Kontur entlang der Sprite-Silhouette, und ab welchem Alpha ein Pixel als getroffen gilt.
-// Nicht 0: der Antialiasing-Saum eines Sprites reicht ein bis zwei Pixel ueber die sichtbare Kante hinaus und
-// finge sonst Klicks, die eigentlich dem Nachbarn gelten.
-constexpr u32 kSelectOutline = gfx::rgbaPremul(255, 255, 255, 255);
-// Die Rauten sind seit der Kontur nur noch die Nebenauskunft ("welche Tiles belegt das?") und werden
-// heruntergedimmt — sonst streiten zwei Marker um dieselbe Aufmerksamkeit. Der Sprite ui/tile_cursor ist
-// bereits blass (fill-opacity 0.18 + Kontur), der Tint multipliziert das noch einmal.
+// Auswahl (Devlog 038): Die Rauten sind seit der Kontur (gfx::kSelectOutline) nur noch die Nebenauskunft
+// ("welche Tiles belegt das?") und werden heruntergedimmt — sonst streiten zwei Marker um dieselbe
+// Aufmerksamkeit. Der Sprite ui/tile_cursor ist bereits blass (fill-opacity 0.18 + Kontur), der Tint
+// multipliziert das noch einmal.
 constexpr u32 kSelectFootprint = gfx::rgbaPremul(255, 255, 255, 90);
+// Ab welchem Alpha ein Pixel als getroffen gilt. Nicht 0: der Antialiasing-Saum eines Sprites reicht ein bis
+// zwei Pixel ueber die sichtbare Kante hinaus und finge sonst Klicks, die eigentlich dem Nachbarn gelten.
 constexpr u8 kPickAlpha = 32;
 // Vier Nachbarn in Welt-Richtungen; Reihenfolge = roadArm_ / foamSprite_ (+x, -x, +y, -y)
 constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -917,7 +916,7 @@ void Game::prepare(gfx::Frame& f) {
                 if (set.mirror[k]) std::swap(big.u0, big.u1); // spiegeln *nach* dem Aufblasen
                 // Wie drawFootprint erst runden, dann verschieben — round(rc.x - t) waere bei rc.x == -0.5 daneben.
                 batch_.drawRect(big, std::round(rc.x) - t, std::round(rc.y) - t, static_cast<f32>(big.w), static_cast<f32>(big.h),
-                                kSelectOutline, gfx::kGhostDepth - 1.f, gfx::kFlagOutline);
+                                gfx::kSelectOutline, gfx::kGhostDepth - 1.f, gfx::kFlagOutline);
             }
         }
         if (cursorSprite_ != gfx::kInvalidSprite) {
