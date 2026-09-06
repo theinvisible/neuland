@@ -26,7 +26,10 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
     if (ImGui::Begin("Debug (F1)", nullptr, flags)) {
         ImGui::Text("%.0f fps  %.2f ms   Frames %llu", s.fps, s.frameMs, static_cast<unsigned long long>(s.frames));
         ImGui::PlotLines("##ft", history.data(), static_cast<int>(history.size()), head, nullptr, 0.f, 33.3f, ImVec2(240, 40));
-        ImGui::Text("GPU %s  |  %u x %u px  DPI %.2f  Density %.2f  UI %.2f", info.app->gpu().driver(), s.pixelWidth, s.pixelHeight, s.displayScale,
+        const gfx::GpuDevice& gpu = info.app->gpu();
+        // Der Adaptername kommt vom Systemtreiber und ist nicht garantiert ASCII -> falten (eiserne Regel 6).
+        ImGui::Text("GPU %s (%s)", asciiFold(gpu.deviceName()).c_str(), gpu.driver());
+        ImGui::Text("%u x %u px  DPI %.2f  Density %.2f  UI %.2f", s.pixelWidth, s.pixelHeight, s.displayScale,
                     s.pixelDensity, info.uiScale);
         ImGui::Separator();
         ImGui::Text("Sim-Tick %llu (%.1f s)  Tempo x%.0f%s", static_cast<unsigned long long>(info.tick), static_cast<double>(info.tick) * sim::kTickSeconds,

@@ -26,7 +26,7 @@ bool GpuDevice::init(SDL_Window* window, bool vsync) {
     setVsync(vsync);
     initialized_ = true; // ab jetzt lehnt setVsync ab (siehe dort)
 
-    log::info("GPU device: driver={} swapchainFormat={} vsync={}", driver(),
+    log::info("GPU device: {} | driver={} swapchainFormat={} vsync={}", deviceName(), driver(),
               static_cast<int>(swapchainFormat()), vsync_ ? 1 : 0);
     return true;
 }
@@ -112,6 +112,12 @@ SDL_GPUTextureFormat GpuDevice::swapchainFormat() const {
 
 const char* GpuDevice::driver() const {
     return SDL_GetGPUDeviceDriver(dev_);
+}
+
+const char* GpuDevice::deviceName() const {
+    // SDL 3.4: der Adaptername steckt in den Device-Properties. Ist die Eigenschaft nicht da (0 als
+    // Properties-ID oder das Backend meldet nichts), liefert SDL_GetStringProperty den Vorgabewert.
+    return SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev_), SDL_PROP_GPU_DEVICE_NAME_STRING, "unbekannt");
 }
 
 } // namespace anno::gfx

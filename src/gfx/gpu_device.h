@@ -36,6 +36,10 @@ public:
     SDL_GPUDevice* handle() const { return dev_; }
     SDL_GPUTextureFormat swapchainFormat() const;
     const char* driver() const;
+    // Name des Adapters, wie ihn der Systemtreiber meldet ("NVIDIA GeForce RTX 4090",
+    // "llvmpipe (LLVM 15.0.4, 256 bits)", ...). Das Format ist voellig uneinheitlich und aendert sich mit
+    // Treiber-Updates — nur anzeigen, nie parsen. Meldet das Backend nichts, kommt "unbekannt".
+    const char* deviceName() const;
 
 private:
     SDL_GPUDevice* dev_ = nullptr;
