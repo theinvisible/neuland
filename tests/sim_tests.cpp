@@ -851,7 +851,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("woodcutter").production.inputs.empty());
     // Logistik-Defaults aus dem "logistics"-Block + Overrides
     CHECK(def("kontor").carts == 2);
-    CHECK(def("markthaus").carts == 1);
+    CHECK(def("markthaus").carts == 2); // Devlog 044: 1 -> 2, der Abholdurchsatz je Hub war der Engpass
     CHECK(def("mill").carts == 1);
     CHECK(def("woodcutter").carts == 0);
     CHECK(def("house").carts == 1); // Wohnhaus: der Einwohner
@@ -6316,11 +6316,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "e687813120e35127"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach Anno 1602, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "b9a54ad89716d61d"); // sim_headless --minutes 30 (Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach Anno 1602, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "88a0da3e33ea6b87"); // anno --demo --skip 9000 == sim_headless --minutes 15 (KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach Anno 1602, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "f8302b6a78946b38"); // sim_headless --minutes 30 (Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach Anno 1602, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "751da207cb6df018"); // sim_headless --minutes 30 --no-ai (Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach Anno 1602, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "df1e7446f9c4e8a0"); // sim_headless --minutes 30 --no-ai (zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach Anno 1602, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -6903,7 +6903,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "b9a54ad89716d61d"); // Warenverteilung (Devlog 043); Nahrung/Bedarf nach Anno 1602 (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "f8302b6a78946b38"); // Markthaeuser/Logistik (Devlog 044); Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach Anno 1602 (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -7004,7 +7004,7 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
     CHECK(w.islands.size() == 3);
     // Bis M18 der Hash des Schreibers (4650e9ff20b4084e). Seit M19 hashen Strassen als Tile-Bytes und die 106
     // Strassen-Slots sind tot: der migrierte Stand hat einen eigenen, festen Wert.
-    CHECK(hex16(sim::worldHash(w)) == "5bc7256dd0112d58"); // M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58
+    CHECK(hex16(sim::worldHash(w)) == "b622504fd2fe4abf"); // M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58 ; Devlog 044: zweiter Markthaus-Karren beim Laden ergaenzt
     // und er laeuft weiter wie ein frischer Stand
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
@@ -7291,7 +7291,7 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
     for (const sim::Tile& t : w.tiles)
         if (t.roadOwner != 0) CHECK(t.building == 0);
     // Derselbe Weltzustand wie der migrierte v5-Fixture (gleiche Demo, gleicher Tick) — und ein fester Wert
-    CHECK(hex16(sim::worldHash(w)) == "5bc7256dd0112d58"); // M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58
+    CHECK(hex16(sim::worldHash(w)) == "b622504fd2fe4abf"); // M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58 ; Devlog 044: zweiter Markthaus-Karren beim Laden ergaenzt
 
     // Laeuft weiter und speichert als aktuelle Version rund
     const sim::SimDefs sd = defs.simDefs();
@@ -7699,7 +7699,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[2].spotSamples == 6);       // Devlog 037: mehr Kandidaten, damit die Kettenbewertung etwas zu waehlen hat
     CHECK(a.economy[0].chainRadii.empty());     // Produktionsketten (Devlog 037): leicht aus ...
     CHECK(a.economy[1].chainRadii == std::vector<i32>{10});    // ... normal im Karrenradius ...
-    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 7, 9, 12}); // ... schwer erst dicht, dann gestuft nach aussen (Devlog 042: {5, 10} reichte der dichteren Siedlung nicht mehr, der Sprung auf das ganze Baugebiet kostete Abstand)
+    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 7, 9, 11, 12}); // ... schwer erst dicht, dann gestuft nach aussen (Devlog 042: {5, 10} reichte der dichteren Siedlung nicht mehr, der Sprung auf das ganze Baugebiet kostete Abstand)
     CHECK(a.expansion[1].sea);
     CHECK(a.expansion[2].triggerHouses == 1);
     CHECK(a.expansion[1].cargo.size() == 2);
@@ -8089,7 +8089,7 @@ TEST_CASE("m20: echter v7-spielstand (tests/fixtures/v7_demo.sav) laedt migriert
     }
     CHECK(w.player(2).kind == sim::PlayerKind::Ai); // der Gegner aus dem alten Stand, ohne Schiff
     for (const sim::Ship& s : w.ships) CHECK(s.owner == 1);
-    CHECK(hex16(sim::worldHash(w)) == "650762434a34fe20"); // M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20
+    CHECK(hex16(sim::worldHash(w)) == "db65fd26553ab7c4"); // M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
@@ -9024,7 +9024,24 @@ TEST_CASE("m21: echter v8-spielstand (tests/fixtures/v8_demo.sav) laedt migriert
         CHECK(s.route.stops.size() == 2);
         for (const sim::RouteStop& st : s.route.stops) CHECK(st.waitGood == -1);
     }
-    CHECK(hex16(sim::worldHash(w)) == "ed5a79ae74411384"); // M21 (trade/wait im Hash)
+    CHECK(hex16(sim::worldHash(w)) == "034ebae1bca52d95"); // M21 (trade/wait im Hash) ; Devlog 044: zweiter Markthaus-Karren: ed5a79ae74411384
+    // Devlog 044: markthaus.carts ging 1 -> 2. Karren entstehen nur beim Bauen, ein laufender Spielstand
+    // behielte seine alte Zahl also fuer immer — der Abgleich beim Laden gibt bestehenden Hubs den zweiten.
+    auto cartsOfDef = [&](const sim::World& world, const char* id) {
+        const sim::BuildingDefs bd = defs.buildingDefs();
+        const u16 want = static_cast<u16>(defs.buildingIndex(id));
+        int hubs = 0, carts = 0;
+        for (usize i = 1; i < world.buildings.size(); ++i)
+            if (world.buildings[i].alive && world.buildings[i].def == want) ++hubs;
+        for (const sim::Cart& c : world.carts)
+            if (c.home < world.buildings.size() && world.buildings[c.home].def == want) ++carts;
+        return std::pair<int, int>{hubs, carts};
+    };
+    {
+        const auto [hubs, carts] = cartsOfDef(w, "markthaus");
+        REQUIRE(hubs > 0);
+        CHECK(carts == hubs * 2);
+    }
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
@@ -9035,6 +9052,7 @@ TEST_CASE("m21: echter v8-spielstand (tests/fixtures/v8_demo.sav) laedt migriert
     data::SaveMeta m2;
     REQUIRE(data::loadGame(path, defs.saveDefs(), w2, m2) == data::LoadError::None);
     CHECK_FALSE(m2.migrated);
+    // Zugleich die Idempotenz des Karren-Abgleichs (Devlog 044): beim zweiten Laden darf nichts hinzukommen.
     CHECK(sim::worldHash(w2) == sim::worldHash(w));
     std::remove(path.c_str());
 }
@@ -10349,7 +10367,7 @@ TEST_CASE("arbeitsradius: vorschau und gesetzter betrieb sagen dasselbe") {
 namespace {
 // KI-Def fuer die Erweiterungstests: eine einzige Regel, und die erweitert. Kein Wohnungsbau, keine
 // Versorgung — so bleibt sichtbar, was allein Phase 2c tut.
-sim::AiDef makeExpandAi(i32 minGain, i32 perHouses = 0, i32 atLeast = 1) {
+sim::AiDef makeExpandAi(i32 minGain, i32 perHouses = 0, i32 atLeast = 1, i32 minRelief = 0, i32 reliefWeight = 0) {
     sim::AiDef a;
     for (sim::AiEconomyDef& e : a.economy) {
         e.thinkTicks = 10;
@@ -10364,6 +10382,8 @@ sim::AiDef makeExpandAi(i32 minGain, i32 perHouses = 0, i32 atLeast = 1) {
     r.perHouses = perHouses;
     r.expand = true;
     r.minGain = minGain;
+    r.minRelief = minRelief;
+    r.reliefWeight = reliefWeight;
     a.rules = {r};
     return a;
 }
@@ -10404,6 +10424,101 @@ TEST_CASE("markthaus: hubGain zaehlt nur neues bauland — eigenes und fremdes g
     CHECK(sim::hubGain(w, defs, kHouse, {28, 12}, 1, rs.hubActive) == 0);
 }
 
+TEST_CASE("markthaus: hubRelief zaehlt gestaute betriebe — aber keine ueberproduktion") {
+    const auto defs = makeTestDefs(); // Kontor Radius 12, Markthaus Radius 10
+    const auto pop = makeTestPop();
+    sim::World w = makeFlatWorld(80, 40);
+    sim::initEconomy(w, pop);
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {10, 10}, 1, 1) != 0); // Footprint 10..12/10..12
+    // Strassenzeile unter dem Kontor, daran drei Holzfaeller — alle im Markthausradius um {8, 11}.
+    for (i32 x = 4; x <= 22; ++x) REQUIRE(sim::placeRoad(w, {x, 13}, 1));
+    sim::BuildingHandle prod[3]{};
+    const IVec2 spots[3] = {{4, 14}, {7, 14}, {10, 14}};
+    for (int i = 0; i < 3; ++i) {
+        prod[i] = sim::placeBuilding(w, defs, kWoodcutter, spots[i], 1, 1);
+        REQUIRE(prod[i] != 0);
+        w.buildings[prod[i]].outStock = defs[kWoodcutter].buffer;
+        w.buildings[prod[i]].status = sim::WorkStatus::StorageFull; // "niemand holt ab"
+    }
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    const i32 cap = sim::islandCapacity(w, defs, 1, 1, rs.hubActive);
+    REQUIRE(cap > 0);
+    w.city(1, 1).stock[gWood] = 0;
+
+    // Drei gestaute Betriebe im Radius, Platz im Lager: volle Abholnot.
+    CHECK(sim::hubRelief(w, defs, kMarkthaus, {8, 11}, 1, 1, rs.reach, cap) == 3);
+    // **Die Kern-Unterscheidung**: steht das Lager auf Kapazitaet, ist der Puffer wegen Ueberproduktion voll.
+    // pickProducer sperrt die Abholung dann ohnehin, und ein Markthaus bringt storage 0 — also kein Grund zu bauen.
+    sim::World full = w;
+    full.city(1, 1).stock[gWood] = cap;
+    CHECK(sim::hubRelief(full, defs, kMarkthaus, {8, 11}, 1, 1, rs.reach, cap) == 0);
+    // Wer laeuft, staut nicht.
+    sim::World running = w;
+    running.buildings[prod[0]].status = sim::WorkStatus::Working;
+    CHECK(sim::hubRelief(running, defs, kMarkthaus, {8, 11}, 1, 1, rs.reach, cap) == 2);
+    // Ausserhalb des Radius, fremde Partei, Nicht-Hub-Def: nichts davon zaehlt.
+    CHECK(sim::hubRelief(w, defs, kMarkthaus, {60, 30}, 1, 1, rs.reach, cap) == 0);
+    CHECK(sim::hubRelief(w, defs, kMarkthaus, {8, 11}, 1, 2, rs.reach, cap) == 0);
+    CHECK(sim::hubRelief(w, defs, kHouse, {8, 11}, 1, 1, rs.reach, cap) == 0);
+    // Ohne Strassenzugang kommt kein Karren hin — dann hilft auch ein Hub nicht.
+    sim::World noRoad = w;
+    for (i32 x = 4; x <= 22; ++x) sim::removeRoad(noRoad, {x, 13});
+    sim::RoadScratch rs2;
+    sim::roadReach(noRoad, defs, rs2);
+    CHECK(sim::hubRelief(noRoad, defs, kMarkthaus, {8, 11}, 1, 1, rs2.reach, cap) == 0);
+}
+
+TEST_CASE("markthaus: die ki baut auch ohne landgewinn, wenn ware liegenbleibt (Devlog 044)") {
+    // Die Insel liegt vollstaendig im Kontorradius: hubGain ist ueberall 0, die Regel aus Devlog 033 kann
+    // also nie greifen. Genau das war der Befund im Spielstand rene22 — im Sueden blieb Ware liegen, und ein
+    // Markthaus aus reinen Logistikgruenden war strukturell unbaubar.
+    auto defs = makeTestDefs();
+    defs[kKontor].carts = 0; // niemand holt ab, damit die Betriebe wirklich stauen
+    const auto pop = makeTestPop();
+
+    auto world = [&]() {
+        sim::World w = makeFlatWorld(30, 30, sim::Terrain::Forest);
+        for (i32 y = 0; y < 30; ++y)
+            for (i32 x = 0; x < 30; ++x)
+                if (x > 26 || y > 26) { w.at(x, y).terrain = sim::Terrain::Water; w.at(x, y).island = 0; }
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {12, 12}, 1, 2) != 0); // Radius 12 deckt 0..26 in x und y
+        for (i32 x = 4; x <= 11; ++x) REQUIRE(sim::placeRoad(w, {x, 13}, 2));
+        const IVec2 spots[3] = {{4, 14}, {7, 14}, {9, 11}};
+        for (const IVec2 s : spots) REQUIRE(sim::placeBuilding(w, defs, kWoodcutter, s, 1, 2) != 0);
+        w.city(1, 2).stock[gWood] = 50; // unter der Inselkapazitaet 100 — sonst waere es Ueberproduktion und hubRelief 0
+        return w;
+    };
+    auto markthaeuser = [&](const sim::World& w) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i)
+            n += w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == kMarkthaus;
+        return n;
+    };
+    // Gegenprobe zuerst: ohne minRelief bleibt es beim Landgewinn — und der ist hier 0.
+    {
+        const sim::AiDef ai = makeExpandAi(40);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world();
+        for (int t = 0; t < 600; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(markthaeuser(w) == 0);
+        CHECK(w.aiState(2).fails == 0); // "lohnt sich gerade nicht" ist kein Fehlschlag (Devlog 033)
+    }
+    // Mit Abholnot als zweitem Baugrund entsteht das Markthaus.
+    {
+        const sim::AiDef ai = makeExpandAi(40, 0, 1, 3, 40);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world();
+        for (int t = 0; t < 600; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(markthaeuser(w) >= 1);
+        CHECK(w.aiState(2).goal == sim::AiGoal::Expand);
+    }
+}
 TEST_CASE("markthaus: das suchfenster folgt den hubs — erst mit markthaus baut die ki ausserhalb des kontorradius") {
     const auto defs = makeAiDefs(); // makeSmallRadiusDefs: Kontor Radius 3
     const auto pop = makeTestPop();
@@ -10673,6 +10788,59 @@ TEST_CASE("markthaus: verarbeiter faellt aufs lager zurueck, wenn zum betrieb im
     CHECK(w.city(1, 1).stock[gFlour] > 0); // und sie hat gemahlen
 }
 
+
+TEST_CASE("logistik: der hub ueberspringt einen unerreichbaren betrieb statt aufzugeben (Devlog 044)") {
+    const auto defs = makeTestDefs();
+    const auto pop = makeTestPop();
+    sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(60, 24, sim::Terrain::Forest);
+    sim::initEconomy(w, pop);
+    for (i32 x = 0; x < 60; ++x) { w.at(x, 0).terrain = sim::Terrain::Water; w.at(x, 0).island = 0; }
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 1}, 1, 1) != 0); // Footprint 2..4/1..3, Radius 12
+
+    // Dieselbe Topologie wie im Spielstand rene22: Netz A haengt am Kontor, Netz B nur ueber das **Gebaeude**
+    // des Markthauses daran. roadReach kettet darueber (der Betrieb gilt als angebunden), roadPath nicht.
+    for (i32 x = 5; x <= 19; ++x) REQUIRE(sim::placeRoad(w, {x, 3}, 1));  // A, bis ans Markthaus
+    const sim::BuildingHandle mh = sim::placeBuilding(w, defs, kMarkthaus, {20, 3}, 1, 1);
+    REQUIRE(mh != 0);
+    for (i32 y = 3; y <= 21; ++y) REQUIRE(sim::placeRoad(w, {22, y}, 1)); // B: am Markthaus vorbei nach unten
+    for (i32 x = 8; x <= 21; ++x) REQUIRE(sim::placeRoad(w, {x, 21}, 1)); // ... und zurueck nach links
+    REQUIRE(sim::placeRoad(w, {8, 16}, 1));
+    REQUIRE(sim::placeRoad(w, {8, 17}, 1));
+    REQUIRE(sim::placeRoad(w, {8, 18}, 1));
+    REQUIRE(sim::placeRoad(w, {8, 20}, 1));
+    REQUIRE(sim::placeRoad(w, {8, 19}, 1));
+
+    // Der gestaute Betrieb: im Kontorradius, aber nur ueber Netz B angebunden — kein Karrenweg vom Kontor.
+    const sim::BuildingHandle stuck = sim::placeBuilding(w, defs, kWoodcutter, {8, 14}, 1, 1);
+    // Der erreichbare Betrieb: direkt an Netz A, aber mit **kleinerem** Puffer — er verliert die Auswahl.
+    const sim::BuildingHandle ok = sim::placeBuilding(w, defs, kWoodcutter, {6, 4}, 1, 1);
+    REQUIRE(stuck != 0);
+    REQUIRE(ok != 0);
+    w.buildings[stuck].outStock = defs[kWoodcutter].buffer; // 4 — gewinnt pickProducer
+    w.buildings[ok].outStock = 2;
+
+    // Der Aufbau ist der behauptete.
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    const IVec2 kfp = defs[kKontor].footprint, wfp = defs[kWoodcutter].footprint;
+    REQUIRE(rs.hubActive[mh] == 1);
+    CHECK(sim::hasRoadAccess(w, rs.reach, 1, 1, w.buildings[stuck].origin, wfp)); // gilt als angebunden ...
+    CHECK(sim::footprintDistance({2, 1}, kfp, w.buildings[stuck].origin, wfp) <= defs[kKontor].radius);
+    std::vector<IVec2> path;
+    CHECK_FALSE(sim::roadPath(w, defs, {2, 1}, kfp, w.buildings[stuck].origin, wfp, 1, 1, rs, path)); // ... ist aber unerreichbar
+    CHECK(sim::roadPath(w, defs, {2, 1}, kfp, w.buildings[ok].origin, wfp, 1, 1, rs, path));
+    // Ausserhalb des Markthausradius, damit wirklich nur das Kontor in Frage kommt.
+    CHECK(sim::footprintDistance({20, 3}, defs[kMarkthaus].footprint, w.buildings[stuck].origin, wfp) > defs[kMarkthaus].radius);
+
+    w.city(1, 1).stock[gWood] = 0;
+    for (int t = 0; t < 600; ++t) sim::step(w, sd, sim::kNoCommands);
+
+    // Bis Devlog 044 waehlte der Kontor-Karren jeden Neuversuch denselben unerreichbaren Betrieb und blieb
+    // stehen — ein einziger Betrieb legte die ganze Abholung des Hubs still. Jetzt nimmt er den naechstbesten.
+    CHECK(w.city(1, 1).stock[gWood] > 0);
+    CHECK(w.buildings[stuck].outStock == defs[kWoodcutter].buffer); // der unerreichbare bleibt voll
+}
 TEST_CASE("markthaus: jeder AiGoal-Wert ueberlebt den spielstand — auch der neue Expand") {
     // Die Id-Tabelle in data/save.cpp ist ueber kAiGoalCount dimensioniert, aber von Hand gefuellt: ein neuer
     // Enum-Wert ohne Eintrag waere ein nullptr im Array und faellt erst beim Speichern auf. Der Test geht

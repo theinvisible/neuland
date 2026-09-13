@@ -185,6 +185,18 @@ Territory territoryCheck(const World& w, BuildingDefs defs, u8 island, u8 player
 // im Guten: die KI erweitert damit von selbst vom Gegner weg statt in eine tote Zone.
 i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, std::span<const u8> hubActive);
 
+// Abholnot: wie viele eigene Betriebe ein Hub der Def `def` an `origin` aus dem **Transportstau** holen
+// wuerde. Gezaehlt wird ein Betrieb der Insel im Radius, der auf WorkStatus::StorageFull steht (sein
+// Ausgangspuffer ist voll, production.cpp: "niemand holt ab"), Strassenzugang hat — und dessen Ware im
+// Insel-Lager **noch Platz** haette. Diese letzte Bedingung trennt die beiden Ursachen, die "Lager voll"
+// zusammenwirft: steht das Lager auf Kapazitaet, ist der Puffer wegen **Ueberproduktion** voll, und dann
+// sperrt pickProducer die Abholung ohnehin — ein weiterer Hub aendert daran nichts, er bringt storage 0.
+// Das logistische Gegenstueck zu hubGain: dort zaehlt neues Land, hier gestaute Ware. `islandCap` ist die
+// Lagerkapazitaet je Ware (production.h: islandCapacity) — als Parameter, damit dieser Uebersetzungspfad
+// nicht an der Produktion haengt.
+i32 hubRelief(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 player,
+              const std::vector<u8>& roadReach, i32 islandCap);
+
 // "Setze, was die Def sagt" (M19): Strassen-Defs werden zu Tile::roadOwner (roads.h: placeRoad), alles andere zu
 // einem Building. Der eine Dispatcher fuer Command, KI-Sandkasten und Szenario — placeBuilding selbst lehnt
 // Strassen-Defs ab. false, wenn nichts gesetzt wurde (voller Handle-Raum, belegtes Tile).

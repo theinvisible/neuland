@@ -456,6 +456,81 @@ int main(int argc, char** argv) {
             if (stranded > 0)
                 std::printf("  Wohnhaeuser: %d bewohnt, davon %d ohne Karrenweg zu einem eigenen Hub\n", homes, stranded);
         }
+        // Betriebe, deren Ware liegenbleibt (Devlog 044). "Lager voll" allein sagt nicht, woran es liegt, und die
+        // beiden Ursachen verlangen gegensaetzliche Antworten:
+        //  * **Transportstau** — Puffer voll, obwohl das Insel-Lager der Ware noch Platz haette. Niemand holt ab;
+        //    ein weiterer Hub (mehr Karren, kuerzere Wege) ist genau die Abhilfe.
+        //  * **Ueberproduktion** — das Lager steht auf Kapazitaet, und dann sperrt pickProducer die Abholung
+        //    ohnehin. Ein Markthaus aendert daran nichts, es bringt storage 0.
+        // Gezaehlt wird deshalb nur der erste Fall. Dazu die Gegenprobe "erreicht ueberhaupt ein Hub-Karren
+        // diesen Betrieb?" — dieselbe Bedingung wie in pickProducer/dispatch: im Radius des Hubs **und** ein
+        // Strassenweg vom Hub dorthin (roadPath quert keine Hub-Footprints, roadReach schon).
+        {
+            sim::RoadScratch prs;
+            sim::roadReach(world, bd, prs);
+            std::vector<IVec2> ppath;
+            int prods = 0, jammed = 0, unreachable = 0;
+            for (usize i = 1; i < world.buildings.size(); ++i) {
+                const sim::Building& b = world.buildings[i];
+                if (!b.alive || b.owner != p || b.def >= bd.size()) continue;
+                const sim::BuildingDef& d = bd[b.def];
+                if (!d.production.active()) continue;
+                ++prods;
+                const IVec2 bfp = sim::footprintOf(bd, b);
+                bool served = false;
+                for (usize h = 1; h < world.buildings.size() && !served; ++h) {
+                    const sim::Building& hb = world.buildings[h];
+                    if (!hb.alive || hb.owner != p || hb.island != b.island || hb.def >= bd.size()) continue;
+                    const sim::BuildingDef& hd = bd[hb.def];
+                    if (!hd.hub || h >= prs.hubActive.size() || !prs.hubActive[h]) continue;
+                    const IVec2 hfp = sim::footprintOf(bd, hb);
+                    if (sim::footprintDistance(hb.origin, hfp, b.origin, bfp) > hd.radius) continue;
+                    if (sim::roadPath(world, bd, hb.origin, hfp, b.origin, bfp, b.island, p, prs, ppath)) served = true;
+                }
+                if (!served) ++unreachable;
+                const usize g = static_cast<usize>(d.production.outputGood);
+                const int cap = sim::islandCapacity(world, bd, b.island, p, prs.hubActive);
+                const int stock = world.city(b.island, p).stock[g];
+                const bool jam = b.status == sim::WorkStatus::StorageFull && stock < cap;
+                if (jam) ++jammed;
+                if (list && (jam || !served))
+                    std::printf("    Betrieb ohne Abholung: %s @%d/%d (Insel %u, %s, Puffer %d/%d, Lager %d/%d)%s\n",
+                                d.id.c_str(), b.origin.x, b.origin.y, b.island, defs.goods()[g].name.c_str(),
+                                b.outStock, d.buffer, stock, cap, served ? "" : "  kein Hub-Karrenweg");
+            }
+            if (prods > 0 && (jammed > 0 || unreachable > 0))
+                std::printf("  Betriebe: %d aktiv, davon %d mit vollem Puffer trotz Platz im Lager, %d ohne Karrenweg von einem eigenen Hub\n",
+                            prods, jammed, unreachable);
+            // Hub-Last: wie viele Betriebe haengen an wie vielen Karren? Das ist die Zahl, die ein weiteres
+            // Markthaus senkt — der Radius allein sagt nichts ueber den Durchsatz.
+            if (list) {
+                for (const sim::Island& isl : world.islands) {
+                    if (!isl.city(p).kontor) continue;
+                    bool any = false;
+                    for (usize h = 1; h < world.buildings.size(); ++h) {
+                        const sim::Building& hb = world.buildings[h];
+                        if (!hb.alive || hb.owner != p || hb.island != isl.id || hb.def >= bd.size()) continue;
+                        const sim::BuildingDef& hd = bd[hb.def];
+                        if (!hd.hub || h >= prs.hubActive.size() || !prs.hubActive[h]) continue;
+                        const IVec2 hfp = sim::footprintOf(bd, hb);
+                        int served = 0;
+                        for (usize i = 1; i < world.buildings.size(); ++i) {
+                            const sim::Building& b = world.buildings[i];
+                            if (!b.alive || b.owner != p || b.island != isl.id || b.def >= bd.size()) continue;
+                            const sim::BuildingDef& d = bd[b.def];
+                            if (!d.production.active()) continue;
+                            const IVec2 bfp = sim::footprintOf(bd, b);
+                            if (sim::footprintDistance(hb.origin, hfp, b.origin, bfp) > hd.radius) continue;
+                            if (sim::roadPath(world, bd, hb.origin, hfp, b.origin, bfp, isl.id, p, prs, ppath)) ++served;
+                        }
+                        if (!any) std::printf("    Hub-Last Insel %u:", isl.id);
+                        any = true;
+                        std::printf("  %s @%d/%d %d Betriebe/%d Karren", hd.id.c_str(), hb.origin.x, hb.origin.y, served, hd.carts);
+                    }
+                    if (any) std::printf("\n");
+                }
+            }
+        }
         std::array<sim::TierStats, sim::kMaxTiers> stats;
         sim::tierStats(world, sd, stats, 0, p);
         for (usize t = 0; t < defs.population().tiers.size(); ++t)

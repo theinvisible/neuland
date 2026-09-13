@@ -125,8 +125,12 @@ bool consumerReachable(const World& w, BuildingDefs defs, ProduceScratch& s, Bui
 // Betrieb mit groesstem verfuegbaren Ausgangspuffer, der `wantGood` (oder alles, -1) liefert, im Radius um `home`.
 // forHub: nur wenn das Insel-Lager Platz hat, und nur dann, wenn der Puffer voll ist oder kein Verarbeiter den
 // Betrieb direkt per Strasse erreicht (Verarbeiter haben Vorrang beim Abholen).
+// (afterAvail, afterHandle) ist ein **Cursor** in der Auswahlordnung (groesster Puffer, Gleichstand kleinster
+// Handle): geliefert wird nur, was echt dahinter liegt. Mit den Vorgaben ist nichts ausgeschlossen und das
+// Ergebnis identisch zu vorher; dispatch haengt sich daran entlang, wenn zum Sieger kein Karrenweg fuehrt
+// (Devlog 044) — dieselbe Bauform wie nextHub.
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
-                            i32 radius, i32 wantGood, bool forHub) {
+                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail = kNoCursor, BuildingHandle afterHandle = 0) {
     BuildingHandle best = 0;
     i32 bestAvail = 0;
     const IslandCity& city = w.city(home.island, home.owner);
@@ -145,6 +149,7 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
         if (wantGood >= 0 && d.production.outputGood != wantGood) return;
         const i32 av = available(b);
         if (av <= 0) return;
+        if (av > afterAvail || (av == afterAvail && i <= afterHandle)) return; // vor dem Cursor: schon probiert
         if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) return;
         const IVec2 bfp = footprintOf(defs, b);
         if (footprintDistance(home.origin, hfp, b.origin, bfp) > radius) return;
@@ -419,7 +424,30 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
         }
         return false;
     };
-    if (!pathTo(p) && !nextReachableHub(p)) {
+    // Ein Hub-Karren waehlt genau **einen** Betrieb (groesster freier Puffer, Gleichstand kleinster Handle).
+    // Fuehrt dorthin kein Strassenweg, gab er bisher auf — und weil die Wahl deterministisch ist, traf er im
+    // naechsten Versuch **dieselbe**. Ein einziger unerreichbarer Betrieb legte damit die ganze Abholung eines
+    // Hubs still, obwohl daneben Ware verdarb (rene22, Insel 3: fisher @415/151 steht im Radius des Markthauses
+    // @408/143 dauerhaft auf Puffer 4/4 und ist per Strasse nicht zu erreichen — roadPath quert keine
+    // Hub-Footprints, roadReach schon, also meldet der Betrieb "Aktiv"). Also weiter zum naechstbesten Betrieb.
+    auto nextReachableProducer = [&](Pick& q) {
+        if (q.source == 0 || q.fromStock || !hd.hub) return false;
+        i32 avail = available(w.buildings[q.source]);
+        BuildingHandle handle = q.source;
+        for (;;) {
+            const BuildingHandle n = pickProducer(w, defs, s, home, hd.radius, -1, true, avail, handle);
+            if (n == 0) return false;
+            avail = available(w.buildings[n]);
+            handle = n;
+            Pick t = q;
+            t.source = n;
+            if (pathTo(t)) {
+                q = t;
+                return true;
+            }
+        }
+    };
+    if (!pathTo(p) && !nextReachableHub(p) && !nextReachableProducer(p)) {
         p = pickStockFallback(w, defs, s, home, hd, p);
         if (p.source == 0 || (!pathTo(p) && !nextReachableHub(p))) return;
     }
@@ -624,8 +652,8 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
 
 namespace logistics_detail {
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
-                            i32 radius, i32 wantGood, bool forHub) {
-    return anno::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub);
+                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail, BuildingHandle afterHandle) {
+    return anno::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub, afterAvail, afterHandle);
 }
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home) {
     return anno::sim::pickHub(w, defs, s, home);

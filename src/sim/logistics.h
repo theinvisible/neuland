@@ -13,6 +13,11 @@
 //    wenn der Puffer des Betriebs voll ist. Reserviert min(verfuegbar, cartCapacity),
 //    faehrt den Strassenpfad hin (roadPath), laedt, faehrt zurueck, legt ins Insel-Lager. Was nicht mehr hineinpasst
 //    (Lager inzwischen voll), verfaellt — ein wartender Karren wuerde die ganze Abholung der Insel blockieren.
+//    Fuehrt zum gewaehlten Betrieb kein Strassenweg, geht der Karren zum **naechstbesten** weiter (Devlog 044,
+//    Cursor in pickProducer). Vorher gab er auf — und weil die Wahl deterministisch ist, traf er im naechsten
+//    Versuch dieselbe: ein einziger unerreichbarer Betrieb legte die ganze Abholung eines Hubs still, waehrend
+//    daneben Ware verdarb. "Angebunden" ist dafuer kein Schutz: roadReach kettet ueber Hub-Footprints, roadPath
+//    laeuft nicht darueber, der Betrieb meldet also "Aktiv" und ist trotzdem fuer keinen Karren erreichbar.
 //  Verarbeiter-Karren (production.inputs nicht leer): fuer den Input-Slot mit dem niedrigsten Fuellstand
 //    (< inputBuffer) sucht er einen Produzenten dieser Ware im fetchRadius (Strassenzugang, verfuegbar > 0),
 //    ersatzweise einen aktiven Hub im Hub-Radius mit Bestand im Insel-Lager (kein Reservieren, geladen wird bei
@@ -45,11 +50,14 @@ void runCarts(World& w, const SimDefs& defs, ProduceScratch& s);
 
 const char* cartStateName(CartState s);
 
+// Cursor-Vorgabe fuer pickProducer: nichts ausgeschlossen, Ergebnis wie vor Devlog 044.
+inline constexpr i32 kNoCursor = 1 << 30;
+
 // Nur fuer sim_tests (M18.4): die Auswahlfunktionen gegen ein Orakel (den alten linearen Vollscan) pruefen.
 // Kein oeffentlicher Vertrag — Signaturen folgen logistics.cpp.
 namespace logistics_detail {
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
-                            i32 radius, i32 wantGood, bool forHub);
+                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail = kNoCursor, BuildingHandle afterHandle = 0);
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home);
 } // namespace logistics_detail
 

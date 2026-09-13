@@ -48,6 +48,17 @@ struct AiRule {
     // Markthaeuser soll an der Insel haengen, nicht an der Schwierigkeitsstufe. Aggressiver ist eine schwere
     // KI ueber ihren Takt: sie erreicht jede Siedlungsgroesse frueher und erweitert entsprechend frueher.
     i32 minGain = 40;
+    // Wie viele gestaute eigene Betriebe ein Hub dieser Regel mindestens aus dem Transportstau holen muss
+    // (sim/buildings.h: hubRelief), damit er **auch ohne Landgewinn** entsteht. 0 = aus, dann gilt allein
+    // minGain wie bis Devlog 043. Der Grund fuer den zweiten Baugrund: minGain misst neu erschlossenes
+    // Land, und innerhalb des eigenen Kontorradius ist das 0 — ein Markthaus, das nur die Abholung
+    // verbessern wuerde (mehr Karren, kuerzere Wege), war damit strukturell unbaubar, egal wie viel Ware
+    // liegenblieb. Die Zahl deckelt sich selbst: sobald der neue Hub abholt, stehen die Betriebe nicht mehr
+    // auf StorageFull und hubRelief faellt unter minRelief.
+    i32 minRelief = 0;
+    // Was ein aus dem Stau geholter Betrieb bei der Platzwahl wiegt, in derselben Waehrung wie hubGain
+    // (Tiles Bauland; ein neues Strassentile wiegt 20). 0 = Platzwahl allein nach Landgewinn.
+    i32 reliefWeight = 0;
 };
 
 // Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.

@@ -1655,6 +1655,56 @@ mit mehr als einem Haus am selben Hub — deshalb fiel es nie auf). `chainRadii`
 (5751 / 5753) bleiben stehen, **Save-Format unberührt**. Gegenprobe: `anno --demo --skip 9000` liefert mit
 Threads denselben Hash wie `--sync-sim --sync-ai`.
 
+### ✅ KI-Markthäuser aus Logistikgründen — Zwischenschritt nach „Warenverteilung" (fertig)
+
+**Auftrag (2026-09-13):** „der normale KI Gegner hat im süden straßen seines kontores probleme alle waren von
+den betrieben abzuholen, hier müsste er sonst zusätzliche markthäuser bauen", dazu „muss aber natürlich auch
+für leichte und schwere ki gegner gelten" und „markthäuser sollen auch 2 karren erhalten". Ausdrücklich ein
+**neuer** Spielstand rene22 — der gleichnamige Befund aus Devlog 039 gilt nicht. Details in
+[Devlog 044](docs/devlog/044-ki-markthaeuser-logistik.md).
+
+**Befund:** 13 Pionierhäuser, nur **3 versorgt**; 4 von 6 Bäckereien „Lager voll" bei **0 Brot** im Lager;
+Nahrung 3/100 bei vollen Fischern. Der Südast hängt allein am Kontor (sieben Betriebe in keinem
+Markthausradius), und 17 der 24 Betriebe der Insel teilen sich dessen **2 Karren**. Kein Betrieb stand auf
+„Nicht verbunden" — der Radius war nie das Problem, **Durchsatz und Weglänge** waren es.
+
+**Die Unterscheidung, an der alles hängt:** „Lager voll" heißt entweder **Transportstau** (Puffer voll,
+Insel-Lager hat Platz — ein Hub hilft) oder **Überproduktion** (Lager auf 100/100, `pickProducer` sperrt die
+Abholung ohnehin — ein Hub hilft nicht, er bringt `storage: 0`). Die leichte KI war die Gegenprobe: dort war
+fast jedes „Lager voll" Überproduktion.
+
+**Drei Ursachen, drei Antworten.** (1) **Der Hub blieb an einem unerreichbaren Betrieb hängen** — der größte
+Posten: `dispatch` wählt genau einen Betrieb, und ohne `roadPath` gab er auf; weil die Wahl deterministisch
+ist, traf er im nächsten Versuch dieselbe. Ein einziger Betrieb legte die ganze Abholung eines Hubs still,
+während daneben Ware verdarb. „Angebunden" schützt nicht: `roadReach` kettet über Hub-Footprints, `roadPath`
+nicht. `pickProducer` bekommt einen **Cursor** in seiner Auswahlordnung (Bauform wie `nextHub`, Devlog 043),
+`dispatch` hängt sich daran entlang. (2) **`markthaus.carts` 1 → 2** — reine Daten, und der einzige Hebel, der
+auch dort wirkt, wo schon ein Markthaus steht. Karren entstehen nur beim Bauen, deshalb gleicht
+`worldFromJson` sie beim Laden an die Defs an — **hinter** der `worldHash`-Prüfung und idempotent, also ohne
+Save-Bump. (3) **`hubRelief`** als logistisches Gegenstück zu `hubGain`: Phase 2c baut jetzt bei
+`gain >= minGain` **oder** `relief >= minRelief`. Innerhalb des eigenen Kontorradius ist `hubGain` 0 — dort
+war ein Markthaus aus Logistikgründen strukturell unbaubar, und keine KI-Phase las je `StorageFull`.
+
+**Für alle drei Stufen:** eine einzige Markthaus-Regel mit `minEconomy: 1`, die Zahlen auf keiner
+Profil-Achse (Linie aus Devlog 033); der Stufenunterschied bleibt der Takt.
+
+**Ist-Stand (rene22, 30 min, Partei „normal"), Hebel einzeln zugeschaltet:** Steuern/min 2560 → 3048
+(Hub-Rückfall) → **3586** (zweiter Karren); Einwohner 730 → 851 → **1002**; versorgte Häuser 37/60 →
+**69/71**; gestaute Betriebe 9 → **4**, ohne Karrenweg 1 → **0**; Mehl im Lager 0 → 38. Leichte KI: Stau
+4 → 1. **Ehrlich:** Baustein (3) trägt auf rene22 **nichts** bei — er greift auf der Standardkarte bei
+normal/60 min (Stau 2 → 0, Einwohner 420 → 435, Gold netto −2,6 %) und bleibt, weil er eine strukturelle
+Lücke schließt und sonst inert ist. Der große Posten ist der Hub-Rückfall. Neue `--list`-Diagnose „Betrieb
+ohne Abholung" + „Hub-Last" (Betriebe je Hub-Karren), hash-neutral — sie hat den Auftrag erst messbar
+gemacht. 264 Tests (vorher 261). Teuerster Tick 18,5 → 18,3 ms, `firstCitizenTick` 5751 unverändert.
+`chainRadii` der schweren KI nachgezogen (`[5, 7, 9, 12]` → `[5, 7, 9, 11, 12]`, Ø 2,9 bei 9 von 9 direkten
+Wegen) — nachweislich wegen des **zweiten Karrens**, nicht wegen der neuen Regel.
+
+**Hash (Verifikation 7):** 15 min `e687813120e35127` → `88a0da3e33ea6b87`, 30 min `b9a54ad89716d61d` →
+`f8302b6a78946b38`, 30 min `--no-ai` `751da207cb6df018` → `df1e7446f9c4e8a0` (der zweite Karren ändert die
+Logistik jeder Partie, Mensch eingeschlossen). Vier Fixture-Hashes (v5/v6/v7/v8) brechen durch den
+Karren-Abgleich beim Laden. `kSaveVersion` bleibt **9**, Save-Format unberührt. Gegenprobe:
+`anno --demo --skip 9000` mit Threads = `--sync-sim --sync-ai` = Headless 15 min.
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1705,7 +1755,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach Anno 1602 und Warenverteilung als Zwischenschritte danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt bei der Warenverteilung, davor beim Nahrungsverbrauch und beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach Anno 1602, Warenverteilung und KI-Markthäuser aus Logistikgründen als Zwischenschritte danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt beim zweiten Markthaus-Karren, davor bei der Warenverteilung, davor beim Nahrungsverbrauch und beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt

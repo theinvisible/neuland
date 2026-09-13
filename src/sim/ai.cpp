@@ -4,6 +4,7 @@
 #include "sim/layout.h"
 #include "sim/match.h"
 #include "sim/population.h"
+#include "sim/production.h"
 #include "sim/route.h"
 #include "sim/ship.h"
 #include "sim/trade.h"
@@ -324,6 +325,14 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         IVec2 origin{}, fp{1, 1};
         i32 fetch = 0;
     } chain;
+    // Abholnot der laufenden Hub-Platzsuche (Devlog 044). Phase 2c setzt `weight` und `cap` aus der Regel,
+    // bevor sie findSpot ruft; solange `weight > 0` ist, zaehlt fuer einen Hub neben dem Landgewinn auch,
+    // wie viele gestaute eigene Betriebe er aus dem Transportstau holt. `cap` ist die Lagerkapazitaet je
+    // Ware (einmal je Phase statt je Kandidat).
+    struct Relief {
+        i32 weight = 0;
+        i32 cap = 0;
+    } relief;
     bool spotDirect = false;
 
     // Kettenfenster: je Radius aus eco.chainRadii das reachRect um den Partner (jeder Ursprung darin hat
@@ -405,7 +414,13 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 // Strassentile wiegt 20 Tiles Bauland. Bis dahin stand der Weg mit Faktor 1000 vorn, und ein einziges
                 // gespartes Strassentile schlug 100 Tiles Land: die normale KI setzte ihr erstes Markthaus fuer
                 // Gewinn 57 statt 166, die Insel war mit 11 Haeusern "ausgereizt", und die Wachstumsphase stand.
-                score = static_cast<i64>(s.route.size()) * 20 - hubGain(s.sandbox, defs, def, cand, island, s.layout.roads.hubActive);
+                i64 worth = hubGain(s.sandbox, defs, def, cand, island, s.layout.roads.hubActive);
+                // Abholnot in derselben Waehrung (Devlog 044): ein aus dem Stau geholter Betrieb wiegt
+                // `reliefWeight` Tiles Bauland. Nur in Phase 2c gesetzt, sonst 0 und damit wirkungslos.
+                if (relief.weight > 0)
+                    worth += static_cast<i64>(relief.weight) *
+                             hubRelief(s.sandbox, defs, def, cand, island, player, s.layout.roads.reach, relief.cap);
+                score = static_cast<i64>(s.route.size()) * 20 - worth;
             } else {
             i64 primary = static_cast<i64>(s.route.size());
             i64 tie = footprintDistance(cand, defs[def].footprint, kOrigin, kFp);
@@ -1012,11 +1027,27 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
             if (!affordable(s.sandbox, defs[r.def], island, player, eco.reserveMoney)) continue;
             // Neueste Hubs zuerst: dort liegt die Grenze, und dort findet hubGain die groessten Zugewinne.
             hubWindows(island, true);
+            // Gewicht und Lagerkapazitaet fuer die Platzbewertung in findSpot bereitstellen (Muster wie `chain`).
+            // Ausserhalb dieser Phase bleibt relief.weight 0, und die Platzwahl ist bitgleich zu Devlog 043.
+            relief.weight = r.reliefWeight;
+            relief.cap = (r.minRelief > 0 || r.reliefWeight > 0)
+                             ? islandCapacity(s.sandbox, defs, island, player, s.layout.roads.hubActive)
+                             : 0;
             const u32 tries = std::max(32u, windowTries() / 4);
             IVec2 origin{};
             for (const AiScratch::HubWin& hw : s.hubWins) {
                 if (!findSpot(r.def, island, hw.rect, true, origin, tries)) continue;
-                if (hubGain(s.sandbox, defs, r.def, origin, island, s.layout.roads.hubActive) < r.minGain) continue;
+                // Zwei Baugruende (Devlog 044): **Landgewinn** oder **Abholnot**. Bis hierher galt allein der
+                // Landgewinn — und der ist innerhalb des eigenen Kontorradius 0, weshalb ein Markthaus, das nur
+                // die Abholung verbessert haette, strukturell nie entstand (rene22, Suedast der Insel 3: sieben
+                // Betriebe haengen allein am Kontor, 9 von 26 mit vollem Puffer trotz Platz im Lager).
+                const i32 gain = hubGain(s.sandbox, defs, r.def, origin, island, s.layout.roads.hubActive);
+                const i32 rel = r.minRelief > 0
+                                    ? hubRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach, relief.cap)
+                                    : 0;
+                const bool byGain = gain >= r.minGain;
+                const bool byRelief = r.minRelief > 0 && rel >= r.minRelief;
+                if (!byGain && !byRelief) continue;
                 const usize needed = 1 + s.route.size();
                 if (emitted + needed > eco.maxCommands) break;
                 if (!packageAffordable(r.def, origin, island, true)) continue; // Bruecke im Weg? dann lieber gar nicht
@@ -1036,6 +1067,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 built = true;
                 break;
             }
+            relief.weight = 0; // nur fuer die Platzsuche dieser Regel
         }
         if (built) break;
     }

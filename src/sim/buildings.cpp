@@ -289,6 +289,29 @@ i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island,
     return n;
 }
 
+i32 hubRelief(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 player,
+              const std::vector<u8>& roadReach, i32 islandCap) {
+    if (def >= defs.size() || !validPlayer(player)) return 0;
+    const BuildingDef& d = defs[def];
+    if (!d.hub || d.radius <= 0) return 0;
+    const IslandCity& city = w.city(island, player);
+    i32 n = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size()) continue;
+        if (b.status != WorkStatus::StorageFull) continue; // nur echter Stau, nicht "laeuft gerade"
+        const BuildingDef& pd = defs[b.def];
+        if (!pd.production.active()) continue;
+        // Ueberproduktion zaehlt nicht: bei vollem Insel-Lager holt auch ein neuer Hub nichts ab.
+        if (city.stock[static_cast<usize>(pd.production.outputGood)] >= islandCap) continue;
+        const IVec2 bfp = footprintOf(defs, b);
+        if (footprintDistance(origin, d.footprint, b.origin, bfp) > d.radius) continue;
+        if (!hasRoadAccess(w, roadReach, island, player, b.origin, bfp)) continue;
+        ++n;
+    }
+    return n;
+}
+
 BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot) {
     if (def < defs.size() && defs[def].road) {
         log::error("placeBuilding: '{}' ist eine Strasse und kein Gebaeude — placeAny/placeRoad verwenden", defs[def].id);

@@ -112,6 +112,8 @@ void Defs::loadAi(const std::string& file) {
         rule.needsInputOnIsland = r.value("needsInputOnIsland", false);
         rule.expand = r.value("expand", false); // Devlog 033: Baugebiet erweitern (Phase 2c)
         rule.minGain = std::max(0, r.value("minGain", rule.minGain));
+        rule.minRelief = std::max(0, r.value("minRelief", rule.minRelief));
+        rule.reliefWeight = std::max(0, r.value("reliefWeight", rule.reliefWeight));
         ai_.rules.push_back(rule);
     }
 

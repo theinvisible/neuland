@@ -10,7 +10,7 @@
     { "id": "road", "name": "Straße", "category": "infrastruktur", "footprint": [1, 1], "sprite": "buildings/road_base",
       "cost": { "money": 5 }, "road": true, "bridge": { "money": 40, "wood": 3 } },
     { "id": "markthaus", "name": "Markthaus", "category": "infrastruktur", "footprint": [2, 2], "sprite": "buildings/markthaus",
-      "cost": { "money": 200, "wood": 10 }, "hub": true, "radius": 10, "storage": 0, "upkeep": 10 },
+      "cost": { "money": 200, "wood": 10 }, "hub": true, "radius": 10, "storage": 0, "carts": 2, "upkeep": 10 },
     { "id": "house", "name": "Haus", "category": "wohnen", "footprint": [2, 2], "sprite": "buildings/house",
       "cost": { "money": 50, "wood": 3 }, "residence": true },
     { "id": "woodcutter", "name": "Holzfäller", "category": "rohstoffe", "footprint": [2, 2], "sprite": "buildings/woodcutter",

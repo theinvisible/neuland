@@ -809,6 +809,29 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
         log::warn("save: JSON-Fehler {}", e.what());
         return LoadError::Corrupt;
     }
+    // Karren an die aktuellen Defs angleichen (Devlog 044). Karren entstehen nur beim Setzen des Gebaeudes
+    // (sim/buildings.cpp: placeBuilding) und liegen danach als Sim-Zustand im Spielstand. Wird `carts` einer Def
+    // spaeter erhoeht — beim Markthaus 1 -> 2 —, bekaemen das sonst nur **neu gebaute** Gebaeude, und ein laufender
+    // Spielstand behielte seine alte Zahl fuer immer. Steht bewusst **hinter** der worldHash-Pruefung: davor wuerde
+    // jeder aeltere Stand als HashMismatch abgewiesen. Idempotent — ist die Zahl erreicht, passiert nichts, also
+    // bleibt Speichern/Laden hash-gleich. Kein Save-Bump: das Format aendert sich nicht, nur der geladene Zustand.
+    {
+        std::vector<i32> have(loaded.buildings.size(), 0);
+        for (const sim::Cart& c : loaded.carts)
+            if (c.home < have.size()) ++have[c.home];
+        i32 added = 0;
+        for (usize i = 1; i < loaded.buildings.size(); ++i) {
+            const sim::Building& b = loaded.buildings[i];
+            if (!b.alive || b.def >= d.buildings.size()) continue;
+            for (i32 k = have[i]; k < d.buildings[b.def].carts; ++k) {
+                sim::Cart c;
+                c.home = static_cast<sim::BuildingHandle>(i);
+                loaded.carts.push_back(std::move(c));
+                ++added;
+            }
+        }
+        if (added > 0) log::info("save: {} Karren nach Def-Aenderung ergaenzt", added);
+    }
     w = std::move(loaded);
     meta = m;
     return LoadError::None;
