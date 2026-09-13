@@ -25,7 +25,8 @@ int main(int argc, char** argv) {
     bool sizeGiven = false, vsyncGiven = false, gpuGiven = false; // --size / --novsync / --lowpower haben Vorrang vor settings.json
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
-    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --nosound  --novsync  --lowpower  --map <islands.json>
+    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync
+    // --lowpower  --map <islands.json>
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -64,6 +65,8 @@ int main(int argc, char** argv) {
             opts.syncAi = true;  // KI inline auf dem Sim-Thread: A/B-Referenz fuer die KI-Threads (M16)
         } else if (std::strcmp(a, "--sync-raster") == 0) {
             opts.syncRaster = true; // SVGs inline im Main-Thread rastern: A/B-Referenz fuer den Rasterizer-Thread (M23.2)
+        } else if (std::strcmp(a, "--raster-threads") == 0 && i + 1 < argc) {
+            opts.rasterThreads = std::atoi(argv[++i]); // Groesse des Rasterizer-Pools festnageln (Messungen, Devlog 046)
         } else if (std::strcmp(a, "--human-island") == 0 && i + 1 < argc) {
             opts.humanIsland = std::atoi(argv[++i]); // Startinsel des Menschen (M20), ueberspringt das Hauptmenue
         } else if (std::strcmp(a, "--opponent") == 0 && i + 1 < argc) {

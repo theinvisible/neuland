@@ -684,6 +684,17 @@ folgt trotzdem den Regeln hier: ein Mutex nur um die Übergabe (zwei Queues, R11
 SDL/GPU vom Worker, `--sync-raster` als Inline-Referenz wie `--sync-sim`, Tests mit Gegenprüfung
 (A/B-Gleichheit Thread/inline, Reihenfolge, Stop mit offenen Jobs) in `sim_tests`.
 
+Seit [Devlog 046](docs/devlog/046-vorwaermen.md) ist daraus ein **Pool** geworden: beim Start werden alle acht
+Zoomstufen vorgewärmt (1160 Jobs statt ~300), und damit ist Durchsatz sehr wohl ein Ziel — M23.2 hatte
+ausdrücklich das Gegenteil gesagt. Der Schnitt bleibt: der Pool produziert Bitmaps, Atlas und GPU sieht nur
+der Main-Thread, der Mutex schützt nur die Übergabe. Dazu ein `ISvgRasterizer` **je Thread** (R7),
+`--raster-threads N` zum Festnageln für Messungen und Tests (R10 — der A/B-Test läuft über 1/2/4/7 Threads)
+und eine **Entnahme-Nummer** in `RasterResult`: mit mehreren Threads kann die Reihenfolge, in der Jobs *fertig*
+werden, keine Zusage mehr sein, die Reihenfolge, in der sie *gezogen* werden, aber sehr wohl. Belegt ist, dass
+plutosvg im Renderpfad keinen globalen veränderlichen Zustand hat. `hardware_concurrency()` steckt allein in
+der Voreinstellung der Poolgröße und entscheidet über Durchsatz, nicht darüber, *was* gerechnet wird — R5
+bleibt unberührt.
+
 ## 14. Speicherbudget — der Posten, der sich mit Threads multipliziert
 
 Nachgetragen nach einer Messung am 160×160- und am 1024×1024-Stand. **Der Scratch-Speicher der
@@ -765,8 +776,15 @@ allein kostet nur ~+10 %** — die Threads kosten mehr als die Karte.
 ### Was hier *nicht* wächst
 
 Sprite-Atlanten, Font-Atlas und Audio hängen an Zoomstufen, Sprite-Anzahl und Assets — **nicht** an
-der Kartenfläche und **nicht** an der Threadzahl. Sie sind mit ~600 MB zwar der größte Posten
-(siehe „Offene Punkte" in [PLAN.md](PLAN.md)), aber für dieses Dokument eine Konstante.
+der Kartenfläche und **nicht** an der Threadzahl. Sie sind der größte Posten (siehe „Offene Punkte" in
+[PLAN.md](PLAN.md)), aber für dieses Dokument eine Konstante.
+
+**Diese Konstante ist seit [Devlog 046](docs/devlog/046-vorwaermen.md) größer:** beim Start werden alle acht
+Zoomstufen vorgewärmt, also acht 4096²-Atlanten statt der früheren drei — gemessen **631 MB Working Set /
+1234 MB Private Bytes** statt 319 / 600 MB. Die Summe des Zielbilds oben steigt damit von ~960 MB auf
+~1,4 GB. Der Raster-Pool selbst kostet dabei fast nichts: je *gleichzeitig laufendem* Job ein
+plutosvg-Dokument, ein Surface und die Ziel-Bitmap, zusammen grob 1–1,5 MB; bei vier Threads unter 6 MB und
+gegen die Atlanten ein Rundungsfehler. Der Hebel gegen die 512 MB CPU ist M18.7, nicht die Threadzahl.
 
 ## 15. Verwandte Dokumente
 

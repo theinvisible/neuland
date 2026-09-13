@@ -1,5 +1,6 @@
 #include "gfx/raster_worker.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -40,6 +41,14 @@ bool loadCachedBitmap(const std::string& file, Bitmap& out) {
     return true;
 }
 
+// Direkt in die Zieldatei, ohne Temp+Rename — obwohl seit Devlog 046 mehrere Threads schreiben. Beides
+// gemessen: ueber eine Temp-Datei kostet ein kalter Start ~0,3 s mehr (1160 zusaetzliche Dateianlagen und
+// Umbenennungen, +30 %), und der Schutz waere umsonst:
+//  - Ein abgebrochener Lauf hinterlaesst eine Datei falscher Laenge. loadCachedBitmap prueft die Laenge
+//    exakt, lehnt sie ab, und der Job rastert neu und ueberschreibt — selbstheilend.
+//  - Zwei Schreiber treffen denselben Pfad nur bei *inhaltsgleichen* SVGs (der Schluessel ist der Hash des
+//    Dateiinhalts plus die Stufe). Dann schreiben beide dieselben Bytes; verschraenkt sich das, kommt
+//    wieder derselbe Inhalt heraus.
 void storeCachedBitmap(const std::string& file, const Bitmap& bmp) {
     std::ofstream f(file, std::ios::binary | std::ios::trunc);
     if (!f) return;
@@ -48,25 +57,55 @@ void storeCachedBitmap(const std::string& file, const Bitmap& bmp) {
     f.write(reinterpret_cast<const char*>(bmp.pixels.data()), static_cast<std::streamsize>(bmp.pixels.size()));
 }
 
+usize budgetCount(std::span<const RasterResult> pending, usize maxBytes) {
+    if (maxBytes == 0) return pending.size();
+    usize bytes = 0, n = 0;
+    for (const RasterResult& r : pending) {
+        bytes += r.bmp.pixels.size();
+        ++n;
+        if (bytes >= maxBytes) break;
+    }
+    return n;
+}
+
 // --- Aufbau -------------------------------------------------------------------------------------
 
-void RasterWorker::init(std::unique_ptr<ISvgRasterizer> raster, bool threaded) {
-    raster_ = std::move(raster);
-    wantThread_ = threaded;
-    stats_.threaded = threaded;
+int RasterWorker::defaultThreads() {
+    const unsigned hw = std::thread::hardware_concurrency();
+    if (hw <= 1) return 1;
+    // Gemessen (Devlog 046, kalter Cache, 1160 Jobs): 1 Thread 0,72 s, 2 -> 0,56 s, 4 -> 0,53 s, 8 -> 0,57 s,
+    // 15 -> 0,59 s. Oberhalb von vier bringt es nichts mehr — der Rest haengt am Schreiben des Disk-Caches
+    // und am Einpacken in die Atlanten, und das laeuft auf dem Main-Thread. Ein Kern bleibt ihm frei.
+    return static_cast<int>(std::min(hw - 1u, 4u));
+}
+
+void RasterWorker::init(std::function<std::unique_ptr<ISvgRasterizer>()> make, int threads) {
+    make_ = std::move(make);
+    wantThreads_ = std::max(0, threads);
+    stats_.threaded = wantThreads_ > 0;
+    stats_.threads = static_cast<u32>(wantThreads_);
+    // Inline-Pfad (--sync-raster): genau ein Rasterizer, benutzt vom Main-Thread in submit().
+    rasterers_.clear();
+    const int n = wantThreads_ > 0 ? wantThreads_ : 1;
+    for (int i = 0; i < n; ++i) rasterers_.push_back(make_ ? make_() : nullptr);
 }
 
 void RasterWorker::start() {
-    if (!wantThread_ || thread_.joinable()) return;
+    if (wantThreads_ <= 0 || !threads_.empty()) return;
     stop_.store(false, std::memory_order_relaxed);
-    thread_ = std::thread([this] { loop(); });
+    threads_.reserve(static_cast<usize>(wantThreads_));
+    for (int i = 0; i < wantThreads_; ++i) {
+        const usize slot = static_cast<usize>(i);
+        threads_.emplace_back([this, slot] { loop(slot); });
+    }
 }
 
 void RasterWorker::stop() {
-    if (!thread_.joinable()) return;
+    if (threads_.empty()) return;
     stop_.store(true, std::memory_order_relaxed);
     cvWork_.notify_all();
-    thread_.join();
+    for (std::thread& t : threads_) t.join();
+    threads_.clear();
     std::lock_guard<std::mutex> lk(mx_);
     urgent_.clear();
     background_.clear();
@@ -76,10 +115,11 @@ void RasterWorker::stop() {
 // --- Main-Thread --------------------------------------------------------------------------------
 
 void RasterWorker::submit(RasterJob job) {
-    if (!wantThread_) { // --sync-raster: dieselbe Rechnung, nur inline
+    if (wantThreads_ <= 0) { // --sync-raster: dieselbe Rechnung, nur inline
         RasterResult r;
-        process(job, r);
+        process(0, job, r);
         std::lock_guard<std::mutex> lk(mx_);
+        r.seq = nextSeq_++;
         ++stats_.done;
         stats_.lastMs = r.ms;
         results_.push_back(std::move(r));
@@ -110,10 +150,11 @@ void RasterWorker::drain(std::vector<RasterResult>& out) {
 }
 
 void RasterWorker::waitIdle() {
-    if (!thread_.joinable()) return; // inline oder noch nicht gestartet: nichts laeuft nebenher
+    if (threads_.empty()) return; // inline oder noch nicht gestartet: nichts laeuft nebenher
     std::unique_lock<std::mutex> lk(mx_);
     cvDone_.wait(lk, [this] {
-        return (urgent_.empty() && background_.empty() && !busy_) || stop_.load(std::memory_order_relaxed);
+        // inFlight_ statt eines bool: mit mehreren Threads koennen mehrere Jobs gleichzeitig laufen
+        return (urgent_.empty() && background_.empty() && inFlight_ == 0) || stop_.load(std::memory_order_relaxed);
     });
 }
 
@@ -124,7 +165,7 @@ RasterWorker::Stats RasterWorker::stats() const {
 
 // --- Worker-Thread ------------------------------------------------------------------------------
 
-bool RasterWorker::next(RasterJob& job) {
+bool RasterWorker::next(RasterJob& job, u32& seq) {
     std::unique_lock<std::mutex> lk(mx_);
     cvWork_.wait(lk, [this] {
         return stop_.load(std::memory_order_relaxed) || !urgent_.empty() || !background_.empty();
@@ -139,34 +180,41 @@ bool RasterWorker::next(RasterJob& job) {
         background_.pop_front();
         --stats_.queuedBackground;
     }
-    busy_ = true;
+    // Die Entnahme-Nummer wird hier unter dem Mutex vergeben, nicht bei der Fertigstellung: sie haelt die
+    // Zusage "dringend vor Hintergrund, sonst FIFO" fest, auch wenn die Jobs danach unterschiedlich lange
+    // laufen und in beliebiger Reihenfolge fertig werden.
+    seq = nextSeq_++;
+    ++inFlight_;
     return true;
 }
 
-void RasterWorker::loop() {
+void RasterWorker::loop(usize slot) {
     RasterJob job;
-    while (next(job)) {
+    u32 seq = 0;
+    while (next(job, seq)) {
         RasterResult r;
-        process(job, r);
+        process(slot, job, r);
+        r.seq = seq;
         {
             std::lock_guard<std::mutex> lk(mx_);
             ++stats_.done;
             stats_.lastMs = r.ms;
             results_.push_back(std::move(r));
-            busy_ = false;
+            --inFlight_;
         }
         cvDone_.notify_all();
     }
 }
 
-void RasterWorker::process(const RasterJob& job, RasterResult& out) const {
+void RasterWorker::process(usize slot, const RasterJob& job, RasterResult& out) const {
     const auto t0 = std::chrono::steady_clock::now();
     out.id = job.id;
     out.key = job.key;
+    ISvgRasterizer* raster = slot < rasterers_.size() ? rasterers_[slot].get() : nullptr;
     if (!job.cacheFile.empty() && loadCachedBitmap(job.cacheFile, out.bmp)) {
         out.ok = true;
         out.fromCache = true;
-    } else if (raster_ && raster_->rasterize(job.svgFile, job.scale, out.bmp)) {
+    } else if (raster && raster->rasterize(job.svgFile, job.scale, out.bmp)) {
         out.ok = true;
         if (!job.cacheFile.empty()) storeCachedBitmap(job.cacheFile, out.bmp);
     }

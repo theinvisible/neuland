@@ -134,6 +134,17 @@ Alle Sprites liegen als SVG unter `assets/svg/<kategorie>/<name>.svg` und werden
 in der exakt benötigten Pixelgröße (Zoomstufe × Display-Skalierung) gerastert und in 4096²-Atlanten gepackt.
 Rasterisierte Sprites landen im Disk-Cache (`%APPDATA%\anno-poc\atlas\`, Key = Hash(SVG) + Scale).
 
+**Vorwärmen (Devlog 046):** Beim Start werden **alle acht Zoomstufen** vollständig gerastert — die aktive Stufe
+und die HUD-Skala blockierend vor dem ersten Frame, der Rest im Hintergrund auf einem Thread-Pool, von der
+Startstufe nach außen. Danach ist jeder Zoomwechsel frei, auch der Sprung über mehrere Stufen. Poolgröße:
+`--raster-threads N` (0 = automatisch, `min(Kerne − 1, 4)`); `--sync-raster` rastert wie gehabt inline im
+Main-Thread als A/B-Referenz. Gemessen auf 16 Kernen: kalter Cache ~0,53 s, warmer ~0,15 s.
+
+**Preis:** Jede Scale-Stufe hält einen eigenen 4096²-Atlas, und der kostet **64 MB CPU-Schattenkopie plus
+64 MB GPU-Textur**, unabhängig davon, wie voll er ist. Acht Stufen sind also ~512 + 512 MB; gemessen 631 MB
+Working Set / 1234 MB Private Bytes (Release, `--demo`, 160²). Stufen werden nie freigegeben — dieses Dach
+wurde vorher ebenso erreicht, nur erst nach einmaligem Durchzoomen. `F1` zeigt Seiten gesamt und MB.
+
 Konvention: Basis-Tile `viewBox="0 0 64 32"`, höhere Sprites erweitern nach oben (Anker = Rauten-Unterkante).
 Keine Filter, keine Masken, kein Text — Pfade, Formen, Gradienten, Clip-Paths, Opacity.
 
@@ -522,7 +533,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --nosound --novsync --lowpower` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B

@@ -71,13 +71,19 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
             ImGui::SameLine();
             ImGui::TextUnformatted(asciiFold(info.replayText).c_str());
         }
-        ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits, %u Atlas-Seiten  |  Font: %u Glyphen, %u Seiten", info.libSprites,
-                    info.libLevels, info.libRasterized, info.libCacheHits, info.atlasPages, info.fontGlyphs, info.fontPages);
+        ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits  |  Font: %u Glyphen, %u Seiten", info.libSprites,
+                    info.libLevels, info.libRasterized, info.libCacheHits, info.fontGlyphs, info.fontPages);
+        // Der teuerste Posten des Projekts: je 4096er-Seite 64 MB CPU-Schattenkopie *und* 64 MB GPU-Textur,
+        // und Stufen werden nie freigegeben. Seit Devlog 046 stehen beim Start alle acht Zoomstufen.
+        ImGui::Text("Atlas: %u Seiten gesamt (%u davon in dieser Stufe)  |  %u MB CPU + %u MB GPU  |  Vorwaermen %s",
+                    info.atlasPagesTotal, info.atlasPages, info.atlasMb, info.atlasMb, info.prewarmDone ? "fertig" : "laeuft");
         ImGui::Text("Pipelines: Wasser %s, Kontur %s", info.waterPipeline ? "ja" : "NEIN", info.outlinePipeline ? "ja" : "NEIN");
         // M23.2: SVGs rastert ein eigener Worker-Thread; der Main-Thread packt nur noch fertige Bitmaps in den Atlas.
-        ImGui::Text("Raster: %s  |  Warteschlange %u (%u dringend)  |  %u fehlgeschlagen  |  letzter Job %.2f ms",
-                    info.rasterThreaded ? "eigener Thread" : "inline (--sync-raster)", info.rasterQueued, info.rasterUrgent,
-                    info.rasterFailed, info.rasterLastMs);
+        char rasterMode[64];
+        if (info.rasterThreaded) std::snprintf(rasterMode, sizeof rasterMode, "%u Threads", info.rasterThreads);
+        else std::snprintf(rasterMode, sizeof rasterMode, "inline (--sync-raster)");
+        ImGui::Text("Raster: %s  |  %u fertig, Warteschlange %u (%u dringend)  |  %u fehlgeschlagen  |  letzter Job %.2f ms",
+                    rasterMode, info.rasterDone, info.rasterQueued, info.rasterUrgent, info.rasterFailed, info.rasterLastMs);
         ImGui::Separator();
         if (info.hoverTile.x >= 0) {
             ImGui::Text("Maus: Tile %d/%d", info.hoverTile.x, info.hoverTile.y);

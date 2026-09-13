@@ -44,6 +44,7 @@ struct GameOptions {
     bool syncSim = false;  // --sync-sim: Sim inline im Main-Thread statt auf eigenem Thread (A/B-Referenz, M15)
     bool syncAi = false;   // --sync-ai: KI-Parteien inline auf dem Sim-Thread planen (A/B-Referenz, M16)
     bool syncRaster = false; // --sync-raster: SVGs inline im Main-Thread rastern statt auf dem Worker (A/B-Referenz, M23.2)
+    int rasterThreads = 0;   // --raster-threads N: Groesse des Rasterizer-Pools; 0 = automatisch (Devlog 046)
     // M20: Partie ohne Menue — --human-island N und --opponent N[:preset] (mehrfach). Aufgeloest in Game::init.
     int humanIsland = 0;                                        // 0 = Default (Insel 1)
     std::vector<std::pair<int, std::string>> opponents;         // (Insel, Preset-ID oder leer = normal)
@@ -311,6 +312,7 @@ private:
     // 1 Mio. Tiles). Hoechstens einmal je Sim-Tick, und nur solange das Panel offen ist.
     u64 debugHash_ = 0;
     u64 debugHashTick_ = ~0ull;
+    bool prewarmLogged_ = false; // die "alle Stufen vorgewaermt"-Zeile kommt genau einmal je Lauf
     // Partei, die dieses Spiel steuert (M12). Kein Sim-Zustand — geht in SaveMeta, nicht in den worldHash.
     u8 localPlayer_ = 1;
     u8 homeIsland() const; // Heimatinsel des Spielers (aeltestes Kontor), 1 ohne Kontor (M20)

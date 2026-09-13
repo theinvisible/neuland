@@ -41,6 +41,8 @@ constexpr u32 kSelectFootprint = gfx::rgbaPremul(255, 255, 255, 90);
 // Ab welchem Alpha ein Pixel als getroffen gilt. Nicht 0: der Antialiasing-Saum eines Sprites reicht ein bis
 // zwei Pixel ueber die sichtbare Kante hinaus und finge sonst Klicks, die eigentlich dem Nachbarn gelten.
 constexpr u8 kPickAlpha = 32;
+// Wie viel je Frame aus dem Rasterizer in die Atlanten kopiert werden darf (SpriteLibrary::integrate).
+constexpr usize kIntegrateBudgetBytes = 8u * 1024 * 1024;
 // Halbe Kantenlaenge, um die ein Anbau ueber das Sprite-Rechteck seines Gebaeudes hinausragen darf
 // (Welt-Pixel). Weitet Culling und Treffer-Grobfilter auf; grosszuegig statt exakt, weil es nur darum
 // geht, dass nichts am Bildrand wegpoppt (Devlog 045).
@@ -108,7 +110,12 @@ bool Game::init(App& app) {
 
     // Rasterizer-Thread (M23.2): der Worker liefert Bitmaps, die Library packt sie in den Atlas. Er startet
     // sofort — bis warmBlocking() unten laufen nur Jobs ein, die er ohnehin abarbeiten soll.
-    raster_.init(gfx::createPlutoSvgRasterizer(), !opts_.syncRaster);
+    // Fabrik statt Instanz: der Pool baut einen Rasterizer je Thread (THREADING.md R7). 0 Threads =
+    // --sync-raster, also inline im Main-Thread als A/B-Referenz.
+    const int rasterThreads = opts_.syncRaster ? 0
+                              : opts_.rasterThreads > 0 ? opts_.rasterThreads
+                                                        : gfx::RasterWorker::defaultThreads();
+    raster_.init(&gfx::createPlutoSvgRasterizer, rasterThreads);
     raster_.start();
     if (!sprites_.init(app.gpu().handle(), &raster_, paths::asset("svg"))) return false;
     if (!batch_.init(app.gpu().handle(), app.gpu().swapchainFormat())) return false;
@@ -312,6 +319,16 @@ bool Game::init(App& app) {
     // der Worker im Hintergrund.
     sprites_.warmBlocking(cam_.scale());
     sprites_.warmBlocking(uiScale());
+    // Danach *alle* uebrigen Zoomstufen als Hintergrund-Jobs, von der Startstufe nach aussen: wer gleich
+    // zoomt, trifft die Nachbarstufen zuerst fertig an. Bewusst hier und nicht ueber die Frames verteilt —
+    // eine neue Stufe kostet ~18 ms auf dem Main-Thread (SpriteAtlas::newPage: 64 MB Schattenkopie nullen
+    // plus 4096er-Textur), und hier laeuft noch kein Frame, den das ruckeln koennte. Preis dafuer ist der
+    // Speicher: acht Stufen sind acht Atlas-Seiten, also 512 MB CPU und 512 MB GPU (F1 zeigt es). Dieses
+    // Dach erreichte man vorher auch schon, nur eben erst, wenn man einmal durch alle Stufen gezoomt hatte —
+    // Stufen werden nie freigegeben (M18.7 waere der Hebel dagegen).
+    for (int d = 1; d < gfx::kZoomLevels; ++d)
+        for (const int lvl : {cam_.zoomLevel - d, cam_.zoomLevel + d})
+            if (lvl >= 0 && lvl < gfx::kZoomLevels) sprites_.prewarm(gfx::kZoomScales[lvl] * cam_.dpiScale);
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
@@ -880,7 +897,19 @@ void Game::buildOverlayMask() {
 
 void Game::prepare(gfx::Frame& f) {
     const auto t0 = std::chrono::steady_clock::now();
-    sprites_.integrate(); // fertige Bitmaps des Rasterizer-Threads in die Atlanten, bevor der Frame Regionen aufloest
+    // Fertige Bitmaps des Rasterizers in die Atlanten, bevor der Frame Regionen aufloest. Mit Byte-Deckel:
+    // beim Vorwaermen aller Zoomstufen treffen sonst hunderte auf einmal ein, und flush() zieht danach je
+    // Seite die Huellbox aller Blits hoch. 8 MB je Frame sind bei 60 Hz ~480 MB/s — mehr, als der Rasterizer
+    // bei warmem Disk-Cache liefert, der Deckel greift also nur in Spitzen.
+    sprites_.integrate(cam_.scale(), kIntegrateBudgetBytes);
+    // Einmal melden, wenn alle vorgewaermten Stufen komplett sind — ab hier ruckelt kein Zoomwechsel mehr.
+    // Zugleich der Messpunkt fuer die Threadzahl des Rasterizers (Devlog 046).
+    if (!prewarmLogged_ && sprites_.prewarmDone()) {
+        prewarmLogged_ = true;
+        const gfx::SpriteLibrary::Stats& st = sprites_.stats();
+        log::info("sprites: alle {} Stufen vorgewaermt — {} Atlas-Seiten ({} MB CPU + ebenso viel GPU), {} gerastert, {} aus dem Cache",
+                  st.levels, sprites_.pageCountTotal(), sprites_.atlasBytesTotal() / (1024 * 1024), st.rasterized, st.cacheHits);
+    }
     batch_.begin();
     {
         const ScopeMs tmr{timings_.overlay};
@@ -1079,13 +1108,19 @@ void Game::prepare(gfx::Frame& f) {
 
     { const ScopeMs tmr{timings_.hud}; buildHud(f); } // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
 
-    // Atlas-Prewarm (M9, seit M23.2 auf dem Rasterizer-Thread): die Nachbar-Zoomstufen als Hintergrund-Jobs
-    // einreihen — idempotent, der Worker arbeitet sie in Ruhe ab. Bewusst nur +-1: jede Stufe kostet 64 MB
-    // CPU + 64 MB GPU (PLAN.md, Speicher), der Thread macht das Aufwaermen schneller, nicht breiter.
-    for (const int dz : {-1, 1}) {
-        const int lvl = cam_.zoomLevel + dz;
-        if (lvl < 0 || lvl >= gfx::kZoomLevels) continue;
-        sprites_.prewarm(gfx::kZoomScales[lvl] * cam_.dpiScale);
+    // Atlas-Prewarm: alle Zoomstufen einreihen — idempotent, nach dem ersten Mal kostet das nur den
+    // Level-Lookup. Game::init hat sie bereits alle angelegt; hier steht die Schleife fuer den *DPI-Wechsel
+    // zur Laufzeit* (Fenster auf einen anderen Monitor: cam_.dpiScale aendert sich und damit die ganze
+    // Familie von Scales). Genau dort duerfen nicht acht neue Stufen in einem Frame entstehen, deshalb
+    // hoechstens eine neue je Frame — acht mal newPage waeren ~145 ms Stillstand mitten im Spiel.
+    bool created = false;
+    for (int lvl = 0; lvl < gfx::kZoomLevels; ++lvl) {
+        const f32 lvlScale = gfx::kZoomScales[lvl] * cam_.dpiScale;
+        if (!sprites_.hasLevel(lvlScale)) {
+            if (created) continue;
+            created = true;
+        }
+        sprites_.prewarm(lvlScale);
     }
 
     sprites_.flush(f.cmd);

@@ -48,6 +48,7 @@
 #include <mutex>
 #include <thread>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -7335,6 +7336,18 @@ struct FakeRasterizer final : gfx::ISvgRasterizer {
     }
 };
 
+// Fabrik fuer den Pool: jeder Thread bekommt seine eigene Instanz, alle protokollieren aber in dasselbe
+// `order` (FakeRasterizer sperrt das selbst) — sonst saehe man mit N Threads nur einen Bruchteil.
+std::function<std::unique_ptr<gfx::ISvgRasterizer>()> makeFake(std::vector<std::string>* order,
+                                                              std::chrono::microseconds delay = {}) {
+    return [order, delay] {
+        auto f = std::make_unique<FakeRasterizer>();
+        f->order = order;
+        f->delay = delay;
+        return std::unique_ptr<gfx::ISvgRasterizer>(std::move(f));
+    };
+}
+
 gfx::RasterJob job(u16 id, u32 key, const char* file, bool urgent = false, std::string cache = {}) {
     return gfx::RasterJob{id, key, static_cast<f32>(key) / 256.f, file, std::move(cache), urgent};
 }
@@ -7342,7 +7355,7 @@ gfx::RasterJob job(u16 id, u32 key, const char* file, bool urgent = false, std::
 
 TEST_CASE("m23: raster-worker — inline-modus liefert das ergebnis sofort, bitmap ist bestimmt") {
     gfx::RasterWorker w;
-    w.init(std::make_unique<FakeRasterizer>(), /*threaded*/ false);
+    w.init(makeFake(nullptr), /*threads*/ 0);
     CHECK_FALSE(w.threaded());
     w.submit(job(3, 256, "haus"));
     std::vector<gfx::RasterResult> out;
@@ -7363,62 +7376,84 @@ TEST_CASE("m23: raster-worker — inline-modus liefert das ergebnis sofort, bitm
     CHECK(out.size() == 1);
 }
 
-TEST_CASE("m23: raster-worker — thread-modus liefert jeden job genau einmal und bitgleich zum inline-lauf") {
+TEST_CASE("m23: raster-worker — jede threadzahl liefert jeden job genau einmal und bitgleich zum inline-lauf") {
+    // Der A/B-Test gegen den Inline-Pfad, ueber die Poolgroesse parametrisiert (THREADING.md R10: "mit
+    // variierender Threadzahl"). Er war schon vor dem Pool reihenfolgefrei gebaut — er sortiert nach id —
+    // und traegt deshalb unveraendert: mit N Threads aendert sich die Ankunftsreihenfolge, nicht die Menge.
     const char* files[] = {"a", "bb", "ccc", "dddd", "eeeee", "ffffff", "ggggggg"};
     std::vector<gfx::RasterResult> inlineOut, threadOut;
     {
         gfx::RasterWorker w;
-        w.init(std::make_unique<FakeRasterizer>(), false);
+        w.init(makeFake(nullptr), 0);
         for (u16 i = 0; i < 7; ++i) w.submit(job(i, 128u + 64u * i, files[i]));
         w.drain(inlineOut);
     }
-    for (int rep = 0; rep < 3; ++rep) { // mehrfach: ein Race kann zweimal gleich ausgehen (THREADING.md §9)
-        gfx::RasterWorker w;
-        w.init(std::make_unique<FakeRasterizer>(), true);
-        w.start();
-        CHECK(w.threaded());
-        for (u16 i = 0; i < 7; ++i) w.submit(job(i, 128u + 64u * i, files[i]));
-        w.waitIdle();
-        threadOut.clear();
-        w.drain(threadOut);
-        REQUIRE(threadOut.size() == inlineOut.size());
-        std::sort(threadOut.begin(), threadOut.end(), [](const gfx::RasterResult& x, const gfx::RasterResult& y) { return x.id < y.id; });
-        for (usize i = 0; i < inlineOut.size(); ++i) {
-            CHECK(threadOut[i].id == inlineOut[i].id);
-            CHECK(threadOut[i].key == inlineOut[i].key);
-            CHECK(threadOut[i].ok);
-            CHECK(threadOut[i].bmp.width == inlineOut[i].bmp.width);
-            CHECK(threadOut[i].bmp.height == inlineOut[i].bmp.height);
-            CHECK(threadOut[i].bmp.pixels == inlineOut[i].bmp.pixels);
+    for (const int threads : {1, 2, 4, 7}) {
+        for (int rep = 0; rep < 3; ++rep) { // mehrfach: ein Race kann zweimal gleich ausgehen (THREADING.md §9)
+            CAPTURE(threads);
+            CAPTURE(rep);
+            gfx::RasterWorker w;
+            w.init(makeFake(nullptr), threads);
+            w.start();
+            CHECK(w.threaded());
+            CHECK(w.stats().threads == static_cast<u32>(threads));
+            for (u16 i = 0; i < 7; ++i) w.submit(job(i, 128u + 64u * i, files[i]));
+            w.waitIdle();
+            threadOut.clear();
+            w.drain(threadOut);
+            REQUIRE(threadOut.size() == inlineOut.size());
+            std::sort(threadOut.begin(), threadOut.end(), [](const gfx::RasterResult& x, const gfx::RasterResult& y) { return x.id < y.id; });
+            for (usize i = 0; i < inlineOut.size(); ++i) {
+                CHECK(threadOut[i].id == inlineOut[i].id);
+                CHECK(threadOut[i].key == inlineOut[i].key);
+                CHECK(threadOut[i].ok);
+                CHECK(threadOut[i].bmp.width == inlineOut[i].bmp.width);
+                CHECK(threadOut[i].bmp.height == inlineOut[i].bmp.height);
+                CHECK(threadOut[i].bmp.pixels == inlineOut[i].bmp.pixels);
+            }
+            // Entnahme-Nummern sind eindeutig und luecklos — genau ein Konsument je Job, keiner doppelt.
+            std::vector<u32> seqs;
+            for (const gfx::RasterResult& r : threadOut) seqs.push_back(r.seq);
+            std::sort(seqs.begin(), seqs.end());
+            for (u32 i = 0; i < seqs.size(); ++i) CHECK(seqs[i] == i);
+            const gfx::RasterWorker::Stats st = w.stats();
+            CHECK(st.done == 7);
+            CHECK(st.queuedUrgent == 0);
+            CHECK(st.queuedBackground == 0);
+            w.stop();
+            CHECK_FALSE(w.threaded());
         }
-        const gfx::RasterWorker::Stats st = w.stats();
-        CHECK(st.done == 7);
-        CHECK(st.queuedUrgent == 0);
-        CHECK(st.queuedBackground == 0);
-        w.stop();
-        CHECK_FALSE(w.threaded());
     }
 }
 
 TEST_CASE("m23: raster-worker — dringende jobs laufen vor dem hintergrund, hintergrund bleibt fifo") {
-    std::vector<std::string> order;
-    auto fake = std::make_unique<FakeRasterizer>();
-    fake->order = &order;
-    gfx::RasterWorker w;
-    w.init(std::move(fake), true);
-    // Vor start() einreihen: so steht die Warteschlange komplett, bevor der Worker den ersten Job zieht.
-    for (u16 i = 0; i < 5; ++i) w.submit(job(i, 256, ("hg" + std::to_string(i)).c_str(), false));
-    w.submit(job(10, 256, "dringend0", true));
-    w.submit(job(11, 256, "dringend1", true));
-    const gfx::RasterWorker::Stats before = w.stats();
-    CHECK(before.queuedBackground == 5);
-    CHECK(before.queuedUrgent == 2);
-    w.start();
-    w.waitIdle();
-    REQUIRE(order.size() == 7);
-    CHECK(order[0] == "dringend0");
-    CHECK(order[1] == "dringend1");
-    for (int i = 0; i < 5; ++i) CHECK(order[static_cast<usize>(2 + i)] == "hg" + std::to_string(i));
+    // Geprueft wird die *Entnahme*, nicht die Fertigstellung: mit mehreren Threads ist die Reihenfolge, in
+    // der Jobs fertig werden, ein Rennen — die Reihenfolge, in der sie aus den Queues gezogen werden, ist
+    // dagegen eine Zusage. RasterResult::seq haelt sie fest (vergeben unter dem Mutex in next()).
+    for (const int threads : {1, 4}) {
+        CAPTURE(threads);
+        gfx::RasterWorker w;
+        w.init(makeFake(nullptr), threads);
+        // Vor start() einreihen: so steht die Warteschlange komplett, bevor der erste Job gezogen wird.
+        for (u16 i = 0; i < 5; ++i) w.submit(job(i, 256, ("hg" + std::to_string(i)).c_str(), false));
+        w.submit(job(10, 256, "dringend0", true));
+        w.submit(job(11, 256, "dringend1", true));
+        const gfx::RasterWorker::Stats before = w.stats();
+        CHECK(before.queuedBackground == 5);
+        CHECK(before.queuedUrgent == 2);
+        w.start();
+        w.waitIdle();
+        std::vector<gfx::RasterResult> out;
+        w.drain(out);
+        REQUIRE(out.size() == 7);
+        std::sort(out.begin(), out.end(), [](const gfx::RasterResult& x, const gfx::RasterResult& y) { return x.seq < y.seq; });
+        // Beide dringenden Jobs zuerst, in Einreihungsreihenfolge
+        CHECK(out[0].id == 10);
+        CHECK(out[1].id == 11);
+        // danach der Hintergrund, FIFO
+        for (u16 i = 0; i < 5; ++i) CHECK(out[static_cast<usize>(2 + i)].id == i);
+        w.stop();
+    }
 }
 
 TEST_CASE("m23: raster-worker — disk-cache: zweiter lauf liest die bitmap statt zu rastern") {
@@ -7432,10 +7467,8 @@ TEST_CASE("m23: raster-worker — disk-cache: zweiter lauf liest die bitmap stat
     std::vector<std::string> order;
     gfx::RasterResult first, second;
     {
-        auto fake = std::make_unique<FakeRasterizer>();
-        fake->order = &order;
         gfx::RasterWorker w;
-        w.init(std::move(fake), false);
+        w.init(makeFake(&order), 0);
         w.submit(job(1, 320, "muehle", true, cache));
         std::vector<gfx::RasterResult> out;
         w.drain(out);
@@ -7446,10 +7479,8 @@ TEST_CASE("m23: raster-worker — disk-cache: zweiter lauf liest die bitmap stat
     CHECK_FALSE(first.fromCache);
     CHECK(fs::exists(cache));
     {
-        auto fake = std::make_unique<FakeRasterizer>();
-        fake->order = &order;
         gfx::RasterWorker w;
-        w.init(std::move(fake), true);
+        w.init(makeFake(&order), 2);
         w.start();
         w.submit(job(1, 320, "muehle", true, cache));
         w.waitIdle();
@@ -7475,10 +7506,9 @@ TEST_CASE("m23: raster-worker — disk-cache: zweiter lauf liest die bitmap stat
 }
 
 TEST_CASE("m23: raster-worker — fehlschlag kommt als ergebnis zurueck, stop mit offenen jobs haengt nicht") {
-    auto fake = std::make_unique<FakeRasterizer>();
-    fake->delay = std::chrono::microseconds(2000); // jeder Job dauert spuerbar
     gfx::RasterWorker w;
-    w.init(std::move(fake), true);
+    // jeder Job dauert spuerbar, damit stop() wirklich mitten in der Warteschlange zuschlaegt
+    w.init(makeFake(nullptr, std::chrono::microseconds(2000)), 4);
     w.start();
     w.submit(job(0, 256, "kaputt", true));
     w.waitIdle();
@@ -11797,4 +11827,36 @@ TEST_CASE("defs: animations.json laedt einheiten-clips und gebaeude-overlays") {
     CHECK(data::animDriveByName("time", data::AnimDriveDef::Work) == data::AnimDriveDef::Time);
     CHECK(data::animDriveByName("distance", data::AnimDriveDef::Work) == data::AnimDriveDef::Distance);
     CHECK(data::animDriveByName("quatsch", data::AnimDriveDef::Work) == data::AnimDriveDef::Work);
+}
+
+TEST_CASE("m23: budgetCount deckelt, was ein frame in die atlanten kopiert") {
+    // Ergebnisse mit bekannter Nutzlast bauen: budgetCount zaehlt nur bmp.pixels.size().
+    auto res = [](u16 id, usize bytes) {
+        gfx::RasterResult r;
+        r.id = id;
+        r.ok = true;
+        r.bmp.pixels.resize(bytes);
+        return r;
+    };
+    std::vector<gfx::RasterResult> p;
+    p.push_back(res(0, 100));
+    p.push_back(res(1, 100));
+    p.push_back(res(2, 100));
+    p.push_back(res(3, 100));
+
+    CHECK(gfx::budgetCount(p, 0) == 4);   // kein Deckel: alles
+    CHECK(gfx::budgetCount(p, 1000) == 4); // Budget groesser als der Stapel
+    CHECK(gfx::budgetCount(p, 400) == 4);  // exakt der ganze Stapel
+    CHECK(gfx::budgetCount(p, 250) == 3);  // 100+100+100 erreicht/ueberschreitet 250
+    CHECK(gfx::budgetCount(p, 200) == 2);
+    CHECK(gfx::budgetCount(p, 100) == 1);
+    // Immer mindestens eines: ein einzelnes Bild, das groesser als das ganze Budget ist, bliebe sonst
+    // fuer immer liegen und der Sprite waere nie zu sehen.
+    CHECK(gfx::budgetCount(p, 1) == 1);
+    std::vector<gfx::RasterResult> big;
+    big.push_back(res(0, 64u * 1024 * 1024));
+    CHECK(gfx::budgetCount(big, 1024) == 1);
+    // Leerer Stapel: nichts zu tun, kein Unterlauf
+    CHECK(gfx::budgetCount({}, 0) == 0);
+    CHECK(gfx::budgetCount({}, 4096) == 0);
 }

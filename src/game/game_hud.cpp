@@ -420,8 +420,13 @@ void Game::gui() {
         d.rasterUrgent = rs.queuedUrgent;
         d.rasterFailed = st.failed;
         d.rasterLastMs = rs.lastMs;
+        d.rasterThreads = rs.threads;
+        d.rasterDone = rs.done;
     }
     d.atlasPages = sprites_.pageCount(cam_.scale());
+    d.atlasPagesTotal = sprites_.pageCountTotal();
+    d.atlasMb = static_cast<u32>(sprites_.atlasBytesTotal() / (1024 * 1024));
+    d.prewarmDone = sprites_.prewarmDone();
     d.waterPipeline = batch_.hasWater();
     d.outlinePipeline = batch_.hasOutline();
     d.fontGlyphs = font_.glyphCount();

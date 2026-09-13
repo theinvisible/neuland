@@ -55,12 +55,17 @@ struct DebugInfo {
     u64 journalTicks = 0, journalCommands = 0;
     std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
+    u32 atlasPagesTotal = 0; // ueber *alle* Stufen — daran haengt das Speicherbudget, nicht an atlasPages
+    u32 atlasMb = 0;         // CPU-Schattenkopien aller Seiten; die GPU-Texturen kosten dasselbe noch einmal
+    bool prewarmDone = false;
     // Optionale Pipelines (die Shader-Blobs liegen eingecheckt in shaders/compiled). Fehlt eine, faellt sie
     // still zurueck — Wasser wird statisch, die Auswahl zeigt nur die Grundriss-Rauten statt der Kontur.
     bool waterPipeline = false, outlinePipeline = false;
     // Rasterizer-Thread (M23.2): laeuft der Worker nebenlaeufig, wie viele Jobs warten (davon dringend = sichtbar
     // gebraucht), wie viele Sprites endgueltig fehlgeschlagen sind, Arbeitszeit des letzten Jobs.
     bool rasterThreaded = false;
+    u32 rasterThreads = 0;  // Groesse des Pools (0 = inline)
+    u32 rasterDone = 0;     // fertige Jobs — der Fortschritt des Vorwaermens
     u32 rasterQueued = 0, rasterUrgent = 0, rasterFailed = 0;
     f64 rasterLastMs = 0;
     IVec2 hoverTile{-1, -1};

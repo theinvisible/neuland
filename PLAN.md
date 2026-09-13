@@ -758,6 +758,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **KI-Produktionsketten** | Zwischenschritt nach M23.5 ([Devlog 037](docs/devlog/037-ki-produktionsketten.md)): normal/schwer setzen Kettengebäude zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii` `[10]` / `[5, 10]`) und bewerten nach **Transportweg** (neue Straße + `roadPath` zum Partner) statt Kontornähe; Partnerwahl „wenigste Gegenstücke im Karrenradius"; Markthaus-Score wiegt Landgewinn gegen Straße (20 Tiles je Straßentile); leicht wählt wie M20 | nein | **einmalig gebrochen** (`f53c7f5f2484c130` → `d46d4363444f21c5`; `--no-ai` unverändert) | unverändert (v9, `AiEconomyDef` ist Def-Datum) |
 | ✅ **Auswahl per Sprite** | Zwischenschritt nach den KI-Produktionsketten ([Devlog 038](docs/devlog/038-auswahl-per-sprite.md)): der Klick trifft die **Silhouette** des gezeichneten Sprites statt der Bodenraute (`gfx::footprintHitTest` als exakte Umkehr von `drawFootprint`, Alpha aus der CPU-Kopie des Atlas), die Auswahl bekommt eine Kontur (`outline.frag`, dritte Pipeline) **zusätzlich** zu den Grundrissrauten; Abriss und Schiffsauswahl ebenso pixelgenau (inkl. Wimpel), Schiff gegen Gebäude über die Sortiertiefe, **Gleichstand gehört dem Schiff** (angedockt trifft `entityDepth` exakt die Streifentiefe des Anlegers — wie im Bild, wo der stabile Sort das später eingefügte Schiff oben lässt); ausgewähltes Schiff bekommt dieselbe Kontur wie ein Gebäude, weil seine Auswahl-Raute unter dem Plankendeck liegt | nein | **unverändert** (reiner Ansichtscode, kein `anno_core`-Quelltext berührt) | **unverändert** (v9) |
 | ✅ **Animationen (Stufe 1)** | Zwischenschritt nach den KI-Markthäusern ([Devlog 045](docs/devlog/045-animationen.md)): Bildfolgen über die Namenskonvention `<name>[_<dir>][_a<frame>][_r<rot>].svg` (die Dateien *sind* die Registrierung, `SpriteLibrary` scannt ohnehin rekursiv), Tempo und Ankerpunkte in `assets/defs/animations.json`; zwei Platzierungen — **Frame-Swap** (Karren, Läufer mit je vier echten Blickrichtungen über `ViewRot::heading4`) und **Overlay** (mittenverankertes Billboard über einem Gebäude: die Mühlenflügel, später Rauch, Sägeblatt, Flagge); drei Antriebe, alle **zustandslos** — `Building::progress` (die Sim zählt bereits: steht still ohne Arbeit, folgt Effizienz und Spieltempo), zurückgelegte Strecke, freilaufende Echtzeit. Die Flügel wurden ein Overlay statt eines Frame-Satzes, weil 8 Bilder × 4 Drehvarianten des ganzen Gebäudes den Atlas gesprengt hätten (~4,1 statt ~0,46 Mio. Pixel je Zoomstufe); Treffertest, Auswahl-Kontur, Bau-Ghost und Menü-Kachel ziehen mit, Bild und Treffer gehen durch **einen** Helfer (`Game::buildingFrame`). 106 → 145 Sprites, weiterhin **eine** Atlas-Seite je Stufe. | nein | **unverändert** (reiner Ansichtscode; die Phase ist eine Funktion des Snapshots, keine Variable) | **unverändert** (v9) |
+| ✅ **Vorwärmen aller Zoomstufen** | Zwischenschritt nach den Animationen ([Devlog 046](docs/devlog/046-vorwaermen.md)): `Game::init` legt **alle acht** Zoomstufen an und reiht sie als Hintergrundjobs ein (von der Startstufe nach außen), statt wie bisher nur ±1 vorzuwärmen — damit ist nach dem Start **jeder** Zoomwechsel frei, auch der Sprung über mehrere Stufen. Der Rasterizer wird dafür ein **Thread-Pool** (`--raster-threads N`, Vorgabe `min(Kerne−1, 4)`); plutosvg trägt das nachweislich (kein globaler veränderlicher Zustand im Renderpfad). `integrate` packt eine Stufe erst, wenn sie vollständig ist, sortiert nach Höhe (FFDH) und verteilt sie über Frames — ohne diese Kopplung kostete das Byte-Budget eine **ganze Atlas-Seite** (9 statt 8). **Preis: die 512 MB CPU + 512 MB GPU aus M18.7 stehen jetzt ab Sekunde eins** statt erst, wenn jemand einmal durch alle Stufen gezoomt hat (Stufen werden nie freigegeben — das Dach war vorher dasselbe, nur später). | ja (Pool statt einem) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1765,6 +1766,47 @@ wäre der Frame-Satz gekippt. 273 Tests (vorher 264), davon 9 neue unter `anim:`
 aus dem README, zweimal reproduziert; Save-Round-Trip `f8da3649f2b9d108` → `f8da3649f2b9d108`,
 `kSaveVersion` bleibt **9**, keine Fixture bricht. Keine Zeile schreibt in `sim::World`.
 
+### ✅ Vorwärmen aller Zoomstufen — Zwischenschritt nach den Animationen (fertig)
+
+**Auftrag (2026-09-13):** „ich will aber das gleich bei spielstart alles durchgerastert wird für alle zoom
+stufen, natürlich auf einen eigenen thread damit nichts blockiert", nachgereicht „du kannst auch mehrere
+threads verwenden wenn möglich". Details in [Devlog 046](docs/devlog/046-vorwaermen.md).
+
+**Der Befund, der die Speicherfrage entschärft hat:** Stufen werden **nie freigegeben** (`levels_` wächst nur,
+keine LRU, kein Eviction). Wer vorher einmal durch alle acht Zoomstufen zoomte, hielt die 512 + 512 MB
+ebenfalls — bis zum Programmende. Vorwärmen verschiebt nicht die Obergrenze, nur den Zeitpunkt. Und die in
+Devlog 036 verbliebenen 18 ms je neuer Stufe sind kein Rastern, sondern `SpriteAtlas::newPage` auf dem
+Main-Thread; sie lassen sich nur dorthin verlegen, wo noch kein Frame läuft — nach `Game::init`.
+
+**Was gebaut wurde:** `Game::init` legt alle acht Stufen an und reiht sie von der Startstufe nach außen ein;
+`Game::prepare` wärmt statt ±1 alle Stufen vor, aber höchstens **eine neue je Frame** (der Fall, für den die
+Schleife noch existiert, ist der DPI-Wechsel zur Laufzeit). `RasterWorker` wird ein **Pool**: `bool busy_` →
+`u32 inFlight_`, Thread-Vektor, Rasterizer-**Fabrik** (einer je Thread, R7), `--raster-threads N`. Der
+Inline-Pfad `--sync-raster` bleibt unangetastet — er ist die A/B-Referenz.
+
+**Die Stelle, an der eine harmlose Drosselung 64 MB kostete:** das Byte-Budget für `integrate` zerlegte das
+Vorwärmen in Teilstapel, und die Höhensortierung (FFDH gegen den Shelf-First-Fit in `packInto`) wirkte dann
+nur noch innerhalb eines Stapels — **9 Atlas-Seiten statt 8, 576 statt 512 MB**. Auflösung: die Packdichte
+hängt an der *Reihenfolge* der `add()`-Aufrufe, nicht an der Zahl je Frame. Eine Stufe wird deshalb erst
+gepackt, wenn sie vollständig ist (dann liegt sie als Ganzes sortiert vor), und das Budget verteilt diese
+fertige Reihenfolge über Frames. Ausnahme: die gerade gezeigte Stufe wird sofort gepackt.
+
+**Ist-Stand (Release, 16 Kerne, DPI 1,25), Zeit bis „alle 8 Stufen vorgewärmt":** kalter Cache
+`--sync-raster` 0,814 s → 1 Thread 0,723 s → 2 Threads 0,542 s → **4 Threads 0,529 s** → 8 Threads 0,548 s;
+warmer Cache 0,253 / 0,179 / **0,153 s**. **Ehrlich:** Faktor 1,37 gegenüber einem Thread, und oberhalb von
+vier wird es wieder langsamer — der Rest hängt am Schreiben von 118 MB Disk-Cache und am Einpacken auf dem
+Main-Thread, nicht an plutosvg. Deshalb ist die Voreinstellung `min(Kerne − 1, 4)`. Bei warmem Cache merkt
+das niemand; der Pool ist für den kalten Start da. Speicher: 8 Stufen, 8 Seiten, **631 MB Working Set /
+1234 MB Private Bytes** (Referenz mit 3 Stufen: 319 / 600 MB). Startzeit +~126 ms (7 × `newPage`), größte
+Frame-Lücke beim Vorwärmen 18 ms (keine über 20 ms). 274 Tests (vorher 273).
+
+**Verworfen und dokumentiert:** Temp-Datei plus Rename beim Cache-Schreiben kostete einen kalten Start 0,3 s
+(+30 %) und schützte vor nichts — halbe Dateien fängt die exakte Längenprüfung ab, und zwei Schreiber treffen
+denselben Pfad nur bei inhaltsgleichen SVGs, schreiben dann aber dieselben Bytes.
+
+**Hash (Verifikation 7):** `worldHash` **unverändert** (15 min `demo` = `88a0da3e33ea6b87`), Save-Format v9
+unberührt, kein `anno_core`-Quelltext angefasst.
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1925,9 +1967,15 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** (→ **M18.7**) Gemessen (Release, Demo,
   160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
   dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
-  Seite**, plus die GPU-Textur; bei 3 aktiven Stufen ~192 MB CPU + ~192 MB GPU. Bei allen 8 Zoomstufen
-  wären es 512 MB allein CPU-seitig. Hebel, falls es eng wird: Schattenkopie nach dem Upload verwerfen
-  (sie dient nur Dirty-Rect-Uploads und `F2`-Atlas-Dump) oder Atlanten unbenutzter Stufen freigeben.
+  Seite**, plus die GPU-Textur; bei 3 aktiven Stufen ~192 MB CPU + ~192 MB GPU.
+  **Seit [Devlog 046](docs/devlog/046-vorwaermen.md) ist das nicht mehr der schlimmste Fall, sondern der
+  Ist-Stand:** alle 8 Zoomstufen werden beim Start vorgewaermt, also 512 MB CPU + 512 MB GPU ab Sekunde eins
+  (gemessen: 631 MB Working Set / 1234 MB Private Bytes). Zu bedenken: Stufen werden **nie freigegeben** —
+  dieses Dach wurde vorher ebenso erreicht, nur erst nach einmaligem Durchzoomen. Hebel, nach Ertrag:
+  **(1)** Schattenkopie nach dem Upload verwerfen — sie dient Dirty-Rect-Uploads, `blit`, dem `F2`-Dump
+  **und seit [Devlog 038](docs/devlog/038-auswahl-per-sprite.md) `alphaAt`** (Silhouetten-Treffertest); damit
+  ist der Hebel nicht mehr rein mechanisch, aber Treffertests laufen immer nur auf der *Kamerastufe*, was den
+  Weg vorzeichnet — 448 der 512 MB. **(2)** Atlanten unbenutzter Stufen freigeben (weiter vertagt).
   Die Kartengröße kostet dagegen wenig: 160×160 → 1024×1024 hebt die Sim-Seite nur von 6,3 auf
   52,1 MB (gemessen mit `sim_headless`), Details in [THREADING.md](THREADING.md) §14.
 - **ThreadSanitizer ist vorbereitet, aber nie gelaufen** (M15; → **M23**): der Preset `linux-gcc-tsan` liegt bereit;

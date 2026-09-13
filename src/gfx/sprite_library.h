@@ -60,7 +60,12 @@ public:
 
     // Fertige Bitmaps des Workers in die Atlanten packen — einmal je Frame, vor dem ersten get() des Frames,
     // damit Ankoemmlinge noch im selben Frame gezeichnet werden.
-    void integrate();
+    //
+    // `urgentScale` ist die gerade gezeigte Stufe: deren Ergebnisse werden sofort gepackt, alle anderen erst,
+    // wenn ihre Stufe vollstaendig ist. `maxBytes` deckelt, wie viel je Aufruf kopiert wird (0 = alles).
+    // Beides zusammen entscheidet ueber die Zahl der Atlas-Seiten — die Begruendung steht in der .cpp und ist
+    // kein Detail: falsch herum gebaut kostet es eine 4096er-Seite, also 64 MB CPU und 64 MB GPU.
+    void integrate(f32 urgentScale, usize maxBytes = 0);
 
     // Alle Atlanten hochladen — vor dem Render-Pass.
     void flush(SDL_GPUCommandBuffer* cmd);
@@ -81,6 +86,16 @@ public:
 
     const Stats& stats() const { return stats_; }
     u32 pageCount(f32 scale);
+    // Atlas-Seiten ueber *alle* Stufen — die Zahl, an der das Speicherbudget haengt (je Seite 64 MB CPU
+    // und 64 MB GPU). pageCount(scale) zeigt nur eine Stufe und taugt dafuer nicht.
+    u32 pageCountTotal() const;
+    // Bytes einer Atlas-Seitenmenge (CPU-Schattenkopie; die GPU-Textur kostet dasselbe noch einmal).
+    usize atlasBytesTotal() const;
+    // Gibt es diese Stufe schon? Im Gegensatz zu allem anderen hier legt das *keine* an — siehe level().
+    bool hasLevel(f32 scale) const;
+    // Sind alle vorgewaermten Stufen vollstaendig eingepackt? Fuer die einmalige Log-Zeile beim Start und
+    // als Messpunkt ("ab wann ruckelt kein Zoomwechsel mehr"). Fehlgeschlagene Sprites zaehlen als erledigt.
+    bool prewarmDone() const;
     bool dumpAtlas(f32 scale, u32 page, const std::string& pngPath);
 
 private:
@@ -92,10 +107,17 @@ private:
         std::vector<SpriteRegion> regions; // index = SpriteId
         std::vector<u8> state;             // index = SpriteId; nur fuer ungueltige Regionen von Belang
         bool prewarmQueued = false;        // alle fehlenden Sprites sind bereits eingereiht
+        u32 packed = 0;                    // eingepackt oder endgueltig gescheitert
+        u32 waiting = 0;                   // Kladde von integrate(): wartende Ergebnisse dieser Stufe
     };
 
+    // Achtung: level() ist *nicht* harmlos — eine neue Stufe kostet eine 4096er-Atlas-Seite (64 MB CPU
+    // nullen + 4096er-Textur, ~18 ms auf dem Main-Thread). Jeder oeffentliche Einstieg mit einem fremden
+    // Scale legt also eine an: get, alphaAt, atlasPageSize, pageCount, dumpAtlas, prewarm, warmBlocking.
+    // Wer nur wissen will, ob es die Stufe gibt, nimmt hasLevel().
     Level& level(f32 scale);
     Level* levelByKey(u32 key);
+    const Level* levelByKey(u32 key) const;
     void request(Level& l, SpriteId id, bool urgent);
     std::string cacheFile(SpriteId id, u32 key) const;
 
@@ -107,7 +129,10 @@ private:
     std::unordered_map<std::string, SpriteId> byName_;
     std::vector<Level> levels_;
     usize lastLevel_ = 0; // Merker fuer level(): innerhalb eines Frames ist scale konstant
-    std::vector<RasterResult> inbox_; // Puffer fuer integrate(), behaelt seine Kapazitaet
+    bool atlasFull_ = false; // eine Seitenanlage ist gescheitert: keine weiteren Stufen mehr versuchen
+    // Fertige, noch nicht eingepackte Ergebnisse. Bleibt ueber Frames stehen: was das Byte-Budget von
+    // integrate() nicht mehr hergibt, wartet hier auf den naechsten Frame.
+    std::vector<RasterResult> pending_;
     SpriteRegion invalid_{};
     Stats stats_;
 };
