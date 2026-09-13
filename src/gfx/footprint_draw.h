@@ -110,6 +110,44 @@ inline void drawTileSprite(SpriteBatch& batch, const SpriteRegion& r, const Came
     batch.draw(r, top.x - static_cast<f32>(kTileW / 2) * s, top.y + static_cast<f32>(kTileH) * s - static_cast<f32>(r.h), color, depth);
 }
 
+// --- Mittenverankerte Anbauten (Animations-Overlays, Devlog 045) ------------------------------------
+// Anders als Tile- und Footprint-Sprites haengt ein Overlay nicht an der Rauten-Unterkante, sondern mit
+// seiner *Mitte* ueber einem Punkt: `viewPos` in View-Tiles, `z` Welt-Pixel darueber. Das ist die
+// Laufzeitfassung von billboard() aus tools/gen-sprites/gen_rot.py und gilt genauso ueber Einheiten
+// (Anker = Fusspunkt), weshalb der Helfer nur eine Position und keine Gebaeude kennt.
+inline Rect anchoredScreenRect(const SpriteRegion& r, const Camera& cam, Vec2 org, Vec2 viewPos, f32 z) {
+    const Vec2 p = cam.worldToScreen(tileToWorld(viewPos.x, viewPos.y), org);
+    // Wie drawFootprint/footprintHitTest: einmal runden, damit Bild und Treffertest dieselben Pixel meinen.
+    return {std::round(p.x - static_cast<f32>(r.w) * 0.5f), std::round(p.y - z * cam.scale() - static_cast<f32>(r.h) * 0.5f),
+            static_cast<f32>(r.w), static_cast<f32>(r.h)};
+}
+
+inline void drawAnchored(SpriteBatch& batch, const SpriteRegion& r, const Camera& cam, Vec2 org, Vec2 viewPos, f32 z,
+                         u32 color, f32 depth, u32 flags = 0) {
+    if (!r.valid()) return;
+    const Rect rc = anchoredScreenRect(r, cam, org, viewPos, z);
+    batch.drawRect(r, rc.x, rc.y, rc.w, rc.h, color, depth, flags);
+}
+
+// Treffertest gegen ein Overlay: welches Pixel der Region liegt unter p? Die Alpha-Abfrage bleibt draussen
+// (der Atlas gehoert der SpriteLibrary) — dieselbe Arbeitsteilung wie bei footprintHitTest.
+struct AnchoredHit {
+    bool hit = false;
+    u32 sx = 0, sy = 0;
+};
+inline AnchoredHit anchoredHitTest(const SpriteRegion& r, const Camera& cam, Vec2 org, Vec2 viewPos, f32 z, Vec2 p) {
+    AnchoredHit h;
+    if (r.w == 0 || r.h == 0) return h;
+    const Rect rc = anchoredScreenRect(r, cam, org, viewPos, z);
+    const i32 dx = static_cast<i32>(std::floor(p.x)) - static_cast<i32>(rc.x);
+    const i32 dy = static_cast<i32>(std::floor(p.y)) - static_cast<i32>(rc.y);
+    if (dx < 0 || dy < 0 || static_cast<u32>(dx) >= r.w || static_cast<u32>(dy) >= r.h) return h;
+    h.hit = true;
+    h.sx = static_cast<u32>(dx);
+    h.sy = static_cast<u32>(dy);
+    return h;
+}
+
 constexpr f32 kGhostDepth = 1e6f - 1.f; // unter dem Tile-Cursor (1e6), ueber allem anderen
 
 } // namespace anno::gfx

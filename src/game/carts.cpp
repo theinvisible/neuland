@@ -1,6 +1,8 @@
 #include "game/carts.h"
 
+#include "game/anim.h"
 #include "gfx/footprint_draw.h"
+#include "sim/pathfind.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +14,19 @@ Vec2 footprintCenter(IVec2 origin, IVec2 fp) {
     return {static_cast<f32>(origin.x) + static_cast<f32>(fp.x) * 0.5f, static_cast<f32>(origin.y) + static_cast<f32>(fp.y) * 0.5f};
 }
 Vec2 tileCenter(IVec2 t) { return {static_cast<f32>(t.x) + 0.5f, static_cast<f32>(t.y) + 0.5f}; }
+
+// Welt-Richtung -> 4-Richtungsindex (kDir8-Index / 2). Karren laufen auf 4-verbundenen Strassen, die
+// Segmentrichtung ist also achsenparallel; nur das erste und letzte Stueck (Gebaeudemitte -> Strassenmitte)
+// kann schraeg sein, dort entscheidet die dominante Achse.
+int dir4Of(Vec2 d) {
+    const i32 sx = std::abs(d.x) >= std::abs(d.y) ? (d.x > 0.f) - (d.x < 0.f) : 0;
+    const i32 sy = sx != 0 ? 0 : (d.y > 0.f) - (d.y < 0.f);
+    return sim::dirIndex(sx, sy) / 2;
+}
 } // namespace
 
-bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const sim::Cart& c, f32 alpha, Vec2& out) {
+bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const sim::Cart& c, f32 alpha, Pose& out) {
+    out = {};
     if (c.state == sim::CartState::Idle) return false;
     const sim::Building* home = w.building(c.home);
     if (!home || home->def >= defs.size()) return false;
@@ -35,26 +47,35 @@ bool CartRenderer::position(const sim::World& w, sim::BuildingDefs defs, const s
     f32 total = 0.f;
     for (usize k = 1; k < pts.size(); ++k) total += length(pts[k] - pts[k - 1]);
     const f32 frac = std::min(1.f, progress / static_cast<f32>(std::max(1u, c.total())));
-    f32 s = frac * total;
+    // Bogenlaenge in Tiles: treibt die Bildfolge (game/anim.h distancePhase) und faellt hier ohnehin an
+    out.travelled = frac * total;
+    f32 s = out.travelled;
     for (usize k = 1; k < pts.size(); ++k) {
         const f32 seg = length(pts[k] - pts[k - 1]);
         if (s <= seg || k + 1 == pts.size()) {
-            out = lerp(pts[k - 1], pts[k], seg > 0.f ? std::clamp(s / seg, 0.f, 1.f) : 1.f);
+            out.pos = lerp(pts[k - 1], pts[k], seg > 0.f ? std::clamp(s / seg, 0.f, 1.f) : 1.f);
+            out.dir = pts[k] - pts[k - 1];
             return true;
         }
         s -= seg;
     }
-    out = pts.back();
+    out.pos = pts.back();
+    if (pts.size() >= 2) out.dir = pts.back() - pts[pts.size() - 2];
     return true;
 }
 
-void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::SpriteId sprite, gfx::SpriteId walker, const gfx::Camera& cam,
-                        Vec2 org, gfx::ViewRot view, const sim::World& w, sim::BuildingDefs defs, f32 alpha, IRect visible) const {
-    if (sprite == gfx::kInvalidSprite) return;
+void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const Sprites& sp, const gfx::Camera& cam, Vec2 org,
+                        gfx::ViewRot view, const sim::World& w, sim::BuildingDefs defs, f32 alpha, IRect visible) const {
+    if (!sp.cart.valid()) return;
     const f32 s = cam.scale();
-    const gfx::SpriteRegion& cartRegion = lib.get(sprite, s);
-    const gfx::SpriteRegion& walkerRegion = walker != gfx::kInvalidSprite ? lib.get(walker, s) : cartRegion;
-    if (!cartRegion.valid()) return;
+    // Alle Bilder beider Bildfolgen einmal je Frame anfordern — nicht je Karren. get() reiht ein fehlendes
+    // Bild dringend ein; so ist nach einem Zoomwechsel die ganze Folge in einem Rutsch bestellt, statt nach
+    // und nach, wenn zufaellig ein Karren die passende Phase erreicht. 32 Aufrufe statt einer je Karren.
+    for (const Clips* cl : {&sp.cart, &sp.walker})
+        if (cl->valid())
+            for (const gfx::AnimClip& clip : cl->dir)
+                for (u32 f = 0; f < clip.count(); ++f) lib.get(clip.at(f).id[0], s);
+
     for (const sim::Cart& c : w.carts) {
         if (c.state == sim::CartState::Idle) continue;
         const sim::Building* home = w.building(c.home);
@@ -66,13 +87,18 @@ void CartRenderer::draw(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, gfx::S
         if (home->origin.x + pad < visible.x || home->origin.x - pad >= visible.right() || home->origin.y + pad < visible.y ||
             home->origin.y - pad >= visible.bottom())
             continue;
-        Vec2 pos;
-        if (!position(w, defs, c, alpha, pos)) continue;
-        const bool isWalker = defs[home->def].residence;
-        const gfx::SpriteRegion& r = isWalker && walkerRegion.valid() ? walkerRegion : cartRegion;
+        Pose pose;
+        if (!position(w, defs, c, alpha, pose)) continue;
+        const Clips& clips = defs[home->def].residence && sp.walker.valid() ? sp.walker : sp.cart;
+        // Blickrichtung: Welt-Richtung des aktiven Segments, in die gedrehte Ansicht gebracht. Die Bildfolge
+        // laeuft ueber die zurueckgelegte Strecke, ist also von Geschwindigkeit und Bildrate unabhaengig.
+        const gfx::AnimClip& clip = clips.dir[view.heading4(dir4Of(pose.dir)) & 3];
+        const u32 frame = gfx::animFrameAt(clip.count(), distancePhase(pose.travelled, clips.tilesPerCycle));
+        const gfx::SpriteRegion& r = gfx::clipRegion(lib, clip, 0, s, frame);
+        if (!r.valid()) continue;
         // Fuss = Bodenpunkt der Position; 1x1-Konvention wie drawTileSprite (Rautenmitte des Sprites auf dem Fuss).
-        // Projektion und Tiefe in View-Tiles (Kartendrehung), der Karren-Sprite selbst ist richtungslos.
-        const Vec2 vp = view.toViewF(pos);
+        // Projektion und Tiefe in View-Tiles (Kartendrehung); die Drehung steckt bereits im Richtungsindex.
+        const Vec2 vp = view.toViewF(pose.pos);
         const Vec2 foot = cam.worldToScreen(gfx::tileToWorld(vp.x, vp.y), org);
         const f32 x = foot.x - static_cast<f32>(gfx::kTileW / 2) * s;
         const f32 y = foot.y + static_cast<f32>(gfx::kTileH / 2) * s - static_cast<f32>(r.h);

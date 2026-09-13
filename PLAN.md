@@ -757,6 +757,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Gebäude-Drehung** | M23.5 vorgezogen ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)): Gebäude beim Bau mit `,`/`.` drehen, `sim::footprintOf` als einzige Naht (ungerade Drehung transponiert den Footprint, Werft 3×2 ↔ 2×3), `rot` in `PlaceBuilding`/`FoundKontor`, Zyklus je nach Sprite (`buildRotSteps`: 1 richtungslos, 2 Spiegel-Rückfall, 4 gezeichnete Ansichten), Tempo zieht auf `Bild ↑/↓` (einmalige `settings.json`-Migration) | nein | **unverändert** (`f53c7f5f2484c130`, `--no-ai` `5323d1e69719bc58`) | **unverändert** (v9, `Building::rot` lag schon drin) |
 | ✅ **KI-Produktionsketten** | Zwischenschritt nach M23.5 ([Devlog 037](docs/devlog/037-ki-produktionsketten.md)): normal/schwer setzen Kettengebäude zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii` `[10]` / `[5, 10]`) und bewerten nach **Transportweg** (neue Straße + `roadPath` zum Partner) statt Kontornähe; Partnerwahl „wenigste Gegenstücke im Karrenradius"; Markthaus-Score wiegt Landgewinn gegen Straße (20 Tiles je Straßentile); leicht wählt wie M20 | nein | **einmalig gebrochen** (`f53c7f5f2484c130` → `d46d4363444f21c5`; `--no-ai` unverändert) | unverändert (v9, `AiEconomyDef` ist Def-Datum) |
 | ✅ **Auswahl per Sprite** | Zwischenschritt nach den KI-Produktionsketten ([Devlog 038](docs/devlog/038-auswahl-per-sprite.md)): der Klick trifft die **Silhouette** des gezeichneten Sprites statt der Bodenraute (`gfx::footprintHitTest` als exakte Umkehr von `drawFootprint`, Alpha aus der CPU-Kopie des Atlas), die Auswahl bekommt eine Kontur (`outline.frag`, dritte Pipeline) **zusätzlich** zu den Grundrissrauten; Abriss und Schiffsauswahl ebenso pixelgenau (inkl. Wimpel), Schiff gegen Gebäude über die Sortiertiefe, **Gleichstand gehört dem Schiff** (angedockt trifft `entityDepth` exakt die Streifentiefe des Anlegers — wie im Bild, wo der stabile Sort das später eingefügte Schiff oben lässt); ausgewähltes Schiff bekommt dieselbe Kontur wie ein Gebäude, weil seine Auswahl-Raute unter dem Plankendeck liegt | nein | **unverändert** (reiner Ansichtscode, kein `anno_core`-Quelltext berührt) | **unverändert** (v9) |
+| ✅ **Animationen (Stufe 1)** | Zwischenschritt nach den KI-Markthäusern ([Devlog 045](docs/devlog/045-animationen.md)): Bildfolgen über die Namenskonvention `<name>[_<dir>][_a<frame>][_r<rot>].svg` (die Dateien *sind* die Registrierung, `SpriteLibrary` scannt ohnehin rekursiv), Tempo und Ankerpunkte in `assets/defs/animations.json`; zwei Platzierungen — **Frame-Swap** (Karren, Läufer mit je vier echten Blickrichtungen über `ViewRot::heading4`) und **Overlay** (mittenverankertes Billboard über einem Gebäude: die Mühlenflügel, später Rauch, Sägeblatt, Flagge); drei Antriebe, alle **zustandslos** — `Building::progress` (die Sim zählt bereits: steht still ohne Arbeit, folgt Effizienz und Spieltempo), zurückgelegte Strecke, freilaufende Echtzeit. Die Flügel wurden ein Overlay statt eines Frame-Satzes, weil 8 Bilder × 4 Drehvarianten des ganzen Gebäudes den Atlas gesprengt hätten (~4,1 statt ~0,46 Mio. Pixel je Zoomstufe); Treffertest, Auswahl-Kontur, Bau-Ghost und Menü-Kachel ziehen mit, Bild und Treffer gehen durch **einen** Helfer (`Game::buildingFrame`). 106 → 145 Sprites, weiterhin **eine** Atlas-Seite je Stufe. | nein | **unverändert** (reiner Ansichtscode; die Phase ist eine Funktion des Snapshots, keine Variable) | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1704,6 +1705,65 @@ Wegen) — nachweislich wegen des **zweiten Karrens**, nicht wegen der neuen Reg
 Logistik jeder Partie, Mensch eingeschlossen). Vier Fixture-Hashes (v5/v6/v7/v8) brechen durch den
 Karren-Abgleich beim Laden. `kSaveVersion` bleibt **9**, Save-Format unberührt. Gegenprobe:
 `anno --demo --skip 9000` mit Threads = `--sync-sim --sync-ai` = Headless 15 min.
+
+### ✅ Animationen, erste Stufe — Zwischenschritt nach „KI-Markthäuser" (fertig)
+
+**Auftrag (2026-09-13):** „ich möchte jetzt eine erste vorstufe von animationen hinzufügen. als erste stufe
+sollen mal marktkarren, bürger und die mühle animiert werden. es soll natürlich so modular geplant sein das es
+später auf alle nötigen element des spiels leicht erweitert werden kann". Details in
+[Devlog 045](docs/devlog/045-animationen.md).
+
+**Abgestimmt vorab:** „Bürger" sind die vorhandenen Wohnhaus-Läufer, keine neuen Passanten; Karren und Läufer
+bekommen **vier echte Blickrichtungen** statt einer Spiegelung; das System wird auf Rauch, Drehteile, Flaggen
+sowie Schiffe und Felder vorbereitet.
+
+**Der Kern: die Phase ist eine Funktion, keine Variable.** Der erste Entwurf hatte einen Phasenspeicher im
+Main-Thread (`std::vector<f32>` je Handle, jeden Frame fortgeschrieben) — mitsamt Handle-Wiederverwendung,
+`clear()` beim Laden, `--skip`-Sonderfall und einer neuen `.cpp` in zwei CMake-Listen. Er ist überflüssig:
+`sim/production.cpp` rechnet je Tick `b.progress += b.efficiency` und macht in jedem Fehlerfall `continue`
+**vor** der Addition. `Building::progress` steht damit still, sobald nicht gearbeitet wird, skaliert mit der
+Effizienz, friert bei Pause ein, läuft bei Tempo 4 vierfach — und liegt im Snapshot. Drei Antriebe, alle
+zustandslos: `work` (Produktionsfortschritt), `distance` (zurückgelegte Strecke, fällt in
+`CartRenderer::position` ohnehin an), `time` (`realTime_` mit Versatz je Objekt, Muster des Status-Icon-Bobs).
+Was zustandslos aus dem Snapshot folgt, kann den Determinismus nicht erreichen.
+
+**Die Namenskonvention ist die Registrierung:** `<name>[_<dir>][_a<frame>][_r<rot>].svg`. `SpriteLibrary::init`
+scannt `assets/svg` rekursiv, also ist jede neue Datei automatisch ein Sprite; die drei Achsen (Blickrichtung,
+Bild, Kartendrehung aus Devlog 034) sind orthogonal und komponieren, jede hat ihren Rückfall. Ein Sprite ohne
+`_a1` ist eine Bildfolge der Länge 1 und verhält sich exakt wie vorher — die vorhandenen `units/ship_0..7`
+erfüllen die Konvention bereits, Segelbilder wären `ship_3_a1.svg` ohne eine Zeile C++. Tempo und Ankerpunkt
+stehen in der neuen `assets/defs/animations.json` (Eiserne Regel 4).
+
+**Zwei Platzierungen, ein Kern:** *Frame-Swap* ersetzt das Basis-Sprite (Karren, Läufer; vorbereitet für Felder
+und Gebäude), *Overlay* zeichnet ein mittenverankertes Billboard darüber (Mühlenflügel; später Rauch,
+Sägeblatt, Flagge). Der Anker steht in Footprint-Koordinaten plus Welt-Pixel-Höhe — dieselbe Beschreibung wie
+`billboard()` in `gen_rot.py` — und dreht damit bei Karten- *und* Gebäudedrehung von selbst mit.
+Sortiertiefe: `tileDepth(vOrigin + vFp - {1,1}) + 0.75`, das einzige Fenster über allen eigenen Streifen und
+unter allem im Band davor.
+
+**Warum Overlay und nicht Frame-Satz:** 8 Bilder × 4 Drehvarianten des ganzen 128×112-Gebäudes wären bei
+Zoom 3× rund 4,1 Mio. zusätzliche Atlas-Pixel je Zoomstufe gewesen — und Atlas-Speicher ist mit 64 MB CPU
+*und* 64 MB GPU je 4096²-Seite je Stufe der teuerste Posten des Projekts (M18.7, „Offene Punkte"). Als
+eigenes 80×80-Sprite kosten dieselben 8 Bilder ~0,46 Mio., und weil das Kreuz ein Billboard ist, braucht es
+keine `_r`-Varianten.
+
+**Fünf Stellen fassen das Gebäude-Sprite an.** Als die Flügel aus `mill.svg` verschwanden, fielen vier auf:
+Treffertest (das auffälligste Teil war nicht mehr anklickbar), Auswahl-Kontur, Bau-Ghost und Bau-Menü-Kachel.
+Die ersten drei zeichnen bzw. prüfen das Overlay jetzt mit; die Kachel bekommt ein statisches `mill_icon.svg`
+über die Konvention `<sprite>_icon`. Damit das nicht wieder driftet (Devlog 038 hat vorgeführt, was das
+kostet), geht das Bild eines Gebäudes durch **einen** Helfer `Game::buildingFrame`, den `prepareBuildings`,
+`pickBuilding` und die Kontur gemeinsam benutzen.
+
+**Ist-Stand:** 106 → **145** SVG-Sprites (+30 Einheiten mit 4 Richtungen × 4 Bildern, +8 Flügelbilder,
++1 Menü-Icon), und trotzdem weiterhin **eine** 4096²-Atlas-Seite je Scale-Stufe, auch bei Zoom 7 — genau hier
+wäre der Frame-Satz gekippt. 273 Tests (vorher 264), davon 9 neue unter `anim:`/`drehung:`/`defs:`.
+`CMakeLists.txt` **unberührt**: `gfx/anim.h` und `game/anim.h` sind header-only (Präzedenzfall
+`game/build_mode.h`), der Def-Loader liegt in `data/defs.cpp`. Neu `tools/gen-sprites/gen_units.py`
+(die handgeschriebenen Vorgänger waren nicht animierbar — das Karrenrad hatte keine Speichen).
+
+**Hash (Verifikation 7):** `worldHash` **unverändert** — 15 min `demo` = `88a0da3e33ea6b87`, der Referenzwert
+aus dem README, zweimal reproduziert; Save-Round-Trip `f8da3649f2b9d108` → `f8da3649f2b9d108`,
+`kSaveVersion` bleibt **9**, keine Fixture bricht. Keine Zeile schreibt in `sim::World`.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

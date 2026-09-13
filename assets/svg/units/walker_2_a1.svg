@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48">
+  <!-- walker Richtung 2 (away), Bild 1: Einwohner mit Korb. 1x1-Konvention: Fusspunkt y = 32,
+       keine Boden-Raute. Erzeugt von tools/gen-sprites/gen_units.py (Animationen, Devlog 045) -->
+  <ellipse cx="32" cy="32" rx="6" ry="2" fill="#000000" opacity="0.18"/>
+  <polygon points="32.2,24.04 29.8,23.6 27.9,30.76 30.1,31.16" fill="#4a3a2a"/>
+  <polygon points="34.2,24.4 31.8,23.96 33.9,31.84 36.1,32.24" fill="#3d3023"/>
+  <polygon points="37,25.9 27,24.1 28,13.28 36,14.72" fill="#6b7ea3"/>
+  <polygon points="38.5,16.17 36.3,15.77 34.95,23.53 37.15,23.93" fill="#d9bc9b"/>
+  <polygon points="27.7,14.23 25.5,13.83 26.85,22.07 29.05,22.47" fill="#d9bc9b"/>
+  <circle cx="32" cy="10.5" r="3.6" fill="#d9bc9b"/>
+  <polygon points="35.8,11.88 28.2,10.52 28.8,6.82 35.2,7.98" fill="#7a4e28"/>
+  <polygon points="36.5,12.41 27.5,10.79 27.5,9.39 36.5,11.01" fill="#8a5a30"/>
+  <polygon points="28.35,19.34 22.35,18.26 23.35,24.44 27.35,25.16" fill="#b08a50"/>
+  <line x1="26.85" y1="19.07" x2="23.85" y2="18.53" stroke="#6e5230" stroke-width="0.8"/>
+</svg>

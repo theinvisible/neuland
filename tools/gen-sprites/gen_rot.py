@@ -265,7 +265,7 @@ def scene_fisher(v):
     return items
 
 
-def scene_mill(v):
+def scene_mill(v, sails=False):
     items = [base_diamond(v, '#9db35c')]
     x0, y0, x1, y1, zt = 0.75, 0.75, 1.5, 1.5, 46
     d, out = box(v, x0, y0, x1, y1, 0, zt, '#d8cdb4', '#b0a48a', top='#7a5a3a', taper=0.0625)
@@ -279,27 +279,39 @@ def scene_mill(v):
     r = v.project((x1, y0), zt + 2)
     items.append((d + 0.3, [poly([apex, (r[0] + 2, r[1]), (l[0] - 2, l[1])], '#5a4636')]))
 
-    def wheel(cx, cy):
-        out = ['  <g stroke="#4a3a2a" stroke-width="2" fill="none">']
-        arms = [(20, -28), (-20, 28), (-28, -18), (28, 18)]
-        for dx, dy in arms:
-            out.append(f'    <path d="M{fmt(cx)} {fmt(cy)} L{fmt(cx + dx)} {fmt(cy + dy)}"/>')
-        out.append('  </g>')
-        out.append('  <g fill="#e8e2d0" opacity="0.9">')
-        for dx, dy in arms:
-            nx, ny = -dy / math.hypot(dx, dy) * 2.5, dx / math.hypot(dx, dy) * 2.5
-            p0 = (cx + dx * 0.1 + nx, cy + dy * 0.1 + ny)
-            p1 = (cx + dx + nx, cy + dy + ny)
-            p2 = (cx + dx + nx * 2.2, cy + dy + ny * 2.2)
-            p3 = (cx + dx * 0.1 + nx * 2.2, cy + dy * 0.1 + ny * 2.2)
-            out.append(poly([p0, p1, p2, p3], '#e8e2d0')[2:])
-        out.append('  </g>')
-        out.append(f'  <circle cx="{fmt(cx)}" cy="{fmt(cy)}" r="2.5" fill="#3a2a1a"/>')
-        return out
-
-    # Fluegelkreuz als Billboard ueber der Turmmitte (Wind dreht sich, die Ansicht auch — es bleibt frontal)
-    items.append(billboard(v, c, zt - 6, wheel))
+    # Das Fluegelkreuz ist seit Devlog 045 *kein* Teil des Gebaeude-Sprites mehr, sondern ein eigenes,
+    # animiertes Overlay (mill_sails, s. u.): acht Bilder einer Vierteldrehung statt eines starren Kreuzes.
+    # Fuer das Bau-Menue gibt es mill_icon.svg, das beides zusammen zeigt.
+    if sails:
+        items.append(billboard(v, c, zt - 6, lambda cx, cy: mill_wheel(cx, cy, 0.0)))
     return items
+
+
+# Fluegelkreuz der Muehle in Bildschirmkoordinaten um (cx, cy), um `angle` (Bogenmass) gedreht.
+# Vier Arme im 90-Grad-Raster: das Kreuz ist 4-zaehlig symmetrisch, eine Vierteldrehung ist also ein voller
+# Bildumlauf. Deshalb decken die acht Bilder von mill_sails 90 Grad ab (11,25 Grad je Bild) und laufen nahtlos.
+SAIL_R = 31.0        # Armlaenge; mit Segeltuch und Strich bleibt das in einer 80x80-Box
+SAIL_PHASE = -0.9506 # Startwinkel des ersten Arms (wie im handgezeichneten Vorgaenger: atan2(-28, 20))
+
+
+def mill_wheel(cx, cy, angle):
+    arms = [(math.cos(angle + SAIL_PHASE + k * math.pi / 2) * SAIL_R,
+             math.sin(angle + SAIL_PHASE + k * math.pi / 2) * SAIL_R) for k in range(4)]
+    out = ['  <g stroke="#4a3a2a" stroke-width="2" fill="none">']
+    for dx, dy in arms:
+        out.append(f'    <path d="M{fmt(cx)} {fmt(cy)} L{fmt(cx + dx)} {fmt(cy + dy)}"/>')
+    out.append('  </g>')
+    out.append('  <g fill="#e8e2d0" opacity="0.9">')
+    for dx, dy in arms:
+        nx, ny = -dy / math.hypot(dx, dy) * 2.5, dx / math.hypot(dx, dy) * 2.5
+        p0 = (cx + dx * 0.1 + nx, cy + dy * 0.1 + ny)
+        p1 = (cx + dx + nx, cy + dy + ny)
+        p2 = (cx + dx + nx * 2.2, cy + dy + ny * 2.2)
+        p3 = (cx + dx * 0.1 + nx * 2.2, cy + dy * 0.1 + ny * 2.2)
+        out.append(poly([p0, p1, p2, p3], '#e8e2d0')[2:])
+    out.append('  </g>')
+    out.append(f'  <circle cx="{fmt(cx)}" cy="{fmt(cy)}" r="2.5" fill="#3a2a1a"/>')
+    return out
 
 
 def scene_shipyard(v):
@@ -353,10 +365,47 @@ def scene_pier(v):
 BUILDINGS = {
     'kontor': (3, 3, 160, scene_kontor, '3x3-Footprint: Boden-Raute 192x96 buendig unten, Tor zur +y-Seite'),
     'fisher': (2, 2, 112, scene_fisher, '2x2: Huette hinten, Netze zur +x-Seite, Boot an der vorderen Ecke'),
-    'mill': (2, 2, 112, scene_mill, '2x2: Turm mit Kegelkappe, Fluegelkreuz als Billboard'),
+    'mill': (2, 2, 112, scene_mill, '2x2: Turm mit Kegelkappe; die Fluegel sind ein eigenes Overlay (mill_sails)'),
     'shipyard': (3, 2, 112, scene_shipyard, '3x2: Halle, Slip und Kran zur +x-Seite'),
     'pier': (1, 1, 48, scene_pier, 'Anleger auf einem Wasser-Tile, Planken entlang y, Poller an der -y-Kante'),
 }
+
+
+# Animierte Anbauten: mittenverankerte Billboards ohne Boden-Raute und ohne _r-Varianten (sie stehen in
+# jeder Ansicht frontal). Kantenlaenge als Vielfaches von 16, damit sie bei Zoom x DPI ganzzahlig bleibt.
+# (Name, Kantenlaenge, Zeichenfunktion(cx, cy, angle), Bilder, Winkel je Bildumlauf, Notiz)
+OVERLAYS = {
+    'mill_sails': (80, mill_wheel, 8, math.pi / 2, 'Muehlenfluegel, Vierteldrehung ueber acht Bilder'),
+}
+
+# Statische Bau-Menue-Bilder fuer Gebaeude, deren Sprite ohne seinen Anbau unvollstaendig aussieht.
+ICONS = {
+    'mill_icon': ('mill', 'Muehle mit Fluegeln — nur fuer die Bau-Kachel, im Spiel zeichnet das Overlay'),
+}
+
+
+def render_overlay(name, frame):
+    size, draw, frames, span, note = OVERLAYS[name]
+    c = size / 2.0
+    lines = draw(c, c, span * frame / frames)
+    return ('\n'.join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">',
+                       f'  <!-- {name} Bild {frame}/{frames}: {note}. Mittenverankertes Overlay (gfx::drawAnchored),',
+                       '       keine Boden-Raute, keine _r-Varianten. Erzeugt von tools/gen-sprites/gen_rot.py -->']
+                      + lines + ['</svg>']) + '\n')
+
+
+def render_icon(name):
+    src, note = ICONS[name]
+    w, h, height, _, _ = BUILDINGS[src]
+    v = View(w, h, height, 0)
+    items = [it for it in scene_mill(v, sails=True) if it is not None]
+    items.sort(key=lambda it: it[0])
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v.width} {height}">',
+           f'  <!-- {name}: {note}. Erzeugt von tools/gen-sprites/gen_rot.py -->']
+    for _, lines in items:
+        out.extend(lines)
+    out.append('</svg>')
+    return '\n'.join(out) + '\n'
 
 
 def render(name, r):
@@ -374,17 +423,27 @@ def render(name, r):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--only', nargs='*', default=list(BUILDINGS))
+    ap.add_argument('--only', nargs='*', default=list(BUILDINGS) + list(OVERLAYS) + list(ICONS))
     ap.add_argument('--out', default=os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'svg', 'buildings'))
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    def write(fn, text):
+        path = os.path.join(args.out, fn)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+        print(path)
+
     for name in args.only:
-        for r in range(4):
-            fn = f'{name}.svg' if r == 0 else f'{name}_r{r}.svg'
-            path = os.path.join(args.out, fn)
-            with open(path, 'w', encoding='utf-8', newline='\n') as f:
-                f.write(render(name, r))
-            print(path)
+        if name in OVERLAYS:
+            for frame in range(OVERLAYS[name][2]):
+                write(f'{name}.svg' if frame == 0 else f'{name}_a{frame}.svg', render_overlay(name, frame))
+        elif name in ICONS:
+            write(f'{name}.svg', render_icon(name))
+        elif name in BUILDINGS:
+            for r in range(4):
+                write(f'{name}.svg' if r == 0 else f'{name}_r{r}.svg', render(name, r))
+        else:
+            raise SystemExit(f"unbekannt: {name}")
 
 
 if __name__ == '__main__':

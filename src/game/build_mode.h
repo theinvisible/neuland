@@ -1,5 +1,6 @@
 #pragma once
 #include "core/math.h"
+#include "game/anim.h"
 #include "core/types.h"
 #include "gfx/iso.h"
 #include "gfx/sprite_batch.h"
@@ -33,6 +34,7 @@ public:
 
     struct Sprites {
         const std::vector<gfx::RotatedSprite>* buildings = nullptr; // Index = Def-Index, vier Blickvarianten (Kartendrehung)
+        const std::vector<BuildingOverlay>* overlays = nullptr;     // Index = Def-Index, animierte Anbauten (Devlog 045)
         gfx::SpriteId cursor = gfx::kInvalidSprite;                 // ui/tile_cursor
     };
 

@@ -41,6 +41,11 @@ constexpr u32 kSelectFootprint = gfx::rgbaPremul(255, 255, 255, 90);
 // Ab welchem Alpha ein Pixel als getroffen gilt. Nicht 0: der Antialiasing-Saum eines Sprites reicht ein bis
 // zwei Pixel ueber die sichtbare Kante hinaus und finge sonst Klicks, die eigentlich dem Nachbarn gelten.
 constexpr u8 kPickAlpha = 32;
+// Halbe Kantenlaenge, um die ein Anbau ueber das Sprite-Rechteck seines Gebaeudes hinausragen darf
+// (Welt-Pixel). Weitet Culling und Treffer-Grobfilter auf; grosszuegig statt exakt, weil es nur darum
+// geht, dass nichts am Bildrand wegpoppt (Devlog 045).
+constexpr f32 kOverlayPad = 64.f;
+const BuildingOverlay kNoOverlay{}; // Rueckfall fuer Defs ohne Anbau — spart die Fallunterscheidung am Aufrufort
 // Vier Nachbarn in Welt-Richtungen; Reihenfolge = roadArm_ / foamSprite_ (+x, -x, +y, -y)
 constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
@@ -60,6 +65,35 @@ struct ScopeMs {
 };
 
 } // namespace
+
+namespace {
+// data::AnimDriveDef und anno::AnimDrive sind bewusst zwei Enums (data darf game/ nicht kennen) — hier die
+// eine Stelle, die sie aufeinander abbildet.
+AnimDrive animDrive(data::AnimDriveDef d) {
+    switch (d) {
+    case data::AnimDriveDef::Distance: return AnimDrive::Distance;
+    case data::AnimDriveDef::Time: return AnimDrive::Time;
+    case data::AnimDriveDef::Work: break;
+    }
+    return AnimDrive::Work;
+}
+} // namespace
+
+// Bildfolgen einer Einheit: je Blickrichtung eine, Tempo aus animations.json. Fehlt der Eintrag, wird die
+// Einheit richtungslos aus <sprite>.svg gezeichnet — der Stand vor Devlog 045.
+bool Game::loadUnitClips(const char* id, CartRenderer::Clips& out) {
+    const data::AnimUnitDef* def = defs_.animations().unit(id);
+    const std::string sprite = def ? def->sprite : std::string("units/") + id;
+    const int dirs = def ? def->dirs : 1;
+    out.tilesPerCycle = def ? def->period : 1.f;
+    for (int d = 0; d < 4; ++d) {
+        // Bei dirs == 1 zeigen alle vier Richtungen auf dieselbe Bildfolge; bei 4 bekommt jede ihre eigene.
+        const std::string name = dirs > 1 ? sprite + "_" + std::to_string(d % dirs) : sprite;
+        out.dir[d] = gfx::findClip(sprites_, name, false);
+        if (!out.dir[d].valid()) return false;
+    }
+    return true;
+}
 
 bool Game::init(App& app) {
     app_ = &app;
@@ -117,13 +151,15 @@ bool Game::init(App& app) {
     }
     iconWarn_ = sprites_.find("ui/status_warn");
     iconError_ = sprites_.find("ui/status_error");
-    cartSprite_ = sprites_.find("units/cart");
-    if (iconWarn_ == gfx::kInvalidSprite || iconError_ == gfx::kInvalidSprite || cartSprite_ == gfx::kInvalidSprite)
-        log::warn("sprites ui/status_warn, ui/status_error oder units/cart fehlen — Status-Icons/Karren aus");
+    if (iconWarn_ == gfx::kInvalidSprite || iconError_ == gfx::kInvalidSprite)
+        log::warn("sprites ui/status_warn oder ui/status_error fehlen — Status-Icons aus");
     overlaySprite_ = sprites_.find("ui/tile_overlay");
     if (overlaySprite_ == gfx::kInvalidSprite) log::warn("sprite ui/tile_overlay fehlt — Radius-Anzeige aus");
-    walkerSprite_ = sprites_.find("units/walker");
-    if (walkerSprite_ == gfx::kInvalidSprite) log::warn("sprite units/walker fehlt — Einwohner werden als Karren gezeichnet");
+    // Einheiten-Bildfolgen (Devlog 045): units/<id>_<dir>[_a<k>].svg. Richtungsabhaengige Sprites duerfen *nicht*
+    // ueber findRotated laufen — dessen Spiegel-Rueckfall wuerde sie bei Kartendrehung 1 und 3 umdrehen, obwohl
+    // der Richtungsindex die Drehung schon abbildet (gfx::findClip, Parameter `rotated`).
+    if (!loadUnitClips("cart", cartSprites_.cart)) log::warn("sprites units/cart_0..3 fehlen — keine Karren sichtbar");
+    if (!loadUnitClips("walker", cartSprites_.walker)) log::warn("sprites units/walker_0..3 fehlen — Einwohner werden als Karren gezeichnet");
     for (int h = 0; h < 8; ++h) {
         char name[64];
         std::snprintf(name, sizeof name, "%s_%d", defs_.ships().empty() ? "units/ship" : defs_.ships()[0].sprite.c_str(), h);
@@ -143,6 +179,35 @@ bool Game::init(App& app) {
         }
         tierSprite_.push_back(rs);
     }
+    // Gebaeude-Animationen (Devlog 045): Bildfolge statt Basis-Sprite und/oder ein Overlay darueber. Die Zahlen
+    // stehen in animations.json, die Bilder in den Dateinamen — hier trifft beides zusammen, weil nur Game sowohl
+    // die Defs als auch die SpriteLibrary kennt.
+    buildingClip_.assign(defs_.buildings().size(), {});
+    buildingOverlay_.assign(defs_.buildings().size(), {});
+    buildingIcon_.clear();
+    for (usize i = 0; i < defs_.buildings().size(); ++i) {
+        const sim::BuildingDef& d = defs_.buildings()[i];
+        // Bau-Menue-Bild: <sprite>_icon.svg, falls vorhanden — sonst das Basis-Sprite. Die Muehle braucht das,
+        // weil ihre Fluegel seit dem Overlay nicht mehr im Gebaeude-Sprite stecken.
+        const gfx::SpriteId icon = sprites_.find(d.sprite + "_icon");
+        buildingIcon_.push_back(icon != gfx::kInvalidSprite ? icon : buildingSprite_[i].base());
+        if (i >= defs_.animations().buildings.size()) continue;
+        const data::AnimBuildingDef& a = defs_.animations().buildings[i];
+        if (a.clip.active()) {
+            // Gebaeude-Basisbilder *mit* Drehvarianten: hier ist findRotated richtig.
+            buildingClip_[i] = {gfx::findClip(sprites_, a.clip.sprite, true), animDrive(a.clip.drive), a.clip.cycles, a.clip.period};
+            if (!buildingClip_[i].valid()) log::warn("sprite {} fehlt — Gebaeude '{}' ohne Bildfolge", a.clip.sprite, d.id);
+        }
+        if (a.overlay.active()) {
+            // Overlays sind Billboards und richtungslos: keine Drehvarianten (rotated = false).
+            BuildingOverlay& ov = buildingOverlay_[i];
+            static_cast<AnimBinding&>(ov) = {gfx::findClip(sprites_, a.overlay.sprite, false), animDrive(a.overlay.drive),
+                                            a.overlay.cycles, a.overlay.period};
+            ov.anchor = {a.overlay.ax, a.overlay.ay, a.overlay.az};
+            if (!ov.valid()) log::warn("sprite {} fehlt — Gebaeude '{}' ohne Anbau", a.overlay.sprite, d.id);
+        }
+    }
+
     // Waren-Icons (assets/svg/goods/<id>.svg) — fehlende werden im HUD als Text gezeigt
     goodIcon_.clear();
     for (const data::GoodDef& g : defs_.goods()) {
@@ -654,6 +719,24 @@ IVec2 Game::pickedOrigin(sim::BuildingHandle h) const {
     return b ? b->origin : IVec2{-1, -1};
 }
 
+// Das Bild, das fuer `b` in Blickvariante k gezeichnet wird — die eine Quelle fuer prepareBuildings,
+// pickBuilding und die Auswahl-Kontur. Heute definiert keine Def eine Bildfolge, der Helfer liefert also
+// ueberall das Basis-Sprite; er ist die Naht, die das spaeter gefahrlos macht.
+Game::BuildingView Game::buildingFrame(const sim::Building& b, usize index, int k) const {
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    const gfx::RotatedSprite* set =
+        bd[b.def].residence && b.tier < tierSprite_.size() ? &tierSprite_[b.tier] : &buildingSprite_[b.def];
+    if (b.def < buildingClip_.size() && buildingClip_[b.def].valid()) {
+        const AnimBinding& a = buildingClip_[b.def];
+        set = &a.clip.at(buildingFrameOf(a, b, bd[b.def], index, tickAlpha_, realTime_));
+    }
+    BuildingView v;
+    v.id = set->id[k & 3];
+    v.mirror = set->mirror[k & 3];
+    v.drawnView = set->drawnView(k);
+    return v;
+}
+
 sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) {
     const f32 s = cam_.scale();
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
@@ -668,20 +751,40 @@ sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) {
         // Grobfilter ohne Region, exakt aus der Sprite-Konvention (iso.h): der Sprite haengt nur nach *oben*
         // ueber seine Boden-Raute, nie darunter, und seine Breite ist genau (fp.x + fp.y) * 32 Welt-Pixel.
         const Vec2 anchor = cam_.worldToScreen(gfx::footprintAnchor(v.origin, v.fp), org);
+        // Ein Anbau darf breiter sein als die Boden-Raute (Rauch weht, Fluegel greifen aus), deshalb den
+        // Grobfilter um seine halbe Kantenlaenge aufweiten, sobald einer da ist.
+        const f32 pad = b.def < buildingOverlay_.size() && buildingOverlay_[b.def].valid() ? kOverlayPad * s : 0.f;
         if (screenPx.y > anchor.y) continue;
         const f32 left = anchor.x - static_cast<f32>(v.fp.x * (gfx::kTileW / 2)) * s;
-        if (screenPx.x < left || screenPx.x >= left + static_cast<f32>((v.fp.x + v.fp.y) * (gfx::kTileW / 2)) * s) continue;
+        if (screenPx.x < left - pad || screenPx.x >= left + static_cast<f32>((v.fp.x + v.fp.y) * (gfx::kTileW / 2)) * s + pad)
+            continue;
 
-        const gfx::RotatedSprite& set = bd[b.def].residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
         const int k = (b.rot + vr.r) & 3;
-        const gfx::SpriteId id = set.id[k];
-        const gfx::SpriteRegion& r = sprites_.get(id, s);
+        const BuildingView bv = buildingFrame(b, i, k);
+        const gfx::SpriteRegion& r = sprites_.get(bv.id, s);
         if (!r.valid()) continue; // noch nicht gerastert: was nicht gezeichnet ist, kann nicht getroffen werden
-        const gfx::FootprintHit h = gfx::footprintHitTest(r, cam_, org, v.origin, v.fp, set.mirror[k], screenPx);
-        if (!h.hit || h.depth < bestDepth) continue; // >= : bei gleicher Tiefe gewinnt der spaeter gezeichnete
-        if (sprites_.alphaAt(id, s, h.sx, h.sy) <= kPickAlpha) continue;
+        const gfx::FootprintHit h = gfx::footprintHitTest(r, cam_, org, v.origin, v.fp, bv.mirror, screenPx);
+        if (h.hit && h.depth >= bestDepth && sprites_.alphaAt(bv.id, s, h.sx, h.sy) > kPickAlpha) {
+            best = static_cast<sim::BuildingHandle>(i); // >= : bei gleicher Tiefe gewinnt der spaeter gezeichnete
+            bestDepth = h.depth;
+        }
+        // Anbauten zaehlen zur Silhouette: seit die Muehlenfluegel ein eigenes Sprite sind, waere der
+        // auffaelligste Teil des Bildes sonst nicht mehr anklickbar und der Klick fiele auf den Boden durch.
+        // Geprueft wird das *aktive* Bild, nicht das 80x80-Rechteck — sonst finge das Kreuz seine Luecken mit.
+        const BuildingOverlay& ov = b.def < buildingOverlay_.size() ? buildingOverlay_[b.def] : kNoOverlay;
+        if (!ov.valid()) continue;
+        const f32 od = gfx::overlayAnchorDepth(v.origin, v.fp);
+        if (od < bestDepth) continue;
+        const u32 frame = buildingFrameOf(ov, b, bd[b.def], i, tickAlpha_, realTime_);
+        const gfx::SpriteId oid = ov.clip.at(frame).base();
+        const gfx::SpriteRegion& orr = sprites_.get(oid, s);
+        if (!orr.valid()) continue;
+        const Vec2 ap = gfx::footprintPointToView(v.origin, bd[b.def].footprint, k, bv.drawnView, bv.mirror,
+                                                  {ov.anchor.fx, ov.anchor.fy});
+        const gfx::AnchoredHit oh = gfx::anchoredHitTest(orr, cam_, org, ap, ov.anchor.z, screenPx);
+        if (!oh.hit || sprites_.alphaAt(oid, s, oh.sx, oh.sy) <= kPickAlpha) continue;
         best = static_cast<sim::BuildingHandle>(i);
-        bestDepth = h.depth;
+        bestDepth = od;
     }
     if (outDepth) *outDepth = bestDepth;
     return best;
@@ -894,7 +997,7 @@ void Game::prepare(gfx::Frame& f) {
     }
 
     prepareBuildings(f, org);
-    carts_.draw(batch_, sprites_, cartSprite_, walkerSprite_, cam_, org, vr, world(), defs_.buildingDefs(), tickAlpha_, visibleWorld);
+    carts_.draw(batch_, sprites_, cartSprites_, cam_, org, vr, world(), defs_.buildingDefs(), tickAlpha_, visibleWorld);
     ships_.draw(batch_, sprites_, shipSprites_, cam_, org, vr, world(), defs_.shipDefs(), tickAlpha_, selectedShip_);
     addMs(timings_.tiles, tTiles0);
 
@@ -906,18 +1009,31 @@ void Game::prepare(gfx::Frame& f) {
         const gfx::ViewRot::Rect2 v = vr.toViewRect(sel->origin, fp);
         // Ein einziger Quad, nicht gestreift: die Kontur liegt ohnehin ueber der ganzen Welt.
         if (batch_.hasOutline()) {
-            const gfx::RotatedSprite& set =
-                bd[sel->def].residence && sel->tier < tierSprite_.size() ? tierSprite_[sel->tier] : buildingSprite_[sel->def];
             const int k = (sel->rot + vr.r) & 3;
-            const gfx::SpriteRegion& sr = sprites_.get(set.id[k], s);
+            const BuildingView bv = buildingFrame(*sel, selected_, k);
+            const gfx::SpriteRegion& sr = sprites_.get(bv.id, s);
+            const f32 t = static_cast<f32>(gfx::kOutlineRadius);
             if (sr.valid()) {
-                const f32 t = static_cast<f32>(gfx::kOutlineRadius);
                 const Rect rc = gfx::footprintScreenRect(sr, cam_, org, v.origin, v.fp);
                 gfx::SpriteRegion big = gfx::inflate(sr, gfx::kOutlineRadius);
-                if (set.mirror[k]) std::swap(big.u0, big.u1); // spiegeln *nach* dem Aufblasen
+                if (bv.mirror) std::swap(big.u0, big.u1); // spiegeln *nach* dem Aufblasen
                 // Wie drawFootprint erst runden, dann verschieben — round(rc.x - t) waere bei rc.x == -0.5 daneben.
                 batch_.drawRect(big, std::round(rc.x) - t, std::round(rc.y) - t, static_cast<f32>(big.w), static_cast<f32>(big.h),
                                 gfx::kSelectOutline, gfx::kGhostDepth - 1.f, gfx::kFlagOutline);
+            }
+            // Der Anbau gehoert zur Silhouette: ohne eigene Kontur saehe die markierte Muehle halb markiert aus.
+            const BuildingOverlay& ov = sel->def < buildingOverlay_.size() ? buildingOverlay_[sel->def] : kNoOverlay;
+            if (ov.valid()) {
+                const u32 frame = buildingFrameOf(ov, *sel, bd[sel->def], selected_, tickAlpha_, realTime_);
+                const gfx::SpriteRegion& orr = sprites_.get(ov.clip.at(frame).base(), s);
+                if (orr.valid()) {
+                    const Vec2 ap = gfx::footprintPointToView(v.origin, bd[sel->def].footprint, k, bv.drawnView, bv.mirror,
+                                                             {ov.anchor.fx, ov.anchor.fy});
+                    const Rect orc = gfx::anchoredScreenRect(orr, cam_, org, ap, ov.anchor.z);
+                    const gfx::SpriteRegion obig = gfx::inflate(orr, gfx::kOutlineRadius);
+                    batch_.drawRect(obig, orc.x - t, orc.y - t, static_cast<f32>(obig.w), static_cast<f32>(obig.h),
+                                    gfx::kSelectOutline, gfx::kGhostDepth - 1.f, gfx::kFlagOutline);
+                }
             }
         }
         if (cursorSprite_ != gfx::kInvalidSprite) {
@@ -932,6 +1048,7 @@ void Game::prepare(gfx::Frame& f) {
     if (!mouseOnUi()) {
         BuildMode::Sprites bs;
         bs.buildings = &buildingSprite_;
+        bs.overlays = &buildingOverlay_;
         bs.cursor = cursorSprite_;
         buildMode_.drawGhost(batch_, sprites_, cam_, org, vr, snap(), defs_.simDefs(), bs, localPlayer_);
     }
@@ -1007,18 +1124,33 @@ void Game::prepareBuildings(const gfx::Frame& f, Vec2 org) {
         const sim::Building& b = world().buildings[i];
         if (!b.alive || b.def >= bd.size()) continue;
         const sim::BuildingDef& d = bd[b.def];
-        // Wohnhaeuser: Sprite der Bevoelkerungsstufe. Blickvariante = Gebaeude-Rotation (heute 0) + Kartendrehung.
-        const gfx::RotatedSprite& set = d.residence && b.tier < tierSprite_.size() ? tierSprite_[b.tier] : buildingSprite_[b.def];
+        // Wohnhaeuser: Sprite der Bevoelkerungsstufe. Blickvariante = Gebaeude-Rotation + Kartendrehung.
+        // Welches *Bild* es ist, entscheidet buildingFrame — dieselbe Stelle, die auch der Treffertest fragt.
         const int k = (b.rot + vr.r) & 3;
-        const gfx::SpriteRegion& r = sprites_.get(set.id[k], s);
+        const BuildingView bv = buildingFrame(b, i, k);
+        const gfx::SpriteRegion& r = sprites_.get(bv.id, s);
         const gfx::ViewRot::Rect2 v = vr.toViewRect(b.origin, sim::footprintOf(bd, b)); // View-Footprint (Gebaeude-Drehung + 90/270 transponiert)
         const Rect rc = gfx::footprintScreenRect(r, cam_, org, v.origin, v.fp);
-        if (rc.right() < 0 || rc.x > vw || rc.bottom() < 0 || rc.y > vh) continue;
+        // Ein Anbau haengt ueber dem Sprite und kann breiter sein — sonst poppt er am Bildrand weg, waehrend
+        // sein Gebaeude noch draussen liegt.
+        const BuildingOverlay& ov = b.def < buildingOverlay_.size() ? buildingOverlay_[b.def] : kNoOverlay;
+        const f32 pad = ov.valid() ? (ov.anchor.z + kOverlayPad) * s : 0.f;
+        if (rc.right() + pad < 0 || rc.x - pad > vw || rc.bottom() + pad < 0 || rc.y - pad > vh) continue;
         ++visibleBuildings_;
 
         // Felder/Weiden, die fuer den markierten Hof zaehlen, gruen toenen (wie Wald/Wasser-Tiles)
         const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * world().size.x + b.origin.x] & kOvHit);
-        gfx::drawFootprint(batch_, r, cam_, org, v.origin, v.fp, hit ? kHitTint : gfx::kWhite, -1.f, set.mirror[k]);
+        const u32 tint = hit ? kHitTint : gfx::kWhite;
+        gfx::drawFootprint(batch_, r, cam_, org, v.origin, v.fp, tint, -1.f, bv.mirror);
+
+        // Anbau (Muehlenfluegel): ein einziges Quad, mittenverankert, direkt ueber den Streifen dieses
+        // Gebaeudes und unter allem, was ein Band weiter vorn liegt (gfx::overlayAnchorDepth).
+        if (ov.valid()) {
+            const u32 frame = buildingFrameOf(ov, b, d, i, tickAlpha_, realTime_);
+            const gfx::SpriteRegion& orr = gfx::clipRegion(sprites_, ov.clip, 0, s, frame);
+            const Vec2 ap = gfx::footprintPointToView(v.origin, d.footprint, k, bv.drawnView, bv.mirror, {ov.anchor.fx, ov.anchor.fy});
+            gfx::drawAnchored(batch_, orr, cam_, org, ap, ov.anchor.z, tint, gfx::overlayAnchorDepth(v.origin, v.fp));
+        }
 
         // Status-Icon ueber der Gebaeudemitte
         gfx::SpriteId icon = gfx::kInvalidSprite;

@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "data/anim_defs.h"
 #include "data/audio_defs.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
@@ -91,6 +92,11 @@ public:
     // und das Spiel laeuft stumm weiter - Ton ist nie eine Startbedingung.
     const AudioDefs& audio() const { return audio_; }
 
+    // Animationen (animations.json, Devlog 045): Tempo und Ankerpunkte der Bildfolgen. Reine Ansichtsdaten —
+    // die Sim liest sie nie, sie stehen nur hier, damit sie ohne Rebuild aenderbar sind. Fehlt die Datei, ist
+    // animations().buildings leer bebildert und es wird schlicht nichts animiert.
+    const AnimDefs& animations() const { return anim_; }
+
     // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
     bool loadScenario(const std::string& file, sim::Scenario& out) const;
 
@@ -107,6 +113,7 @@ private:
     bool loadShips(const std::string& file);
     void loadAi(const std::string& file);
     void loadAudio(const std::string& file);
+    void loadAnimations(const std::string& file);
     void loadTrade(const std::string& file);
     void resolveDefs(); // Werft -> Schiffstyp, Insel -> Dorf-Def (nach loadShips/loadTrade)
 
@@ -122,6 +129,7 @@ private:
     sim::TradeDef trade_;
     std::vector<std::pair<usize, std::string>> pendingShipyards_; // Werft-Def -> Schiffs-ID, aufgeloest in resolveDefs
     AudioDefs audio_;
+    AnimDefs anim_;
 };
 
 } // namespace anno::data

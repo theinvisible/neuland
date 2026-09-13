@@ -2,6 +2,7 @@
 #include "audio/audio.h"
 #include "core/math.h"
 #include "data/defs.h"
+#include "game/anim.h"
 #include "game/build_mode.h"
 #include "game/carts.h"
 #include "game/minimap.h"
@@ -117,6 +118,17 @@ private:
     // Boden-Raute (Devlog 038). Liefert zusaetzlich die Sortiertiefe des getroffenen Streifens, damit der
     // Aufrufer gegen Schiffe abwaegen kann. 0 = kein Treffer.
     sim::BuildingHandle pickBuilding(Vec2 screenPx, f32* outDepth = nullptr);
+    // Das Bild, das fuer Gebaeude `b` in Blickvariante k tatsaechlich gezeichnet wird. Bild *und* Treffertest
+    // *und* Auswahl-Kontur gehen hier durch — sonst driften sie auseinander, sobald eine Def eine Bildfolge
+    // bekommt (Devlog 038 hat gezeigt, was das kostet).
+    struct BuildingView {
+        gfx::SpriteId id = gfx::kInvalidSprite;
+        bool mirror = false;
+        bool drawnView = true; // gezeichnete Blickvariante statt Basis-Rueckfall -> Anker dreht mit
+    };
+    BuildingView buildingFrame(const sim::Building& b, usize index, int k) const;
+    // Bildfolgen einer Einheit (units/<id>_<dir>[_a<k>].svg) aus animations.json aufloesen.
+    bool loadUnitClips(const char* id, CartRenderer::Clips& out);
     IVec2 pickedOrigin(sim::BuildingHandle h) const; // Ursprungs-Tile dazu, {-1,-1} = keins
     void clearSelection();
     void showInfoTab();           // Auswahl -> Info-Tab (merkt sich den vorigen Tab)
@@ -258,9 +270,14 @@ private:
     gfx::SpriteId foamSprite_[4]{};             // tiles/foam_{px,nx,py,ny}: Kuestenschaum an der Kante zum Land-Nachbarn (M9)
     gfx::SpriteId iconWarn_ = gfx::kInvalidSprite;  // ui/status_warn (Rohstoff fehlt, Lager voll)
     gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)
-    gfx::SpriteId cartSprite_ = gfx::kInvalidSprite;
-    gfx::SpriteId walkerSprite_ = gfx::kInvalidSprite;  // units/walker (Einwohner)
+    CartRenderer::Sprites cartSprites_;                 // units/cart_0..3 und units/walker_0..3 mit Bildfolgen (Devlog 045)
     std::vector<gfx::RotatedSprite> tierSprite_;       // Index = Bevoelkerungsstufe (Wohnhaus-Sprite je Stufe)
+    // Animation (Devlog 045), Index = Def-Index, immer so lang wie defs_.buildings():
+    std::vector<AnimBinding> buildingClip_;    // Bildfolge *statt* des Basis-Sprites — heute definiert keine Def eine
+    std::vector<BuildingOverlay> buildingOverlay_; // zusaetzliches Sprite darueber (Muehlenfluegel)
+    // Bau-Menue-Kachel: <sprite>_icon.svg, falls vorhanden, sonst das Basis-Sprite. Ein Gebaeude, dessen Bild
+    // ohne sein Overlay unvollstaendig waere (die Muehle ohne Fluegel), liefert so ein statisches Menuebild.
+    std::vector<gfx::SpriteId> buildingIcon_;
     gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
     std::vector<gfx::SpriteId> goodIcon_;              // Index = Ware (assets/svg/goods/<id>.svg), kInvalidSprite = Text
 

@@ -106,7 +106,7 @@ je Minute und die Bevölkerung je Stufe.
 | `src/tools` | `sim_headless` (Balancing-CLI) |
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | Sprites (SVG) |
-| `assets/defs` | Gebäude, Waren, Bevölkerung (JSON) |
+| `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen (JSON) |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
@@ -156,7 +156,67 @@ die untere Rauten-Ecke liegt dann bei `x = h*32`). Fehlt eine Variante, springt 
 Anker-Sonderfall (`gfx/footprint_draw.h`, `mirror`). Für Kontor, Fischer, Mühle, Werft und Anleger liegen alle vier Ansichten vor;
 sie kommen aus `tools/gen-sprites/gen_rot.py` (3D-Beschreibung in Footprint-Koordinaten, `py tools/gen-sprites/gen_rot.py`
 schreibt alle 20 Dateien). Richtungs-Sets ohne eigene Dateien werden nur umindiziert: Straßenarme und Küstenschaum
-(`px/nx/py/ny`), Schiffe (`_0.._7`); flache Kacheln, Wald, Berg, Karren und Läufer sind drehungsinvariant.
+(`px/nx/py/ny`), Schiffe (`_0.._7`), Karren und Läufer (`_0.._3`, s. u.); flache Kacheln, Wald und Berg sind
+drehungsinvariant.
+
+### Animationen (Devlog 045)
+
+Eine Bildfolge braucht keinen Code, nur Dateien — `gfx::SpriteLibrary` scannt `assets/svg` rekursiv, die
+Namenskonvention **ist** die Registrierung:
+
+```
+<name>[_<dir>][_a<frame>][_r<rot>].svg
+```
+
+| Achse | Bedeutung | Rückfall, wenn sie fehlt |
+|---|---|---|
+| `_<dir>` | Blickrichtung, Index = **View**-Richtung nach `gfx::ViewRot::heading4` (0..3, `0 = +x`, dann im Uhrzeigersinn) bzw. `heading8` (Schiffe) | richtungsloses Sprite |
+| `_a<frame>` | Animationsbild 1..N; **Bild 0 ist die Datei ohne Suffix**, gesucht wird bis zur ersten Lücke | Bildfolge der Länge 1 = statischer Sprite wie bisher |
+| `_r<rot>` | Kartendrehungs-Variante (s. o.) | 180° = Basis, 90°/270° = gespiegelt |
+
+Die drei Achsen sind orthogonal und komponieren: `units/cart_2_a3.svg`, `buildings/mill_a3_r1.svg`. **Achtung:**
+richtungsabhängige Sprites und Billboards bekommen den Spiegel-Rückfall der Kartendrehung *nicht* — sonst würden
+sie bei `r = 1/3` zusätzlich umgedreht, obwohl der Richtungsindex die Drehung schon abbildet (`gfx::findClip`,
+Parameter `rotated`).
+
+Zwei Platzierungen teilen sich diesen Kern:
+
+- **Frame-Swap** ersetzt das Basis-Sprite. Alle Bilder einer Folge müssen dieselbe viewBox haben, sonst driften
+  Streifenbreite, Culling, Icon-Position und Treffertest. Heute: Karren und Läufer
+  (`units/cart_0..3[_a1..a3]`, `walker_0..3[_a1..a3]`, aus `tools/gen-sprites/gen_units.py`).
+- **Overlay** zeichnet ein zusätzliches, **mittenverankertes** Sprite über einem Gebäude — anders als alle
+  anderen Sprites hängt es nicht an der Rauten-Unterkante. Kantenlänge Vielfaches von 16, keine Boden-Raute,
+  keine `_r`-Varianten (es steht in jeder Ansicht frontal). Heute: die Mühlenflügel
+  (`buildings/mill_sails[_a1..a7].svg`, 80×80, acht Bilder auf eine **Vierteldrehung**, weil das Kreuz
+  4-zählig symmetrisch ist).
+
+Ein Gebäude, dessen Bild ohne sein Overlay unvollständig aussähe, legt ein statisches `<sprite>_icon.svg` daneben
+— das zeigt die Bau-Menü-Kachel (`buildings/mill_icon.svg`).
+
+Tempo und Ankerpunkte stehen in `assets/defs/animations.json`, nicht im Code:
+
+```json
+{ "units":     { "cart": { "dirs": 4, "drive": "distance", "period": 0.5 } },
+  "buildings": [ { "id": "mill",
+                   "overlay": { "sprite": "buildings/mill_sails", "drive": "work",
+                                "cycles": 20, "anchor": [1.125, 1.125, 40] } } ] }
+```
+
+Drei Antriebe, alle **zustandslos** (die Phase ist eine Funktion des Snapshots, keine Variable — deshalb kann
+eine Animation den `worldHash` nicht erreichen):
+
+| `drive` | Phase aus | Tempo | Verhalten |
+|---|---|---|---|
+| `work` | `Building::progress` | `cycles` = Umläufe je Produktionszyklus (ganzzahlig ⇒ nahtloser Wrap) | steht still, wenn nicht gearbeitet wird; folgt Effizienz und Spieltempo |
+| `distance` | zurückgelegte Strecke der Einheit | `period` = Tiles je Umlauf | friert bei Pause ein, unabhängig von Bildrate und Geschwindigkeit |
+| `time` | `Game::realTime_` + Versatz je Objekt | `period` = Sekunden je Umlauf | läuft immer (für Deko wie Rauch und Flaggen) |
+
+`anchor` ist `[fx, fy, z]`: Footprint-Koordinaten plus Höhe in Welt-Pixeln — dieselbe Beschreibung, die
+`gen_rot.py` für sein `billboard()` benutzt. Dadurch wandert der Anker bei Karten- und Gebäudedrehung von
+selbst mit.
+
+Sprites erzeugen: `py tools/gen-sprites/gen_units.py` (Karren und Läufer, `--only cart`) bzw.
+`py tools/gen-sprites/gen_rot.py` (Gebäude, Overlays und Icons, `--only mill mill_sails mill_icon`).
 
 ### HUD-Grafik & Font
 

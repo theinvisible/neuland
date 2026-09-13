@@ -1328,7 +1328,9 @@ void Game::hudBuildTab() {
         const bool selected = buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == def;
         char id[32];
         std::snprintf(id, sizeof id, "build#%u", def);
-        if (hud_.gridCell(id, r, buildingSprite_[def].base(), hotkey <= 9 ? hotkey : 0, selected, true)) selectBuild(def);
+        // buildingIcon_ statt buildingSprite_: ein Gebaeude, dessen Bild ohne seinen Anbau unvollstaendig
+        // waere (die Muehle ohne Fluegel), liefert ein eigenes <sprite>_icon.svg (Devlog 045).
+        if (hud_.gridCell(id, r, buildingIcon_[def], hotkey <= 9 ? hotkey : 0, selected, true)) selectBuild(def);
         hud_.tooltip(ui::buildingDatasheetLines(defs_, def));
         ++hotkey;
         ++cellIdx;

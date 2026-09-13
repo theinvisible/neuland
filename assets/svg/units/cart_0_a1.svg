@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48">
+  <!-- cart Richtung 0 (toward), Bild 1: Marktkarren mit Ochse. 1x1-Konvention: Fusspunkt y = 32,
+       keine Boden-Raute. Erzeugt von tools/gen-sprites/gen_units.py (Animationen, Devlog 045) -->
+  <ellipse cx="35" cy="32" rx="15" ry="3" fill="#000000" opacity="0.18"/>
+  <circle cx="24" cy="25.96" r="4.5" fill="#5a3b25" stroke="#2e1d10" stroke-width="1"/>
+  <line x1="21.04" y1="24.2" x2="26.96" y2="27.72" stroke="#8a6a4a" stroke-width="1"/>
+  <line x1="25.22" y1="23.22" x2="22.78" y2="28.7" stroke="#8a6a4a" stroke-width="1"/>
+  <circle cx="24" cy="25.96" r="1.1" fill="#2e1d10"/>
+  <polygon points="18,11.48 40,15.44 40,25.44 18,21.48" fill="#a97c50"/>
+  <polygon points="18,11.48 40,15.44 44,13.16 22,9.2" fill="#c49a6a"/>
+  <ellipse cx="27" cy="10.5" rx="4" ry="3" fill="#d9c58c"/>
+  <ellipse cx="34" cy="12.46" rx="4" ry="3" fill="#cdb673"/>
+  <circle cx="38" cy="28.48" r="4.5" fill="#5a3b25" stroke="#2e1d10" stroke-width="1"/>
+  <line x1="35.75" y1="25.8" x2="40.25" y2="31.16" stroke="#8a6a4a" stroke-width="1"/>
+  <line x1="40.28" y1="26.64" x2="35.72" y2="30.32" stroke="#8a6a4a" stroke-width="1"/>
+  <circle cx="38" cy="28.48" r="1.1" fill="#2e1d10"/>
+  <line x1="40" y1="20.44" x2="47" y2="20.7" stroke="#7a5a3a" stroke-width="1.6"/>
+  <line x1="46.5" y1="25.61" x2="48.1" y2="34.4" stroke="#5a3b25" stroke-width="2"/>
+  <line x1="51.5" y1="26.51" x2="49.9" y2="34.72" stroke="#5a3b25" stroke-width="2"/>
+  <polygon points="45,18.34 53,19.78 53,27.78 45,26.34" fill="#8a6a4a"/>
+  <circle cx="55.5" cy="21.73" r="3" fill="#7a5a3a"/>
+  <line x1="53.8" y1="19.12" x2="52.6" y2="16.31" stroke="#e8e2d0" stroke-width="1.2" stroke-linecap="round"/>
+  <line x1="57.2" y1="19.74" x2="58.4" y2="17.35" stroke="#e8e2d0" stroke-width="1.2" stroke-linecap="round"/>
+</svg>

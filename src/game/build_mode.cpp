@@ -144,6 +144,14 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         const int k = (rot_ + view.r) & 3;
         const gfx::ViewRot::Rect2 v = view.toViewRect(origin, sim::rotFootprint(fp, rot_));
         gfx::drawFootprint(batch, lib.get(set.id[k], s), cam, org, v.origin, v.fp, color, gfx::kGhostDepth, set.mirror[k]);
+        // Anbau (Muehlenfluegel) in Bild 0 mitzeichnen, sonst zeigt die Vorschau eine fluegellose Muehle. Der
+        // Ghost animiert nicht — er steht ja auch nicht.
+        if (!sprites.overlays || def_ >= sprites.overlays->size()) return;
+        const BuildingOverlay& ov = (*sprites.overlays)[def_];
+        if (!ov.valid()) return;
+        const Vec2 ap = gfx::footprintPointToView(v.origin, defs[def_].footprint, k, set.drawnView(k), set.mirror[k],
+                                                  {ov.anchor.fx, ov.anchor.fy});
+        gfx::drawAnchored(batch, lib.get(ov.clip.at(0).id[0], s), cam, org, ap, ov.anchor.z, color, gfx::kGhostDepth);
     };
 
     if (mode_ == Mode::Demolish) {

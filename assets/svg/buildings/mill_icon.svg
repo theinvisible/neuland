@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112">
+  <!-- mill_icon: Muehle mit Fluegeln — nur fuer die Bau-Kachel, im Spiel zeichnet das Overlay. Erzeugt von tools/gen-sprites/gen_rot.py -->
+  <polygon points="64,47.25 128.75,80 64,112.75 -0.75,80" fill="#9db35c"/>
+  <polygon points="40,84 64,96 64,48 44,38" fill="#d8cdb4"/>
+  <polygon points="64,96 88,84 84,38 64,48" fill="#b0a48a"/>
+  <polygon points="64,28 84,38 64,48 44,38" fill="#7a5a3a"/>
+  <polygon points="46.4,87.2 54.4,91.2 54.4,77.2 46.4,73.2" fill="#3e2a1a"/>
+  <polygon points="81.6,67.2 73.6,71.2 73.6,61.2 81.6,57.2" fill="#6f8fb0"/>
+  <polygon points="64,22 90,36 38,36" fill="#5a4636"/>
+  <g stroke="#4a3a2a" stroke-width="2" fill="none">
+    <path d="M64 44 L82.02 18.77"/>
+    <path d="M64 44 L89.23 62.02"/>
+    <path d="M64 44 L45.98 69.23"/>
+    <path d="M64 44 L38.77 25.98"/>
+  </g>
+  <g fill="#e8e2d0" opacity="0.9">
+<polygon points="67.84,42.93 84.05,20.23 86.49,21.97 70.28,44.67" fill="#e8e2d0"/>
+<polygon points="65.07,47.84 87.77,64.05 86.03,66.49 63.33,50.28" fill="#e8e2d0"/>
+<polygon points="60.16,45.07 43.95,67.77 41.51,66.03 57.72,43.33" fill="#e8e2d0"/>
+<polygon points="62.93,40.16 40.23,23.95 41.97,21.51 64.67,37.72" fill="#e8e2d0"/>
+  </g>
+  <circle cx="64" cy="44" r="2.5" fill="#3a2a1a"/>
+</svg>

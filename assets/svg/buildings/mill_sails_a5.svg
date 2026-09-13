@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
+  <!-- mill_sails Bild 5/8: Muehlenfluegel, Vierteldrehung ueber acht Bilder. Mittenverankertes Overlay (gfx::drawAnchored),
+       keine Boden-Raute, keine _r-Varianten. Erzeugt von tools/gen-sprites/gen_rot.py -->
+  <g stroke="#4a3a2a" stroke-width="2" fill="none">
+    <path d="M40 40 L70.98 40.97"/>
+    <path d="M40 40 L39.03 70.98"/>
+    <path d="M40 40 L9.02 39.03"/>
+    <path d="M40 40 L40.97 9.02"/>
+  </g>
+  <g fill="#e8e2d0" opacity="0.9">
+<polygon points="43.02,42.6 70.91,43.46 70.81,46.46 42.93,45.59" fill="#e8e2d0"/>
+<polygon points="37.4,43.02 36.54,70.91 33.54,70.81 34.41,42.93" fill="#e8e2d0"/>
+<polygon points="36.98,37.4 9.09,36.54 9.19,33.54 37.07,34.41" fill="#e8e2d0"/>
+<polygon points="42.6,36.98 43.46,9.09 46.46,9.19 45.59,37.07" fill="#e8e2d0"/>
+  </g>
+  <circle cx="40" cy="40" r="2.5" fill="#3a2a1a"/>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "_": "Sprite-Animationen (Devlog 045). Reine Ansichtsdaten: die Sim liest diese Datei nie, Aenderungen brauchen keinen Rebuild und beruehren weder worldHash noch Spielstand.",
+  "_bilder": "Wie viele Bilder eine Folge hat, steht NICHT hier, sondern in den Dateinamen: <name>[_<dir>][_a<frame>][_r<rot>].svg. Bild 0 ist die Datei ohne _a-Suffix, gesucht wird bis zur ersten Luecke.",
+  "_antrieb": "work = Building::progress (steht still, wenn nicht gearbeitet wird; folgt Effizienz und Spieltempo) · distance = zurueckgelegte Strecke der Einheit · time = freilaufende Echtzeit.",
+  "_tempo": "cycles = Umlaeufe je Produktionszyklus (work, ganzzahlig waehlen: dann ist der Sprung am Zyklusende nahtlos) · period = Tiles je Umlauf (distance) bzw. Sekunden je Umlauf (time).",
+
+  "units": {
+    "cart":   { "dirs": 4, "drive": "distance", "period": 0.5 },
+    "walker": { "dirs": 4, "drive": "distance", "period": 0.8 }
+  },
+
+  "buildings": [
+    {
+      "id": "mill",
+      "_": "Die Fluegel sind ein eigenes, mittenverankertes Billboard (80x80, keine _r-Varianten: sie stehen in jeder Ansicht frontal). 8 Bilder decken eine Vierteldrehung, weil das Kreuz 4-zaehlig symmetrisch ist. anchor = [fx, fy, z]: Turmmitte des 2x2-Footprints, 40 Welt-Pixel ueber dem Boden - dieselben Werte wie das billboard() in tools/gen-sprites/gen_rot.py.",
+      "_tempo": "cycleTicks 150 (15 s) x cycles 20 = Vierteldrehung alle 0,75 s, volle Umdrehung in 3 s.",
+      "overlay": { "sprite": "buildings/mill_sails", "drive": "work", "cycles": 20, "anchor": [1.125, 1.125, 40] }
+    }
+  ]
+}

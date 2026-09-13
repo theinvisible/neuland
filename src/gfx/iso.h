@@ -165,6 +165,10 @@ struct ViewRot {
     // Schiffs-Heading (sim/pathfind.h kDir8: 0 = +x, dann 45-Grad-Schritte im Uhrzeigersinn) -> Sprite-Index in der
     // gedrehten Ansicht. Eine Vierteldrehung der Tile-Achsen sind zwei Indexschritte; der Test prueft das gegen kDir8.
     constexpr int heading8(int h) const { return (h + 8 - 2 * (r & 3)) & 7; }
+    // Dasselbe fuer 4 Richtungen (kDir8-Index / 2: 0 = +x, dann im Uhrzeigersinn) — Karren und Laeufer laufen
+    // auf 4-verbundenen Strassen, ihre Richtung ist immer achsenparallel. Eine Vierteldrehung der Tile-Achsen
+    // ist hier *ein* Indexschritt statt zweier; der Test prueft das gegen kDir8.
+    constexpr int heading4(int d) const { return (d + 4 - (r & 3)) & 3; }
 };
 
 struct Camera {
