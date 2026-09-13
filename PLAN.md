@@ -1508,6 +1508,104 @@ erster Bürger unverändert Tick 5751. `houseBuffer` bleibt 6. Alte Spielstände
 `c727504e883af865`, 30 min `0b15989fcec9f0df` → `393f62b2ef1ae9f2`, 30 min `--no-ai`
 `5323d1e69719bc58` → `ffc1147572d42e9c`. Beide `firstCitizenTick` unverändert; Save-Format unberührt.
 
+### ✅ KI-Felder — Zwischenschritt nach „Puffer sind Obergrenzen" (fertig)
+
+**Auftrag (2026-09-13):** „wenn die KI Gegner Produktionsgebäude bauen die Resourcenfelder benötigen wie zb
+die Farm die Getreidefelder sollen diese resourcenfelder von der KI bevorzugt gebaut werden … soll aber mit
+der schwierigkeitsgrad skalieren. gilt für alle produktionsgebäude mit resourcenfeldern." Details in
+[Devlog 041](docs/devlog/041-ki-felder.md).
+
+**Befund:** Die Effizienz-Phase setzte genau **ein** Feld je Hof und Denkrunde. Zwölf Tiles für 100 %
+hießen zwölf Runden, aus demselben `maxCommands`-Budget wie alles andere — gemessen 3–4 Spielminuten von
+8 % auf Vollausstoß, dazu Höfe, die dauerhaft bei 83 % hängen blieben. In dieser Zeit steht der Hof auf
+`NoResource`, also genau auf dem Abriss-Kriterium der Phase 0: die KI riss ihre frischen Höfe wieder ein.
+Die Schwierigkeit wirkte kaum — `fieldTarget` (60/100/100) war der einzige feldbezogene Knopf,
+`spotSamples`/`chainRadii`/`resourceCheck` hängen alle an `withRoads` und greifen für Felder nicht.
+
+**Kern:** Felder bekommen ein **eigenes Rundenbudget** (`fieldsPerRound`, leicht 2 / normal 6 / schwer 12),
+das nicht gegen `maxCommands` zählt — der Feldkranz konkurriert nicht mehr mit Häusern und Markthäusern
+und bremst sie auch nicht. Die Platzwahl läuft nicht mehr über `findSpot`/`findBuildSpot` (das zog je Feld
+einen kartenweiten `roadReach`-BFS und einen Zufallsoffset), sondern über eine einmal je Hof gebaute
+Kandidatenliste, ringweise von innen nach außen, mit Cursor. Rodungskaskade und `keepForest` (Devlog 027)
+gelten dort unverändert. Nach jedem Feld wird die Effizienz im Sandkasten **nachgerechnet**: der
+Arbeitsradius ist unteilbar, ein älterer Hof derselben Def kann das frische Feld beanspruchen
+(`resolveResourceClaims`) — dann hört die KI auf, statt für den Nachbarn zu kaufen. Ein Hof, der in der
+Wachstumsphase entsteht, bekommt seine Felder in **derselben** Runde (Command-Reihenfolge Hof → Felder).
+
+**Der Straßenkragen:** Ring 1 um einen 2×2-Hof sind genau zwölf Tiles — verlockend, aber ein geschlossener
+Ring mauert den Hof ein, und die Mühle findet keinen Karrenweg mehr zu ihm. Der Abnahmetest aus Devlog 037
+zeigte es: 5 von 9 Verarbeitern der schweren KI erreichten ihren Produzenten noch direkt. Die acht Tiles,
+die den Footprint 4-adjazent berühren, kommen deshalb zuletzt — damit **9 von 9**, besser als vorher (6/9).
+
+**Hofplatz:** `resourceCheck` schließt Höfe aus (ohne Felder immer 0). Mit `fieldRoom` (leicht aus,
+normal/schwer an) schlägt stattdessen die freie Feldfläche jedes andere Kriterium der Bauplatzbewertung;
+gezählt wird gegen `canPlace` für das Feld, wobei `NoResourceOwner` als „geht, sobald der Hof steht" zählt.
+Kein hartes Verbot — hat kein Kandidat genug, gewinnt der beste. Die Kandidaten**zahl** bleibt bewusst
+`spotSamples`: sie für Höfe anzuheben verschob gemessen die Ketten-Platzwahl.
+
+**Ist-Stand (30 min, 160er-Demokarte):** normal und schwer haben **keinen** Hof mehr unter 100 % (vorher:
+Höfe minutenlang bei 8–25 %, einer dauerhaft bei 83 %); leicht liegt im Mittel bei 75 %, also auf ihrem
+`fieldTarget 60` — das ist Absicht, nicht Trägheit. Kein Gebäude auf „Keine Straße". Die Wirtschaft ist
+größer (5 Getreidefarmen statt 4, 4 Mühlen statt 3, 10 Fischer statt 9).
+
+**Hash (Verifikation 7):** Nur die KI bewegt sich. 15 min `c727504e883af865` → `2bb7d3587191a7cc`, 30 min
+`393f62b2ef1ae9f2` → `ace191ebcb6b1efd`, 30 min `--no-ai` **unverändert** `ffc1147572d42e9c`; beide
+`firstCitizenTick` (5751 / 5753) bleiben stehen, Save-Format unberührt. Der Bruch ist unvermeidbar: der
+alte Pfad zog je Feld eine Zufallszahl, der neue keine — was nebenbei die Bauplatzwahl aller anderen Phasen
+davon entkoppelt, wie viele Höfe gerade Felder brauchen (eigener Testfall).
+
+### ✅ Nahrungsverbrauch nach Anno 1602 — Zwischenschritt nach „KI-Felder" (fertig)
+
+**Auftrag (2026-09-13):** „wir müssen den nahrungsverbrauch pro wohnhaus/einwohner anpassen, dieser ist
+noch viel zu hoch. als basiswert soll der von anno 1602 genommen werden." Details in
+[Devlog 042](docs/devlog/042-nahrungsverbrauch.md).
+
+**Befund:** Anno 1602 verbraucht **0,95 t Nahrung je 80 Einwohner je Zyklus, flach über alle fünf
+Stufen** (Charlie/Tim-Howgego-FAQ, drei unabhängige Messreihen ±2 %) — die Versorgungsliste der
+Community (Fischerhütte 63 Einwohner, Bäckerei 252) ist exakt `Produktionsrate ÷ 0,011875`. Unsere
+0,12/0,15/0,20 ließen einen Fischer 12,5 Bürger tragen statt 63. Die Messung zeigte aber, dass nicht
+Nahrung der Engpass war, sondern **Stoff**: ein volles Bürgerhaus zog 8,25 Waren/min durch einen
+einzigen Einwohner-Karren mit Kapazität 4, das Insel-Lager Stoff stand auf 0 und ein Bürgerhaus stieg
+ab. Beide Seiten hatten dieselbe Ursache.
+
+**Kern:** Übernommen ist Annos **Verhältnis**, nicht seine Absolutzahl — unsere Produktionsraten sind
+anders skaliert und in Devlog 014 auf den Karren-Durchsatz getrimmt. `2,5 ÷ 63 = 0,0397` ⇒ **0,04
+Nahrung je Einwohner und Minute, flach**; 100 Bürger brauchen damit 1,6 Fischer, in Anno 1602
+ebenfalls 1,6 Fischerhütten. Die Sekundärgüter sind mit demselben Faktor gezogen (Tuch ≈ 0,53 ×
+Nahrung, Alkohol ≈ 0,47 ×): Stoff 0,008/0,019/0,021, Alkohol 0,015/0,019. Flach ist Anno-Mechanik —
+der Aufstiegsdruck kommt dort über zusätzliche *Warenarten*, und unsere wachsenden `maxResidents`
+(8 → 15 → 25) erzeugen den Mehrverbrauch je Haus von allein.
+
+**Tausendstel statt Hundertstel:** Die Sekundärwerte wären auf der 0,01er-Rasterung des Loaders zu
+0,01–0,02 kollabiert. Also `rateH` → `rateM`, `kNeedScale` 60 000 → 600 000, Loader × 1000 (drei
+Dateien, sechs Zeilen). Erwartungstreu, weil Skala und Raten gemeinsam ×10 gehen: in `makeTestPop`
+wurde aus 25 eine 250 und **alle** Tick-Erwartungen der Bevölkerungstests blieben stehen. Bewusst
+**keine** Save-Migration: sie kostete eine Save-Version und vier gepinnte Fixture-Hashes, gegen einen
+einmalig neu beginnenden Verbrauchszyklus je Altstand-Haus (höchstens eine Spielminute, selbstheilend).
+
+**Ist-Stand (30 min, 160er-Demokarte):** Der Mensch hält jetzt **4 versorgte Bürgerhäuser mit 100
+Einwohnern** statt 3 Bürgerhäusern plus einem abgestiegenen, unversorgten Siedlerhaus (89). Insel-Lager
+Stoff **0 → 99**, Nahrung 80 → 99, Alkohol 3 → 25. Über alle Parteien: Einwohner 285 → **390**,
+Gold +754/min → **+1130/min**, Häuser 25 → 32, Fischer 10 → 9. Bäckerei und Fischer stehen auf „Lager
+voll" statt „Rohstoff fehlt" — die Produktion limitiert, nicht der Hunger.
+
+**Zwei Nebenwirkungen, beide gemessen:** Die KI-Regel `belowStock food 60` ist **inert** geworden (der
+KI-Inselvorrat geht von 26 auf 98); Absenken hilft nicht, weil die Getreidekette über `perHouses` mit
+der Hauszahl mitwächst und die Nahrung allein trägt — die Regel bleibt unverändert stehen, der offene
+M20-Punkt „Nahrung wird bei Bürgern knapp" ist damit erledigt. Und die dichtere Siedlung kostete die
+**schwere KI ihre Kettenabstände**: `chainRadii [5, 10]` fand keinen Platz mehr und sprang aufs ganze
+Baugebiet (Ø 3,22 → 3,56 Tiles, direkte Wege 9/9 → 8/9), womit das Abnahmekriterium aus Devlog 037
+erstmals umfiel. `chainRadii [5, 8, 12]` ⇒ **3,11** Tiles, besser als vor der Änderung; reiner
+Datenwert in `ai.json`. Mit *nur* der Nahrungssenkung war der Schaden mit 4,44 deutlich größer — die
+Sekundärgüter mitzuziehen hat den Großteil selbst repariert.
+
+**Hash (Verifikation 7):** Es bricht auch der Menschen-Pfad, `population.json` trifft beide Seiten.
+15 min `2bb7d3587191a7cc` → `9c9e40eada07ed22`, 30 min `ace191ebcb6b1efd` → `ba250e292b67e995`,
+30 min `--no-ai` `ffc1147572d42e9c` → `3c75568bcac2419a`. Beide `firstCitizenTick` (5751 / 5753)
+bleiben stehen, Save-Format unberührt. `chainRadii` bewegt die Referenzläufe **nicht** — die
+Demo-Gegner spielen nicht auf „schwer". Gegenprobe: `anno --demo --skip 9000` liefert mit Threads
+denselben Hash wie `--sync-sim --sync-ai`.
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1558,7 +1656,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt bei den Flüssen und dann erst wieder mit dem Logistik-Rückfall der KI-Markthäuser):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach Anno 1602 als Zwischenschritt danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt beim Nahrungsverbrauch, davor beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -1681,8 +1779,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
   aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
-- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20: Nahrung wird bei
-  Bürgern knapp (`belowStock food 60`), eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
+- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20 (Nahrungsknappheit erledigt, Devlog 042 — der Verbrauch liegt seither auf dem Anno-1602-Verhältnis, `belowStock food 60` ist dadurch inert):
+  eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
   mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
 - Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet (→ **M23**)
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.

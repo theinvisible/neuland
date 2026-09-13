@@ -33,7 +33,7 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
         // Verbrauch aus dem Hausvorrat (nur mit Anbindung: ohne Markt gibt es nichts zu verbrauchen)
         if (road) {
             for (usize k = 0; k < n; ++k) {
-                b.needAcc[k] += static_cast<u32>(b.residents) * static_cast<u32>(std::max(0, t.needs[k].rateH));
+                b.needAcc[k] += static_cast<u32>(b.residents) * static_cast<u32>(std::max(0, t.needs[k].rateM));
                 if (b.needAcc[k] >= kNeedScale) {
                     if (b.inStock[k] > 0) {
                         --b.inStock[k];

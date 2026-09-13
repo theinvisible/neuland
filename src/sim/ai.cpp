@@ -38,6 +38,7 @@ struct AiScratch {
     // eco.chainRadii, geschnitten mit den Hub-Fenstern), und der Strassenweg, den findSpot je Kandidat misst.
     std::vector<IRect> chainWins;
     std::vector<IVec2> tmpPath;
+    std::vector<IVec2> fieldSpots; // Kandidaten fuer die Felder *eines* Hofs, ringweise von innen nach aussen
 };
 AiScratch& scratch() {
     static thread_local AiScratch s;
@@ -49,6 +50,48 @@ i32 fieldDefFor(BuildingDefs defs, u16 farmDef) {
     for (usize i = 0; i < defs.size(); ++i)
         if (defs[i].field && defs[i].fieldFor == static_cast<i32>(farmDef)) return static_cast<i32>(i);
     return -1;
+}
+
+// Kandidaten fuer die Felder eines Hofs (Devlog 041): alle Tiles im Arbeitsradius, **ringweise** von innen nach
+// aussen (Chebyshev-Abstand zum Footprint), darin zeilenweise. Ring 1 um einen 2x2-Hof sind genau zwoelf Tiles —
+// also exakt das, was `resource.tiles` fuer den Vollausstoss verlangt. Die KI legt damit denselben geschlossenen
+// Feldkranz an, den ein Mensch von Hand zieht, statt die Felder ueber den Radius zu streuen. Deterministisch und
+// ohne RNG; `limit` deckelt die Liste auf die Arbeitsgrenze der Stufe (R5, §7).
+void fieldCandidates(IVec2 origin, IVec2 fp, i32 radius, u32 limit, std::vector<IVec2>& out) {
+    out.clear();
+    const IRect area = reachRect(origin, fp, radius);
+    // Die acht Tiles, die den Footprint **4-adjazent** beruehren, kommen zuletzt: sie sind der Strassenkragen des
+    // Hofs. Ein geschlossener Ring mauert ihn sonst ein — die Muehle findet dann keinen Karrenweg mehr zu ihm,
+    // und jede Strasse, die am Hof vorbei will, muss aussen herum.
+    for (int pass = 0; pass < 2; ++pass)
+        for (i32 ring = 1; ring <= radius && out.size() < static_cast<usize>(limit); ++ring)
+            for (i32 y = area.y; y < area.bottom() && out.size() < static_cast<usize>(limit); ++y)
+                for (i32 x = area.x; x < area.right() && out.size() < static_cast<usize>(limit); ++x) {
+                    if (footprintDistance({x, y}, {1, 1}, origin, fp) != ring) continue;
+                    const bool collar = ring == 1 && (x >= origin.x && x < origin.x + fp.x) != (y >= origin.y && y < origin.y + fp.y);
+                    if (collar == (pass == 0)) continue;
+                    out.push_back({x, y});
+                }
+}
+
+// Wie viele Tiles im Arbeitsradius eines **kuenftigen** Hofs koennten dessen Felder aufnehmen (Devlog 041)?
+// Gezaehlt wird gegen die echte Bauprobe: `None` heisst "geht schon jetzt" (ein Nachbarhof derselben Def deckt
+// das Tile), `NoResourceOwner` heisst "geht, sobald dieser Hof steht" — beides ist Platz. Alles andere (belegt,
+// falsches Terrain, fremdes Gebiet, ausserhalb des eigenen Hub-Radius) ist keiner. Der Footprint des Hofs selbst
+// zaehlt nie mit, er wird ja gleich bebaut. `need` bricht ab, sobald genug Platz gefunden ist.
+i32 freeFieldTiles(const World& w, BuildingDefs defs, u16 fieldDef, IVec2 origin, IVec2 fp, i32 radius, u8 island,
+                   u8 player, std::span<const u8> hubActive, i32 need) {
+    const IRect area = reachRect(origin, fp, radius);
+    i32 free = 0;
+    for (i32 y = area.y; y < area.bottom() && free < need; ++y)
+        for (i32 x = area.x; x < area.right() && free < need; ++x) {
+            if (x >= origin.x && x < origin.x + fp.x && y >= origin.y && y < origin.y + fp.y) continue;
+            if (!w.inBounds(x, y) || w.at(x, y).island != island) continue; // canPlace setzt islandOut nur bei None
+            ++simStats().layoutTiles;
+            const PlaceError e = canPlace(w, defs, fieldDef, {x, y}, player, hubActive, false, nullptr);
+            if (e == PlaceError::None || e == PlaceError::NoResourceOwner) ++free;
+        }
+    return free;
 }
 
 // Kann sich die Partei das leisten? Geld nach Abzug der Reserve, Material im Insel-Lager.
@@ -308,10 +351,19 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     // Strassenweg nehmen, Tiebreak Chebyshev-Abstand zum Kontor der Insel. `spotSamples 1` ist der erste
     // Treffer, bitgleich zu M14. `resourceCheck` verwirft Plaetze, an denen der Betrieb Effizienz 0 haette
     // (Holzfaeller ohne Wald) — die leichte KI hat beides aus und baut dann eben Unsinn, den sie nie abreisst.
+    //
+    // Hoefe (Devlog 041): fuer eine Def mit Feldern (`resource.buildingDefs`) greift `resourceCheck` bewusst nicht —
+    // ein Hof hat ohne seine Felder immer 0. Stattdessen entscheidet mit `fieldRoom` die **freie Feldflaeche** vor
+    // jedem anderen Kriterium. Kein hartes Verbot: hat kein Kandidat Platz, gewinnt der beste unter ihnen — sonst
+    // friert eine zugebaute Insel die Partei ein (Lehre aus keepForest). Die *Zahl* der Kandidaten bleibt
+    // `spotSamples`; damit wirkt der Knopf erst ab "normal", und die Ketten-Platzwahl bleibt unverschoben.
     auto findSpot = [&](u16 def, u8 island, IRect win, bool withRoads, IVec2& origin, u32 tries) {
         const auto winCells = static_cast<u32>(win.w) * static_cast<u32>(win.h);
         if (winCells == 0) return false;
         u32 offset = static_cast<u32>(st.rng.next() % winCells); // sonst waechst jede Siedlung von links oben
+        const bool farmSpot = eco.fieldRoom && withRoads && !defs[def].resource.buildingDefs.empty();
+        const i32 farmField = farmSpot ? fieldDefFor(defs, def) : -1;
+        const i32 farmNeed = farmField >= 0 ? (defs[def].resource.tiles * eco.fieldTarget + 99) / 100 : 0;
         const u8 samples = withRoads ? std::max<u8>(1, eco.spotSamples) : u8{1};
         const Building* kontor = w.building(w.city(island, player).kontor);
         const IVec2 kOrigin = kontor ? kontor->origin : IVec2{win.x, win.y};
@@ -378,6 +430,14 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 tie = std::min<i64>(999, static_cast<i64>(s.route.size()) * 20 + tie);
             }
             score = primary * 1000 + tie;
+            // Hof (Devlog 041): fehlende Feldflaeche schlaegt alles andere. `primary * 1000 + tie` bleibt unter
+            // einer Million, ein Kandidat mit Platz gewinnt also immer gegen jeden ohne — aber nur unter denen,
+            // die die Suche ohnehin gefunden hat.
+            if (farmField >= 0) {
+                const i32 free = freeFieldTiles(s.sandbox, defs, static_cast<u16>(farmField), cand, defs[def].footprint,
+                                                defs[def].resource.radius, island, player, s.layout.roads.hubActive, farmNeed);
+                score += static_cast<i64>(std::max(0, farmNeed - free)) * 1'000'000;
+            }
             }
             if (!found || score < bestScore) {
                 found = true;
@@ -424,6 +484,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     // Gebaeude und Strassenweg sind ein *Paket*: passt der Weg nicht mehr ins Command-Budget, wird gar nicht
     // gebaut. Sonst stuende der Betrieb da und der halbe Weg dazu — Status NoRoad, und die naechste Runde
     // faengt von vorn an.
+    IVec2 lastPlaced{-1, -1}; // Ursprung des zuletzt von place() gesetzten Gebaeudes (Devlog 041)
     auto place = [&](u16 def, u8 island, IRect win, bool withRoads, u32 tries) {
         if (emitted >= eco.maxCommands || def >= defs.size()) return false;
         if (!affordable(s.sandbox, defs[def], island, player, eco.reserveMoney)) return false;
@@ -435,6 +496,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         placeAny(s.sandbox, defs, def, origin, island, player);
         payCost(s.sandbox, defs[def], island, player, origin);
         out.push_back(PlaceBuilding{def, origin});
+        lastPlaced = origin; // Devlog 041: die Wachstumsphase haengt dem neuen Hof gleich seine Felder an
         ++emitted;
         if (withRoads)
             for (const IVec2 t : s.route) {
@@ -444,6 +506,70 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 ++emitted;
             }
         return true;
+    };
+
+    // Ein Feld setzen (Devlog 041): der naechste Kandidat aus `s.fieldSpots` ab `cursor`, den `canPlace` nimmt.
+    // Bewusst **ohne** findSpot/findBuildSpot — das ruft je Feld einen kartenweiten roadReach-BFS und sucht ab
+    // zufaelligem Offset. Felder brauchen aber weder Strasse noch Abstand (sim/layout.cpp), und gestreute Felder
+    // sind kein Ziel: die Liste steht ringweise um den Hof. Der Cursor macht das Fuellen eines Hofs zu **einem**
+    // Durchlauf durch die Liste statt zu einem je Feld. Kein Strassenpaket, also auch kein packageAffordable.
+    //
+    // Rodung (Devlog 027) gilt hier genauso wie in findBuildSpot: `allowForest` false ist der erste Durchgang,
+    // der Wald stehen laesst; nur wenn er nichts findet, kommt der zweite. `keepForest` schont dabei den Wald
+    // eines eigenen Holzfaellers — sonst brennt jeder Hof den Radius seines Nachbarn nieder.
+    auto placeField = [&](u16 def, u8 island, usize& cursor, bool allowForest) {
+        if (def >= defs.size() || !affordable(s.sandbox, defs[def], island, player, eco.reserveMoney)) return false;
+        for (; cursor < s.fieldSpots.size(); ++cursor) {
+            const IVec2 t = s.fieldSpots[cursor];
+            ++simStats().layoutTiles; // Arbeitseinheiten wie findBuildSpot (R5, §7)
+            if (footprintHasTerrain(s.sandbox, t, {1, 1}, Terrain::Forest)) {
+                if (!allowForest) continue;
+                if (eco.keepForest && footprintOnOwnForest(s.sandbox, defs, t, {1, 1}, island, player)) {
+                    ++simStats().forestSpared;
+                    continue;
+                }
+            }
+            u8 isl = 0;
+            if (canPlace(s.sandbox, defs, def, t, player, s.layout.roads.hubActive, false, &isl) != PlaceError::None ||
+                isl != island)
+                continue;
+            if (!placeAny(s.sandbox, defs, def, t, island, player)) continue; // Handle-Raum voll
+            payCost(s.sandbox, defs[def], island, player, t);
+            out.push_back(PlaceBuilding{def, t});
+            ++cursor;
+            return true;
+        }
+        return false;
+    };
+
+    // Einen Hof mit Feldern auffuellen, bis `eco.fieldTarget` erreicht oder das Feldbudget der Runde leer ist
+    // (Devlog 041). Zwei Durchgaenge wegen der Rodung: erst ohne Wald, und nur was dann noch fehlt, notfalls mit.
+    // Wird aus Phase 2 (bestehende Hoefe) **und** aus Phase 3 (der Hof, der gerade entstanden ist) aufgerufen —
+    // ein frisch gesetzter Hof soll seine Felder gleich mitbringen und nicht eine Runde lang bei 0 % stehen.
+    auto topUpFields = [&](BuildingHandle h, u32& budget) {
+        const Building* b = s.sandbox.building(h);
+        if (!b || budget == 0 || b->def >= defs.size()) return;
+        const BuildingDef& bd = defs[b->def];
+        if (bd.resource.buildingDefs.empty()) return;
+        const i32 fd = fieldDefFor(defs, b->def);
+        if (fd < 0) return;
+        const IVec2 fp = footprintOf(defs, *b);
+        const u8 island = b->island;
+        fieldCandidates(b->origin, fp, bd.resource.radius, eco.maxPlaceTries, s.fieldSpots);
+        u8 eff = resourceEfficiencyOf(s.sandbox, defs, h);
+        for (int pass = 0; pass < 2 && eff < eco.fieldTarget && budget > 0; ++pass) {
+            usize cursor = 0;
+            while (eff < eco.fieldTarget && budget > 0 && placeField(static_cast<u16>(fd), island, cursor, pass == 1)) {
+                --budget;
+                st.goal = AiGoal::Efficiency;
+                // Nachrechnen statt hochzaehlen: das frische Feld kann an einen **aelteren** Hof derselben Def gehen
+                // (resolveResourceClaims, sim/buildings.cpp). Steigt die eigene Effizienz nicht, waere jedes weitere
+                // Feld hier verschenktes Geld — dann ist dieser Hof fuer diese Runde fertig.
+                const u8 next = resourceEfficiencyOf(s.sandbox, defs, h);
+                if (next <= eff) return;
+                eff = next;
+            }
+        }
     };
 
     // `eco.maxPlaceTries` ist die Arbeitseinheit **einer Platzsuche**, nicht die je Fenster (R5, §7). Mit
@@ -603,7 +729,15 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
     }
 
     // --- 2. Effizienz: Felder nachlegen, Wald pflanzen (alle Inseln) ----------------------------------------
-    for (usize i = 1; i < w.buildings.size() && emitted < eco.maxCommands; ++i) {
+    // Felder haben ein **eigenes** Rundenbudget (Devlog 041): `fieldsLeft` zaehlt getrennt von `emitted`, ein frisch
+    // gesetzter Hof bekommt seinen Feldkranz also, ohne dass dafuer Haeuser oder Markthaeuser ausfallen — und
+    // umgekehrt. Vorher stand hier ein Feld je Hof und Runde: bei zwoelf Tiles fuer den Vollausstoss zwoelf Runden,
+    // in denen der Hof mit 8 % produziert und in Phase 0 schon als "nutzlos" (NoResource) zum Abriss ansteht.
+    u32 fieldsLeft = eco.fieldsPerRound;
+    // canPlace je Feld braucht die Hub-Erreichbarkeit. Einmal je Runde und **nach** Phase 1 (die legt Strassen im
+    // Sandkasten); der Scratch ist thread_local und kann sonst noch von der vorigen Runde stammen.
+    if (fieldsLeft > 0) roadReach(s.sandbox, defs, s.layout.roads);
+    for (usize i = 1; i < w.buildings.size() && (emitted < eco.maxCommands || fieldsLeft > 0); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive || b.owner != player || b.def >= defs.size()) continue;
         if (!w.building(w.city(b.island, player).kontor) || !s.sandbox.building(static_cast<BuildingHandle>(i))) continue;
@@ -611,7 +745,7 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
         if (!bd.resource.active() || b.efficiency >= eco.fieldTarget) continue;
         const IRect area = reachRect(b.origin, footprintOf(defs, b), bd.resource.radius);
         if (!bd.resource.buildingDefs.empty()) {
-            if (const i32 fd = fieldDefFor(defs, b.def); fd >= 0 && place(static_cast<u16>(fd), b.island, area, false, eco.maxPlaceTries)) st.goal = AiGoal::Efficiency;
+            if (fieldsLeft > 0) topUpFields(static_cast<BuildingHandle>(i), fieldsLeft);
         } else if (bd.resource.terrainMask & terrainBit(Terrain::Forest)) {
             // Wald pflanzen: erstes freies Gras-Tile im Radius. Kein Bauplatz, deshalb ohne findBuildSpot.
             for (i32 y = area.y; y < area.bottom() && emitted < eco.maxCommands; ++y)
@@ -937,6 +1071,12 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
                 st.goal = defs[r.def].residence ? AiGoal::Housing : AiGoal::Supply;
                 st.goalDef = r.def;
                 st.fails = 0;
+                // Ein Hof bringt seine Felder gleich mit (Devlog 041). Sonst sieht ihn Phase 2 erst in der naechsten
+                // Runde — er stuende 6-12 s bei 0 % und damit schon in der Naehe des Abriss-Kriteriums NoResource.
+                // Die Reihenfolge in `out` stimmt: erst der Hof, dann seine Felder, und applyCommands arbeitet die
+                // Liste in dieser Reihenfolge ab — canPlace sieht den Hof also, wenn das Feld an die Reihe kommt.
+                if (fieldsLeft > 0 && !defs[r.def].resource.buildingDefs.empty() && lastPlaced.x >= 0)
+                    topUpFields(s.sandbox.at(lastPlaced.x, lastPlaced.y).building, fieldsLeft);
                 done = true;
                 break;
             }

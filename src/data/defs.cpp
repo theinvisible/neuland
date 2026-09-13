@@ -129,6 +129,8 @@ void Defs::loadAi(const std::string& file) {
         e.reserveMoney = o.value("reserveMoney", e.reserveMoney);
         e.failsBeforeGiveUp = static_cast<u16>(std::max(1, o.value("failsBeforeGiveUp", static_cast<int>(e.failsBeforeGiveUp))));
         e.fieldTarget = static_cast<u8>(std::clamp(o.value("fieldTarget", static_cast<int>(e.fieldTarget)), 1, 100));
+        e.fieldsPerRound = static_cast<u8>(std::clamp(o.value("fieldsPerRound", static_cast<int>(e.fieldsPerRound)), 0, 64));
+        e.fieldRoom = o.value("fieldRoom", e.fieldRoom);
         e.spotSamples = static_cast<u8>(std::clamp(o.value("spotSamples", static_cast<int>(e.spotSamples)), 1, 16));
         if (o.contains("chainRadii") && o["chainRadii"].is_array()) { // Devlog 037: Kettenfenster, leer = aus
             e.chainRadii.clear();
@@ -222,7 +224,7 @@ bool Defs::loadPopulation(const std::string& file) {
                 const int idx = goodIndex(n["good"].get<std::string>());
                 if (idx >= 0) need.goods.push_back(idx);
             }
-            need.rateH = static_cast<i32>(n.value("perResidentPerMinute", 0.0) * 100.0 + 0.5);
+            need.rateM = static_cast<i32>(n.value("perResidentPerMinute", 0.0) * 1000.0 + 0.5);
             need.forAdvance = n.value("forAdvance", false);
             if (need.goods.empty()) {
                 log::warn("defs: Bedarf ohne gueltige Ware in Stufe '{}' uebersprungen", tier.id);

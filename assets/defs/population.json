@@ -1,4 +1,5 @@
 {
+  "_comment": "Bedarfsraten nach Anno 1602: dort 0,95 t Nahrung je 80 Einwohner je Zyklus, flach ueber alle Stufen (Tuch ~0,53x, Alkohol ~0,47x davon). Uebernommen ist das Verhaeltnis, nicht die Absolutzahl — 0,04 Nahrung/Einwohner/Minute laesst einen Fischer (2,5/min) 62,5 Einwohner tragen, in Anno 1602 traegt eine Fischerhuette 63. perResidentPerMinute wird in Tausendstel geladen (sim/population.h, kNeedScale).",
   "economy": {
     "startMoney": 5000,
     "startStock": { "wood": 100, "tools": 20, "food": 30 },
@@ -15,20 +16,20 @@
   "tiers": [
     { "id": "pioneer", "name": "Pioniere", "sprite": "buildings/house", "maxResidents": 8, "taxPerResidentPerMinute": 2.0,
       "needs": [
-        { "goods": ["food"], "perResidentPerMinute": 0.12 },
-        { "goods": ["cloth"], "perResidentPerMinute": 0.02, "forAdvance": true }
+        { "goods": ["food"], "perResidentPerMinute": 0.04 },
+        { "goods": ["cloth"], "perResidentPerMinute": 0.008, "forAdvance": true }
       ] },
     { "id": "settler", "name": "Siedler", "sprite": "buildings/house_settler", "maxResidents": 15, "taxPerResidentPerMinute": 3.0,
       "needs": [
-        { "goods": ["food"], "perResidentPerMinute": 0.15 },
-        { "goods": ["cloth"], "perResidentPerMinute": 0.05 },
-        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.03, "forAdvance": true }
+        { "goods": ["food"], "perResidentPerMinute": 0.04 },
+        { "goods": ["cloth"], "perResidentPerMinute": 0.019 },
+        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.015, "forAdvance": true }
       ] },
     { "id": "citizen", "name": "Bürger", "sprite": "buildings/house_citizen", "maxResidents": 25, "taxPerResidentPerMinute": 4.0,
       "needs": [
-        { "goods": ["food"], "perResidentPerMinute": 0.20 },
-        { "goods": ["cloth"], "perResidentPerMinute": 0.08 },
-        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.05 }
+        { "goods": ["food"], "perResidentPerMinute": 0.04 },
+        { "goods": ["cloth"], "perResidentPerMinute": 0.021 },
+        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.019 }
       ] }
   ]
 }

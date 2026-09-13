@@ -386,7 +386,8 @@ aus M13 durchgereicht.
 
 ### Abbruch nach Arbeitseinheiten, nie nach der Uhr
 
-`AiDef::maxPlaceTries` begrenzt die geprüften Tiles, `AiDef::maxCommands` die Commands je Denk-Tick.
+`AiDef::maxPlaceTries` begrenzt die geprüften Tiles, `AiDef::maxCommands` die Commands je Denk-Tick und
+`AiDef::fieldsPerRound` die Ressourcenfelder (eigenes Budget, Devlog 041).
 In `sim/ai.cpp` steht kein `chrono` — eine Zeitmessung im Abbruch bräche R5 und wäre nicht
 deterministisch. Ein Test zeigt, dass die Grenze wirkt.
 

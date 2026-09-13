@@ -478,18 +478,18 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     return d;
 }
 
-// Test-Bevoelkerung: 2 Stufen. Pioniere max 8, Steuer 2 Gold/Einwohner/min, Nahrung 0,25/Einwohner/min
+// Test-Bevoelkerung: 2 Stufen. Pioniere max 8, Steuer 2 Gold/Einwohner/min, Nahrung 0,25/Einwohner/min (Raten in Tausendsteln)
 // (8 Einwohner -> 1 Ware je 300 Ticks), Stoff 0,25 fuer den Aufstieg; Siedler max 12, Steuer 3, Nahrung + Stoff.
 sim::PopulationDef makeTestPop() {
     sim::PopulationDef p;
     p.startMoney = 1000; p.moveInTicks = 100; p.moveOutTicks = 200; p.advanceTicks = 900; p.declineTicks = 1200;
     p.houseBuffer = 4; p.growthMaxTax = 120; p.stayMaxTax = 160;
     sim::PopulationDef::Tier t0; t0.id = "pioneer"; t0.name = "Pioniere"; t0.maxResidents = 8; t0.taxH = 200;
-    t0.needs.push_back({{gFood}, 25, false});
-    t0.needs.push_back({{gCloth}, 25, true});
+    t0.needs.push_back({{gFood}, 250, false});
+    t0.needs.push_back({{gCloth}, 250, true});
     sim::PopulationDef::Tier t1; t1.id = "settler"; t1.name = "Siedler"; t1.maxResidents = 12; t1.taxH = 300;
-    t1.needs.push_back({{gFood}, 25, false});
-    t1.needs.push_back({{gCloth}, 25, false});
+    t1.needs.push_back({{gFood}, 250, false});
+    t1.needs.push_back({{gCloth}, 250, false});
     p.tiers = {t0, t1};
     return p;
 }
@@ -1981,7 +1981,7 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.tiers[0].taxH == 200);
     REQUIRE(p.tiers[0].needs.size() == 2);
     CHECK(p.tiers[0].needs[0].goods == std::vector<i32>{defs.goodIndex("food")});
-    CHECK(p.tiers[0].needs[0].rateH == 12);
+    CHECK(p.tiers[0].needs[0].rateM == 40);
     CHECK_FALSE(p.tiers[0].needs[0].forAdvance);
     CHECK(p.tiers[0].needs[1].forAdvance);
     REQUIRE(p.tiers[1].needs.size() == 3);
@@ -2102,7 +2102,7 @@ TEST_CASE("population: verbrauch exakt, ohne nachschub fehlt der bedarf und einw
     run(w, sd, 1); // 1399: 200 Ticks unerfuellt -> einer geht
     CHECK(w.buildings[house].residents == 7);
     CHECK(w.buildings[house].unmet == 200);
-    CHECK(w.buildings[house].needAcc[0] == 199 * 8 * 25); // 1200 auf 0 verbraucht, dann 199 Ticks mit 8 Einwohnern (Abzug erst danach)
+    CHECK(w.buildings[house].needAcc[0] == 199 * 8 * 250); // 1200 auf 0 verbraucht, dann 199 Ticks mit 8 Einwohnern (Abzug erst danach)
     run(w, sd, 200); // 1599: Akkumulator laengst am Deckel, keine Schulden
     CHECK(w.buildings[house].needAcc[0] == sim::kNeedScale);
     CHECK(w.buildings[house].residents == 6);
@@ -6265,11 +6265,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "c727504e883af865"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Puffer-Deckel, Devlog 040; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "393f62b2ef1ae9f2"); // sim_headless --minutes 30 (Puffer-Deckel, Devlog 040; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "9c9e40eada07ed22"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Nahrung/Bedarf nach Anno 1602, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "ba250e292b67e995"); // sim_headless --minutes 30 (Nahrung/Bedarf nach Anno 1602, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "ffc1147572d42e9c"); // sim_headless --minutes 30 --no-ai (Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "3c75568bcac2419a"); // sim_headless --minutes 30 --no-ai (Nahrung/Bedarf nach Anno 1602, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -6852,7 +6852,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "393f62b2ef1ae9f2"); // Puffer-Deckel (Devlog 040); KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "ba250e292b67e995"); // Nahrung/Bedarf nach Anno 1602 (Devlog 042); KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -7648,7 +7648,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[2].spotSamples == 6);       // Devlog 037: mehr Kandidaten, damit die Kettenbewertung etwas zu waehlen hat
     CHECK(a.economy[0].chainRadii.empty());     // Produktionsketten (Devlog 037): leicht aus ...
     CHECK(a.economy[1].chainRadii == std::vector<i32>{10});    // ... normal im Karrenradius ...
-    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 10}); // ... schwer erst dicht, dann im Karrenradius
+    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 8, 12}); // ... schwer erst dicht, dann gestuft nach aussen (Devlog 042: {5, 10} reichte der dichteren Siedlung nicht mehr, der Sprung auf das ganze Baugebiet kostete Abstand)
     CHECK(a.expansion[1].sea);
     CHECK(a.expansion[2].triggerHouses == 1);
     CHECK(a.expansion[1].cargo.size() == 2);
@@ -10902,6 +10902,220 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
                              << "; schwer " << hard.direct << "/" << hard.processors << " direkt, Abstand " << hard.distSum << "/" << hard.processors);
 }
 
+
+// --- Devlog 041: Ressourcenfelder der KI ------------------------------------------------------------------------
+namespace {
+// Test-Defs mit einem echten Hof: resource.tiles 12 wie in buildings.json (die Basis-Test-Defs haben 2, damit
+// sieht man den Unterschied zwischen "ein Feld je Runde" und "der ganze Kranz" nicht).
+std::vector<sim::BuildingDef> makeFieldDefs() {
+    std::vector<sim::BuildingDef> d = makeAiDefs();
+    d[kKontor].radius = 10;       // Baugebiet gross genug fuer Hof samt Kranz
+    d[kFarm].resource.tiles = 12; // Ring 1 um einen 2x2-Hof sind genau zwoelf Tiles
+    d[kFarm].cost.money = 80;
+    d[kFarm].cost.materials = {{gWood, 4}};
+    d[kField].cost.money = 5;
+    return d;
+}
+
+// KI, die **nur** Hoefe baut: so gehoert jedes Feld im Ergebnis eindeutig zu dieser einen Regel.
+sim::AiDef makeFieldAi(u8 fieldsPerRound, u8 fieldTarget, bool fieldRoom = false) {
+    sim::AiDef a = makeTestAi();
+    a.rules = {{kFarm, 1, 0, 1}};
+    for (sim::AiEconomyDef& e : a.economy) {
+        e.fieldsPerRound = fieldsPerRound;
+        e.fieldTarget = fieldTarget;
+        e.fieldRoom = fieldRoom;
+    }
+    return a;
+}
+
+// Eine Denkrunde der KI (Partei 2), die Commands roh zurueck.
+std::vector<sim::Command> aiRound(const sim::World& w, const sim::SimDefs& sd, sim::AiState& st) {
+    std::vector<sim::Command> out;
+    st = sim::aiCommands(w, sd, 2, st, out);
+    return out;
+}
+
+int countDef(const std::vector<sim::Command>& cmds, u16 def) {
+    int n = 0;
+    for (const sim::Command& c : cmds)
+        if (const auto* p = std::get_if<sim::PlaceBuilding>(&c); p && p->def == def) ++n;
+    return n;
+}
+} // namespace
+
+TEST_CASE("felder: ein hof bekommt seinen kranz in einer runde, nicht in zwoelf") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    // Vor Devlog 041 setzte die Phase genau **ein** Feld je Hof und Runde — zwoelf Tiles brauchten zwoelf Runden.
+    for (const u8 perRound : {u8{2}, u8{6}, u8{12}}) {
+        const sim::AiDef aiDef = makeFieldAi(perRound, 100);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &aiDef;
+        sim::World w = makeAiWorld(defs, pop);
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kFarm, {22, 8}, 1, 2) != 0);
+        sim::AiState st;
+        CHECK(countDef(aiRound(w, sd, st), kField) == perRound); // genau das Rundenbudget, nicht eins
+    }
+}
+
+TEST_CASE("felder: gestoppt wird bei fieldTarget, nicht erst bei voll") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    // fieldTarget 50 bei tiles 12 heisst sechs Felder (efficiencyFromTiles: 6*100/12 == 50), 100 heisst zwoelf.
+    for (const auto& [target, want] : {std::pair<u8, int>{50, 6}, std::pair<u8, int>{100, 12}}) {
+        const sim::AiDef aiDef = makeFieldAi(64, target);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &aiDef;
+        sim::World w = makeAiWorld(defs, pop);
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kFarm, {22, 8}, 1, 2) != 0);
+        sim::AiState st;
+        CHECK(countDef(aiRound(w, sd, st), kField) == want);
+    }
+}
+
+TEST_CASE("felder: das feldbudget ist getrennt von maxCommands") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    sim::AiDef aiDef = makeFieldAi(12, 100);
+    for (sim::AiEconomyDef& e : aiDef.economy) e.maxCommands = 1; // Platz fuer genau einen Wachstums-Command
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    sim::World w = makeAiWorld(defs, pop);
+    w.player(2).money = 100000;
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, {22, 8}, 1, 2) != 0);
+    sim::AiState st;
+    const std::vector<sim::Command> cmds = aiRound(w, sd, st);
+    CHECK(countDef(cmds, kField) == 12); // die Felder kommen trotz maxCommands 1 vollstaendig
+    // Gegenprobe: ohne Feldbudget bleibt genau das uebrig, was maxCommands hergibt
+    for (sim::AiEconomyDef& e : aiDef.economy) e.fieldsPerRound = 0;
+    sim::AiState st0;
+    const std::vector<sim::Command> none = aiRound(w, sd, st0);
+    CHECK(countDef(none, kField) == 0);
+    CHECK(none.size() <= 1);
+}
+
+TEST_CASE("felder: der hof bringt seine felder gleich mit") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    const sim::AiDef aiDef = makeFieldAi(12, 100);
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    sim::World w = makeAiWorld(defs, pop);
+    w.player(2).money = 100000;
+    // Kein Hof in der Welt: die KI baut ihn in dieser Runde — und haengt ihm die Felder gleich an, statt ihn
+    // eine Runde lang bei 0 % stehen zu lassen, wo ihn die Abrissphase als nutzlos sieht.
+    sim::AiState st;
+    const std::vector<sim::Command> cmds = aiRound(w, sd, st);
+    REQUIRE(countDef(cmds, kFarm) == 1);
+    CHECK(countDef(cmds, kField) > 0);
+    // Reihenfolge: erst der Hof, dann seine Felder — sonst lehnt canPlace sie mit NoResourceOwner ab.
+    usize farmAt = 0, firstField = cmds.size();
+    for (usize i = 0; i < cmds.size(); ++i)
+        if (const auto* p = std::get_if<sim::PlaceBuilding>(&cmds[i]); p) {
+            if (p->def == kFarm) farmAt = i;
+            if (p->def == kField && firstField == cmds.size()) firstField = i;
+        }
+    CHECK(farmAt < firstField);
+    // ... und die Welt nimmt genau das an: nach dem Tick steht der Hof nicht bei 0 %.
+    sim::step(w, sd, sim::kNoCommands);
+    int farms = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i)
+        if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == kFarm) {
+            ++farms;
+            CHECK(w.buildings[i].efficiency > 0);
+        }
+    CHECK(farms == 1);
+}
+
+TEST_CASE("felder: der strassenkragen des hofs bleibt frei") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    const sim::AiDef aiDef = makeFieldAi(12, 100);
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    sim::World w = makeAiWorld(defs, pop);
+    w.player(2).money = 100000;
+    const IVec2 origin{22, 8};
+    REQUIRE(sim::placeBuilding(w, defs, kFarm, origin, 1, 2) != 0);
+    sim::AiState st;
+    int fields = 0;
+    for (const sim::Command& c : aiRound(w, sd, st))
+        if (const auto* p = std::get_if<sim::PlaceBuilding>(&c); p && p->def == kField) {
+            ++fields;
+            // Kragen = die acht Tiles, die den Footprint **4-adjazent** beruehren: Abstand 1 und genau eine Achse
+            // im Footprint. Ueber sie kommen Strasse und Karrenweg an den Hof — ein geschlossener Ring mauert ihn
+            // ein (gemessen: die schwere KI verlor damit vier von neun direkten Karrenwegen zu ihren Produzenten).
+            const bool inX = p->origin.x >= origin.x && p->origin.x < origin.x + 2;
+            const bool inY = p->origin.y >= origin.y && p->origin.y < origin.y + 2;
+            const bool touching = sim::footprintDistance(p->origin, {1, 1}, origin, {2, 2}) == 1;
+            const bool inCollar = touching && inX != inY;
+            CHECK_FALSE(inCollar);
+        }
+    CHECK(fields == 12); // trotz Kragen voll: die vier Ecken von Ring 1 und acht Tiles aus Ring 2
+}
+
+TEST_CASE("felder: die feldphase verbraucht keinen zufall") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    const sim::AiDef aiDef = makeFieldAi(12, 100);
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    // Zwei Welten mit demselben Hof, einmal nackt und einmal schon voll bestueckt: in beiden baut die
+    // Wachstumsphase dasselbe, nur die Feldphase hat Arbeit. Der Feldbau laeuft ohne findSpot und darf den
+    // Zufallsstrom deshalb nicht anfassen — sonst haengt die Bauplatzwahl aller anderen Phasen daran, wie viele
+    // Hoefe gerade Felder brauchen, und jede Balancing-Messung wird unvergleichbar.
+    auto rngAfterRound = [&](bool prefilled) {
+        sim::World w = makeAiWorld(defs, pop);
+        w.player(2).money = 100000;
+        const IVec2 origin{22, 8};
+        REQUIRE(sim::placeBuilding(w, defs, kFarm, origin, 1, 2) != 0);
+        if (prefilled) // die zwoelf Tiles von Ring 1 von Hand: der Hof steht damit schon auf 100 %
+            for (i32 y = origin.y - 1; y <= origin.y + 2; ++y)
+                for (i32 x = origin.x - 1; x <= origin.x + 2; ++x)
+                    if (x < origin.x || x > origin.x + 1 || y < origin.y || y > origin.y + 1)
+                        REQUIRE(sim::placeBuilding(w, defs, kField, {x, y}, 1, 2) != 0);
+        sim::AiState st;
+        std::vector<sim::Command> out;
+        st = sim::aiCommands(w, sd, 2, st, out);
+        CHECK(countDef(out, kField) == (prefilled ? 0 : 12));
+        return st.rng.state;
+    };
+    CHECK(rngAfterRound(false) == rngAfterRound(true));
+}
+
+TEST_CASE("felder: fieldRoom setzt den hof dorthin, wo seine felder passen") {
+    const auto defs = makeFieldDefs();
+    const auto pop = makeTestPop();
+    // Ein Kessel im Baugebiet: um {18,8} herum ist ab Abstand 2 alles Berg, dort waeren nie zwoelf Felder
+    // moeglich. Ohne fieldRoom entscheidet allein der kuerzeste Weg, mit fieldRoom die Feldflaeche.
+    const IVec2 hollow{18, 8};
+    auto world = [&] {
+        sim::World w = makeAiWorld(defs, pop);
+        w.player(2).money = 100000;
+        for (i32 y = 4; y <= 13; ++y)
+            for (i32 x = 14; x <= 23; ++x)
+                if (sim::footprintDistance({x, y}, {1, 1}, hollow, {2, 2}) == 2) w.at(x, y).terrain = sim::Terrain::Mountain;
+        return w;
+    };
+    auto farmOf = [&](const sim::AiDef& a) {
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &a;
+        const sim::World w = world();
+        sim::AiState st;
+        std::vector<sim::Command> out;
+        st = sim::aiCommands(w, sd, 2, st, out);
+        IVec2 at{-1, -1};
+        for (const sim::Command& c : out)
+            if (const auto* p = std::get_if<sim::PlaceBuilding>(&c); p && p->def == kFarm) at = p->origin;
+        return at;
+    };
+    const IVec2 roomy = farmOf(makeFieldAi(12, 100, true));
+    REQUIRE(roomy.x >= 0);
+    CHECK(roomy != hollow); // im Kessel kaeme der Hof nie ueber ein Viertel Ausstoss
+}
 // --- M23.5: Gebaeude-Drehung ------------------------------------------------------------------------------------
 
 namespace {

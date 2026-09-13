@@ -54,10 +54,23 @@ struct AiRule {
 struct AiEconomyDef {
     u32 thinkTicks = 40;       // Denkintervall; dazwischen tut die KI nichts
     u32 maxPlaceTries = 400;   // geprueft Tiles je Platzsuche — Arbeitseinheiten, nie die Uhr (R5, §7)
-    u32 maxCommands = 14;      // Commands je Denk-Tick
+    u32 maxCommands = 14;      // Commands je Denk-Tick (Felder zaehlen nicht mit, die haben fieldsPerRound)
     i64 reserveMoney = 150;    // darunter wird nicht gebaut
     u16 failsBeforeGiveUp = 3;
     u8 fieldTarget = 100;      // Felder nachlegen, bis die Hof-Effizienz das erreicht (leicht: "zu wenige Felder je Hof")
+    // Ressourcenfelder (Devlog 041): Felder haben ein **eigenes** Rundenbudget und zaehlen nicht gegen
+    // `maxCommands` — ein frisch gesetzter Hof soll seinen Feldkranz bekommen, ohne dass dafuer Haeuser,
+    // Muehlen oder Markthaeuser ausfallen (und umgekehrt). Vorher lag hier faktisch "ein Feld je Hof und
+    // Runde", ein Hof brauchte also 12 Runden bis zum Vollausstoss. Die Stufe steckt in dieser Zahl.
+    u8 fieldsPerRound = 6;
+    // Hofsuche (Devlog 041): unter den Kandidaten schlaegt die freie **Feldflaeche** jedes andere Kriterium —
+    // ein Hof, um den keine Felder mehr passen, bleibt sonst fuer immer unter Vollausstoss. Kein hartes Verbot:
+    // reicht es nirgends, wird trotzdem gebaut, sonst friert eine zugebaute Insel die Partei ein (dieselbe
+    // Lehre wie keepForest, rene22). Die Zahl der geprueften Kandidaten bleibt bewusst `spotSamples` — sie ist
+    // die vorhandene Qualitaetsachse (1/2/6), und wer sie fuer Hoefe heimlich anhebt, verschiebt damit auch die
+    // Ketten-Platzwahl (gemessen: schwer bekam mehr Verarbeiter, stellte sie aber weiter weg). Damit wirkt der
+    // Knopf von allein erst ab "normal": mit einem einzigen Kandidaten gibt es nichts zu vergleichen.
+    bool fieldRoom = true;
     u8 spotSamples = 1;        // Bauplatzqualitaet: beste von N Kandidaten (kuerzester Strassenweg); 1 = erster Treffer
     // Produktionsketten (Devlog 037): Suchfenster um den Kettenpartner (eigener Produzent eines Inputs oder Verbraucher
     // des Outputs), je Eintrag ein Radius, engster zuerst; erst danach das ganze Baugebiet. Leer = aus (Platzwahl wie
@@ -122,7 +135,8 @@ const char* aiSeaPhaseName(AiSeaPhase p);
 // *und* denselben Folgezustand ergeben — in zwei Zeilen testbar. Genau die Form, die M16 braucht, wo ein
 // KI-Thread aus einem Snapshot ein Paar {Commands, Zustand} liefert.
 //
-// Vor `st.nextThink` passiert nichts; danach werden hoechstens `AiEconomyDef::maxCommands` Commands angehaengt.
+// Vor `st.nextThink` passiert nichts; danach werden hoechstens `AiEconomyDef::maxCommands` Commands angehaengt —
+// dazu hoechstens `AiEconomyDef::fieldsPerRound` Felder, die seit Devlog 041 ein eigenes Budget haben.
 AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std::vector<Command>& out);
 
 // Gilt die Regel auf dieser Insel fuer diese Partei? (M20: Lagerbedingung, Fruchtbarkeit, Heimat/Kolonie,

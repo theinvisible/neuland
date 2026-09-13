@@ -13,16 +13,16 @@
 // Hausvorrat je Bedarf (Building::inStock[k], Slot k = PopulationDef::Tier::needs[k]). Der Einwohner ist ein Karren
 // (World::carts, home = Haus), der beim aktiven Kontor/Markthaus im Radius Waren aus dem Insel-Lager holt
 // (sim/logistics.h). Verbrauch, Zuzug/Abwanderung, Auf-/Abstieg laufen hier, Steuern in sim/economy.h.
-// Alles Integer: Raten in Hundertsteln pro Einwohner und Minute, Akkumulatoren in kNeedScale.
+// Alles Integer: Raten in Tausendsteln pro Einwohner und Minute, Akkumulatoren in kNeedScale.
 namespace anno::sim {
 
-// Eine Ware ist verbraucht, wenn needAcc (+= residents * rateH pro Tick) kNeedScale erreicht.
-constexpr u32 kNeedScale = 100 * kTicksPerMinute; // Hundertstel * Ticks pro Minute = 60000
+// Eine Ware ist verbraucht, wenn needAcc (+= residents * rateM pro Tick) kNeedScale erreicht.
+constexpr u32 kNeedScale = 1000 * kTicksPerMinute; // Tausendstel * Ticks pro Minute = 600000
 
 struct PopulationDef {
     struct Need {
         std::vector<i32> goods; // Alternativen (Good-Indizes): die erste vorraetige wird geholt (Buerger: Alkohol oder Tabak)
-        i32 rateH = 0;          // Verbrauch in Hundertstel Ware pro Einwohner und Minute
+        i32 rateM = 0;          // Verbrauch in Tausendstel Ware pro Einwohner und Minute (0,001er-Schritte in population.json)
         bool forAdvance = false; // zaehlt nicht zur Grundzufriedenheit, aber zum Aufstieg
     };
     struct Tier {

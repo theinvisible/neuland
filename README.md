@@ -312,7 +312,12 @@ Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt sp
 Brennerei) zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii`, normal `[10]` = Karrenradius, schwer `[5, 10]`)
 und bewerten den Platz nach dem **Transportweg** (neue Straße plus Straßenweg zum Partner, wie ihn der Karren fährt) statt
 nach Kontornähe; leicht (`chainRadii` leer) wählt wie bisher. `sim_headless --list` zeigt je KI-Partei unter „Ketten:",
-wie viele Verarbeiter ihren Produzenten direkt erreichen.
+wie viele Verarbeiter ihren Produzenten direkt erreichen. **Ressourcenfelder (Devlog 041):** Höfe bekommen ihre Felder
+gebündelt statt eins je Denkrunde — `economy[].fieldsPerRound` (leicht 2, normal 6, schwer 12) ist ein **eigenes**
+Rundenbudget neben `maxCommands`, `fieldTarget` sagt weiter, *bis wohin* gefüllt wird (leicht 60 %). Ein Hof, der neu
+entsteht, bringt seine Felder in derselben Runde mit; gelegt werden sie ringweise um den Hof, aber nie auf die acht
+Tiles, die ihn direkt berühren — dieser Straßenkragen bleibt für Straße und Karrenweg frei. Mit
+`economy[].fieldRoom` (ab normal) schlägt bei der **Hof**-Platzsuche die freie Feldfläche jedes andere Kriterium.
 
 **Flüsse und Brücken (Devlog 029):** Jede Insel hat Flüsse (`islands*.json`: `twoRiversRadius` 25 — große Inseln zwei,
 kleine einen; je Insel `rivers` überschreibbar). Sie entspringen einem Berg, laufen 1–2 Tiles breit zur Küste und münden ins
@@ -350,7 +355,7 @@ Demo für `islands_512.json` (Zeitleiste auf die längere Überfahrt gestreckt).
 |---|---|
 | `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Startgeld; Zuzug/Abwanderung-Intervalle; Ticks bis Auf-/Abstieg; Hausvorrat je Bedarf; Tempo/Kapazität der Einwohner; Steuer-Schwellen in % (Zuzug bis `growthMaxTax`, Abwanderung ab `stayMaxTax`+1) |
 | `tiers[] { id, name, sprite, maxResidents, taxPerResidentPerMinute, needs[] }` | Stufen (Pioniere → Siedler → Bürger), Sprite je Stufe, Steuer je Einwohner |
-| `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Bedarf: Alternativliste (Bürger: Alkohol **oder** Tabak), Verbrauch je Einwohner und Minute; `forAdvance` zählt nur für den Aufstieg, nicht für die Grundzufriedenheit |
+| `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Bedarf: Alternativliste (Bürger: Alkohol **oder** Tabak), Verbrauch je Einwohner und Minute, in **Tausendstel-Schritten** geladen (0,008 ist darstellbar, 0,0004 wird zu 0); `forAdvance` zählt nur für den Aufstieg, nicht für die Grundzufriedenheit |
 
 Häuser (`residence: true` in `buildings.json`) haben einen **Einwohner-Karren**, der beim aktiven Kontor/Markthaus
 im Radius (Straße nötig) Waren aus dem Insel-Lager holt (`walkerSpeed`, `walkerCapacity`) und im Hausvorrat
@@ -476,7 +481,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `25c0d277dc175a44` in beiden (Arbeitsradius, Devlog 031; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `9c9e40eada07ed22` in beiden (Nahrungsverbrauch nach Anno 1602, Devlog 042; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
