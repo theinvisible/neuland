@@ -1606,6 +1606,55 @@ bleiben stehen, Save-Format unberührt. `chainRadii` bewegt die Referenzläufe *
 Demo-Gegner spielen nicht auf „schwer". Gegenprobe: `anno --demo --skip 9000` liefert mit Threads
 denselben Hash wie `--sync-sim --sync-ai`.
 
+### ✅ Warenverteilung auf Wohnhäuser — Zwischenschritt nach „Nahrungsverbrauch" (fertig)
+
+**Auftrag (2026-09-13):** „die resourcenverteilung unter den häusern/einwohnern soll besser distributed
+werden. derzeit kann es sein das ein haus zb 6 nahrung auf lager hat und ein anderes aber 0", umzusetzen als
+**Stufenplan pro Insel**. Details in [Devlog 043](docs/devlog/043-warenverteilung.md).
+
+**Befund:** Kein Versorgungsproblem. Auf der KI-Insel lagen **98 von 100** Nahrung im Lager, während **5 von
+26 bewohnten Häusern auf null** standen; auf der Menscheninsel saß ein Haus auf 6/6, während das Nachbarhaus
+bei 1/0 abstieg. Vier Ursachen in `sim/logistics.cpp`: Einwohner reservierten **nichts** am Insel-Lager
+(`stock > 0` war ein wertloses Versprechen — N Karren fuhren auf dieselbe Einheit, N−1 leer heim), die Ware
+wird erst bei *Ankunft* genommen (ein Haus 2 Kacheln vom Markt holt 7× so oft wie eines 20 Kacheln weit),
+keine Hysterese an der Nachbestellschwelle, und ein Phasen-Lock (`(tick + cartIndex) % retryTicks` bei
+`cycleTicks` als Vielfachen von `retryTicks`) ließ immer *dasselbe* Haus gewinnen.
+
+**Der eigentliche Bug zuerst:** `pickHub` nimmt den nächsten Hub im Radius, `dispatch` gab auf, wenn dorthin
+kein Karrenweg führte. „Im Radius" heißt aber nicht „auf demselben Straßennetz" (`roadReach` kettet über
+Markthaus-Footprints, `roadPath` nicht — der Devlog-033-Fall). Fünf Häuser lagen im Radius von Hub A, hatten
+aber nur zu Hub B einen Weg und standen dort außerhalb des Radius: dauerhafter Hunger bei vollem Lager. Da am
+Insel-Lager **alle** eigenen Hubs einer Stadt gleich hängen, geht `dispatch` jetzt zum nächsten Hub weiter und
+fällt zuletzt auf den nächsten per Straße erreichbaren zurück. Allein das brachte 390 → 447 Einwohner.
+
+**Kern — drei Regeln:** **Anspruch** (der Karren bucht beim Losfahren, was er nehmen wird; Träger ist
+`Cart::reserved`, das bei `fromStock` immer 0 war, aber längst gehasht und gespeichert wird — **kein neues
+Feld, keine Save-Version, keine neue Hash-Fläche**; der Index dazu liegt im `ProduceScratch`, je Tick
+bedingungslos neu). **Rationierung** (reicht der Bestand nicht für alle Ansprüche, wird integer-proportional
+aufgeteilt, mindestens 1 je Karren; bei einem einzigen Karren bitgleich zu vorher — deshalb wackelte kein
+bestehender Test). **Stufenplan** (`houseShareStep`: niemand läuft dem ärmsten *bedienbaren* Haus der Stadt um
+mehr als eine Stufe voraus, `level` = Vorrat + schon unterwegs).
+
+**Zwei Dinge, die die Messung erzwungen hat:** Aufstiegswaren (`forAdvance`) sind ausgenommen — knappen Alkohol
+gleichmäßig zu verteilen hieß, dass **kein** Haus ihn die `advanceTicks` am Stück hält und die normale KI gar
+keine Bürger mehr erreichte (`m20: profil-wirkung` fiel um). Und die Stufe deckelt zugleich die Lademenge je
+Fahrt: bei Stufe 1 schafft ein fernes Bürgerhaus 1,43 Waren/min gegen 2,0 Bedarf — das wäre der Karren-Engpass
+aus Devlog 014/042 zurück. Gesetzt ist **4** (= `walkerCapacity`); entscheidend ist ohnehin nicht Gleichheit,
+sondern dass kein Haus auf 0 fällt, solange Ware da ist (`needMet` ist `inStock > 0`).
+
+**Ist-Stand (30 min, 160er-Demokarte):** Leerfahrten 22 → **0**. Einwohner gesamt 390 → **503**, Gold
++1130/min → **+1543/min**. KI-Insel: **0 statt 5** Häuser ohne Nahrung, Verteilung 2×3 / 12×4 / 6×5 / 9×6 statt
+5×0 / 3×5 / 18×6. Unter künstlicher Knappheit Menscheninsel 1/2/3/6 → 2/3/4/4, Leerfahrten 218 → 0, und
+`cartBlockedShare` 202 gegen 0 bei normaler Versorgung — die Stufe bindet genau dann, wenn es knapp wird.
+Neuer Testfall mit vier Häusern in 1/5/9/11 Kacheln Abstand am selben Kontor (vorher gab es **keinen** Test
+mit mehr als einem Haus am selben Hub — deshalb fiel es nie auf). `chainRadii` der schweren KI nachgezogen,
+`[5, 8, 12]` → `[5, 7, 9, 12]`: Ø 2,89 Tiles bei 9 von 9 direkten Wegen, bester bisher gemessener Wert.
+
+**Hash (Verifikation 7):** 15 min `9c9e40eada07ed22` → `e687813120e35127`, 30 min `ba250e292b67e995` →
+`b9a54ad89716d61d`, 30 min `--no-ai` `3c75568bcac2419a` → `751da207cb6df018`. Beide `firstCitizenTick`
+(5751 / 5753) bleiben stehen, **Save-Format unberührt**. Gegenprobe: `anno --demo --skip 9000` liefert mit
+Threads denselben Hash wie `--sync-sim --sync-ai`.
+
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
@@ -1656,7 +1705,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach Anno 1602 als Zwischenschritt danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt beim Nahrungsverbrauch, davor beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach Anno 1602 und Warenverteilung als Zwischenschritte danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt bei der Warenverteilung, davor beim Nahrungsverbrauch und beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt

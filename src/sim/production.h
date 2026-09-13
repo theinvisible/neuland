@@ -137,6 +137,56 @@ struct ProduceScratch {
     // und wird von Welten mit gleichen Tick-Nummern geteilt (Sandbox, verifyReplay, Tests); ein Tick-Vergleich
     // waere die Falle aus Devlog 006/017.
     std::vector<u8> consumerMemo;
+
+    // --- Warenverteilung (Devlog 043) -------------------------------------------------------------------
+    // Das Insel-Lager ist eine knappe, geteilte Ressource: `city.stock > 0` ist ohne Anspruch ein wertloses
+    // Versprechen, weil N Karren auf dieselbe Einheit losfahren und N-1 leer heimkommen. Alles hier ist
+    // **abgeleitet** (Traeger des Anspruchs ist Cart::reserved) und wird je Tick in runCarts **bedingungslos**
+    // neu aufgebaut — nie ueber einen Tick-Vergleich, der Scratch ist thread_local und wird von Welten mit
+    // gleichen Tick-Nummern geteilt (Devlog 006/017). Kein Feld in Building/Cart, kein Save, keine Hash-Flaeche.
+    static constexpr i32 kNoFloor = 1 << 30; // "kein bedienbares Haus" — Stufe unwirksam
+    std::vector<i32> stockClaim; // Summe Cart::reserved der Lager-Karren je (Insel, Partei, Ware)
+    std::vector<i32> stockCarts; // Zahl dieser Karren — das Dispatch-Gate ("eine Einheit bleibt fuer mich")
+    std::vector<i32> needFloor;  // Stufenboden: niedrigster Fuellstand unter den bedienbaren Haeusern
+    std::vector<i32> inbound;    // je (Handle, Slot) schon gebuchte Menge; Index = handle * kMaxInputs + slot
+
+    static usize goodKey(u8 island, u8 player, i32 good) {
+        return (static_cast<usize>(island) * kMaxPlayers + player - 1) * kMaxGoods + static_cast<usize>(good);
+    }
+    bool goodOk(u8 island, u8 player, i32 good) const {
+        return validPlayer(player) && good >= 0 && static_cast<usize>(good) < kMaxGoods &&
+               goodKey(island, player, good) < stockClaim.size();
+    }
+    i32 claimCarts(u8 island, u8 player, i32 good) const {
+        return goodOk(island, player, good) ? stockCarts[goodKey(island, player, good)] : 0;
+    }
+    i32 claimOf(u8 island, u8 player, i32 good) const {
+        return goodOk(island, player, good) ? stockClaim[goodKey(island, player, good)] : 0;
+    }
+    i32 floorOf(u8 island, u8 player, i32 good) const {
+        return goodOk(island, player, good) ? needFloor[goodKey(island, player, good)] : kNoFloor;
+    }
+    void bookStock(u8 island, u8 player, i32 good, i32 amount, i32 carts) {
+        if (!goodOk(island, player, good)) return;
+        const usize k = goodKey(island, player, good);
+        stockClaim[k] = std::max(0, stockClaim[k] + amount);
+        stockCarts[k] = std::max(0, stockCarts[k] + carts);
+    }
+    void lowerFloor(u8 island, u8 player, i32 good, i32 level) {
+        if (!goodOk(island, player, good)) return;
+        i32& f = needFloor[goodKey(island, player, good)];
+        f = std::min(f, level);
+    }
+    static usize inKey(BuildingHandle h, i32 slot) { return static_cast<usize>(h) * kMaxInputs + static_cast<usize>(slot); }
+    bool inOk(BuildingHandle h, i32 slot) const {
+        return h != 0 && slot >= 0 && static_cast<usize>(slot) < kMaxInputs && inKey(h, slot) < inbound.size();
+    }
+    i32 inboundOf(BuildingHandle h, i32 slot) const { return inOk(h, slot) ? inbound[inKey(h, slot)] : 0; }
+    void bookInbound(BuildingHandle h, i32 slot, i32 amount) {
+        if (!inOk(h, slot)) return;
+        i32& v = inbound[inKey(h, slot)];
+        v = std::max(0, v + amount);
+    }
 };
 
 // Index (Hub-Listen, Kapazitaeten, Gitter) fuer diesen Tick aufbauen — ein O(B)-Lauf. Erwartet s.roads passend zu w

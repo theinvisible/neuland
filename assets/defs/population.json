@@ -8,6 +8,8 @@
     "advanceTicks": 900,
     "declineTicks": 1200,
     "houseBuffer": 6,
+    "houseReorder": 4,
+    "houseShareStep": 4,
     "walkerSpeed": 1.0,
     "walkerCapacity": 4,
     "growthMaxTax": 120,

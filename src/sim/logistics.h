@@ -19,8 +19,22 @@
 //    Ankunft). Geladen wird hoechstens, was noch in den Puffer passt (Devlog 040) — sonst stuenden nach 5 + 4 am
 //    Ende 9 in einem Puffer, der 6 fasst. Ankunft zu Hause: inStock[slot] += Menge.
 //  Einwohner (Haus mit BuildingDef::residence, carts 1): wie ein Verarbeiter-Karren, aber Slots = Beduerfnisse der
-//    Stufe (PopulationDef) und Quelle **nur** ein aktiver Hub im Radius mit Bestand einer der Alternativ-Waren;
+//    Stufe (PopulationDef) und Quelle ein aktiver Hub mit Bestand einer der Alternativ-Waren;
 //    Kapazitaet/Tempo = walkerCapacity/walkerSpeed (in cartCapacity/cartSpeed des Haus-Defs).
+//  Das Insel-Lager ist eine **geteilte, knappe** Ressource, und daran haengen alle eigenen Hubs der Stadt gleich
+//    (World::city je (Insel, Partei)). Drei Regeln halten die Verteilung fair (Devlog 043):
+//    * **Anspruch:** ein Lager-Karren bucht beim Losfahren, was er nehmen wird, in `Cart::reserved`; `pickFor*`
+//      pruefen gegen den *freien* Bestand statt gegen `stock > 0`. Ohne das fahren N Karren auf dieselbe Einheit
+//      und N-1 kommen leer heim. Der Index dazu liegt im ProduceScratch, je Tick neu — kein Save, kein Hash.
+//    * **Rationierung:** reicht der Bestand nicht fuer alle Ansprueche, teilt `load()` integer-proportional auf,
+//      mindestens 1 je Karren. Bei nur einem Karren ist das bitgleich zum alten min(want, stock).
+//    * **Stufenplan** (`houseShareStep`): kein Haus laeuft dem aermsten *bedienbaren* Haus derselben Stadt um mehr
+//      als eine Stufe voraus — der Boden ist das Minimum aus Hausvorrat + schon Unterwegs. Aufstiegswaren
+//      (forAdvance) sind ausgenommen: sie gleichmaessig zu streuen hiesse, dass **keiner** aufsteigt.
+//    Hub-Wahl: `pickHub` nimmt den naechsten im Radius, aber "im Radius" heisst nicht "auf demselben Strassennetz"
+//    (roadReach kettet ueber Markthaus-Footprints, roadPath nicht). dispatch geht deshalb zum naechsten Hub
+//    weiter und faellt zuletzt auf den naechsten per Strasse erreichbaren zurueck — sonst hungert ein Haus bei
+//    vollem Lager.
 //  Idle-Karren suchen nur alle retryTicks Ticks (gestaffelt nach Karren-Index) — BFS nur bei echtem Dispatch.
 //  Fahrzeit: progress += cartSpeed pro Tick, Weglaenge (path.size()+1)*100. Alles Integer, deterministisch.
 //  Quelle waehrend der Fahrt abgerissen/ersetzt (alive/sourceOrigin/Ware) -> Karren faehrt leer zurueck.

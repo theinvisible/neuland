@@ -5,6 +5,7 @@
 #include "sim/ship.h"
 #include "sim/world.h"
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <vector>
@@ -42,6 +43,15 @@ struct PopulationDef {
                                  // Einwohner geht darunter los und laedt nur, was noch hineinpasst (Devlog 040)
     i32 growthMaxTax = 120;      // Prozent
     i32 stayMaxTax = 160;        // Prozent
+    // Warenverteilung (Devlog 043). Beide 0 = aus, also exakt das Verhalten davor — alte Def-Saetze und die
+    // Test-Bevoelkerung bleiben dadurch unveraendert.
+    i32 houseReorder = 0;        // Nachbestellschwelle: der Einwohner geht erst los, wenn der Vorrat **darunter**
+                                 // liegt. 0 = houseBuffer (kein Hysterese-Abstand)
+    i32 houseShareStep = 0;      // Stufenplan je Insel: erlaubter Vorsprung vor dem aermsten bedienbaren Haus
+                                 // derselben Stadt, in Einheiten. Deckelt zugleich die Lademenge je Fahrt und ist
+                                 // damit ein Durchsatz-Limit — 1 waere woertlich "keiner die zweite, bevor nicht
+                                 // jeder die erste hat", erwuergt aber ferne Haeuser (Devlog 043).
+    i32 reorderPoint() const { return houseReorder > 0 ? std::min(houseReorder, houseBuffer) : houseBuffer; }
     bool active() const { return !tiers.empty(); }
 };
 

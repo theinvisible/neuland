@@ -203,7 +203,9 @@ struct Cart {
     bool fromStock = false;  // Quelle ist das Insel-Lager eines Hubs (keine Reservierung)
     i32 good = -1;
     i32 amount = 0;          // geladene Menge
-    i32 reserved = 0;        // beim Produzenten reservierte Menge (nur ToSource)
+    i32 reserved = 0;        // ToSource: beim Produzenten reservierte Menge (outReserved) bzw. seit Devlog 043 der
+                             // Anspruch ans Insel-Lager bei fromStock. Davor war das Feld dort immer 0 — gehasht
+                             // und gespeichert wurde es schon, die Verteilung brauchte deshalb keine Save-Version.
     i32 inputSlot = -1;      // Verarbeiter: Index in production.inputs; -1 = Hub-Karren
     std::vector<IVec2> path; // Strassen-Tiles Home -> Source (Rueckweg = umgekehrt)
     u32 progress = 0;        // Hundertstel-Tiles auf dem aktuellen Weg

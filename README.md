@@ -353,7 +353,7 @@ Demo für `islands_512.json` (Zeitleiste auf die längere Überfahrt gestreckt).
 
 | Feld | Bedeutung |
 |---|---|
-| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Startgeld; Zuzug/Abwanderung-Intervalle; Ticks bis Auf-/Abstieg; Hausvorrat je Bedarf; Tempo/Kapazität der Einwohner; Steuer-Schwellen in % (Zuzug bis `growthMaxTax`, Abwanderung ab `stayMaxTax`+1) |
+| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Startgeld; Zuzug/Abwanderung-Intervalle; Ticks bis Auf-/Abstieg; Hausvorrat je Bedarf; Nachbestellschwelle (0 = houseBuffer) und Stufenplan je Insel (0 = aus, siehe Logistik); Tempo/Kapazität der Einwohner; Steuer-Schwellen in % (Zuzug bis `growthMaxTax`, Abwanderung ab `stayMaxTax`+1) |
 | `tiers[] { id, name, sprite, maxResidents, taxPerResidentPerMinute, needs[] }` | Stufen (Pioniere → Siedler → Bürger), Sprite je Stufe, Steuer je Einwohner |
 | `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Bedarf: Alternativliste (Bürger: Alkohol **oder** Tabak), Verbrauch je Einwohner und Minute, in **Tausendstel-Schritten** geladen (0,008 ist darstellbar, 0,0004 wird zu 0); `forAdvance` zählt nur für den Aufstieg, nicht für die Grundzufriedenheit |
 
@@ -385,6 +385,27 @@ Nichts wird geliefert, alles wird **abgeholt** (`sim/logistics.h`, Karren sind S
   sich aus dem Lager. Freie Karren suchen alle `retryTicks` Ticks ein Ziel.
 - Ein Betrieb ohne Abholung füllt seinen Puffer (`buffer`) und stoppt („Lager voll"). Abriss löscht Puffer und
   eigene Karren; Karren, die zu einem abgerissenen Ziel unterwegs sind, kehren leer zurück.
+
+**Das Insel-Lager ist geteilt und knapp** — daran hängen alle eigenen Hubs einer Stadt gleichermaßen. Drei Regeln
+verteilen es fair auf die Wohnhäuser, statt es zum Wettrennen zu machen (vorher stand ein Haus auf 6/6, während
+eines daneben bei 0 abstieg):
+
+- **Anspruch:** Wer losfährt, bucht die Menge, die er nehmen wird; die Auswahl prüft den *freien* Bestand statt
+  „ist überhaupt etwas da". Ohne das fahren mehrere Karren auf dieselbe Einheit los und alle bis auf einen kommen
+  leer zurück — gemessen 218 Leerfahrten in 30 Spielminuten, danach 0.
+- **Rationierung:** Reicht der Bestand nicht für alle Ansprüche, wird beim Beladen aufgeteilt (mindestens 1 je
+  Karren) statt „wer zuerst kommt, nimmt alles".
+- **Stufenplan je Insel** (`houseShareStep` in `population.json`): Kein Haus läuft dem ärmsten *bedienbaren* Haus
+  derselben Stadt um mehr als eine Stufe voraus. Der Wert begrenzt zugleich die Lademenge je Fahrt und ist damit
+  ein Durchsatz-Limit — 1 hieße wörtlich „niemand die zweite, bevor nicht jeder die erste hat", würgt aber ferne
+  Häuser ab. Ausgenommen sind Aufstiegswaren (`forAdvance`): die gleichmäßig zu streuen hieße, dass gar **kein**
+  Haus lange genug welche hält, um aufzusteigen. `houseReorder` ist die Hysterese dazu — erst unter diesem Stand
+  wird nachbestellt, sonst fährt der Karren ständig für einzelne Einheiten.
+
+Ein Haus kann im Radius eines Hubs liegen und trotzdem keinen Karrenweg dorthin haben (`roadReach` kettet über
+Markthaus-Footprints, `roadPath` nicht). Der Karren geht deshalb zum nächsten Hub weiter und zuletzt zu jedem per
+Straße erreichbaren eigenen Hub — der Radius entscheidet, wo gebaut werden darf, der Weg, woher die Ware kommt.
+`sim_headless --list` meldet Häuser, die gar keinen Hub erreichen, als „ohne Karrenweg zum Hub".
 
 Bauregel: jede baubare Def braucht einen lebenden **aktiven** Hub derselben Insel, in dessen `radius` der Footprint
 liegt (`PlaceError::OutOfReach`, „ausserhalb des Bauradius"); Kontor und Anleger (`buildable: false`) sind
@@ -481,7 +502,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `9c9e40eada07ed22` in beiden (Nahrungsverbrauch nach Anno 1602, Devlog 042; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `e687813120e35127` in beiden (Warenverteilung, Devlog 043; Nahrungsverbrauch nach Anno 1602, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).

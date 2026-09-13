@@ -204,6 +204,17 @@ bool Defs::loadPopulation(const std::string& file) {
         population_.stayMaxTax = e.value("stayMaxTax", 160);
         walkerSpeed = e.value("walkerSpeed", 1.0);
         walkerCapacity = std::max(1, e.value("walkerCapacity", 2));
+        // Warenverteilung (Devlog 043), beide fehlend = aus. houseShareStep deckelt auch die Lademenge je Fahrt,
+        // ist also ein Durchsatz-Limit: unter cartCapacity braucht ein Haus entsprechend mehr Rundfahrten.
+        population_.houseShareStep = std::max(0, e.value("houseShareStep", 0));
+        // Leitplanke wie beim inputBuffer: liegt die Nachbestellschwelle so hoch, dass eine Karrenladung die
+        // Luecke nicht mehr fuellt, wird houseBuffer nie erreicht — anheben und sagen.
+        const i32 want = e.value("houseReorder", 0);
+        const i32 lo = std::max(1, population_.houseBuffer - walkerCapacity + 1);
+        population_.houseReorder = want <= 0 ? 0 : std::clamp(want, lo, population_.houseBuffer);
+        if (want > 0 && population_.houseReorder != want)
+            log::warn("defs: houseReorder {} passt nicht zu houseBuffer {} und walkerCapacity {} — auf {} gesetzt", want,
+                      population_.houseBuffer, walkerCapacity, population_.houseReorder);
     }
     for (const json& t : j.value("tiers", json::array())) {
         sim::PopulationDef::Tier tier;

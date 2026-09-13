@@ -28,6 +28,53 @@ i32 roomFor(const SimDefs& sd, const Building& home, const BuildingDef& hd, i32 
     return std::max(0, buffer - home.inStock[static_cast<usize>(slot)]);
 }
 
+// Ist im Insel-Lager noch eine Einheit frei, auf die nicht schon ein Karren zufaehrt? Jeder anspruchende
+// Karren nimmt beim Beladen **mindestens 1** (ration), bei stock > Karren bleibt also eine fuer diesen hier.
+// Auf die *Menge* zu pruefen waere zu scharf: bei 3 Einheiten duerfte nur ein Haus losfahren und naehme alle
+// drei mit — 3/0/0/0 statt 1/1/1/0. `city.stock` wird **nicht** abgebucht, sonst saehe die Erhaltungspruefung
+// (Lager + Hausvorrat == konstant) den Anspruch als Schwund.
+bool stockFree(const World& w, const ProduceScratch& s, const Building& home, i32 good) {
+    if (good < 0 || static_cast<usize>(good) >= kMaxGoods) return false;
+    return w.city(home.island, home.owner).stock[static_cast<usize>(good)] >
+           s.claimCarts(home.island, home.owner, good);
+}
+
+constexpr i32 kNoShareLimit = 1 << 20; // "kein Limit"; geht nur in std::min ein
+
+// Unterliegt dieser Bedarf des Hauses dem Stufenplan? Aufstiegswaren (forAdvance) nicht — siehe buildClaims.
+bool sharedNeed(const SimDefs& sd, const BuildingDef& hd, const Building& home, i32 slot) {
+    if (!hd.residence || slot < 0 || static_cast<usize>(slot) >= kMaxInputs) return false;
+    const PopulationDef& pop = sd.pop();
+    if (home.tier >= pop.tiers.size()) return false;
+    const std::vector<PopulationDef::Need>& needs = pop.tiers[home.tier].needs;
+    return static_cast<usize>(slot) < needs.size() && !needs[static_cast<usize>(slot)].forAdvance;
+}
+
+// Stufenplan je Insel: wie viel darf dieses Haus jetzt holen, ohne dem aermsten bedienbaren Haus derselben
+// Stadt um mehr als `houseShareStep` vorauszulaufen? `level` = Hausvorrat + was schon unterwegs ist.
+// Das min(fl, level) faengt den einzigen Stale-Fall ab: der Boden stammt vom Tick-Anfang, und wer beim Beladen
+// seine eigene Buchung zurueckgegeben hat, liegt kurz darunter — ohne das duerfte gerade das aermste Haus
+// um seinen eigenen Anspruch ueberziehen.
+i32 shareRoom(const SimDefs& sd, const ProduceScratch& s, const Building& home, i32 level, i32 good) {
+    const i32 step = sd.pop().houseShareStep;
+    if (step <= 0) return kNoShareLimit; // Stufe aus: Verhalten wie vor Devlog 043
+    const i32 fl = s.floorOf(home.island, home.owner, good);
+    if (fl == ProduceScratch::kNoFloor) return kNoShareLimit; // kein bedienbares Haus, auch dieses nicht
+    return std::min(fl, level) + step - level;
+}
+
+// Knappes Lager auf die wartenden Karren aufteilen. `others` = Anspruch der uebrigen Karren, die auf dieselbe
+// (Insel, Partei, Ware) zufahren. Reicht der Bestand fuer alle, bleibt es beim alten min(want, st) — deshalb
+// aendert sich nichts, wo nur ein Karren faehrt. Sonst integer-proportional, aber **mindestens 1**: eine
+// Nullfahrt waere die Rundungsfalle. Der Rest bleibt im Lager fuer den naechsten Ankoemmling; innerhalb eines
+// Ticks laedt der kleinere Karren-Index zuerst (runCarts iteriert aufsteigend).
+i32 ration(i32 st, i32 others, i32 want) {
+    if (st <= 0 || want <= 0) return 0;
+    if (static_cast<i64>(want) + others <= st) return std::min(want, st);
+    const i32 share = static_cast<i32>(static_cast<i64>(st) * want / (static_cast<i64>(want) + others));
+    return std::clamp(share, 1, std::min(want, st));
+}
+
 struct Pick {
     BuildingHandle source = 0;
     bool fromStock = false;
@@ -134,6 +181,29 @@ BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& 
     return best;
 }
 
+// Naechster aktiver Hub im Radius **nach** (afterDist, afterHandle) in dieser Ordnung. Mit (-1, 0) ist das
+// Ergebnis identisch zu pickHub; dispatch haengt sich daran entlang, bis ein Hub mit Karrenweg gefunden ist.
+BuildingHandle nextHub(const ProduceScratch& s, BuildingDefs defs, const Building& home, IVec2 hfp, i32 afterDist,
+                       BuildingHandle afterHandle, i32& outDist) {
+    BuildingHandle best = 0;
+    i32 bestDist = 0;
+    u64 scanned = 0;
+    s.forEachHub(home.island, home.owner, [&](const ProduceScratch::Hub& h) {
+        ++scanned;
+        const i32 dist = footprintDistance(home.origin, hfp, h.origin, h.size);
+        if (dist > h.radius) return;
+        if (dist < afterDist || (dist == afterDist && h.handle <= afterHandle)) return; // schon probiert
+        if (best == 0 || dist < bestDist || (dist == bestDist && h.handle < best)) {
+            best = h.handle;
+            bestDist = dist;
+        }
+    });
+    (void)defs;
+    simStats().hubScans += scanned;
+    outDist = bestDist;
+    return best;
+}
+
 Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home, const BuildingDef& hd) {
     const usize n = std::min(hd.production.inputs.size(), kMaxInputs);
     // Slots nach Fuellstand aufsteigend (n <= 2)
@@ -146,7 +216,7 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
         const i32 good = hd.production.inputs[slot].first;
         if (const BuildingHandle src = pickProducer(w, defs, s, home, hd.fetchRadius, good, false))
             return {src, false, static_cast<i32>(slot), good}; // `good` auch hier: dispatch braucht es fuer den Lager-Rueckfall
-        if (city.stock[static_cast<usize>(good)] > 0)
+        if (stockFree(w, s, home, good))
             if (const BuildingHandle hub = pickHub(w, defs, s, home)) return {hub, true, static_cast<i32>(slot), good};
     }
     return {};
@@ -157,14 +227,18 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
 Pick pickStockFallback(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home,
                        const BuildingDef& hd, const Pick& failed) {
     if (failed.fromStock || failed.slot < 0 || failed.good < 0 || !hd.production.processor()) return {};
-    if (w.city(home.island, home.owner).stock[static_cast<usize>(failed.good)] <= 0) return {};
+    if (!stockFree(w, s, home, failed.good)) return {};
     const BuildingHandle hub = pickHub(w, defs, s, home);
     if (hub == 0 || hub == failed.source) return {};
     return {hub, true, failed.slot, failed.good};
 }
 
-// Einwohner: Bedarf mit niedrigstem Hausvorrat (< houseBuffer) zuerst, erste vorraetige Alternativ-Ware, nur Hubs.
-Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home) {
+// Einwohner: Bedarf mit niedrigstem Hausvorrat zuerst, erste vorraetige Alternativ-Ware, nur Hubs.
+// Drei Gates (Devlog 043), in dieser Reihenfolge: Nachbestellschwelle (Hysterese), freie Einheit im Lager
+// (Anspruch), und der Stufenplan — kein Haus laeuft dem aermsten bedienbaren Haus derselben Stadt um mehr als
+// `houseShareStep` voraus. `h` ist der eigene Handle: ohne das eigene `inbound` wuerde der Karren mit sich
+// selbst konkurrieren und das Haus bliebe auf seinem Stand stehen.
+Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home, BuildingHandle h) {
     const PopulationDef& pop = sd.pop();
     if (home.tier >= pop.tiers.size()) return {};
     const PopulationDef::Tier& t = pop.tiers[home.tier];
@@ -172,12 +246,18 @@ Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s,
     usize order[kMaxInputs] = {0, 1, 2};
     for (usize a = 1; a < n; ++a) // Insertion-Sort nach inStock aufsteigend (stabil, n <= 3)
         for (usize k = a; k > 0 && home.inStock[order[k]] < home.inStock[order[k - 1]]; --k) std::swap(order[k], order[k - 1]);
-    const IslandCity& city = w.city(home.island, home.owner);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
-        if (home.inStock[slot] >= pop.houseBuffer) continue;
+        if (home.inStock[slot] >= pop.reorderPoint()) continue;
+        const i32 level = home.inStock[slot] + s.inboundOf(h, static_cast<i32>(slot));
+        const bool share = !t.needs[slot].forAdvance; // Aufstiegswaren bleiben ungeteilt (siehe buildClaims)
         for (const i32 good : t.needs[slot].goods) {
-            if (good < 0 || static_cast<usize>(good) >= kMaxGoods || city.stock[static_cast<usize>(good)] <= 0) continue;
+            if (good < 0 || static_cast<usize>(good) >= kMaxGoods) continue;
+            if (!stockFree(w, s, home, good)) continue;
+            if (share && shareRoom(sd, s, home, level, good) <= 0) {
+                ++simStats().cartBlockedShare;
+                continue;
+            }
             if (const BuildingHandle hub = pickHub(w, sd.buildings, s, home)) return {hub, true, static_cast<i32>(slot), good};
         }
     }
@@ -287,7 +367,7 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
         if (hd.production.ship >= 0 && home.residents == 0) return; // Werft (M21): Material erst mit Auftrag, kein Horten
         p = pickForProcessor(w, defs, s, home, hd);
     }
-    else if (hd.residence) p = pickForResident(w, sd, s, home);
+    else if (hd.residence) p = pickForResident(w, sd, s, home, c.home);
     if (p.source == 0) return;
 
     // Weg zur Quelle. Scheitert er bei einem Verarbeiter, faellt der Karren aufs Insellager zurueck (Devlog 033):
@@ -301,9 +381,47 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
         return roadPath(w, defs, home.origin, footprintOf(defs, home), b.origin, footprintOf(defs, b), home.island, home.owner,
                         s.roads, c.path, via);
     };
-    if (!pathTo(p)) {
+    // An einem Hub-Pick haengt das Insel-Lager, und das ist fuer **alle** eigenen Hubs der Stadt dasselbe
+    // (w.city je (Insel, Partei)). "Im Radius" heisst aber nicht "auf demselben Strassennetz": roadReach kettet
+    // ueber Markthaus-Footprints, roadPath laeuft nicht darueber. Wer nur den naechsten Hub probiert und dann
+    // aufgibt, laesst das Haus verhungern, obwohl ein erreichbarer Hub in Reichweite steht — gemessen vier
+    // Wohnhaeuser dauerhaft auf "Rohstoff fehlt" bei 98 Nahrung im Lager. Also weiter zum naechsten Hub.
+    auto nextReachableHub = [&](Pick& q) {
+        if (q.source == 0 || !q.fromStock) return false;
+        const Building& first = w.buildings[q.source];
+        if (first.island != home.island || first.owner != home.owner || !defs[first.def].hub) return false;
+        const IVec2 hfp = footprintOf(defs, home);
+        i32 dist = footprintDistance(home.origin, hfp, first.origin, footprintOf(defs, first));
+        BuildingHandle handle = q.source;
+        for (;;) {
+            i32 nextDist = 0;
+            const BuildingHandle h = nextHub(s, defs, home, hfp, dist, handle, nextDist);
+            if (h == 0) break;
+            dist = nextDist;
+            handle = h;
+            Pick t = q;
+            t.source = h;
+            if (pathTo(t)) {
+                q = t;
+                return true;
+            }
+        }
+        // Letzter Ausweg: der naechste per Strasse erreichbare eigene Hub **ohne** Radiusgrenze. Gemessen gab es
+        // Haeuser, die im Radius von Hub A liegen (updatePopulation nennt sie darum "verbunden"), aber nur zu Hub B
+        // einen Karrenweg haben und dort ausserhalb des Radius stehen — sie hungerten dauerhaft bei vollem Lager.
+        // Der Radius entscheidet, wo gebaut werden darf; woher die Ware kommt, entscheidet der Weg, und am
+        // Insel-Lager haengen alle eigenen Hubs gleich. Der Aufrufer hat ueber pickHub schon sichergestellt,
+        // dass ueberhaupt ein Hub im Radius liegt — ohne das bliebe das Haus "nicht verbunden" und inert.
+        BuildingHandle reachable = 0;
+        if (roadPathToHub(w, defs, home.origin, hfp, home.island, home.owner, s.roads, c.path, &reachable) && reachable != 0) {
+            q.source = reachable;
+            return true;
+        }
+        return false;
+    };
+    if (!pathTo(p) && !nextReachableHub(p)) {
         p = pickStockFallback(w, defs, s, home, hd, p);
-        if (p.source == 0 || !pathTo(p)) return;
+        if (p.source == 0 || (!pathTo(p) && !nextReachableHub(p))) return;
     }
 
     const Building& src = w.buildings[p.source];
@@ -322,19 +440,45 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
         // fuer eine Menge, die zu Hause gar nicht mehr in den Puffer passt.
         c.reserved = std::min({available(src), hd.cartCapacity, roomFor(sd, home, hd, p.slot)});
         w.buildings[p.source].outReserved += c.reserved;
+    } else if (p.slot >= 0) {
+        // Lager-Anspruch (Devlog 043): genau die Menge, die load() nehmen wird. Traeger ist Cart::reserved — das
+        // Feld war bei fromStock bisher immer 0, wird aber schon gehasht (world.cpp) und gespeichert (save.cpp):
+        // kein neues Feld, keine Save-Version, und ein geladener Stand bringt seine Ansprueche selbst mit.
+        // Ein Idle-Karren hat kein eigenes inbound, `level` ist also der reine Hausvorrat.
+        const i32 level = home.inStock[static_cast<usize>(p.slot)];
+        const i32 room = std::min(hd.cartCapacity, roomFor(sd, home, hd, p.slot));
+        const i32 share = sharedNeed(sd, hd, home, p.slot) ? shareRoom(sd, s, home, level, c.good) : kNoShareLimit;
+        if (share < room) ++simStats().cartBlockedShare; // die Stufe bindet, nicht der Puffer: hier wirkt sie
+        c.reserved = std::max(0, std::min(room, share));
+        s.bookStock(home.island, home.owner, c.good, c.reserved, +1);
+        s.bookInbound(c.home, p.slot, c.reserved);
     }
 }
 
-void load(World& w, const SimDefs& sd, Cart& c, const Building& home, const BuildingDef& hd) {
+void load(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c, const Building& home, const BuildingDef& hd) {
     const BuildingDefs defs = sd.buildings;
     Building* src = c.source < w.buildings.size() ? &w.buildings[c.source] : nullptr;
     const bool valid = src && src->alive && src->origin == c.sourceOrigin && src->def < defs.size();
+    // Buchung **bedingungslos** und vor der valid-Pruefung zurueckgeben: sonst leckt sie fuer den Rest des Ticks,
+    // wenn die Quelle inzwischen abgerissen wurde.
+    if (c.fromStock && c.inputSlot >= 0) {
+        s.bookStock(home.island, home.owner, c.good, -c.reserved, -1);
+        s.bookInbound(c.home, c.inputSlot, -c.reserved);
+    }
     c.amount = 0;
     if (valid && c.fromStock) {
         if (src->island == home.island && src->owner == home.owner && defs[src->def].hub) {
             i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
-            c.amount = std::min({hd.cartCapacity, st, roomFor(sd, home, hd, c.inputSlot)});
+            const i32 level = c.inputSlot >= 0 && static_cast<usize>(c.inputSlot) < kMaxInputs
+                                  ? home.inStock[static_cast<usize>(c.inputSlot)] + s.inboundOf(c.home, c.inputSlot)
+                                  : 0;
+            const i32 want = std::max(0, std::min({hd.cartCapacity, roomFor(sd, home, hd, c.inputSlot),
+                                                   sharedNeed(sd, hd, home, c.inputSlot) ? shareRoom(sd, s, home, level, c.good) : kNoShareLimit}));
+            c.amount = ration(st, s.claimOf(home.island, home.owner, c.good), want);
             st -= c.amount;
+            if (c.inputSlot >= 0) s.bookInbound(c.home, c.inputSlot, c.amount);
+            if (c.amount == 0) ++simStats().cartLoadsEmpty;   // ganze Rundfahrt umsonst: ein anderer war schneller
+            else if (c.amount < want) ++simStats().cartLoadsShort;
         } else if (src->island == home.island && defs[src->def].hub && c.good >= 0 && static_cast<usize>(c.good) < kMaxGoods) {
             tradeLoad(w, sd, c, home, hd, *src); // fremdes Hub-Lager = Handel (M21)
         }
@@ -359,7 +503,8 @@ void load(World& w, const SimDefs& sd, Cart& c, const Building& home, const Buil
 // **einen** Karren hat (data/defs.cpp: Default 1). Mit mehreren Karren auf denselben Slot waere sie nur noch
 // naeherungsweise — dafuer braeuchte es eine Ziel-Reservierung analog zu Building::outReserved, und die kostet
 // ein Feld in Building (sizeof == 72 ist per static_assert festgenagelt, also eine Save-Aenderung).
-void unload(World& w, const ProduceScratch& s, Cart& c, Building& home, const BuildingDef& hd) {
+void unload(World& w, ProduceScratch& s, Cart& c, Building& home, const BuildingDef& hd) {
+    if (c.inputSlot >= 0) s.bookInbound(c.home, c.inputSlot, -c.amount); // ist da, zaehlt nicht mehr als unterwegs
     if (c.amount > 0 && c.good >= 0) {
         if (hd.hub) {
             i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
@@ -374,6 +519,56 @@ void unload(World& w, const ProduceScratch& s, Cart& c, Building& home, const Bu
         }
     }
     c.amount = 0;
+}
+
+// Ansprueche ans Insel-Lager und Stufenboden je (Insel, Partei, Ware) — einmal je Tick, **bedingungslos**
+// (Devlog 006/017). Zwei Teile:
+//  (1) die Karren, die schon unterwegs sind: ToSource traegt seinen Anspruch in Cart::reserved (bei fromStock
+//      war das Feld bis Devlog 043 immer 0, gehasht und gespeichert wurde es schon), ToHome die echte Ladung.
+//  (2) die Fuellstaende der *bedienbaren* Wohnhaeuser. Wer nicht bedient werden kann, darf den Boden nicht
+//      auf 0 nageln — sonst haengt die ganze Insel an einem Haus, das nie Ware sieht. Ausgeschlossen sind
+//      Haeuser ohne Einwohner, ohne aktiven Hub im Radius und ohne Strassenanschluss; das ist genau die
+//      Pruefung aus updatePopulation, und sie ist hier gratis (s.roads.reach liegt schon im Scratch).
+void buildClaims(const World& w, const SimDefs& sd, ProduceScratch& s) {
+    const BuildingDefs defs = sd.buildings;
+    const usize keys = (w.islands.size() + 1) * kMaxPlayers * kMaxGoods;
+    s.stockClaim.assign(keys, 0);
+    s.stockCarts.assign(keys, 0);
+    s.needFloor.assign(keys, ProduceScratch::kNoFloor);
+    s.inbound.assign(w.buildings.size() * kMaxInputs, 0);
+    for (const Cart& c : w.carts) {
+        if (c.inputSlot < 0 || c.state == CartState::Idle) continue;
+        const Building* home = w.building(c.home);
+        if (!home) continue;
+        if (c.state == CartState::ToSource) {
+            s.bookInbound(c.home, c.inputSlot, c.reserved);
+            if (c.fromStock) s.bookStock(home->island, home->owner, c.good, c.reserved, +1);
+        } else {
+            s.bookInbound(c.home, c.inputSlot, c.amount); // schon geladen, faehrt heim
+        }
+    }
+    const PopulationDef& pop = sd.pop();
+    if (pop.houseShareStep <= 0 || pop.tiers.empty()) return; // Stufe aus: needFloor bleibt kNoFloor = unwirksam
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.def >= defs.size() || !defs[b.def].residence) continue;
+        if (b.island == 0 || !validPlayer(b.owner) || b.residents == 0 || b.tier >= pop.tiers.size()) continue;
+        const IVec2 fp = footprintOf(defs, b);
+        if (!hubConnected(s, b.island, b.owner, b.origin, fp)) continue;
+        if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, fp)) continue;
+        const PopulationDef::Tier& t = pop.tiers[b.tier];
+        const usize n = std::min(t.needs.size(), kMaxInputs);
+        for (usize k = 0; k < n; ++k) {
+            // Nur Grundbeduerfnisse. Eine Aufstiegsware (forAdvance) gleichmaessig zu verteilen hilft niemandem:
+            // jeder bekommt ein Stueck, verbraucht es, und **keiner** haelt sie die advanceTicks am Stueck —
+            // gemessen erreichte die normale KI dadurch gar keine Buerger mehr. Der Stufenplan soll Hunger
+            // verhindern, nicht Aufstiege; knapper Luxus darf sich weiter bei einzelnen Haeusern sammeln.
+            if (t.needs[k].forAdvance) continue;
+            const i32 level = b.inStock[k] + s.inboundOf(static_cast<BuildingHandle>(i), static_cast<i32>(k));
+            // Alternativen-Bedarf: das Haus ist in *diesem* Bedarf arm, egal welche der Waren es bekommt.
+            for (const i32 g : t.needs[k].goods) s.lowerFloor(b.island, b.owner, g, level);
+        }
+    }
 }
 
 } // namespace
@@ -395,6 +590,7 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
     // Welten mit gleichen Tick-Nummern geteilt (Sandbox-Kopien, verifyReplay, Tests). Ein `if (memoTick != w.tick)`
     // waere exakt die Falle aus Devlog 006/017. buildings.size() aendert sich in runCarts nicht.
     s.consumerMemo.assign(w.buildings.size(), 0);
+    buildClaims(w, sd, s);
 
     for (usize ci = 0; ci < w.carts.size(); ++ci) {
         Cart& c = w.carts[ci];
@@ -407,7 +603,7 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
             break;
         case CartState::ToSource:
             c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));
-            if (c.progress >= c.total()) load(w, sd, c, home, hd);
+            if (c.progress >= c.total()) load(w, sd, s, c, home, hd);
             break;
         case CartState::ToHome:
             c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));

@@ -342,6 +342,8 @@ bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 
 }
 
 void releaseCartReservation(World& w, const Cart& c) {
+    // fromStock: der Anspruch ans Insel-Lager (Devlog 043) haengt an keinem Gebaeude — er lebt nur im
+    // ProduceScratch und ist mit dem naechsten Tick ohnehin weg. Hier gibt es nichts freizugeben.
     if (c.state != CartState::ToSource || c.fromStock || c.reserved <= 0) return;
     if (const Building* s = w.building(c.source); s && s->origin == c.sourceOrigin)
         w.buildings[c.source].outReserved = std::max(0, s->outReserved - c.reserved);

@@ -432,6 +432,30 @@ int main(int argc, char** argv) {
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
                             static_cast<unsigned long long>(aiRounds[p - 1]));
         }
+        // Wohnhaeuser ohne Karrenweg zu einem eigenen Hub: sie stehen dauerhaft auf "Rohstoff fehlt", obwohl das
+        // Insel-Lager voll ist. "Im Radius" heisst nicht "auf demselben Strassennetz" (Devlog 033) — roadReach
+        // kettet ueber Markthaus-Footprints, roadPath laeuft nicht darueber. hasRoadAccess sieht das nicht.
+        {
+            sim::RoadScratch hrs;
+            sim::roadReach(world, bd, hrs);
+            std::vector<IVec2> hpath;
+            int homes = 0, stranded = 0;
+            for (usize i = 1; i < world.buildings.size(); ++i) {
+                const sim::Building& b = world.buildings[i];
+                if (!b.alive || b.owner != p || b.def >= bd.size() || !bd[b.def].residence || b.residents == 0) continue;
+                ++homes;
+                // Dasselbe Kriterium wie dispatch seit Devlog 043: irgendein per Strasse erreichbarer eigener Hub
+                // der Insel. Wer hier auftaucht, bekommt nie Ware und haelt (als "verbunden" gezaehlt) den
+                // Stufenboden seiner Stadt auf 0.
+                if (sim::roadPathToHub(world, bd, b.origin, sim::footprintOf(bd, b), b.island, p, hrs, hpath)) continue;
+                ++stranded;
+                if (list)
+                    std::printf("    Wohnhaus ohne Karrenweg zum Hub: @%d/%d (Insel %u, Stufe %u, %u Einwohner, Vorrat %d/%d/%d)\n",
+                                b.origin.x, b.origin.y, b.island, b.tier, b.residents, b.inStock[0], b.inStock[1], b.inStock[2]);
+            }
+            if (stranded > 0)
+                std::printf("  Wohnhaeuser: %d bewohnt, davon %d ohne Karrenweg zu einem eigenen Hub\n", homes, stranded);
+        }
         std::array<sim::TierStats, sim::kMaxTiers> stats;
         sim::tierStats(world, sd, stats, 0, p);
         for (usize t = 0; t < defs.population().tiers.size(); ++t)
@@ -489,7 +513,7 @@ int main(int argc, char** argv) {
         std::printf("\n");
     }
     if (list) {
-        std::printf("\n== Gebaeude (Liste)\n  %-6s %-14s %-9s %-6s %-5s %-9s %s\n", "Handle", "Def", "Ursprung", "Insel", "Eff.", "Puffer", "Status");
+        std::printf("\n== Gebaeude (Liste)\n  %-6s %-14s %-9s %-6s %-5s %-13s %s\n", "Handle", "Def", "Ursprung", "Insel", "Eff.", "Puffer", "Status");
         for (usize i = 1; i < world.buildings.size(); ++i) {
             const sim::Building& b = world.buildings[i];
             if (!b.alive || b.def >= bd.size()) continue;
@@ -498,9 +522,11 @@ int main(int argc, char** argv) {
                 if (bd[b.def].production.processor()) std::snprintf(buf, sizeof buf, "%d in %d", b.inStock[0], b.outStock);
                 else std::snprintf(buf, sizeof buf, "%d", b.outStock);
             } else if (bd[b.def].residence) {
-                std::snprintf(buf, sizeof buf, "T%u %uE %d/%d", b.tier, b.residents, b.inStock[0], b.inStock[1]); // Stufe, Einwohner, Vorrat
+                // Stufe, Einwohner, Vorrat je Bedarf — alle kMaxInputs, sonst bleibt der dritte (Buerger:
+                // Alkohol/Tabak) unsichtbar und die Verteilung ist nur zur Haelfte messbar.
+                std::snprintf(buf, sizeof buf, "T%u %uE %d/%d/%d", b.tier, b.residents, b.inStock[0], b.inStock[1], b.inStock[2]);
             }
-            std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %-9s %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x,
+            std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %-13s %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x,
                         b.origin.y, b.island, b.efficiency, buf, sim::workStatusName(b.status));
         }
         int states[sim::kCartStateCount] = {};
@@ -554,6 +580,9 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(st.navNodes), static_cast<unsigned long long>(st.navMaxNodes));
         std::printf("  Scans: Produzenten %llu  Verbraucher %llu  Hubs %llu\n", static_cast<unsigned long long>(st.producerScans),
                     static_cast<unsigned long long>(st.consumerScans), static_cast<unsigned long long>(st.hubScans));
+        std::printf("  Lager-Rennen: Leerfahrten %llu  Teilladungen %llu  Dispatch gebremst %llu\n",
+                    static_cast<unsigned long long>(st.cartLoadsEmpty), static_cast<unsigned long long>(st.cartLoadsShort),
+                    static_cast<unsigned long long>(st.cartBlockedShare));
         usize dead = 0;
         for (usize i = 1; i < world.buildings.size(); ++i) dead += !world.buildings[i].alive;
         std::printf("  Building-Slots %zu (%zu tot)  Strassen-Tiles %zu  sizeof(Tile) %zu  sizeof(Building) %zu\n",

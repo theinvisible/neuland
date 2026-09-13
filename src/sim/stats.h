@@ -39,6 +39,10 @@ struct SimStats {
     u64 hubScans = 0;        // in pickHub betrachtete Kandidaten
     u64 layoutTiles = 0;     // in findBuildSpot geprueft Tiles (Szenario und KI)
     u64 tradeBought = 0, tradeSold = 0; // M21: Einheiten, die Karren beim Dorf gekauft / ans Dorf verkauft haben
+    // Warenverteilung (Devlog 043): wie oft das Insel-Lager als knappe Ressource durchschlaegt.
+    u64 cartLoadsEmpty = 0;   // Karren am Hub angekommen und nichts bekommen (volle Rundfahrt umsonst)
+    u64 cartLoadsShort = 0;   // weniger geladen als gewollt (rationiert oder Stufe erreicht)
+    u64 cartBlockedShare = 0; // Dispatch unterblieben, weil das Haus dem aermsten schon voraus ist
     u64 forestSpared = 0; // findBuildSpot: Kandidaten mit keepForest verworfen (je Partei: AiPartyStats::forestSpared)
     std::array<AiPartyStats, kMaxPlayers> ai{};
 };

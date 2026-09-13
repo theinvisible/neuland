@@ -2073,6 +2073,57 @@ TEST_CASE("population: der hausvorrat laeuft nicht ueber — 6 sind 6, nicht 9")
     CHECK(seenMax == pop.houseBuffer);
 }
 
+// Devlog 043: Vier Wohnhaeuser am selben Kontor, Weg 1 / 5 / 9 / 11 Tiles. Die Rundfahrt ist (L+1)*20 Ticks, das
+// naechste Haus holt also sechsmal so oft aus demselben Insel-Lager wie das fernste. Vorher entschied die Naehe:
+// auf der Demokarte stand ein Haus auf 6/6 und eines nebenan auf 1/0, und wer zu spaet kam, fuhr leer heim.
+// Es gab bis hierher keinen einzigen Test mit mehr als einem Haus am selben Hub — genau deshalb fiel es nie auf.
+TEST_CASE("logistics: knappe ware verteilt sich auf nahe und ferne haeuser (stufenplan je insel)") {
+    auto defs = makeTestDefs();
+    defs[kHouse].cartCapacity = 2;
+    auto pop = makeTestPop();
+    pop.houseBuffer = 6;
+    pop.houseShareStep = 2;      // Stufe = eine Karrenladung
+    pop.moveInTicks = 1000000;   // kein Zuzug: die Einwohnerzahl bleibt, wie der Test sie setzt
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0); // 3x3 ab 1/1, Radius 12 — deckt alle vier Haeuser
+    for (i32 x = 4; x <= 15; ++x) placeRoad(w, defs, {x, 3});
+    const i32 hx[4] = {4, 8, 12, 14}; // Weg zum Kontor: 1 / 5 / 9 / 11 Strassen-Tiles
+    sim::BuildingHandle h[4] = {};
+    for (usize i = 0; i < 4; ++i) {
+        h[i] = place1(w, defs, kHouse, {hx[i], 4}, 1);
+        REQUIRE(h[i] != 0);
+        w.buildings[h[i]].residents = 1; // anspruchsberechtigt, verbraucht in 600 Ticks aber nichts (1*250 < kNeedScale)
+    }
+
+    // Block 1: fester, knapper Bestand. Vier Haeuser wollen zusammen 24, da sind 9.
+    w.islands[0].city(1).stock[gFood] = 9;
+    run(w, sd, 600);
+    i32 lo = 1000, hi = 0, sum = 0;
+    for (const sim::BuildingHandle hh : h) {
+        const i32 v = w.buildings[hh].inStock[0];
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+        sum += v;
+    }
+    CHECK(sum + w.islands[0].city(1).stock[gFood] == 9); // Erhaltung: nichts entsteht, nichts verfaellt
+    CHECK(hi - lo <= pop.houseShareStep);                // die Spanne ist die Aussage (vorher: 6 gegen 0)
+    CHECK(lo >= 2);                                      // auch das fernste Haus wurde bedient
+
+    // Block 2: Dauerbetrieb mit Verbrauch und knappem Zufluss — niemand darf abrutschen.
+    for (const sim::BuildingHandle hh : h) w.buildings[hh].residents = 8; // 1 Nahrung je 300 Ticks je Haus
+    for (int t = 0; t < 3000; ++t) {
+        if (t % 80 == 0) w.islands[0].city(1).stock[gFood] += 1; // ~94 % Deckung: knapp, aber tragbar
+        sim::step(w, sd, sim::kNoCommands);
+        for (const sim::BuildingHandle hh : h) REQUIRE(w.buildings[hh].inStock[0] <= pop.houseBuffer);
+    }
+    for (const sim::BuildingHandle hh : h) {
+        CHECK(w.buildings[hh].residents == 8); // vorher zog das ferne Haus leer, waehrend das nahe voll sass
+        CHECK(w.buildings[hh].unmet < static_cast<u16>(pop.declineTicks));
+    }
+}
+
 TEST_CASE("population: verbrauch exakt, ohne nachschub fehlt der bedarf und einwohner ziehen aus") {
     const auto defs = makeTestDefs();
     const auto pop = makeTestPop();
@@ -6265,11 +6316,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "9c9e40eada07ed22"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Nahrung/Bedarf nach Anno 1602, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "ba250e292b67e995"); // sim_headless --minutes 30 (Nahrung/Bedarf nach Anno 1602, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "e687813120e35127"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach Anno 1602, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "b9a54ad89716d61d"); // sim_headless --minutes 30 (Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach Anno 1602, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "3c75568bcac2419a"); // sim_headless --minutes 30 --no-ai (Nahrung/Bedarf nach Anno 1602, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "751da207cb6df018"); // sim_headless --minutes 30 --no-ai (Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach Anno 1602, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -6852,7 +6903,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "ba250e292b67e995"); // Nahrung/Bedarf nach Anno 1602 (Devlog 042); KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "b9a54ad89716d61d"); // Warenverteilung (Devlog 043); Nahrung/Bedarf nach Anno 1602 (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -7648,7 +7699,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[2].spotSamples == 6);       // Devlog 037: mehr Kandidaten, damit die Kettenbewertung etwas zu waehlen hat
     CHECK(a.economy[0].chainRadii.empty());     // Produktionsketten (Devlog 037): leicht aus ...
     CHECK(a.economy[1].chainRadii == std::vector<i32>{10});    // ... normal im Karrenradius ...
-    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 8, 12}); // ... schwer erst dicht, dann gestuft nach aussen (Devlog 042: {5, 10} reichte der dichteren Siedlung nicht mehr, der Sprung auf das ganze Baugebiet kostete Abstand)
+    CHECK(a.economy[2].chainRadii == std::vector<i32>{5, 7, 9, 12}); // ... schwer erst dicht, dann gestuft nach aussen (Devlog 042: {5, 10} reichte der dichteren Siedlung nicht mehr, der Sprung auf das ganze Baugebiet kostete Abstand)
     CHECK(a.expansion[1].sea);
     CHECK(a.expansion[2].triggerHouses == 1);
     CHECK(a.expansion[1].cargo.size() == 2);
