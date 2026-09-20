@@ -760,7 +760,9 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Animationen (Stufe 1)** | Zwischenschritt nach den KI-Markthäusern ([Devlog 045](docs/devlog/045-animationen.md)): Bildfolgen über die Namenskonvention `<name>[_<dir>][_a<frame>][_r<rot>].svg` (die Dateien *sind* die Registrierung, `SpriteLibrary` scannt ohnehin rekursiv), Tempo und Ankerpunkte in `assets/defs/animations.json`; zwei Platzierungen — **Frame-Swap** (Karren, Läufer mit je vier echten Blickrichtungen über `ViewRot::heading4`) und **Overlay** (mittenverankertes Billboard über einem Gebäude: die Mühlenflügel, später Rauch, Sägeblatt, Flagge); drei Antriebe, alle **zustandslos** — `Building::progress` (die Sim zählt bereits: steht still ohne Arbeit, folgt Effizienz und Spieltempo), zurückgelegte Strecke, freilaufende Echtzeit. Die Flügel wurden ein Overlay statt eines Frame-Satzes, weil 8 Bilder × 4 Drehvarianten des ganzen Gebäudes den Atlas gesprengt hätten (~4,1 statt ~0,46 Mio. Pixel je Zoomstufe); Treffertest, Auswahl-Kontur, Bau-Ghost und Menü-Kachel ziehen mit, Bild und Treffer gehen durch **einen** Helfer (`Game::buildingFrame`). 106 → 145 Sprites, weiterhin **eine** Atlas-Seite je Stufe. | nein | **unverändert** (reiner Ansichtscode; die Phase ist eine Funktion des Snapshots, keine Variable) | **unverändert** (v9) |
 | ✅ **Vorwärmen aller Zoomstufen** | Zwischenschritt nach den Animationen ([Devlog 046](docs/devlog/046-vorwaermen.md)): `Game::init` legt **alle acht** Zoomstufen an und reiht sie als Hintergrundjobs ein (von der Startstufe nach außen), statt wie bisher nur ±1 vorzuwärmen — damit ist nach dem Start **jeder** Zoomwechsel frei, auch der Sprung über mehrere Stufen. Der Rasterizer wird dafür ein **Thread-Pool** (`--raster-threads N`, Vorgabe `min(Kerne−1, 4)`); plutosvg trägt das nachweislich (kein globaler veränderlicher Zustand im Renderpfad). `integrate` packt eine Stufe erst, wenn sie vollständig ist, sortiert nach Höhe (FFDH) und verteilt sie über Frames — ohne diese Kopplung kostete das Byte-Budget eine **ganze Atlas-Seite** (9 statt 8). **Preis: die 512 MB CPU + 512 MB GPU aus M18.7 stehen jetzt ab Sekunde eins** statt erst, wenn jemand einmal durch alle Stufen gezoomt hat (Stufen werden nie freigegeben — das Dach war vorher dasselbe, nur später). | ja (Pool statt einem) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
 | ✅ **Linux-Sanitizer** | Zwischenschritt nach dem Vorwärmen ([Devlog 047](docs/devlog/047-sanitizer-linux.md), M23 Punkt 4): erstmals TSan und ASan+UBSan auf Linux gefahren — `sim_tests`, `sim_headless` und das **volle Spiel**. TSan fand genau **ein** Race: der Zähler des Test-Jitters in `SimRunner` (`jitterState_`, jetzt `thread_local`); Barriere, Snapshot-Ring, Planer-Pool und Raster-Pool sind ohne Befund. ASan/UBSan ohne Fund, LSan nur SDL/X11. Neu: Preset `linux-gcc-asan`, Build-Preset `linux-gcc-tsan-game`, `tools/sanitizers/*.supp`, `kTimeBudgetScale` in den Tests (Zeitbudgets ×10 unter Sanitizer). | nein (Fix an bestehendem Code) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
-| ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
+| ✅ **Sprite-Sortierung** | M23 Punkt 1 ([Devlog 049](docs/devlog/049-sprite-sort.md)): `SpriteBatch::upload` sortiert `{depthKey, idx}`-Paare per stabilem Radix (`gfx/sprite_sort.h`, SDL-frei, Orakel-Test gegen `stable_sort`) statt die 56-B-Nutzlast per `stable_sort`; nur noch 36 B je Sprite (`SpriteGpu`) wandern in Sortierreihenfolge direkt in den gemappten Transfer-Buffer, der 1-MB-`memcpy` entfällt. `Sort` 0,19 → 0,06 ms, `Prepare` 0,49 → 0,34 ms (Release, 2560×1600, 9458 Sprites). Neu: `Upload`-Zeile im F1-Panel, `--debug` öffnet das Panel beim Start. | nein | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
+| ✅ **Kachelschleife exakt** | M23 Punkt 3 ([Devlog 050](docs/devlog/050-kachelschleife.md)): `gfx::visibleBand`/`rowSpan` (iso.h) rechnen das Sichtband in (vx−vy, vx+vy) geschlossen aus; die Schleife besucht 7907 statt 13 871 Kacheln für 7857 sichtbare, Sprite-Zahl bitgleich, `Tiles` 0,18 → 0,15 ms; Orakel-Test „genau dann, wenn" über Drehung × Zoom × DPI × Viewport. `drawRect` inline im Header (kein messbarer Effekt auf GCC). F1-Panel zeigt „durchlaufen". | nein | **unverändert** | **unverändert** (v9) |
+| ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
 **Kartenziel:** 512×512 wird jetzt eingeführt — groß genug, dass die Skalierungsposten sichtbar
@@ -1814,13 +1816,16 @@ unberührt, kein `anno_core`-Quelltext angefasst.
 
 Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 
-1. **`SpriteBatch::upload` entschlacken** (`gfx/sprite_batch.cpp:185-213`): heute `stable_sort` über
-   die **Nutzlast** (16 196 × 56 B, ~1 MB Temp je Frame, ~0,20 ms — größter Einzelposten in
-   `prepare()`). Ersatz: Radix über den sortierbaren `u32`-Schlüssel des `depth`-Floats mit Index als
-   Tiebreak; sortiert wird eine **Permutation**, die Nutzlast (36 B — nur `rect`, `uv`, `color` liest
-   der Shader) wird beim Gather direkt sequenziell in den gemappten Transfer-Buffer geschrieben, damit
-   entfällt der 1-MB-`memcpy`. **Kein** Bucket-Sort auf Viertelschritte: `gfx::entityDepth` ist für
-   Karren und Schiffe stetig.
+1. ✅ **`SpriteBatch::upload` entschlacken** — fertig, [Devlog 049](docs/devlog/049-sprite-sort.md). Vorher
+   `stable_sort` über die **Nutzlast** (56 B je Sprite, ~N/2 Temp je Frame) plus 1-MB-`memcpy`. Jetzt: `gfx/sprite_sort.h`
+   (SDL-frei, in `sim_tests` gegen `std::stable_sort` geprüft) sortiert `{depthKey, idx}`-Paare per stabilem LSD-Radix
+   (4×8 Bit, Pass-Skip bei gleichem Byte); die 36-B-Nutzlast (`SpriteGpu` — nur `rect`, `uv`, `color` liest der Shader)
+   wird in Sortierreihenfolge direkt in den gemappten Transfer-Buffer gesammelt, `SpriteMeta` liefert die Runs. Gleiche
+   Tiefe bleibt Einfügereihenfolge (HUD-Layer, Schiff über Anleger, Radius-Raute unter Overlay). **Ist-Stand** (Release,
+   Linux/GCC, 2560×1600, DPI 1,25, Zoom 0, Sim pausiert, 9458 Sprites / 13 Draw-Calls in allen Läufen identisch):
+   `Sort` 0,19 → **0,06 ms**, ganzes `upload()` (neu `Upload`) 0,10 ms, `Prepare` 0,49 → **0,34 ms**. Zoom 4 (2356
+   Sprites): `Sort` 0,05 → 0,02, `Prepare` 0,27 → 0,25. **Kein** Bucket-Sort auf Viertelschritte: `gfx::entityDepth`
+   ist für Karren und Schiffe stetig — das Radix braucht es nicht.
 2. ✅ **Rasterizer-Thread** (Devlog 017, [THREADING.md](THREADING.md) §12 „jederzeit einschiebbar") —
    fertig, [Devlog 036](docs/devlog/036-rasterizer-thread.md). Anlass: `prewarmStep` rasterte einen SVG
    (~1 ms) mitten in `prepare()`, und ein Wechsel auf eine kalte Stufe rasterte alle sichtbaren Sprites
@@ -1835,10 +1840,17 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    anlegen) auf dem Main-Thread, der nächste Hebel liegt also bei **M18.7** (Atlas-Speicher), nicht im
    Renderpfad. Eine ganze Stufe (106 Sprites) ist ~75 ms nach dem Wechsel komplett (0,4 ms je Sprite bei
    Skala 0,94). `worldHash` nach `--demo --skip 600` in allen Läufen `7eb2aee0d9153b1f`.
-3. **Kachelschleife exakt statt AABB** (`game/game.cpp:678-729`, seit M19 zeichnet sie auch die Straßen): läuft über die achsenparallele Box
-   um ein gedrehtes Sichtfeld und verwirft rund die Hälfte per Bounds-Check; das `tx`-Intervall je
-   Zeile ist geschlossen ausrechenbar. Dazu `drawRect` inlinebar machen (Header oder
-   `INTERPROCEDURAL_OPTIMIZATION`).
+3. ✅ **Kachelschleife exakt statt AABB** — fertig, [Devlog 050](docs/devlog/050-kachelschleife.md). Die Schleife lief
+   über die achsenparallele Box um das gedrehte Sichtfeld (±2 Zuschlag) und verwarf per Cull **13 871 → 7857** Kacheln
+   (Zoom 0) bzw. 2862 → 1239 (Zoom 4). Jetzt rechnet `gfx::visibleBand`/`bandRows`/`rowSpan` (iso.h, SDL-frei) das
+   Sichtband in (u = vx−vy, v = vx+vy) geschlossen aus — mit dem größten Terrain-Sprite (64×48) als Rand — und die
+   Schleife besucht **7907** bzw. **1260** Kacheln; die 50 bzw. 21 Extra sind flache Kacheln im Rand, den nur hohe
+   Sprites füllen, der Kachel-Cull bleibt dafür stehen und macht das Ergebnis bitgleich (Sprite-Zahl identisch).
+   Oracle-Test über 4 Drehungen × 8 Zoom × 5 DPI × 3 Viewports × 4 Kamerapositionen: „genau dann, wenn". `Tiles`
+   0,18 → **0,15 ms** (Zoom 0), 0,06 → 0,04 (Zoom 4); das F1-Panel zeigt jetzt „durchlaufen" neben „Sichtbar".
+   `drawRect`/`draw` liegen inline im Header — **ohne messbaren Effekt** auf GCC (`Tiles` blieb 0,15), der Kachelkörper
+   dominiert; LTO bleibt aus (PLAN.md: gemessen, verworfen). Die Ecken-AABB lebt weiter, aber nur noch für
+   `visibleWorld` (Karren-Culling, Ton).
 4. **Linux/WSL2:** ✅ `linux-gcc-tsan` **gefahren** (2026-09-20, [Devlog 047](docs/devlog/047-sanitizer-linux.md)):
    ein Race im Test-Jitter (`jitterState_`, jetzt `thread_local`), sonst nichts — auch das volle Spiel unter TSan
    (Mesa-Treiber; NVIDIA lässt die TSan-Laufzeit abstürzen) ist frei von Funden in `src/`. ✅ Linux-ASan+UBSan mit
@@ -1884,6 +1896,19 @@ gemessen wurde — damit die nächste Optimierungsfrage nicht wieder bei null an
 | `Sort` | 0,17–0,19 |
 | `HUD` | 0,07 |
 | `Prepare` gesamt | **~0,51 von 4,17 ms Budget** |
+
+**Nachtrag M23.1/M23.3** (Devlog 049/050; andere Box: Linux/GCC 15 Release, 2560×1600, DPI 1,25, Zoom 0, Sim
+pausiert mit `--speed 0`, `--debug` öffnet das Panel — 7857 Tiles / 9458 Sprites / 13 Draw-Calls, in allen Läufen
+identisch; Werte nach 16 s EMA):
+
+| CPU ms | vorher | nach M23.1 (Radix + Gather) | nach M23.3 (Sichtband, inline `drawRect`) |
+|---|---|---|---|
+| `Tiles` | 0,16–0,18 | 0,16–0,18 | **0,15** |
+| `Sort` | 0,19 | **0,05–0,06** | 0,05–0,06 |
+| `Upload` (ganzes `upload()`, neu) | — | 0,09–0,10 | 0,09–0,11 |
+| `HUD` | 0,08 | 0,07–0,08 | 0,07–0,08 |
+| `Prepare` gesamt | 0,49 | **0,34** | **0,30–0,32** |
+| durchlaufene Kacheln | 13 871 | 13 871 | **7907** |
 
 **Zur Methode**, weil sonst jede Wiederholung anders ausgeht: der **erste Lauf einer Serie ist
 reproduzierbar ein Ausreißer** (kalt, bis Faktor 2 bei `Sort`) — eine einzelne F1-Ablesung direkt

@@ -199,4 +199,39 @@ struct Camera {
     }
 };
 
+// Ganzzahlige Division mit Rundung nach unten/oben (b > 0), auch fuer negatives a: -7/2 -> -4 bzw. -3.
+constexpr i32 floorDiv(i32 a, i32 b) {
+    const i32 q = a / b;
+    return (a % b != 0 && a < 0) ? q - 1 : q;
+}
+constexpr i32 ceilDiv(i32 a, i32 b) { return -floorDiv(-a, b); }
+
+// Exakter Sichtbereich der Kachelschleife (M23.3, Devlog 050). Kachel (vx,vy) in View-Koordinaten: u = vx - vy,
+// v = vx + vy, Rauten-Oberkante top = org + (A*u, B*v) mit A = 32*s (= Kachelhoehe = halbe Kachelbreite), B = 16*s.
+// Ein Sprite (w,h) mit Anker Rauten-Unterkante beruehrt den Bildschirm genau dann, wenn
+//     top.x in [A - w, vw + A]   und   top.y in [-A, vh - A + h]
+// (der Kachel-Cull aus game.cpp, nach top aufgeloest: links haengt an w, unten an h, rechts und oben an nichts).
+// Mit den groessten Massen (maxW, maxH) ist das ein Rechteck in (u,v) — ein um 45 Grad gedrehtes Band im
+// (vx,vy)-Gitter, dessen Zeilenintervall geschlossen dasteht. Untere Grenzen ceil, obere floor — das ist die
+// Kachelmenge, die der Cull durchlaesst, genau. Ein Epsilon rundet nur dann nach aussen, wenn der Quotient auf
+// einer Ganzzahl steht: bei Zoom x DPI in Viertelschritten sind A, B ganzzahlig und alle Quotienten exakt (Test
+// prueft "genau dann, wenn"), bei krummer DPI kann die Division um ein ulp danebenliegen — dann lieber eine Kachel
+// zu viel, die der Kachel-Cull verwirft, als eine sichtbare zu wenig.
+struct ViewBand {
+    i32 u0, u1, v0, v1; // inklusive; leer, wenn u1 < u0 oder v1 < v0
+};
+inline ViewBand visibleBand(f32 scale, Vec2 org, f32 vw, f32 vh, f32 maxW, f32 maxH) {
+    const f32 A = static_cast<f32>(kTileH) * scale, B = A * 0.5f;
+    constexpr f32 eps = 1e-4f; // kleiner als jeder echte Abstand 1/A zur naechsten Ganzzahl (A <= 192)
+    return {static_cast<i32>(std::ceil((A - maxW - org.x) / A - eps)), static_cast<i32>(std::floor((vw + A - org.x) / A + eps)),
+            static_cast<i32>(std::ceil((-A - org.y) / B - eps)), static_cast<i32>(std::floor((vh - A + maxH - org.y) / B + eps))};
+}
+// Zeilen vy (inklusive) mit Kacheln im Band: 2*vy = v - u liegt in [v0 - u1, v1 - u0].
+constexpr IVec2 bandRows(const ViewBand& b) { return {ceilDiv(b.v0 - b.u1, 2), floorDiv(b.v1 - b.u0, 2)}; }
+// Spalten vx (inklusive) der Zeile vy: vx = vy + u und vx = v - vy, beide Fenster geschnitten. Leer, wenn .y < .x.
+// Der Aufrufer klemmt auf [0, viewSize) — der Klemm-Schritt ist tragend (Devlog 034).
+constexpr IVec2 rowSpan(const ViewBand& b, i32 vy) {
+    return {std::max(vy + b.u0, b.v0 - vy), std::min(vy + b.u1, b.v1 - vy)};
+}
+
 } // namespace anno::gfx

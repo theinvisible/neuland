@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     bool sizeGiven = false, vsyncGiven = false, gpuGiven = false; // --size / --novsync / --lowpower haben Vorrang vor settings.json
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
-    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync
+    // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
     // --lowpower  --map <islands.json>
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
@@ -45,6 +45,8 @@ int main(int argc, char** argv) {
             }
         } else if (std::strcmp(a, "--overview") == 0) {
             opts.overview = true;
+        } else if (std::strcmp(a, "--debug") == 0) {
+            opts.debugPanel = true; // F1-Panel beim Start offen (Messlaeufe, ferngesteuert ohne Tastatur)
         } else if (std::strcmp(a, "--demo") == 0) {
             opts.demo = true;
         } else if (std::strcmp(a, "--skip") == 0 && i + 1 < argc) {

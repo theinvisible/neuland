@@ -540,7 +540,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B

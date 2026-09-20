@@ -101,6 +101,7 @@ bool Game::init(App& app) {
     app_ = &app;
     log::info("Game init");
     videoDriverAtStart_ = settings_.display.videoDriver; // Vergleichswert fuer die Neustart-Warnung
+    showDebug_ = opts_.debugPanel; // --debug: F1-Panel sofort auf
     // Der Haken zeigt den Ist-Stand des Geraets: nach --novsync (Laufzeit-Override, main.cpp) oder wenn der
     // Treiber keinen Tearing-Modus kennt, weicht settings.json ab — ohne Angleichung wuerde frame() auf Vulkan
     // sofort "zurueckschalten". Nicht als dirty markieren: geschrieben wird erst, wenn der Nutzer klickt.
@@ -950,7 +951,8 @@ void Game::prepare(gfx::Frame& f) {
     const i32 x1 = std::min(vs.x - 1, static_cast<i32>(std::ceil(tx1)) + 2);
     const i32 y0 = std::max(0, static_cast<i32>(std::floor(ty0)) - 2);
     const i32 y1 = std::min(vs.y - 1, static_cast<i32>(std::ceil(ty1)) + 2);
-    // Derselbe Bereich in Welt-Tiles — fuer alles, das Weltkoordinaten filtert (Karren-Culling, Ton).
+    // Die Ecken-AABB dient seit M23.3 nur noch dem Welt-Rechteck fuer alles, das Weltkoordinaten filtert (Karren-Culling,
+    // Ton) — bewusst grob, Karren sind keine Kachel-Sprites. Die Kachelschleife selbst laeuft ueber das exakte Sichtband.
     const IRect visibleWorld = vr.fromViewRect(IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1});
     // Strassenarme und Schaumkanten: Nachbar k liegt in Welt-Richtung kN4[k], gezeichnet wird der Arm der *View*-Richtung.
     int armFor[4];
@@ -983,8 +985,20 @@ void Game::prepare(gfx::Frame& f) {
     visibleRoads_ = 0;
     const sim::World& w = world(); // das Lease einmal aufloesen, nicht drei- bis siebenmal je Kachel
     visibleTiles_ = 0;
-    for (i32 vy = y0; vy <= y1; ++vy) {
-        for (i32 vx = x0; vx <= x1; ++vx) {
+    iteratedTiles_ = 0;
+    // Exaktes Sichtband statt Ecken-AABB (M23.3, Devlog 050): je Zeile genau die Spalten, deren Kachel mit dem groessten
+    // Terrain-Sprite den Bildschirm beruehren kann — die AABB lief ueber ~doppelt so viele. Der Kachel-Cull unten bleibt:
+    // er macht das Ergebnis bitgleich (flache Kacheln im Rand, den nur hohe Sprites fuellen, fallen dort weiter raus).
+    // Strasse, Schaum und Overlay haengen am selben Anker und sind nicht groesser als das Terrain — kein Zuschlag.
+    f32 maxW = 0.f, maxH = 0.f;
+    for (const gfx::SpriteRegion& r : terrainRegion)
+        if (r.valid()) { maxW = std::max(maxW, static_cast<f32>(r.w)); maxH = std::max(maxH, static_cast<f32>(r.h)); }
+    const gfx::ViewBand band = gfx::visibleBand(s, org, vw, vh, maxW, maxH);
+    const IVec2 rows = gfx::bandRows(band);
+    for (i32 vy = std::max(0, rows.x), vyEnd = std::min(vs.y - 1, rows.y); vy <= vyEnd; ++vy) {
+        const IVec2 span = gfx::rowSpan(band, vy);
+        for (i32 vx = std::max(0, span.x), vxEnd = std::min(vs.x - 1, span.y); vx <= vxEnd; ++vx) {
+            ++iteratedTiles_;
             const IVec2 wt = vr.fromView({vx, vy}); // Welt-Tile: alles, was die Karte liest, geht ueber wt
             const i32 tx = wt.x, ty = wt.y;
             const sim::Terrain terrain = w.at(tx, ty).terrain;

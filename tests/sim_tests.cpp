@@ -8,6 +8,7 @@
 #include "gfx/iso.h"
 #include "gfx/sprite_library.h"
 #include "gfx/raster_worker.h"
+#include "gfx/sprite_sort.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
 #include "sim/trade.h"
@@ -334,6 +335,121 @@ TEST_CASE("drehung: gedrehte tile-positionen bleiben bei allen zoom x dpi ganzza
                     }
             }
     }
+}
+
+// --- M23.3: exaktes Sichtband der Kachelschleife (gfx/iso.h, Devlog 050) ---------------------------------------
+
+namespace {
+// Der Kachel-Cull aus Game::prepare, mit dem groessten Terrain-Sprite (maxW x maxH, Anker Rauten-Unterkante).
+bool tileVisibleOracle(const gfx::Camera& cam, Vec2 org, f32 vw, f32 vh, f32 maxW, f32 maxH, i32 vx, i32 vy) {
+    const f32 A = static_cast<f32>(gfx::kTileH) * cam.scale();
+    const Vec2 top = cam.worldToScreen(gfx::tileToWorld(static_cast<f32>(vx), static_cast<f32>(vy)), org);
+    const f32 x = top.x - A, y = top.y + A - maxH;
+    return !(x + maxW < 0 || x > vw || y + maxH < 0 || y > vh);
+}
+} // namespace
+
+TEST_CASE("m23: floorDiv/ceilDiv runden auch negatives korrekt") {
+    CHECK(gfx::floorDiv(-7, 2) == -4);
+    CHECK(gfx::ceilDiv(-7, 2) == -3);
+    CHECK(gfx::floorDiv(-8, 2) == -4);
+    CHECK(gfx::ceilDiv(-8, 2) == -4);
+    CHECK(gfx::floorDiv(7, 2) == 3);
+    CHECK(gfx::ceilDiv(7, 2) == 4);
+    CHECK(gfx::floorDiv(0, 3) == 0);
+    CHECK(gfx::ceilDiv(-1, 30) == 0);
+    CHECK(gfx::floorDiv(-1, 30) == -1);
+}
+
+TEST_CASE("m23: kachelband ist genau die menge der sichtbaren kacheln (orakel)") {
+    // Zoom x DPI in Viertelschritten: A = 32*s und B = 16*s sind ganzzahlig, org ist gerundet, alle Zwischenwerte
+    // dyadisch — das Band ist dann exakt, nicht nur konservativ. Deshalb hier ein hartes "genau dann, wenn".
+    const IVec2 size{200, 125};
+    u64 checked = 0;
+    for (int r = 0; r < 4; ++r) {
+        const IVec2 vs = (r & 1) ? IVec2{size.y, size.x} : size; // View-Karte bei ungerader Drehung (H x W)
+        for (int z = 0; z < gfx::kZoomLevels; ++z)
+            for (const f32 dpi : {1.f, 1.25f, 1.5f, 1.75f, 2.f})
+                for (const IVec2 vp : {IVec2{1600, 900}, IVec2{400, 300}, IVec2{3840, 2160}}) {
+                    const Vec2 centers[] = {gfx::tileToWorld(static_cast<f32>(vs.x) * 0.5f, static_cast<f32>(vs.y) * 0.5f),
+                                            gfx::tileToWorld(0.f, 0.f), gfx::tileToWorld(static_cast<f32>(vs.x), static_cast<f32>(vs.y)),
+                                            gfx::tileToWorld(37.f, 91.f) + Vec2{5.f, 3.f}};
+                    for (const Vec2 center : centers) {
+                        gfx::Camera cam;
+                        cam.center = center;
+                        cam.zoomLevel = z;
+                        cam.dpiScale = dpi;
+                        cam.rot = r;
+                        const f32 s = cam.scale();
+                        const Vec2 org = cam.origin(static_cast<u32>(vp.x), static_cast<u32>(vp.y));
+                        const f32 vw = static_cast<f32>(vp.x), vh = static_cast<f32>(vp.y);
+                        const f32 maxW = 64.f * s, maxH = 48.f * s; // groesstes Terrain-Sprite (forest/mountain 64x48)
+                        const gfx::ViewBand band = gfx::visibleBand(s, org, vw, vh, maxW, maxH);
+                        const IVec2 rows = gfx::bandRows(band);
+                        u32 oracleCount = 0, bandCount = 0;
+                        for (i32 vy = -4; vy < vs.y + 4; ++vy) {
+                            const IVec2 span = gfx::rowSpan(band, vy);
+                            for (i32 vx = -4; vx < vs.x + 4; ++vx) {
+                                const bool visible = tileVisibleOracle(cam, org, vw, vh, maxW, maxH, vx, vy);
+                                const bool inBand = vy >= rows.x && vy <= rows.y && vx >= span.x && vx <= span.y;
+                                oracleCount += visible;
+                                bandCount += inBand;
+                                if (visible != inBand) {
+                                    INFO("rot ", r, " zoom ", z, " dpi ", dpi, " vp ", vp.x, "x", vp.y, " center ", center.x, "/", center.y,
+                                         " tile ", vx, "/", vy, " visible ", visible, " band ", inBand);
+                                    REQUIRE(visible == inBand);
+                                }
+                                ++checked;
+                            }
+                        }
+                        CHECK(bandCount == oracleCount);
+                    }
+                }
+    }
+    CHECK(checked > 1'000'000); // damit der Test nicht still leerlaeuft
+}
+
+TEST_CASE("m23: kachelband bei krummer dpi ist obermenge und hoechstens eine kachel zu weit") {
+    const IVec2 vs{200, 125};
+    for (const f32 dpi : {1.1f, 1.37f, 0.9f})
+        for (int z = 0; z < gfx::kZoomLevels; ++z) {
+            gfx::Camera cam;
+            cam.center = gfx::tileToWorld(100.f, 60.f) + Vec2{3.f, 7.f};
+            cam.zoomLevel = z;
+            cam.dpiScale = dpi;
+            const f32 s = cam.scale();
+            const Vec2 org = cam.origin(1600, 900);
+            const f32 maxW = 64.f * s, maxH = 48.f * s;
+            const gfx::ViewBand band = gfx::visibleBand(s, org, 1600.f, 900.f, maxW, maxH);
+            const IVec2 rows = gfx::bandRows(band);
+            for (i32 vy = -4; vy < vs.y + 4; ++vy) {
+                const IVec2 span = gfx::rowSpan(band, vy);
+                for (i32 vx = -4; vx < vs.x + 4; ++vx) {
+                    const bool visible = tileVisibleOracle(cam, org, 1600.f, 900.f, maxW, maxH, vx, vy);
+                    const bool inBand = vy >= rows.x && vy <= rows.y && vx >= span.x && vx <= span.y;
+                    INFO("dpi ", dpi, " zoom ", z, " tile ", vx, "/", vy);
+                    if (visible) REQUIRE(inBand); // nie eine sichtbare Kachel verlieren
+                    // Zu viel darf nur am Rand des Bands stehen: eine Zeile oder Spalte, nicht mehr.
+                    if (inBand && !visible) REQUIRE((vy == rows.x || vy == rows.y || vx == span.x || vx == span.y));
+                }
+            }
+        }
+}
+
+TEST_CASE("m23: kachelband weit ausserhalb der karte ist nach dem klemmen leer") {
+    const IVec2 vs{200, 125};
+    gfx::Camera cam;
+    cam.center = {1e6f, 1e6f};
+    cam.zoomLevel = 2;
+    const Vec2 org = cam.origin(1600, 900);
+    const gfx::ViewBand band = gfx::visibleBand(cam.scale(), org, 1600.f, 900.f, 64.f, 48.f);
+    const IVec2 rows = gfx::bandRows(band);
+    u32 tiles = 0;
+    for (i32 vy = std::max(0, rows.x), vyEnd = std::min(vs.y - 1, rows.y); vy <= vyEnd; ++vy) {
+        const IVec2 span = gfx::rowSpan(band, vy);
+        for (i32 vx = std::max(0, span.x), vxEnd = std::min(vs.x - 1, span.y); vx <= vxEnd; ++vx) ++tiles;
+    }
+    CHECK(tiles == 0);
 }
 
 TEST_CASE("drehung: picking-rundlauf bildschirm -> welt-tile -> bildschirm bei allen ausrichtungen") {
@@ -7366,6 +7482,69 @@ gfx::RasterJob job(u16 id, u32 key, const char* file, bool urgent = false, std::
     return gfx::RasterJob{id, key, static_cast<f32>(key) / 256.f, file, std::move(cache), urgent};
 }
 } // namespace
+
+// --- M23.1: Tiefensortierung des SpriteBatch (gfx/sprite_sort.h, Devlog 049) ---------------------------------------
+
+TEST_CASE("m23: depthKey ist ordnungstreu ueber alle tiefenbaender") {
+    // Die echten Tiefen des Spiels, vom Wasser bis zum HUD-Tooltip — plus die Raender des Zahlenraums.
+    constexpr f32 kHud = 2e6f; // ui::kHudDepth (hud.h nicht einziehen: die Zahl ist die Vereinbarung)
+    std::vector<f32> depths = {gfx::kWaterDepth, gfx::kGroundDepth, gfx::kFoamDepth, gfx::kRoadDepth,
+                               gfx::overlayDepth({5, 5}), gfx::tileDepth({5, 5}), gfx::footprintStripDepth({5, 5}, {2, 2}, 0),
+                               gfx::footprintStripDepth({5, 5}, {2, 2}, 1), gfx::overlayAnchorDepth({5, 5}, {2, 2}),
+                               gfx::entityDepth({5.5f, 5.5f}), gfx::entityDepth({5.9f, 5.1f}), gfx::entityDepth({5.9f, 5.1f}) + 0.001f,
+                               gfx::kGhostDepth - 2.f, gfx::kGhostDepth - 1.f, gfx::kGhostDepth, 1e6f,
+                               -1.f, -0.f, 0.f, 1.f, 3.4e38f, -3.4e38f, 0.25f, -0.25f};
+    for (u32 layer : {0u, 1u, 2u, 3u, 10u, 11u, 12u})
+        for (u32 base : {0u, 10u, 20u}) depths.push_back(kHud + static_cast<f32>(layer + base));
+    for (const f32 a : depths)
+        for (const f32 b : depths) {
+            INFO("a=", a, " b=", b);
+            CHECK((a < b) == (gfx::depthKey(a) < gfx::depthKey(b)));
+            CHECK((a == b) == (gfx::depthKey(a) == gfx::depthKey(b)));
+        }
+    CHECK(gfx::depthKey(-0.f) == gfx::depthKey(0.f)); // stable_sort sah beide als gleich — der Schluessel auch
+}
+
+TEST_CASE("m23: radixSortStable == stable_sort (orakel), gleichstand bleibt einfuegereihenfolge") {
+    Rng rng(20260920);
+    auto oracle = [](const std::vector<gfx::SortItem>& in) {
+        std::vector<gfx::SortItem> out = in;
+        std::stable_sort(out.begin(), out.end(), [](const gfx::SortItem& a, const gfx::SortItem& b) { return a.key < b.key; });
+        return out;
+    };
+    auto run = [&](std::vector<gfx::SortItem> in) {
+        const std::vector<gfx::SortItem> want = oracle(in);
+        std::vector<gfx::SortItem> scratch(in.size());
+        const gfx::SortItem* got = gfx::radixSortStable(in.data(), scratch.data(), static_cast<u32>(in.size()));
+        REQUIRE(want.size() == in.size());
+        for (usize i = 0; i < want.size(); ++i) {
+            INFO("i=", i);
+            REQUIRE(got[i].key == want[i].key);
+            REQUIRE(got[i].idx == want[i].idx); // Gleichstand: dieselbe Reihenfolge wie stable_sort
+        }
+    };
+    // HUD-Muster: 13 Schluessel, je ~100 Sprites in Einfuegereihenfolge, dazwischen stetige Entity-Tiefen
+    for (const u32 n : {0u, 1u, 2u, 255u, 256u, 257u, 5000u}) {
+        std::vector<gfx::SortItem> in;
+        in.reserve(n);
+        for (u32 i = 0; i < n; ++i) {
+            const u32 r = rng.next() % 3;
+            f32 d;
+            if (r == 0) d = 2e6f + static_cast<f32>(rng.next() % 13);                         // HUD-Layer, exakte Gleichstaende
+            else if (r == 1) d = gfx::entityDepth({static_cast<f32>(rng.next() % 160), static_cast<f32>(rng.next() % 160) + 0.37f});
+            else d = (rng.next() % 2) ? gfx::kGroundDepth : gfx::kWaterDepth;                 // Bodenbaender: Massen-Gleichstand
+            in.push_back({gfx::depthKey(d), i});
+        }
+        run(in);
+    }
+    // Alle gleich: Identitaet
+    { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 1000; ++i) in.push_back({gfx::depthKey(gfx::kGroundDepth), i}); run(in); }
+    // Nur ein Byte variiert: drei der vier Passes werden uebersprungen, das Ergebnis muss trotzdem stimmen
+    { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 3000; ++i) in.push_back({0xAABBCC00u | (rng.next() & 0xFFu), i}); run(in); }
+    { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 3000; ++i) in.push_back({0x00CC00AAu | ((rng.next() & 0xFFu) << 16), i}); run(in); }
+    // Voll zufaellige Schluessel, alle vier Passes aktiv
+    { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 20000; ++i) in.push_back({rng.next(), i}); run(in); }
+}
 
 TEST_CASE("m23: raster-worker — inline-modus liefert das ergebnis sofort, bitmap ist bestimmt") {
     gfx::RasterWorker w;

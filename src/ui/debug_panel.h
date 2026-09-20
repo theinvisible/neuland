@@ -22,13 +22,14 @@ struct DebugInfo {
     f32 zoom = 1.f, scale = 1.f, uiScale = 1.f;
     Vec2 camCenter;
     int viewRot = 0; // Kartendrehung 0..3 (gfx::Camera::rot)
-    u32 visibleTiles = 0, visibleRoads = 0, visibleBuildings = 0, carts = 0, ships = 0;
+    u32 visibleTiles = 0, iteratedTiles = 0, visibleRoads = 0, visibleBuildings = 0, carts = 0, ships = 0; // iterated = Schleife inkl. Cull
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
     f64 prepareMs = 0; // ganzes Game::prepare(), gleich gemittelt wie die Zeilen darunter — sonst nicht vergleichbar
     // Aufschluesselung der CPU-Zeit (gleitender Mittelwert). tick = Sim-Schritt (publish ist darin enthalten
     // und separat ausgewiesen), overlay = buildOverlayMask, tiles = Kachel-/Gebaeude-Schleife, hud = buildHud,
-    // audio = Soundscape, sort = SpriteBatch.
-    f64 tickMs = 0, publishMs = 0, overlayMs = 0, tilesMs = 0, hudMs = 0, audioMs = 0, sortMs = 0;
+    // audio = Soundscape, sort = Radix im SpriteBatch, upload = ganzes SpriteBatch::upload() inkl. Sammeln + Map
+    // (sort und upload roh je Frame, nicht gemittelt).
+    f64 tickMs = 0, publishMs = 0, overlayMs = 0, tilesMs = 0, hudMs = 0, audioMs = 0, sortMs = 0, uploadMs = 0;
     // Sim-Thread (M15): laeuft die Sim nebenlaeufig, wie weit haengt ihre Uhr zurueck, und wie oft fand
     // sie keinen freien Snapshot-Puffer (dann tickt die Welt weiter, der Leser sieht sie einen Tick spaeter).
     bool simThreaded = false;

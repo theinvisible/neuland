@@ -44,6 +44,7 @@ struct GameOptions {
     bool syncSim = false;  // --sync-sim: Sim inline im Main-Thread statt auf eigenem Thread (A/B-Referenz, M15)
     bool syncAi = false;   // --sync-ai: KI-Parteien inline auf dem Sim-Thread planen (A/B-Referenz, M16)
     bool syncRaster = false; // --sync-raster: SVGs inline im Main-Thread rastern statt auf dem Worker (A/B-Referenz, M23.2)
+    bool debugPanel = false; // --debug: F1-Panel beim Start offen (Messlaeufe ohne Tastatur, Devlog 049)
     int rasterThreads = 0;   // --raster-threads N: Groesse des Rasterizer-Pools; 0 = automatisch (Devlog 046)
     // M20: Partie ohne Menue — --human-island N und --opponent N[:preset] (mehrfach). Aufgeloest in Game::init.
     int humanIsland = 0;                                        // 0 = Default (Insel 1)
@@ -352,6 +353,7 @@ private:
     u32 visibleBuildings_ = 0;
     u32 visibleRoads_ = 0;                      // Strassen-Tiles im Sichtfenster (M19: Boden, nicht Gebaeude)
     u32 visibleTiles_ = 0;
+    u32 iteratedTiles_ = 0; // von der Kachelschleife besuchte View-Tiles, inkl. der vom Cull verworfenen (M23.3)
     f64 prepareMs_ = 0; // ganzes prepare(), ueber addMs geglaettet wie die Timings darunter (sonst unvergleichbar)
     // Aufschluesselung der CPU-Zeit des **Main-Threads** fuer das F1-Panel, exponentiell gemittelt
     // (ScopeMs in game.cpp). Tick und Publish laufen seit M15 auf dem Sim-Thread und kommen aus

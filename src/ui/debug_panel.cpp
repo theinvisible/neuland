@@ -43,12 +43,12 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         ImGui::Text("worldHash %016llx", static_cast<unsigned long long>(info.worldHash)); // Abgleich mit sim_headless
         ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Kamera %.0f / %.0f  Rot %d", info.zoomLevel, info.zoomLevels - 1, info.zoom, info.scale,
                     info.camCenter.x, info.camCenter.y, info.viewRot);
-        ImGui::Text("Sichtbar: %u Tiles (%u Strassen), %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleRoads,
-                    info.visibleBuildings, info.carts, info.ships);
+        ImGui::Text("Sichtbar: %u Tiles (%u durchlaufen, %u Strassen), %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles,
+                    info.iteratedTiles, info.visibleRoads, info.visibleBuildings, info.carts, info.ships);
         ImGui::Text("Batch: %u Sprites, %u Draw-Calls, %u dropped  |  HUD-Widgets %u  |  Prepare %.2f ms", info.batchSprites, info.drawCalls, info.dropped,
                     info.hudWidgets, info.prepareMs);
-        ImGui::Text("CPU ms: Tick %.2f (Publish %.2f)  Overlay %.2f  Tiles %.2f  HUD %.2f  Ton %.2f  Sort %.2f", info.tickMs,
-                    info.publishMs, info.overlayMs, info.tilesMs, info.hudMs, info.audioMs, info.sortMs);
+        ImGui::Text("CPU ms: Tick %.2f (Publish %.2f)  Overlay %.2f  Tiles %.2f  HUD %.2f  Ton %.2f  Sort %.2f  Upload %.2f", info.tickMs,
+                    info.publishMs, info.overlayMs, info.tilesMs, info.hudMs, info.audioMs, info.sortMs, info.uploadMs);
         // M15: Tick und Publish laufen auf dem Sim-Thread, alles andere im Main-Thread.
         ImGui::Text("Sim: %s  |  Uhr-Rueckstand %.1f ms  |  Publish uebersprungen %llu  |  Journal %llu Ticks / %llu Commands",
                     info.simThreaded ? "eigener Thread" : "inline (--sync-sim)", info.simLagMs,

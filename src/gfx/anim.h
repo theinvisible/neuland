@@ -143,7 +143,7 @@ constexpr Vec2 footprintPointToView(IVec2 vOrigin, IVec2 defFp, int k, bool draw
 //   hohes Terrain davor  Summe + 1      darueber
 //   Gebaeude davor       Summe + 1.5    darueber
 // Gleichstand gibt es mit overlayDepth() der Radius-Rauten des naechsten Bandes (ebenfalls Summe + 0.75).
-// Den entscheidet der stable_sort des Batches nach Einfuegereihenfolge: die Rauten kommen aus der Tile-
+// Den entscheidet die stabile Sortierung des Batches (Radix, M23.1) nach Einfuegereihenfolge: die Rauten kommen aus der Tile-
 // Schleife, also vor prepareBuildings, und landen damit unter dem Overlay — genau richtig fuer eine flache
 // Bodenraute unter einem Objekt, das Meter ueber dem Boden haengt.
 constexpr f32 overlayAnchorDepth(IVec2 vOrigin, IVec2 vFp) {

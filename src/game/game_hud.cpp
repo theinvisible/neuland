@@ -369,6 +369,7 @@ void Game::gui() {
     d.camCenter = cam_.center;
     d.viewRot = cam_.rot;
     d.visibleTiles = visibleTiles_;
+    d.iteratedTiles = iteratedTiles_;
     d.visibleBuildings = visibleBuildings_;
     d.visibleRoads = visibleRoads_;
     d.carts = static_cast<u32>(world().carts.size());
@@ -408,6 +409,7 @@ void Game::gui() {
     d.hudMs = timings_.hud;
     d.audioMs = timings_.audio;
     d.sortMs = batch_.sortMs();
+    d.uploadMs = batch_.uploadMs();
     const auto& st = sprites_.stats();
     d.libSprites = st.sprites;
     d.libLevels = st.levels;

@@ -49,7 +49,7 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
 
     SDL_GPUBufferCreateInfo binfo{};
     binfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    binfo.size = capacity * sizeof(SpriteInstance);
+    binfo.size = capacity * sizeof(SpriteGpu); // nur die Nutzlast, die der Shader liest (M23.1)
     vbo_ = SDL_CreateGPUBuffer(dev, &binfo);
     SDL_GPUTransferBufferCreateInfo tinfo{};
     tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -73,7 +73,10 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
         return false;
     }
 
-    sprites_.reserve(capacity);
+    gpu_.reserve(capacity);
+    meta_.reserve(capacity);
+    items_.reserve(capacity);
+    scratch_.resize(capacity);
     log::info("sprite batch: capacity {} ({} KB), Wasser-Pipeline {}, Kontur-Pipeline {}", capacity, binfo.size / 1024,
               pipelines_[1] ? "ja" : "nein", pipelines_[2] ? "ja" : "nein");
     return true;
@@ -82,13 +85,13 @@ bool SpriteBatch::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat target, u32 capa
 SDL_GPUGraphicsPipeline* SpriteBatch::makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat target) {
     SDL_GPUVertexBufferDescription vbDesc{};
     vbDesc.slot = 0;
-    vbDesc.pitch = sizeof(SpriteInstance);
+    vbDesc.pitch = sizeof(SpriteGpu);
     vbDesc.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
 
     SDL_GPUVertexAttribute attrs[3]{};
-    attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SpriteInstance, x)};
-    attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SpriteInstance, u0)};
-    attrs[2] = {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(SpriteInstance, color)};
+    attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SpriteGpu, x)};
+    attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SpriteGpu, u0)};
+    attrs[2] = {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(SpriteGpu, color)};
 
     SDL_GPUColorTargetDescription colorTarget{};
     colorTarget.format = target;
@@ -133,7 +136,9 @@ void SpriteBatch::shutdown() {
 }
 
 void SpriteBatch::begin() {
-    sprites_.clear();
+    gpu_.clear();
+    meta_.clear();
+    items_.clear();
     runs_.clear();
     dropped_ = 0;
     clips_.assign(1, IRect{});
@@ -156,61 +161,33 @@ void SpriteBatch::popClip() {
     if (clipStack_.size() > 1) clipStack_.pop_back();
 }
 
-void SpriteBatch::draw(const SpriteRegion& r, f32 x, f32 y, u32 color, f32 depth, u32 flags) {
-    drawRect(r, x, y, static_cast<f32>(r.w), static_cast<f32>(r.h), color, depth, flags);
-}
-
-void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f32 h, u32 color, f32 depth, u32 flags) {
-    if (!r.valid()) return;
-    const u32 clip = clipStack_.back();
-    if (clip != 0) { // komplett ausserhalb des Clips -> weg
-        const IRect& c = clips_[clip];
-        if (c.w <= 0 || c.h <= 0 || x >= static_cast<f32>(c.right()) || y >= static_cast<f32>(c.bottom()) || x + w <= static_cast<f32>(c.x) ||
-            y + h <= static_cast<f32>(c.y))
-            return;
-    }
-    if (sprites_.size() >= capacity_) {
-        ++dropped_;
-        return;
-    }
-    SpriteInstance s;
-    s.x = std::round(x);
-    s.y = std::round(y);
-    s.w = w;
-    s.h = h;
-    s.u0 = r.u0;
-    s.v0 = r.v0;
-    s.u1 = r.u1;
-    s.v1 = r.v1;
-    s.color = color;
-    s.depth = depth;
-    s.texture = r.texture;
-    s.clip = clip;
-    s.flags = flags & flagMask_; // Pipeline-Flags nur, wenn es die Pipeline gibt (sonst Sprite-Pipeline)
-    sprites_.push_back(s);
-}
-
+// M23.1 (Devlog 049): sortiert werden {Schluessel, Index}-Paare per stabilem Radix (gfx/sprite_sort.h), nicht mehr
+// die Nutzlast per stable_sort; die 36 Bytes je Sprite werden in Sortierreihenfolge direkt in den gemappten
+// Transfer-Buffer gesammelt — der 1-MB-memcpy und der Temp-Puffer des stable_sort entfallen. Gleiche Tiefe bleibt
+// Einfuegereihenfolge (HUD-Layer, Schiff ueber Anleger, Radius-Raute unter Overlay verlassen sich darauf).
 void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
     runs_.clear();
     sortMs_ = 0.0;
-    if (sprites_.empty()) return;
+    uploadMs_ = 0.0;
+    if (gpu_.empty()) return;
+    const u32 n = static_cast<u32>(gpu_.size());
 
-    const auto tSort0 = std::chrono::steady_clock::now();
-    std::stable_sort(sprites_.begin(), sprites_.end(), [](const SpriteInstance& a, const SpriteInstance& b) {
-        return a.depth < b.depth;
-    });
-    sortMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - tSort0).count();
-    for (u32 i = 0; i < sprites_.size(); ++i) {
-        if (runs_.empty() || runs_.back().texture != sprites_[i].texture || runs_.back().clip != sprites_[i].clip ||
-            runs_.back().flags != sprites_[i].flags)
-            runs_.push_back({sprites_[i].texture, sprites_[i].clip, sprites_[i].flags, i, 1});
+    const auto t0 = std::chrono::steady_clock::now();
+    const SortItem* sorted = radixSortStable(items_.data(), scratch_.data(), n);
+    sortMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+    // Gemappter Speicher ist oft write-combined: streng aufsteigend schreiben, nie daraus lesen — die Runs kommen aus meta_.
+    const u32 bytes = n * static_cast<u32>(sizeof(SpriteGpu));
+    SpriteGpu* dst = static_cast<SpriteGpu*>(SDL_MapGPUTransferBuffer(dev_, tbo_, true));
+    for (u32 i = 0; i < n; ++i) {
+        const u32 idx = sorted[i].idx;
+        dst[i] = gpu_[idx];
+        const SpriteMeta& m = meta_[idx];
+        if (runs_.empty() || runs_.back().texture != m.texture || runs_.back().clip != m.clip || runs_.back().flags != m.flags)
+            runs_.push_back({m.texture, m.clip, m.flags, i, 1});
         else
             ++runs_.back().count;
     }
-
-    const u32 bytes = static_cast<u32>(sprites_.size() * sizeof(SpriteInstance));
-    void* dst = SDL_MapGPUTransferBuffer(dev_, tbo_, true);
-    std::memcpy(dst, sprites_.data(), bytes);
     SDL_UnmapGPUTransferBuffer(dev_, tbo_);
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -218,6 +195,7 @@ void SpriteBatch::upload(SDL_GPUCommandBuffer* cmd) {
     SDL_GPUBufferRegion dstRegion{vbo_, 0, bytes};
     SDL_UploadToGPUBuffer(copy, &src, &dstRegion, true);
     SDL_EndGPUCopyPass(copy);
+    uploadMs_ = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
 void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32 viewportW, u32 viewportH, const WaterParams& water,
