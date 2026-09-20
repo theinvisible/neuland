@@ -101,6 +101,10 @@ bool Game::init(App& app) {
     app_ = &app;
     log::info("Game init");
     videoDriverAtStart_ = settings_.display.videoDriver; // Vergleichswert fuer die Neustart-Warnung
+    // Der Haken zeigt den Ist-Stand des Geraets: nach --novsync (Laufzeit-Override, main.cpp) oder wenn der
+    // Treiber keinen Tearing-Modus kennt, weicht settings.json ab — ohne Angleichung wuerde frame() auf Vulkan
+    // sofort "zurueckschalten". Nicht als dirty markieren: geschrieben wird erst, wenn der Nutzer klickt.
+    settings_.display.vsync = app_->gpu().vsync();
 
     if (!defs_.load(paths::asset("defs"))) return false;
     if (!opts_.mapFile.empty() && !defs_.loadIslands(opts_.mapFile)) return false; // --map: andere Karte, gleiche Defs
@@ -623,6 +627,14 @@ void Game::frame(f64 dt) {
         pendingSavePath_.clear();
         pendingSaveName_.clear();
         saveTo(p, nm);
+    }
+    if (vsyncPending_) { // hier, nicht im Haken-Handler: der laeuft in prepare() mit geholter Swapchain-Textur
+        vsyncPending_ = false;
+        gfx::GpuDevice& gpu = app_->gpu();
+        if (gpu.setVsync(settings_.display.vsync) && settings_.display.vsync != gpu.vsync()) {
+            settings_.display.vsync = gpu.vsync(); // Treiber ohne Tearing-Modus: der Haken darf nicht luegen
+            settingsDirty_ = true;
+        }
     }
     if (settingsDirty_) { // Regler losgelassen: einmal schreiben, nicht jeden Frame
         settings::save(settings_);

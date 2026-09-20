@@ -1310,7 +1310,9 @@ schon gezeichnet hat, jede neue Swapchain ab („Could not create swapchain! Zug
 `SDL_WaitForGPUIdle` davor hilft nicht, Release + neuer Claim scheitert genauso; `--novsync` beim
 Start funktioniert einwandfrei. `GpuDevice::setVsync` ist darum init-only, das Häkchen speichert den
 Wunsch, und die Gruppe „Anzeige" sagt es in einer Warnzeile. Fenstergröße und Vollbild wirken sofort.
-Offen für M23 (Linux/Vulkan): dort sollte der Moduswechsel im Betrieb gehen.
+**Erledigt in M23** ([Devlog 048](docs/devlog/048-vsync-schalter.md)): auf Vulkan baut `GpuDevice::setVsync` die
+Swapchain im Betrieb neu — verzögert auf den Frame-Anfang, weil das Optionen-Fenster in `prepare()` mit geholter
+Swapchain-Textur läuft. D3D12 bleibt bei „wirkt nach dem Neustart" (`canSwitchVsyncLive()` sagt es dem Fenster).
 
 **Offen:** Sprache/Textkatalog (großer Schnitt durch alle Literale; die Schriftseite trägt ihn schon).
 `beginScroll` ist nicht verschachtelbar (ein `inScroll_`). Tab läuft in Zeichenreihenfolge, nicht
@@ -1841,9 +1843,10 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    ein Race im Test-Jitter (`jitterState_`, jetzt `thread_local`), sonst nichts — auch das volle Spiel unter TSan
    (Mesa-Treiber; NVIDIA lässt die TSan-Laufzeit abstürzen) ist frei von Funden in `src/`. ✅ Linux-ASan+UBSan mit
    dem *Spiel*: sauber, LSan nur SDL/X11. Distro: Ubuntu, GCC 15.2, Kernel 7.0, Vulkan NVIDIA + Intel Mesa.
-   ⬜ Noch offen: mitprüfen, ob **VSync im Betrieb umschaltbar** ist: auf D3D12
-   geht es nicht (M22), auf Vulkan sollte `SDL_SetGPUSwapchainParameters` durchgehen — dann wird aus
-   der Start-Einstellung ein Schalter (`GpuDevice::setVsync` ist heute ausdrücklich init-only).
+   ✅ **VSync im Betrieb umschaltbar** (Vulkan, [Devlog 048](docs/devlog/048-vsync-schalter.md)):
+   `SDL_SetGPUSwapchainParameters` geht durch, wenn keine Swapchain-Textur geholt ist — der Haken wird darum
+   vorgemerkt und in `Game::frame()` vor dem GPU-Frame angewandt. D3D12 bleibt Start-Einstellung, das Fenster
+   sagt es weiterhin (`GpuDevice::canSwitchVsyncLive()`).
 5. ✅ **Gebäude-Rotation** — vorgezogen und fertig, siehe eigener Abschnitt unten
    ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)).
 6. **Ton/Assets:** Ducking der Musik unter lauten Effekten, Ereignis-Jingles über den Aufstieg hinaus,
@@ -2007,8 +2010,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - Einstellungen (M11, erweitert in **M22**): vier Gruppen — Allgemein, Anzeige (Fenstergröße, Vollbild, VSync),
   Tasten (Belegung ändern) und Sound; die Gruppenspalte scrollt. **Sprache** bleibt offen: das wäre ein Textkatalog
   statt Literale, ein Schnitt durch `game_hud.cpp`/`game_menu.cpp`/`hudHelp` (die Schriftseite trägt ihn schon).
-  **VSync wirkt erst beim Neustart** — der D3D12-Backend lässt für ein Fenster, das schon gezeichnet hat, keine neue
-  Swapchain zu (Details im M22-Abschnitt); auf Vulkan (→ **M23**) sollte es im Betrieb gehen
+  **VSync wirkt sofort** auf Vulkan (M23, Devlog 048); auf D3D12 erst beim Neustart — der Backend lässt für ein Fenster,
+  das schon gezeichnet hat, keine neue Swapchain zu (Details im M22-Abschnitt)
 - HUD-Feinheiten seit **M22**: Checkbox, ziehbarer Scrollbalken, Fokus + Tastatur (Tab/Space/Pfeile), Texteingabe und
   freie Spielstandsnamen sind da. Offen: `beginScroll` ist nicht verschachtelbar (ein `inScroll_`), Tab läuft in
   Zeichen- statt räumlicher Reihenfolge

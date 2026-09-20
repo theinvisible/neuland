@@ -213,7 +213,7 @@ private:
     void hudSettingsGeneral(); // Gruppe "Allgemein" — Autosave, Rand-Scrollen, Tempo, HUD-Groesse
     void hudSettingsDisplay(); // Gruppe "Anzeige" (M22) — Fenstergroesse, Vollbild, VSync
     void hudSettingsKeys();    // Gruppe "Tasten" (M22) — Aktion -> zwei Belegungen, Erfassung, Konflikte
-    void applyDisplaySettings(); // Fenstergroesse/Vollbild/VSync auf das laufende Fenster anwenden
+    void applyDisplaySettings(); // Fenstergroesse/Vollbild sofort anwenden; VSync nur vormerken (vsyncPending_)
     void hudAudioPanel();      // Gruppe "Sound" — Lautstaerkeregler
     // Nur eins der schwebenden Fenster (Einstellungen/Spielstaende/Hilfe) ist offen.
     void closeOverlays(bool* keep = nullptr);
@@ -366,6 +366,7 @@ private:
     audio::AudioSystem audio_;
     settings::Settings settings_;
     bool settingsDirty_ = false; // Regler bewegt: beim naechsten frame() schreiben
+    bool vsyncPending_ = false;  // VSync-Haken geaendert: in frame() vor dem GPU-Frame umschalten (Devlog 048)
     bool textInputOn_ = false;   // SDL_StartTextInput ist aktiv (nur solange ein HUD-Textfeld den Fokus hat, M22)
     f64 frameDt_ = 0.0;            // Echtzeit-dt aus frame(), in prepare() fuer den Ton gebraucht
     f64 levelUpMute_ = 0.0;                      // vor dieser Echtzeit kein weiterer Aufstiegs-Jingle

@@ -756,8 +756,8 @@ void Game::hudSettingsGeneral() {
     if (changed) settingsDirty_ = true;
 }
 
-// Fenstergroesse und Vollbild auf das laufende Fenster anwenden (M22): wirkt sofort. VSync nicht — siehe
-// unten. Beim naechsten Start liest main.cpp alle drei Werte, bevor das Fenster entsteht.
+// Fenstergroesse und Vollbild auf das laufende Fenster anwenden (M22): wirkt sofort. VSync wird nur
+// vorgemerkt — siehe unten. Beim naechsten Start liest main.cpp alle drei Werte, bevor das Fenster entsteht.
 void Game::applyDisplaySettings() {
     const settings::Display& d = settings_.display;
     SDL_Window* win = app_->window();
@@ -768,13 +768,15 @@ void Game::applyDisplaySettings() {
         SDL_GetWindowSize(win, &w, &h);
         if (w != d.width || h != d.height) SDL_SetWindowSize(win, d.width, d.height);
     }
-    // VSync bleibt eine Start-Einstellung: der D3D12-Backend laesst fuer ein Fenster, das schon gezeichnet
-    // hat, keine neue Swapchain zu (gfx/gpu_device.cpp). Der Wert wird gespeichert und beim naechsten Start
-    // in main.cpp angewandt; das Fenster sagt das auch.
+    // VSync: nur vormerken. Diese Funktion laeuft aus buildHud() in prepare(), also mit geholter
+    // Swapchain-Textur — ein Swapchain-Umbau jetzt zerstoerte das Bild unter dem offenen Render-Pass.
+    // frame() schaltet vor dem naechsten GPU-Frame um (Devlog 048). Auf D3D12 geht es gar nicht
+    // (gfx/gpu_device.cpp); dort bleibt der Wert gespeichert und main.cpp wendet ihn beim Start an.
+    if (d.vsync != app_->gpu().vsync() && app_->gpu().canSwitchVsyncLive()) vsyncPending_ = true;
 }
 
 // Gruppe "Anzeige" (M22): feste Auflösungsliste, Vollbild und VSync. Groesse und Vollbild wirken sofort,
-// VSync erst beim naechsten Start (Backend-Grenze, siehe applyDisplaySettings).
+// VSync auf Vulkan ebenfalls (verzoegert um einen Frame), auf D3D12 erst beim naechsten Start.
 void Game::hudSettingsDisplay() {
     settings::Display& d = settings_.display;
     const u32 small = hud_.smallPx();
@@ -804,10 +806,14 @@ void Game::hudSettingsDisplay() {
 
     if (hud_.checkbox("set-full", hud_.row(26), "Vollbild", d.fullscreen)) changed = true;
     if (hud_.checkbox("set-vsync", hud_.row(26), "VSync", d.vsync)) changed = true;
-    hud_.labelRow("VSync aus = mehr fps, dafür sichtbares Tearing", ui::col::textDim, small);
-    if (d.vsync != app_->gpu().vsync())
-        hud_.labelRow("VSync wirkt nach dem Neustart (der Grafiktreiber lässt es nicht im Betrieb umschalten)",
-                      ui::col::textWarn, small);
+    if (app_->gpu().canSwitchVsyncLive()) {
+        hud_.labelRow("VSync aus = mehr fps, dafür sichtbares Tearing — wirkt sofort", ui::col::textDim, small);
+    } else {
+        hud_.labelRow("VSync aus = mehr fps, dafür sichtbares Tearing", ui::col::textDim, small);
+        if (d.vsync != app_->gpu().vsync())
+            hud_.labelRow("VSync wirkt nach dem Neustart (Direct3D 12 lässt keine neue Swapchain im Betrieb zu)",
+                          ui::col::textWarn, small);
+    }
     hud_.spacing(6);
 
     // Grafikkarte: nur bei Hybrid-Grafik interessant, darum mit der laufenden GPU danebengeschrieben.

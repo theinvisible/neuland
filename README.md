@@ -597,7 +597,8 @@ sofort). **Anzeige**: Fenstergröße (Dropdown; im Vollbild gesperrt, eine freie
 Vollbild und VSync sowie **Grafikkarte** — „Integrierte GPU bevorzugen" plus die Zeile, auf welcher GPU es gerade
 läuft. Nur unter Linux zusätzlich **Videotreiber** (Automatik / Wayland / X11) mit der Zeile, welcher gerade läuft:
 unter KWin/Wayland bricht das Vollbild auf Notebooks mit Hybrid-Grafik ein, XWayland nicht. Fenstergröße und Vollbild
-wirken sofort, VSync und Grafikkarte erst nach dem Neustart (das Fenster sagt es); der Videotreiber steht mit
+wirken sofort, VSync ebenfalls (unter Vulkan, also Linux — unter Direct3D 12 erst nach dem Neustart) und die
+Grafikkarte erst nach dem Neustart (das Fenster sagt es jeweils); der Videotreiber steht mit
 `SDL_Init` fest, dort bietet das Fenster darum einen Knopf „Jetzt neu starten" an (zweiter Klick führt aus —
 ungesicherter Spielstand geht verloren). `SDL_VIDEO_DRIVER=x11` in der Umgebung geht der Einstellung vor.
 **Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\anno-poc\settings.json` (gehört zum

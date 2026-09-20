@@ -33,7 +33,8 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         // Notebooks mit Hybrid-Grafik einen grossen Unterschied, siehe Videotreiber-Einstellung).
         // Der Adaptername kommt vom Systemtreiber und ist nicht garantiert ASCII -> falten (eiserne Regel 6).
         const char* video = SDL_GetCurrentVideoDriver(); // nullptr nur ohne initialisiertes Video
-        ImGui::Text("GPU %s (%s / %s)", asciiFold(gpu.deviceName()).c_str(), gpu.driver(), video ? video : "?");
+        ImGui::Text("GPU %s (%s / %s, %s)", asciiFold(gpu.deviceName()).c_str(), gpu.driver(), video ? video : "?",
+                    gpu.presentModeName());
         ImGui::Text("%u x %u px  DPI %.2f  Density %.2f  UI %.2f", s.pixelWidth, s.pixelHeight, s.displayScale,
                     s.pixelDensity, info.uiScale);
         ImGui::Separator();

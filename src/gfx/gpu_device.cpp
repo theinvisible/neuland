@@ -4,6 +4,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstring>
+
 namespace anno::gfx {
 
 bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
@@ -49,21 +51,34 @@ bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
     SDL_SetGPUAllowedFramesInFlight(dev_, 3);
 #endif
     setVsync(vsync);
-    initialized_ = true; // ab jetzt lehnt setVsync ab (siehe dort)
+    initialized_ = true; // ab jetzt geht setVsync nur noch, wo canSwitchVsyncLive() (siehe dort)
 
-    log::info("GPU device: {} | driver={} swapchainFormat={} vsync={} lowpower={}", deviceName(), driver(),
-              static_cast<int>(swapchainFormat()), vsync_ ? 1 : 0, preferLowPower_ ? 1 : 0);
+    log::info("GPU device: {} | driver={} swapchainFormat={} present={} lowpower={}", deviceName(), driver(),
+              static_cast<int>(swapchainFormat()), presentModeName(), preferLowPower_ ? 1 : 0);
     return true;
 }
 
-// Setzt den Present-Modus. **Nur aus init() heraus benutzbar**: sobald ein Frame gelaufen ist, lehnt der
-// D3D12-Backend jede neue Swapchain fuer dasselbe Fenster ab ("Could not create swapchain! Zugriff
-// verweigert 0x80070005") — auch nach SDL_WaitForGPUIdle und auch nach Release + neuem Claim; danach hat
-// das Fenster keine Swapchain mehr und der Prozess stirbt im naechsten Frame. Deshalb ist VSync eine
-// Start-Einstellung (settings.json wird in main.cpp vor dem Fenster gelesen), kein Schalter zur Laufzeit.
+// Nur D3D12 kann es nicht (M22-Befund): sobald ein Frame gelaufen ist, lehnt der D3D12-Backend jede neue
+// Swapchain fuer dasselbe Fenster ab ("Could not create swapchain! Zugriff verweigert 0x80070005") — auch
+// nach SDL_WaitForGPUIdle und auch nach Release + neuem Claim; danach hat das Fenster keine Swapchain mehr
+// und der Prozess stirbt im naechsten Frame. Vulkan baut die Swapchain dagegen sauber neu
+// (VULKAN_SetSwapchainParameters: Geraet idle, Fences frei, Swapchain neu — gepruefte SDL-Quelle, Devlog 048).
+// Metal ist nicht gebaut und gilt bis zum Gegenbeweis als umschaltbar.
+bool GpuDevice::canSwitchVsyncLive() const {
+    return dev_ != nullptr && std::strcmp(driver(), "direct3d12") != 0;
+}
+
+// Setzt den Present-Modus. Waehrend init immer, danach nur wo canSwitchVsyncLive() — auf D3D12 bleibt VSync
+// eine Start-Einstellung (settings.json wird in main.cpp vor dem Fenster gelesen). Nie im offenen Frame:
+// der Umbau zerstoert die gerade geholte Swapchain-Textur (Vulkan wartet zwar auf Idle, aber f.swapchain
+// zeigt danach auf ein freigegebenes Image). Die Aufrufer verzoegern deshalb auf den Frame-Anfang.
 bool GpuDevice::setVsync(bool vsync) {
     if (!dev_ || !win_) return false;
-    if (initialized_) return false; // siehe oben: nach dem ersten Frame nicht mehr moeglich
+    if (inFrame_) {
+        log::warn("setVsync waehrend eines Frames — ignoriert (erst nach endFrame moeglich)");
+        return false;
+    }
+    if (initialized_ && !canSwitchVsyncLive()) return false; // D3D12, siehe oben
     SDL_GPUPresentMode present = SDL_GPU_PRESENTMODE_VSYNC;
     if (!vsync) {
         if (SDL_WindowSupportsGPUPresentMode(dev_, win_, SDL_GPU_PRESENTMODE_MAILBOX))
@@ -71,13 +86,37 @@ bool GpuDevice::setVsync(bool vsync) {
         else if (SDL_WindowSupportsGPUPresentMode(dev_, win_, SDL_GPU_PRESENTMODE_IMMEDIATE))
             present = SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
+    // Vulkan baut die Swapchain bei jedem Aufruf neu und wartet dafuer auf das ganze Geraet — bei
+    // unveraendertem Modus (Vollbild-Toggle ruft applyDisplaySettings mit) den Stall sparen.
+    if (initialized_ && present == present_) {
+        vsync_ = present == SDL_GPU_PRESENTMODE_VSYNC;
+        return true;
+    }
+    const SDL_GPUTextureFormat before = swapchainFormat();
     if (!SDL_SetGPUSwapchainParameters(dev_, win_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, present)) {
         log::warn("SDL_SetGPUSwapchainParameters failed: {}", SDL_GetError());
         return false;
     }
+    present_ = present;
     // Ohne unterstuetzten Modus bleibt es bei VSync — dann darf das Haekchen auch nicht "aus" zeigen.
     vsync_ = present == SDL_GPU_PRESENTMODE_VSYNC;
+    if (initialized_) {
+        log::info("VSync {} -> Present-Modus {}", vsync ? "an" : "aus", presentModeName());
+        // ImGui_ImplSDLGPU3 kennt nur das Swapchain-Format (app.cpp). Gleiche Surface + SDR ergibt dasselbe
+        // Format; sollte ein Treiber das anders sehen, soll es wenigstens im Log stehen.
+        if (swapchainFormat() != before)
+            log::warn("Swapchain-Format nach VSync-Wechsel geaendert: {} -> {}", static_cast<int>(before),
+                      static_cast<int>(swapchainFormat()));
+    }
     return true;
+}
+
+const char* GpuDevice::presentModeName() const {
+    switch (present_) {
+    case SDL_GPU_PRESENTMODE_MAILBOX: return "mailbox";
+    case SDL_GPU_PRESENTMODE_IMMEDIATE: return "immediate";
+    default: return "vsync";
+    }
 }
 
 void GpuDevice::shutdown() {
@@ -90,6 +129,9 @@ void GpuDevice::shutdown() {
     win_ = nullptr;
     preferLowPower_ = false;
     initialized_ = false;
+    inFrame_ = false;
+    present_ = SDL_GPU_PRESENTMODE_VSYNC;
+    vsync_ = true;
 }
 
 bool GpuDevice::beginFrame(Frame& f) {
@@ -110,6 +152,7 @@ bool GpuDevice::beginFrame(Frame& f) {
         f.cmd = nullptr;
         return false;
     }
+    inFrame_ = true; // bis endFrame: die Swapchain-Textur gehoert diesem Frame, kein setVsync
     return true;
 }
 
@@ -130,6 +173,7 @@ void GpuDevice::endMainPass(Frame& f) {
 void GpuDevice::endFrame(Frame& f) {
     SDL_SubmitGPUCommandBuffer(f.cmd);
     f = {};
+    inFrame_ = false;
 }
 
 SDL_GPUTextureFormat GpuDevice::swapchainFormat() const {

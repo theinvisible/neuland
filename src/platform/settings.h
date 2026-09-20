@@ -55,9 +55,9 @@ struct NewGame {
     std::vector<int> villages; // M21: Inseln mit Eingeborenendorf (Profil kommt aus der Karte)
 };
 
-// Gruppe "Anzeige" im Einstellungen-Fenster (M22). Wirkt sofort (SDL_SetWindowSize /
-// GpuDevice::setVsync) und wird beim Start **vor** dem Fenster gelesen (main.cpp), damit die
-// Groesse nicht erst nachtraeglich springt. --size / --novsync haben Vorrang.
+// Gruppe "Anzeige" im Einstellungen-Fenster (M22). Wirkt sofort (SDL_SetWindowSize; GpuDevice::setVsync
+// auf Vulkan, auf D3D12 erst nach Neustart) und wird beim Start **vor** dem Fenster gelesen (main.cpp),
+// damit die Groesse nicht erst nachtraeglich springt. --size / --novsync haben Vorrang.
 inline constexpr IVec2 kWindowSizes[] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
 inline constexpr int kWindowSizeCount = static_cast<int>(std::size(kWindowSizes));
 
@@ -74,7 +74,7 @@ struct Display {
     int width = 1600, height = 900;
     bool fullscreen = false;
     bool vsync = true;
-    // Hybrid-Grafik (Notebook mit iGPU + dedizierter GPU): die integrierte GPU bevorzugen. Wie VSync eine
+    // Hybrid-Grafik (Notebook mit iGPU + dedizierter GPU): die integrierte GPU bevorzugen. Eine
     // Start-Einstellung — das GPU-Geraet entsteht einmal beim Start (gfx/gpu_device.cpp).
     bool preferLowPowerGpu = false;
     // Videotreiber, einer der Werte aus kVideoDrivers; leer = Automatik. Wirkt nur unter Linux (Wayland
