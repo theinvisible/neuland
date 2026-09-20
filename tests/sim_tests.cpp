@@ -58,6 +58,20 @@
 using namespace anno;
 
 namespace {
+// Zeitbudgets (CHECK(sec < ...)) sind Regressionswaechter fuer den normalen Build. Unter einem Sanitizer
+// laeuft derselbe Code 3-15x langsamer (TSan-Lauf M23: 6000 Ticks 1,24 s statt 0,3 s) — dort wird nur
+// noch grob geprueft, damit der Preset `linux-gcc-tsan` gruen bleibt, ohne die Grenze im Normalbuild zu lockern.
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
+constexpr f64 kTimeBudgetScale = 10.0;
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer)
+constexpr f64 kTimeBudgetScale = 10.0;
+#else
+constexpr f64 kTimeBudgetScale = 1.0;
+#endif
+#else
+constexpr f64 kTimeBudgetScale = 1.0;
+#endif
 const std::string kDefsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
 
 // M12: fast alle Tests spielen Partei 1. Diese beiden Helfer halten die alte Aufrufform; Tests, die Besitz
@@ -1145,7 +1159,7 @@ TEST_CASE("production: deterministisch auf echter karte, 6000 ticks headless < 1
     const auto t0 = std::chrono::steady_clock::now();
     run(t, bd, 6000 - 1);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
-    CHECK_MESSAGE(sec < 1.0, "6000 Ticks dauerten ", sec, " s");
+    CHECK_MESSAGE(sec < 1.0 * kTimeBudgetScale, "6000 Ticks dauerten ", sec, " s");
     CHECK(t.tick == 6000);
 }
 
@@ -3135,7 +3149,7 @@ TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deter
     CHECK(a.ships[0].route.active); // Zeitleiste endet mit einer Handelsroute (M9): das Schiff pendelt weiter
     CHECK(sim::worldHash(a) == sim::worldHash(b));
     CHECK(first1 == first2);
-    CHECK(sec < 5.0);
+    CHECK(sec < 5.0 * kTimeBudgetScale);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3259,7 +3273,7 @@ TEST_CASE("save: round-trip auf der echten karte (demo, abriss, karren, schiff u
     CHECK(data::decodeSave(badVersion, back, &ver) == data::LoadError::None);
     CHECK(ver == data::kMinReadableVersion);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
-    CHECK(sec < 3.0);
+    CHECK(sec < 3.0 * kTimeBudgetScale);
 }
 
 TEST_CASE("save: schiff auf halbem pfad, geladene welt faehrt identisch weiter") {
@@ -6443,7 +6457,7 @@ TEST_CASE("m18: 512er-karte laedt, demo_512 steht vollstaendig und erreicht den 
     CHECK(r.firstCitizenTick <= 15 * sim::kTicksPerMinute);
     CHECK(w.ships[0].route.active);
     INFO("512er-Demo: erster Buerger bei Tick ", r.firstCitizenTick, ", ", sec, " s");
-    CHECK(sec < 20.0);
+    CHECK(sec < 20.0 * kTimeBudgetScale);
 }
 
 // --- 18.2 Minimap-Downsampling (ui/minimap_image.h) -----------------------------------------------------------------

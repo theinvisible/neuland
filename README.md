@@ -21,6 +21,13 @@ cmake --preset linux-gcc-debug && cmake --build --preset linux-gcc-debug && ctes
 
 Binaries landen in `build/<preset>/bin/`.
 
+Sanitizer (Linux, Devlog 047): `linux-gcc-asan` (ASan+UBSan, ganzes Spiel), `linux-clang-asan` (dasselbe mit clang),
+`linux-gcc-tsan` (ThreadSanitizer, `sim_tests` + `sim_headless`) und `linux-gcc-tsan-game` (das Spiel unter TSan —
+**nur** auf dem Mesa-Treiber lauffähig, `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json`; der NVIDIA-Treiber
+lässt die TSan-Laufzeit abstürzen). Suppressions für fremden Code liegen in `tools/sanitizers/`:
+`LSAN_OPTIONS=suppressions=tools/sanitizers/lsan.supp`, `TSAN_OPTIONS=suppressions=tools/sanitizers/tsan.supp`.
+Zeitbudgets in `sim_tests` sind unter einem Sanitizer um Faktor 10 gelockert (`kTimeBudgetScale`).
+
 ### Weitergabe (Testpaket)
 
 Alles ist statisch gelinkt — SDL3, Dear ImGui, plutosvg **und** die Visual-C++-Laufzeit

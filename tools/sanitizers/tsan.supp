@@ -1,0 +1,18 @@
+# ThreadSanitizer-Suppressions fuer das volle Spiel (Devlog 047). Nur fremder Code; nichts aus src/.
+# Aufruf: TSAN_OPTIONS=suppressions=tools/sanitizers/tsan.supp
+# Kein `called_from_lib:` — das muss genau eine Bibliothek treffen, sonst bricht TSan beim Start ab.
+race:libnvidia
+race:nvidia
+race:libvulkan
+race:libGLX
+race:libEGL
+race:libX11
+race:libxcb
+race:libwayland
+race:libdecor
+race:libdbus
+race:libpulse
+race:pipewire
+race:libasound
+# SDL_Init/SDL_Quit nehmen zwei D-Bus-Mutexe in umgekehrter Reihenfolge — allein auf dem Main-Thread, harmlos.
+deadlock:libdbus

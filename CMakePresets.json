@@ -57,11 +57,22 @@
       }
     },
     {
+      "name": "linux-gcc-asan",
+      "inherits": "linux-gcc-debug",
+      "displayName": "Linux GCC ASan+UBSan (Devlog 047: ohne clang auf der Box)",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -g",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -g",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
       "name": "linux-gcc-tsan",
       "inherits": "linux-gcc-debug",
-      "displayName": "Linux GCC TSan (Sim-Thread, M15)",
+      "displayName": "Linux GCC TSan (Sim-Thread, M15; gefahren M23/Devlog 047)",
       "cacheVariables": {
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
       }
     }
@@ -74,13 +85,16 @@
     { "name": "linux-gcc-debug",      "configurePreset": "linux-gcc-debug" },
     { "name": "linux-gcc-release",    "configurePreset": "linux-gcc-release" },
     { "name": "linux-clang-asan",     "configurePreset": "linux-clang-asan" },
-    { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests"] },
+    { "name": "linux-gcc-asan",       "configurePreset": "linux-gcc-asan" },
+    { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests", "sim_headless"] },
+    { "name": "linux-gcc-tsan-game",  "configurePreset": "linux-gcc-tsan", "targets": ["anno"] },
     { "name": "linux-gcc-dist",       "configurePreset": "linux-gcc-release", "targets": ["dist"] }
   ],
   "testPresets": [
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug", "output": { "outputOnFailure": true } },
     { "name": "windows-msvc-asan",  "configurePreset": "windows-msvc-asan",  "output": { "outputOnFailure": true } },
     { "name": "linux-gcc-debug",    "configurePreset": "linux-gcc-debug",    "output": { "outputOnFailure": true } },
+    { "name": "linux-gcc-asan",     "configurePreset": "linux-gcc-asan",     "output": { "outputOnFailure": true } },
     { "name": "linux-gcc-tsan",     "configurePreset": "linux-gcc-tsan",     "output": { "outputOnFailure": true } }
   ]
 }

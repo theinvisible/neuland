@@ -251,7 +251,6 @@ private:
     Stats stats_;
     std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
     f64 accumulator_ = 0.0; // nur im Sync-Modus
-    u32 jitterState_ = 0x9e3779b9u;
 };
 
 } // namespace anno

@@ -542,14 +542,35 @@ Muster von `linux-clang-asan` in `CMakePresets.json`, mit `-fsanitize=thread
 -fno-omit-frame-pointer -g` in Compiler- **und** Linker-Flags. ASan und TSan schließen sich
 gegenseitig aus, also ein eigener Preset. Unter Windows ist WSL2 der praktische Weg.
 
-**Der Preset existiert seit M15** (`linux-gcc-tsan`, Build-Target `sim_tests`), **gelaufen ist er
-noch nie** — es gibt keine Linux-Box. Bis dahin ruht die Absicherung auf dem Entwurf plus den
-Determinismustests mit Jitter; ein Race, das den Hash zufällig nicht ändert, bliebe unentdeckt. Das
-ist eine bewusst offene Flanke und steht so auch in PLAN.md.
+**Gefahren am 2026-09-20** (Ubuntu, GCC 15.2, Kernel 7.0; [Devlog 047](docs/devlog/047-sanitizer-linux.md)),
+zuvor lag der Preset seit M15 ungenutzt. Ergebnis:
 
-Für das volle Spiel unter TSan: alle Abhängigkeiten kommen per FetchContent aus den Quellen
-(`cmake/Deps.cmake`), sind also mit-instrumentierbar. Kosten ~5–15× Laufzeit; der GPU-Treiber
-bleibt uninstrumentiert und braucht Suppressions.
+- **`sim_tests` unter TSan** (274 Fälle, 8 min 55 s statt ~1 min): **ein** Fund — `SimRunner::jitterState_`,
+  der Zähler des Test-Jitters, wurde von allen Planer-Threads gleichzeitig fortgeschrieben (nur die
+  Schlafdauer, nie die Sim; trotzdem UB). Jetzt `thread_local`, pro Thread aus der Thread-Id gesät.
+  Danach null Reports. Die Barriere, der Snapshot-Ring, `SnapshotLease`, Planer-Pool und `RasterWorker`
+  sind damit erstmals **gemessen** racefrei, nicht nur entworfen.
+- **Das volle Spiel unter TSan** (`linux-gcc-tsan-game`, 150 s `--demo --speed 4`, 5904 Ticks, Main +
+  Sim + KI-Planer + Raster-Pool + Disk-Thread): **kein** Report aus `src/`. Einziger Eintrag: eine
+  Lock-Reihenfolge-Inversion **innerhalb von libdbus** zwischen `SDL_Init` und `SDL_Quit`, beide auf dem
+  Main-Thread — harmlos, in `tools/sanitizers/tsan.supp` unterdrückt.
+- **ASan+UBSan** (`linux-gcc-asan`, GCC statt clang — clang war nicht installiert): `sim_tests` 274/274
+  sauber (5 min 13 s), `sim_headless --minutes 30` sauber, das Spiel 100 s ohne Fehler; LSan meldet
+  78 KB in 928 Blöcken, **alle** aus `SDL_Init` (X11/Xkb/XRandR unter XWayland), nichts aus `src/`.
+- **Zeitbudgets** (`CHECK(sec < …)`) reißen unter TSan um Faktor 1,2–4; sie sind jetzt mit
+  `kTimeBudgetScale` (10 unter Sanitizer, sonst 1) skaliert, statt die Grenze im Normalbuild zu lockern.
+
+Zwei Stolpersteine für den nächsten Lauf: **der NVIDIA-Treiber verträgt sich nicht mit TSan** — ein
+vom Treiber selbst gestarteter Thread ruft `calloc`, die TSan-Laufzeit hat für ihn keinen
+Allokator-Cache und stürzt in `user_alloc_internal` ab (SEGV bei 0x1048). Ausweg: Mesa/Intel erzwingen
+(`VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json`). Und ein `called_from_lib:`-Eintrag in den
+Suppressions muss genau **eine** Bibliothek treffen, sonst bricht TSan beim Start ab (`libnvidia` trifft zwei).
+
+Kosten: TSan ~9× auf `sim_tests`, das Spiel läuft unter TSan mit `--speed 4` noch ~40 Ticks/s; ASan ~5×.
+Alle Abhängigkeiten kommen per FetchContent aus den Quellen (`cmake/Deps.cmake`) und werden mit
+instrumentiert — seit Devlog 047 auch die C-Bibliotheken (`CMAKE_C_FLAGS` im Preset), sonst sähe TSan
+die Atomics in SDL nicht. SIGINT reicht SDL als `SDL_EVENT_QUIT` weiter, `Game shutdown` läuft durch,
+deshalb kommt der Leak-Report am Ende auch wirklich.
 
 ### Was in sim_tests liegt — und was nicht
 

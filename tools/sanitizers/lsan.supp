@@ -1,0 +1,22 @@
+# LeakSanitizer-Suppressions fuer das volle Spiel (Devlog 047). Nur fremder Code: GPU-Treiber,
+# Vulkan-Loader, X11/Wayland, Audio, D-Bus. Nichts aus src/ darf hier stehen.
+# Aufruf: LSAN_OPTIONS=suppressions=tools/sanitizers/lsan.supp
+leak:libnvidia
+leak:nvidia
+leak:libvulkan
+leak:libGLX
+leak:libEGL
+leak:libdrm
+leak:mesa
+leak:iris_dri
+leak:libX11
+leak:libxcb
+leak:libxkbcommon
+leak:X11_
+leak:libwayland
+leak:libdecor
+leak:libdbus
+leak:dbus
+leak:libpulse
+leak:pipewire
+leak:libasound

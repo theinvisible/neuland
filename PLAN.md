@@ -759,7 +759,8 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Auswahl per Sprite** | Zwischenschritt nach den KI-Produktionsketten ([Devlog 038](docs/devlog/038-auswahl-per-sprite.md)): der Klick trifft die **Silhouette** des gezeichneten Sprites statt der Bodenraute (`gfx::footprintHitTest` als exakte Umkehr von `drawFootprint`, Alpha aus der CPU-Kopie des Atlas), die Auswahl bekommt eine Kontur (`outline.frag`, dritte Pipeline) **zusätzlich** zu den Grundrissrauten; Abriss und Schiffsauswahl ebenso pixelgenau (inkl. Wimpel), Schiff gegen Gebäude über die Sortiertiefe, **Gleichstand gehört dem Schiff** (angedockt trifft `entityDepth` exakt die Streifentiefe des Anlegers — wie im Bild, wo der stabile Sort das später eingefügte Schiff oben lässt); ausgewähltes Schiff bekommt dieselbe Kontur wie ein Gebäude, weil seine Auswahl-Raute unter dem Plankendeck liegt | nein | **unverändert** (reiner Ansichtscode, kein `anno_core`-Quelltext berührt) | **unverändert** (v9) |
 | ✅ **Animationen (Stufe 1)** | Zwischenschritt nach den KI-Markthäusern ([Devlog 045](docs/devlog/045-animationen.md)): Bildfolgen über die Namenskonvention `<name>[_<dir>][_a<frame>][_r<rot>].svg` (die Dateien *sind* die Registrierung, `SpriteLibrary` scannt ohnehin rekursiv), Tempo und Ankerpunkte in `assets/defs/animations.json`; zwei Platzierungen — **Frame-Swap** (Karren, Läufer mit je vier echten Blickrichtungen über `ViewRot::heading4`) und **Overlay** (mittenverankertes Billboard über einem Gebäude: die Mühlenflügel, später Rauch, Sägeblatt, Flagge); drei Antriebe, alle **zustandslos** — `Building::progress` (die Sim zählt bereits: steht still ohne Arbeit, folgt Effizienz und Spieltempo), zurückgelegte Strecke, freilaufende Echtzeit. Die Flügel wurden ein Overlay statt eines Frame-Satzes, weil 8 Bilder × 4 Drehvarianten des ganzen Gebäudes den Atlas gesprengt hätten (~4,1 statt ~0,46 Mio. Pixel je Zoomstufe); Treffertest, Auswahl-Kontur, Bau-Ghost und Menü-Kachel ziehen mit, Bild und Treffer gehen durch **einen** Helfer (`Game::buildingFrame`). 106 → 145 Sprites, weiterhin **eine** Atlas-Seite je Stufe. | nein | **unverändert** (reiner Ansichtscode; die Phase ist eine Funktion des Snapshots, keine Variable) | **unverändert** (v9) |
 | ✅ **Vorwärmen aller Zoomstufen** | Zwischenschritt nach den Animationen ([Devlog 046](docs/devlog/046-vorwaermen.md)): `Game::init` legt **alle acht** Zoomstufen an und reiht sie als Hintergrundjobs ein (von der Startstufe nach außen), statt wie bisher nur ±1 vorzuwärmen — damit ist nach dem Start **jeder** Zoomwechsel frei, auch der Sprung über mehrere Stufen. Der Rasterizer wird dafür ein **Thread-Pool** (`--raster-threads N`, Vorgabe `min(Kerne−1, 4)`); plutosvg trägt das nachweislich (kein globaler veränderlicher Zustand im Renderpfad). `integrate` packt eine Stufe erst, wenn sie vollständig ist, sortiert nach Höhe (FFDH) und verteilt sie über Frames — ohne diese Kopplung kostete das Byte-Budget eine **ganze Atlas-Seite** (9 statt 8). **Preis: die 512 MB CPU + 512 MB GPU aus M18.7 stehen jetzt ab Sekunde eins** statt erst, wenn jemand einmal durch alle Stufen gezoomt hat (Stufen werden nie freigegeben — das Dach war vorher dasselbe, nur später). | ja (Pool statt einem) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
-| ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan, Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
+| ✅ **Linux-Sanitizer** | Zwischenschritt nach dem Vorwärmen ([Devlog 047](docs/devlog/047-sanitizer-linux.md), M23 Punkt 4): erstmals TSan und ASan+UBSan auf Linux gefahren — `sim_tests`, `sim_headless` und das **volle Spiel**. TSan fand genau **ein** Race: der Zähler des Test-Jitters in `SimRunner` (`jitterState_`, jetzt `thread_local`); Barriere, Snapshot-Ring, Planer-Pool und Raster-Pool sind ohne Befund. ASan/UBSan ohne Fund, LSan nur SDL/X11. Neu: Preset `linux-gcc-asan`, Build-Preset `linux-gcc-tsan-game`, `tools/sanitizers/*.supp`, `kTimeBudgetScale` in den Tests (Zeitbudgets ×10 unter Sanitizer). | nein (Fix an bestehendem Code) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
+| ⬜ **M23** | Render-Feinschliff, Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
 **Kartenziel:** 512×512 wird jetzt eingeführt — groß genug, dass die Skalierungsposten sichtbar
@@ -1836,9 +1837,11 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    um ein gedrehtes Sichtfeld und verwirft rund die Hälfte per Bounds-Check; das `tx`-Intervall je
    Zeile ist geschlossen ausrechenbar. Dazu `drawRect` inlinebar machen (Header oder
    `INTERPROCEDURAL_OPTIMIZATION`).
-4. **Linux/WSL2:** `linux-gcc-tsan` endlich fahren (nie gelaufen — die Race-Absicherung ruht bis
-   dahin auf Entwurf plus Jitter-Determinismustests), Linux-ASan mit dem *Spiel*, Distro und
-   Vulkan-Treiber festnageln. Dabei mitprüfen, ob **VSync im Betrieb umschaltbar** ist: auf D3D12
+4. **Linux/WSL2:** ✅ `linux-gcc-tsan` **gefahren** (2026-09-20, [Devlog 047](docs/devlog/047-sanitizer-linux.md)):
+   ein Race im Test-Jitter (`jitterState_`, jetzt `thread_local`), sonst nichts — auch das volle Spiel unter TSan
+   (Mesa-Treiber; NVIDIA lässt die TSan-Laufzeit abstürzen) ist frei von Funden in `src/`. ✅ Linux-ASan+UBSan mit
+   dem *Spiel*: sauber, LSan nur SDL/X11. Distro: Ubuntu, GCC 15.2, Kernel 7.0, Vulkan NVIDIA + Intel Mesa.
+   ⬜ Noch offen: mitprüfen, ob **VSync im Betrieb umschaltbar** ist: auf D3D12
    geht es nicht (M22), auf Vulkan sollte `SDL_SetGPUSwapchainParameters` durchgehen — dann wird aus
    der Start-Einstellung ein Schalter (`GpuDevice::setVsync` ist heute ausdrücklich init-only).
 5. ✅ **Gebäude-Rotation** — vorgezogen und fertig, siehe eigener Abschnitt unten
@@ -1978,10 +1981,10 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Weg vorzeichnet — 448 der 512 MB. **(2)** Atlanten unbenutzter Stufen freigeben (weiter vertagt).
   Die Kartengröße kostet dagegen wenig: 160×160 → 1024×1024 hebt die Sim-Seite nur von 6,3 auf
   52,1 MB (gemessen mit `sim_headless`), Details in [THREADING.md](THREADING.md) §14.
-- **ThreadSanitizer ist vorbereitet, aber nie gelaufen** (M15; → **M23**): der Preset `linux-gcc-tsan` liegt bereit;
-  unter MSVC gibt es TSan nicht (THREADING.md §9). Die Race-Absicherung ruht damit auf Entwurf plus
-  Determinismustests mit Jitter — ein Race, das den Hash zufaellig nicht aendert, bliebe unentdeckt.
-  Gefahren wird er, sobald es eine Linux-Box oder WSL2 gibt.
+- **ThreadSanitizer ist gelaufen** (M15 vorbereitet, gefahren 2026-09-20, [Devlog 047](docs/devlog/047-sanitizer-linux.md)):
+  `sim_tests` und das volle Spiel unter TSan, ein Fund im Test-Jitter (behoben), sonst keiner. Unter MSVC gibt es
+  TSan weiterhin nicht (THREADING.md §9) — jede Änderung an `SimRunner`/`RasterWorker` sollte einmal durch
+  `linux-gcc-tsan`.
 - **`buildFeedback` sagt voraus, statt zu berichten** (seit jeher, mit M15 spuerbarer; bleibt bewusst offen): Toast und Blitz
   pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
@@ -1989,7 +1992,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20 (Nahrungsknappheit erledigt, Devlog 042 — der Verbrauch liegt seither auf dem Anno-1602-Verhältnis, `belowStock food 60` ist dadurch inert):
   eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
   mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
-- Linux-Zielsystem konkret testen (Distro? Vulkan-Treiber?) — Presets sind vorbereitet (→ **M23**)
+- Linux-Zielsystem: erstmals konkret getestet (Ubuntu, GCC 15.2, Vulkan NVIDIA + Intel Mesa; Devlog 047) — Spiel läuft,
+  unter TSan nur auf Mesa. Offen: weitere Distros/Treiber, Wayland nativ (SDL wählt X11/XWayland)
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.
   Seit M9 fährt ein Rechtsklick auf ein Gebäude einer besiedelten Insel zu deren Anleger (`islandPier`); Klick ins
   Inselinnere ohne Gebäude bleibt „nächstes Wasser-Tile"
@@ -2011,8 +2015,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - Balancing-Stand (M9, Demo): 100 Bürger ab Minute 14 stabil, +308 Gold/min — die Versorgung hängt an Karren-Kapazität
   (4) und den Zykluszeiten der Rohstoffketten; mehr Häuser als vier brauchen mehr Betriebe (Spielerentscheidung), das
   Szenario `start.json` zeigt den Pionier-Plateau ohne Stoff (32 Einwohner, +49/min)
-- Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `anno_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan mit dem
-  Spiel selbst bleibt offen (keine Linux-Box)
+- Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `anno_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan+UBSan
+  mit dem Spiel selbst ist gefahren (Devlog 047: sauber, LSan nur SDL/X11)
 - Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
   Spielstände bleiben an die Def-Version gebunden (`UnknownId`). Die **Migrationsnaht steht seit M18.8**: Save v6,
   `kMinReadableVersion = 5`, `migrateChain` vor `readWorld`, `worldHash` auf dem Migrationspfad nur protokolliert

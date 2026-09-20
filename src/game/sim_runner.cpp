@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace anno {
 namespace {
@@ -382,8 +383,12 @@ void SimRunner::stopPlanners() {
 void SimRunner::jitterSleep() {
     const u32 max = jitter_.load(std::memory_order_relaxed);
     if (max == 0) return;
-    jitterState_ = jitterState_ * 1664525u + 1013904223u; // eigener Strom, nie core/rng.h
-    std::this_thread::sleep_for(std::chrono::microseconds(jitterState_ % (max + 1)));
+    // Sim-Thread und jeder Planer-Thread schlafen hier nebenlaeufig: ein gemeinsamer Zaehler waere ein
+    // Data Race (TSan-Fund M23). Deshalb thread_local (R7 erlaubt das), pro Thread aus der Thread-Id
+    // gesaet — eigener Strom, nie core/rng.h. Der Wert steuert nur die Schlafdauer, nie die Sim.
+    thread_local u32 state = static_cast<u32>(std::hash<std::thread::id>{}(std::this_thread::get_id())) ^ 0x9e3779b9u;
+    state = state * 1664525u + 1013904223u;
+    std::this_thread::sleep_for(std::chrono::microseconds(state % (max + 1)));
 }
 
 void SimRunner::tickOnce() {
