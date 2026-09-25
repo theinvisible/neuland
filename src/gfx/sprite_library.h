@@ -61,8 +61,8 @@ public:
     // Fertige Bitmaps des Workers in die Atlanten packen — einmal je Frame, vor dem ersten get() des Frames,
     // damit Ankoemmlinge noch im selben Frame gezeichnet werden.
     //
-    // `urgentScale` ist die gerade gezeigte Stufe: deren Ergebnisse werden sofort gepackt, alle anderen erst,
-    // wenn ihre Stufe vollstaendig ist. `maxBytes` deckelt, wie viel je Aufruf kopiert wird (0 = alles).
+    // `urgentScale` ist die gerade gezeigte Stufe: deren Ergebnisse werden sofort gepackt, die einer vorgewaermten
+    // Stufe erst, wenn sie vollstaendig ist (nie vorgewaermte Stufen, etwa die HUD-Skala, ebenfalls sofort). `maxBytes` deckelt, wie viel je Aufruf kopiert wird (0 = alles).
     // Beides zusammen entscheidet ueber die Zahl der Atlas-Seiten — die Begruendung steht in der .cpp und ist
     // kein Detail: falsch herum gebaut kostet es eine 4096er-Seite, also 64 MB CPU und 64 MB GPU.
     void integrate(f32 urgentScale, usize maxBytes = 0);

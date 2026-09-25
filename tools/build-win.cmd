@@ -15,5 +15,5 @@ call "%VSDIR%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul || exit /b 1
 cd /d "%~dp0.."
 cmake --preset %PRESET% || exit /b 1
 cmake --build --preset %PRESET% || exit /b 1
-ctest --preset %PRESET% 2>nul
+ctest --preset %PRESET% || exit /b 1
 endlocal

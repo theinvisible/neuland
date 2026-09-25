@@ -125,8 +125,9 @@ inline bool lockstepBefore(const PlayerCommand& a, const PlayerCommand& b) {
 }
 // Bringt eine zusammengefuehrte Liste in die Lockstep-Ordnung. Stabil, damit gleiche (slot, seq) ihre
 // Einfuegereihenfolge behalten. Wer seine Liste bereits in dieser Ordnung baut, fuer den ist das ein
-// No-op — genau das prueft ein Test. `sim::step` sortiert *nicht* selbst: dort ist die Liste Eingabe,
-// und Tests bauen sie absichtlich verdreht, um zu zeigen, dass die Reihenfolge zaehlt.
+// No-op — genau das prueft ein Test. `sim::step` ohne KI-Def sortiert *nicht* selbst: dort ist die Liste
+// Eingabe, und Tests bauen sie absichtlich verdreht, um zu zeigen, dass die Reihenfolge zaehlt. Mit KI-Def
+// sortiert es nach dem Einmischen der KI-Commands (wie der Thread-Pfad).
 void lockstepSort(std::vector<PlayerCommand>& cmds);
 
 // Wendet alle Commands in Reihenfolge an; ungueltige werden ignoriert (Debug-Log). PlaceBuilding bezahlt (payCost).

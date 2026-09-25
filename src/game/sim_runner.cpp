@@ -41,13 +41,22 @@ void SimRunner::start() {
 }
 
 void SimRunner::stop() {
-    stopPlanners();
-    if (!thread_.joinable()) return;
-    stop_.store(true, std::memory_order_relaxed);
-    cvWork_.notify_all();
-    cvSlot_.notify_all();
-    cvDone_.notify_all();
-    thread_.join();
+    // Erst der Sim-Thread, dann die Planer: der Sim-Thread stoesst in `tickOnce` selbst Planungsrunden an
+    // (`dispatchPlanning`) und schreibt dabei `planCount_`/`planners_`. Liefe `stopPlanners` vorher, raeumte
+    // der Main-Thread diese Felder, waehrend der Sim-Thread sie noch benutzt — ein Data Race und ggf. ein
+    // Planer, der schon beendet ist, waehrend seine Runde noch als offen gilt.
+    if (thread_.joinable()) {
+        {
+            // unter `mx_`: sonst kann ein Wartender das Signal zwischen Praedikat und Blockieren verpassen
+            std::lock_guard<std::mutex> lk(mx_);
+            stop_.store(true, std::memory_order_relaxed);
+        }
+        cvWork_.notify_all();
+        cvSlot_.notify_all();
+        cvDone_.notify_all();
+        thread_.join();
+    }
+    stopPlanners(); // jetzt allein auf der Buchhaltung; sammelt eine offene Runde noch ein
 }
 
 f64 SimRunner::nowSeconds() const {
@@ -149,6 +158,10 @@ void SimRunner::commitWorldChange(int slot, const sim::Snapshot& snap, bool queu
     }
     newOriginLocked(snap, queuedSettlement);
     host_.events().clear(); // Ereignisse eines Weltwechsels gehoeren zur alten Welt
+    // Ebenso Commands, die gegen die alte Welt gepostet, aber noch nicht getickt wurden — sonst landen
+    // Bauauftraege und Schiffsbefehle im ersten Tick der neuen Welt (und treffen dort das Schiff mit
+    // derselben Nummer). Ein fehlgeschlagenes Laden kommt hier nicht vorbei: die alte Welt behaelt sie.
+    inbox_.clear();
 }
 
 // --- Main-Thread-Seite --------------------------------------------------------------------------

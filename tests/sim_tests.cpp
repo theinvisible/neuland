@@ -6102,6 +6102,50 @@ TEST_CASE("m15: laden ist eine anfrage und landet an einer tick-grenze") {
     std::remove(path.c_str());
 }
 
+TEST_CASE("m15: ein weltwechsel verwirft commands, die gegen die alte welt gepostet wurden") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    sim::Scenario sc;
+    REQUIRE(defs.loadScenario(kDemoScenario, sc));
+    const int road = defs.buildingIndex("road");
+    REQUIRE(road >= 0);
+    // Dieselben wirksamen Eingriffe wie im Gegentest oben: sie bewegen den Hash nachweislich.
+    const sim::Command cmds[3] = {sim::PlaceBuilding{static_cast<u16>(road), {66, 36}},
+                                  sim::PlaceBuilding{static_cast<u16>(road), {66, 37}},
+                                  sim::SetTax{1, 0, 40}};
+
+    // Pausiert bauen, dann neu starten: die Commands liegen gepostet, aber ungetickt in der Inbox.
+    // Sie gehoeren zur alten Welt und duerfen im ersten Tick der neuen nicht auftauchen.
+    const auto run = [&](bool threaded, bool postBeforeReset) {
+        SimRunner r;
+        r.init(&defs, 1, true, threaded);
+        r.setTimeScale(0.f);
+        r.start();
+        r.requestReset();
+        r.requestScenario(sc, true, true);
+        r.runTicks(300);
+        r.waitIdle();
+        if (postBeforeReset) r.post(cmds);
+        r.requestReset();
+        r.requestScenario(sc, true, true);
+        r.runTicks(600);
+        r.waitIdle();
+        u64 h = 0;
+        {
+            const SnapshotLease l = r.acquire();
+            REQUIRE(l.valid());
+            h = sim::worldHash(l->world);
+        }
+        r.stop();
+        return h;
+    };
+
+    const u64 clean = run(false, false);
+    CHECK(run(false, true) == clean); // --sync-sim: submit fuehrt den Reset sofort aus
+    CHECK(run(true, false) == clean);
+    CHECK(run(true, true) == clean);
+}
+
 TEST_CASE("m15: die freilaufende sim-uhr tickt selbst und bleibt reproduzierbar") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));

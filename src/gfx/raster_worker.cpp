@@ -102,7 +102,12 @@ void RasterWorker::start() {
 
 void RasterWorker::stop() {
     if (threads_.empty()) return;
-    stop_.store(true, std::memory_order_relaxed);
+    {
+        // unter `mx_`: ein Worker in `next()`, der das Praedikat schon geprueft hat, aber noch nicht
+        // blockiert, wuerde das notify sonst verpassen — und `join()` hinge fuer immer
+        std::lock_guard<std::mutex> lk(mx_);
+        stop_.store(true, std::memory_order_relaxed);
+    }
     cvWork_.notify_all();
     for (std::thread& t : threads_) t.join();
     threads_.clear();

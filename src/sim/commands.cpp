@@ -214,8 +214,9 @@ void stepRest(World& w, const SimDefs& defs) {
 } // namespace
 
 // KI-Phase (M14): die Gegner planen auf dem Zustand vom Ende des Vorticks — genau der Zustand, den auch
-// ein Snapshot-Leser sieht. Ihre Commands haengen *hinter* denen des Menschen, damit die Reihenfolge
-// `(tick, slot, seq)` ist (THREADING.md R4); M16 hebt nur die Erzeugung auf Threads, nicht die Ordnung.
+// ein Snapshot-Leser sieht. Ihre Commands werden angehaengt und die Liste danach in `(tick, slot, seq)`
+// gebracht (THREADING.md R4) — wie im Thread-Pfad (`SimHost::stepWithPlans`). Ohne das Sortieren stimmten
+// beide nur, solange der Mensch Slot 1 ist. M16 hebt nur die Erzeugung auf Threads, nicht die Ordnung.
 // Ohne KI-Def oder ohne KI-Partei kostet das nichts.
 namespace {
 std::span<const PlayerCommand> withAi(World& w, const SimDefs& defs, std::span<const PlayerCommand> cmds,
@@ -223,6 +224,7 @@ std::span<const PlayerCommand> withAi(World& w, const SimDefs& defs, std::span<c
     if (!defs.ai) return cmds;
     merged.assign(cmds.begin(), cmds.end());
     aiThink(w, defs, merged);
+    if (merged.size() > cmds.size()) lockstepSort(merged); // nur, wenn die KI etwas beigetragen hat
     return merged;
 }
 } // namespace

@@ -155,8 +155,10 @@ const SpriteRegion& SpriteLibrary::get(SpriteId id, f32 scale) {
 //      weil die Packdichte an der *Reihenfolge* der add()-Aufrufe haengt, nicht daran, wie viele davon in
 //      einem Frame passieren: die Sortierung ist stabil, der naechste Frame setzt sie einfach fort.
 //
-// Ausnahme von (1): Ergebnisse der gerade *gezeigten* Stufe werden sofort gepackt. Zoomt jemand auf eine
-// Stufe, die noch nicht durch ist, zaehlt Sichtbarkeit mehr als Packdichte.
+// Ausnahmen von (1): Ergebnisse der gerade *gezeigten* Stufe werden sofort gepackt. Zoomt jemand auf eine
+// Stufe, die noch nicht durch ist, zaehlt Sichtbarkeit mehr als Packdichte. Ebenso sofort gepackt werden
+// Stufen, die nie vorgewaermt wurden (z. B. die HUD-Skala nach einem Regler-Wechsel): sie werden nie
+// vollstaendig.
 void SpriteLibrary::integrate(f32 urgentScale, usize maxBytes) {
     if (!worker_) return;
     worker_->drain(pending_); // haengt an: was letztes Mal das Budget sprengte, steht noch vorn
@@ -166,11 +168,19 @@ void SpriteLibrary::integrate(f32 urgentScale, usize maxBytes) {
     for (Level& l : levels_) l.waiting = 0;
     for (const RasterResult& r : pending_)
         if (Level* l = levelByKey(r.key)) ++l->waiting;
-    // Packbar: die gezeigte Stufe (sofort) oder eine Stufe, der nach diesem Stapel nichts mehr fehlt.
+    // Packbar: die gezeigte Stufe (sofort), eine nie vorgewaermte Stufe (sofort, s. u.) oder eine Stufe, der
+    // nach diesem Stapel nichts mehr fehlt.
+    //
+    // Regel (1) setzt voraus, dass die Stufe *irgendwann* vollstaendig wird — das tut nur eine vorgewaermte.
+    // Eine Stufe, die nur per get() einzelne Sprites anfordert, wird es nie: typisch die HUD-Skala nach einem
+    // Regler-Wechsel zur Laufzeit (175 % liegt auf keiner Zoomstufe, und das HUD fordert nur seine Handvoll
+    // Sprites an). Ohne diese Ausnahme blieben deren Ergebnisse fuer immer in pending_, und Panels wie Icons
+    // fehlten bis zum Neustart. Packdichte spielt bei so wenigen Sprites keine Rolle.
     const auto packable = [&](const RasterResult& r) {
         if (r.key == urgentKey) return true;
         const Level* l = levelByKey(r.key);
-        return l && l->packed + l->waiting == static_cast<u32>(l->regions.size());
+        if (!l) return false;
+        return !l->prewarmQueued || l->packed + l->waiting == static_cast<u32>(l->regions.size());
     };
     const auto mid = std::stable_partition(pending_.begin(), pending_.end(), packable);
     std::sort(pending_.begin(), mid, [urgentKey](const RasterResult& a, const RasterResult& b) {
