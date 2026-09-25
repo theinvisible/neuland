@@ -64,7 +64,7 @@ public:
     // `urgentScale` ist die gerade gezeigte Stufe: deren Ergebnisse werden sofort gepackt, die einer vorgewaermten
     // Stufe erst, wenn sie vollstaendig ist (nie vorgewaermte Stufen, etwa die HUD-Skala, ebenfalls sofort). `maxBytes` deckelt, wie viel je Aufruf kopiert wird (0 = alles).
     // Beides zusammen entscheidet ueber die Zahl der Atlas-Seiten — die Begruendung steht in der .cpp und ist
-    // kein Detail: falsch herum gebaut kostet es eine 4096er-Seite, also 64 MB CPU und 64 MB GPU.
+    // kein Detail: falsch herum gebaut kostet es eine 4096er-Seite, also 16 MB CPU und 64 MB GPU.
     void integrate(f32 urgentScale, usize maxBytes = 0);
 
     // Alle Atlanten hochladen — vor dem Render-Pass.
@@ -86,11 +86,12 @@ public:
 
     const Stats& stats() const { return stats_; }
     u32 pageCount(f32 scale);
-    // Atlas-Seiten ueber *alle* Stufen — die Zahl, an der das Speicherbudget haengt (je Seite 64 MB CPU
+    // Atlas-Seiten ueber *alle* Stufen — die Zahl, an der das Speicherbudget haengt (je 4096er-Seite 16 MB CPU
     // und 64 MB GPU). pageCount(scale) zeigt nur eine Stufe und taugt dafuer nicht.
     u32 pageCountTotal() const;
-    // Bytes einer Atlas-Seitenmenge (CPU-Schattenkopie; die GPU-Textur kostet dasselbe noch einmal).
-    usize atlasBytesTotal() const;
+    // Speicher aller Atlas-Seiten: CPU = Alpha-Kopie fuer den Treffertest, GPU = die RGBA-Texturen.
+    usize atlasCpuBytes() const;
+    usize atlasGpuBytes() const;
     // Gibt es diese Stufe schon? Im Gegensatz zu allem anderen hier legt das *keine* an — siehe level().
     bool hasLevel(f32 scale) const;
     // Sind alle vorgewaermten Stufen vollstaendig eingepackt? Fuer die einmalige Log-Zeile beim Start und
@@ -111,7 +112,7 @@ private:
         u32 waiting = 0;                   // Kladde von integrate(): wartende Ergebnisse dieser Stufe
     };
 
-    // Achtung: level() ist *nicht* harmlos — eine neue Stufe kostet eine 4096er-Atlas-Seite (64 MB CPU
+    // Achtung: level() ist *nicht* harmlos — eine neue Stufe kostet eine 4096er-Atlas-Seite (16 MB CPU
     // nullen + 4096er-Textur, ~18 ms auf dem Main-Thread). Jeder oeffentliche Einstieg mit einem fremden
     // Scale legt also eine an: get, alphaAt, atlasPageSize, pageCount, dumpAtlas, prewarm, warmBlocking.
     // Wer nur wissen will, ob es die Stufe gibt, nimmt hasLevel().

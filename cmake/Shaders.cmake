@@ -11,7 +11,7 @@ set(_dxc_hints "")
 if(DEFINED ENV{ANNO_DXC_DIR})
     list(APPEND _dxc_hints "$ENV{ANNO_DXC_DIR}")
 endif()
-list(APPEND _dxc_hints "${CMAKE_SOURCE_DIR}/tools/dxc/bin/x64" "H:/DEV/tools/dxc/bin/x64")
+list(APPEND _dxc_hints "${CMAKE_SOURCE_DIR}/tools/dxc/bin/x64") # anderer Ort: ANNO_DXC_DIR setzen
 if(DEFINED ENV{VULKAN_SDK})
     list(APPEND _dxc_hints "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin")
 endif()

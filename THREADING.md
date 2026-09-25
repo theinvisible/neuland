@@ -88,7 +88,8 @@ ausschließlich Snapshots. Es gibt keine geteilte veränderliche Welt.
 zweiter Schreibpfad, für niemanden — auch nicht für die KI.
 
 **R4 — Command-Reihenfolge ist `(tick, slot, seq)`.** Niemals Ankunftszeit, niemals Thread-ID.
-Das ist die zentrale Determinismus-Zusage; `tests/sim_tests.cpp:538-545` zeigt, dass vertauschte
+Das ist die zentrale Determinismus-Zusage; der Test "commands: replay ist deterministisch, reihenfolge zaehlt"
+(`tests/test_buildings.cpp`) zeigt, dass vertauschte
 Reihenfolge den `worldHash` ändert.
 
 **R5 — Keine Uhr in Entscheidungen.** Kein `steady_clock`, kein `hardware_concurrency()`, keine
@@ -502,9 +503,9 @@ Partitionierung kontrolliert.
 
 ### Das etablierte Muster
 
-`tests/sim_tests.cpp` prüft Determinismus durchgängig so: zwei Welten aus derselben Quelle,
-identische Command-/Tick-Sequenz, `worldHash` vergleichen (z. B. `:471-548`, `:878-906`,
-`:2555-2601`).
+Die Sim-Tests (`tests/test_*.cpp`, bis Review 2026-09 eine Datei `sim_tests.cpp`) prüfen Determinismus durchgängig so: zwei Welten aus derselben Quelle,
+identische Command-/Tick-Sequenz, `worldHash` vergleichen (z. B. in `test_buildings.cpp`, `test_ships.cpp`,
+`test_threads.cpp`).
 
 ### Was für Threads dazukommt ✅ (M15 umgesetzt)
 
@@ -514,7 +515,7 @@ identische Command-/Tick-Sequenz, `worldHash` vergleichen (z. B. `:471-548`, `:8
    über 1200 Ticks.
 3. **Der Gegentest.** Ohne ihn beweist Punkt 2 nichts — er zeigt nur, dass der Test einen
    Unterschied überhaupt bemerken *würde*. M15 speist denselben Command **einen Tick später** ein
-   und verlangt einen **anderen** Hash. Vorbild war `tests/sim_tests.cpp`, wo zwei überlappende
+   und verlangt einen **anderen** Hash. Vorbild war `tests/test_buildings.cpp`, wo zwei überlappende
    Häuser in vertauschter Reihenfolge nachweislich verschiedene Hashes ergeben.
 4. **Jitter-Injektion** (`SimRunner::setJitter`, künstliche variable Verzögerungen aus einem eigenen
    Zufallsstrom, nie `core/rng.h`) — der Hash muss stabil bleiben. Seit M16 sitzt sie im

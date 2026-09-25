@@ -50,10 +50,13 @@ FetchContent_Declare(doctest
     GIT_SHALLOW    TRUE)
 
 # --- stb (header-only) ------------------------------------------------------
+# stb hat keine Releases. Gepinnt auf den Commit, gegen den bisher gebaut wurde — `master` lieferte jedem frischen
+# Clone still einen anderen Stand von stb_vorbis/stb_image. Tarball statt Git: ein Commit-Hash vertraegt kein
+# GIT_SHALLOW, und der volle Clone waere die ganze Historie; die Pruefsumme sichert den Inhalt.
 FetchContent_Declare(stb
-    GIT_REPOSITORY https://github.com/nothings/stb.git
-    GIT_TAG        master
-    GIT_SHALLOW    TRUE)
+    URL      https://github.com/nothings/stb/archive/2c980bb59875b0d32144a71867fbdebb2f77cd20.tar.gz
+    URL_HASH SHA256=9a955b1b49a4410088a2e0ee2a9c057c3c907d0c1d75454144cb980aca0ba515
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
 FetchContent_MakeAvailable(SDL3 plutovg plutosvg nlohmann_json imgui stb)
 if(ANNO_BUILD_TESTS)

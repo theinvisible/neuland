@@ -445,6 +445,45 @@ sim::Cart readCart(const SaveDefs& d, const json& j) {
 
 // --- Schiffe ---------------------------------------------------------------------------------------------------
 
+// Handelsroute: gehoert zum Schiff, steht aber auch in Zeitleisten-Schritten (TimelineStep::route). Ein Format fuer beide.
+json routeJson(const SaveDefs& d, const sim::TradeRoute& r) {
+    json route;
+    route["active"] = r.active;
+    route["next"] = r.next;
+    route["timer"] = r.timer;
+    json stops = json::array();
+    for (const sim::RouteStop& st : r.stops) {
+        json goods = json::array();
+        for (const sim::GoodAmount& g : st.goods) goods.push_back(json{{"good", goodJson(d, g.first)}, {"amount", g.second}});
+        json wait = json{{"good", st.waitGood >= 0 ? goodJson(d, st.waitGood) : json(nullptr)}, {"amount", st.waitAmount}}; // v9
+        stops.push_back(json{{"island", st.island}, {"goods", goods}, {"wait", wait}});
+    }
+    route["stops"] = stops;
+    return route;
+}
+sim::TradeRoute readRoute(const SaveDefs& d, const json& route) {
+    sim::TradeRoute r;
+    r.active = boolean(route, "active", "ship.route");
+    r.next = num<u8>(route, "next", "ship.route");
+    r.timer = num<u16>(route, "timer", "ship.route");
+    const json& stops = field(route, "stops", "ship.route");
+    if (!stops.is_array() || stops.size() < 2 || stops.size() > sim::kMaxRouteStops) fail(LoadError::Corrupt, "ship.route: stops"); // v9: 2..8 Stops
+    r.stops.assign(stops.size(), sim::RouteStop{});
+    for (usize k = 0; k < stops.size(); ++k) {
+        const int island = num<int>(stops[k], "island", "ship.route.stop");
+        if (island < 0 || island > 255) fail(LoadError::Corrupt, "ship.route: island");
+        r.stops[k].island = static_cast<u8>(island);
+        for (const json& g : field(stops[k], "goods", "ship.route.stop"))
+            r.stops[k].goods.emplace_back(toGood(d, field(g, "good", "ship.route.goods"), "ship.route.goods"), num<i32>(g, "amount", "ship.route.goods"));
+        const json& wait = field(stops[k], "wait", "ship.route.stop"); // v9
+        if (!wait.is_object() || !wait.contains("good") || !wait.contains("amount")) fail(LoadError::Corrupt, "ship.route: wait");
+        r.stops[k].waitGood = wait["good"].is_null() ? -1 : toGood(d, wait["good"], "ship.route.wait");
+        r.stops[k].waitAmount = num<i32>(wait, "amount", "ship.route.wait");
+    }
+    if (r.next > r.stops.size()) fail(LoadError::Corrupt, "ship.route: next");
+    return r;
+}
+
 json shipJson(const SaveDefs& d, const sim::Ship& s) {
     json j;
     j["def"] = shipDefJson(d, s.def);
@@ -465,19 +504,7 @@ json shipJson(const SaveDefs& d, const sim::Ship& s) {
         else hold.push_back(json{{"good", goodJson(d, h.good)}, {"amount", h.amount}});
     }
     j["hold"] = hold;
-    json route;
-    route["active"] = s.route.active;
-    route["next"] = s.route.next;
-    route["timer"] = s.route.timer;
-    json stops = json::array();
-    for (const sim::RouteStop& st : s.route.stops) {
-        json goods = json::array();
-        for (const sim::GoodAmount& g : st.goods) goods.push_back(json{{"good", goodJson(d, g.first)}, {"amount", g.second}});
-        json wait = json{{"good", st.waitGood >= 0 ? goodJson(d, st.waitGood) : json(nullptr)}, {"amount", st.waitAmount}}; // v9
-        stops.push_back(json{{"island", st.island}, {"goods", goods}, {"wait", wait}});
-    }
-    route["stops"] = stops;
-    j["route"] = route;
+    j["route"] = routeJson(d, s.route);
     return j;
 }
 sim::Ship readShip(const SaveDefs& d, const json& j) {
@@ -501,26 +528,90 @@ sim::Ship readShip(const SaveDefs& d, const json& j) {
         s.hold[k].good = toGood(d, field(hold[k], "good", "ship.hold"), "ship.hold");
         s.hold[k].amount = num<i32>(hold[k], "amount", "ship.hold");
     }
-    const json& route = field(j, "route", "ship");
-    s.route.active = boolean(route, "active", "ship.route");
-    s.route.next = num<u8>(route, "next", "ship.route");
-    s.route.timer = num<u16>(route, "timer", "ship.route");
-    const json& stops = field(route, "stops", "ship.route");
-    if (!stops.is_array() || stops.size() < 2 || stops.size() > sim::kMaxRouteStops) fail(LoadError::Corrupt, "ship.route: stops"); // v9: 2..8 Stops
-    s.route.stops.assign(stops.size(), sim::RouteStop{});
-    for (usize k = 0; k < stops.size(); ++k) {
-        const int island = num<int>(stops[k], "island", "ship.route.stop");
-        if (island < 0 || island > 255) fail(LoadError::Corrupt, "ship.route: island");
-        s.route.stops[k].island = static_cast<u8>(island);
-        for (const json& g : field(stops[k], "goods", "ship.route.stop"))
-            s.route.stops[k].goods.emplace_back(toGood(d, field(g, "good", "ship.route.goods"), "ship.route.goods"), num<i32>(g, "amount", "ship.route.goods"));
-        const json& wait = field(stops[k], "wait", "ship.route.stop"); // v9
-        if (!wait.is_object() || !wait.contains("good") || !wait.contains("amount")) fail(LoadError::Corrupt, "ship.route: wait");
-        s.route.stops[k].waitGood = wait["good"].is_null() ? -1 : toGood(d, wait["good"], "ship.route.wait");
-        s.route.stops[k].waitAmount = num<i32>(wait, "amount", "ship.route.wait");
-    }
-    if (s.route.next > s.route.stops.size()) fail(LoadError::Corrupt, "ship.route: next");
+    s.route = readRoute(d, field(j, "route", "ship"));
     return s;
+}
+
+// --- Szenario / Zeitleiste (meta.scenario, Review 2026-09) ---------------------------------------------------------
+// Defs und Waren als IDs wie ueberall im Stand. Ein Routen-Block steht nur an Route-Schritten.
+
+const char* const kTimelineKindIds[] = {"sail", "found", "load", "unload", "build", "route"};
+
+json rectJson(const IRect& r) { return json::array({r.x, r.y, r.w, r.h}); }
+IRect toRect(const json& j, const char* what) {
+    return {elem<i32>(j, 0, what), elem<i32>(j, 1, what), elem<i32>(j, 2, what), elem<i32>(j, 3, what)};
+}
+json itemsJson(const SaveDefs& d, const std::vector<sim::ScenarioItem>& items) {
+    json a = json::array();
+    for (const sim::ScenarioItem& it : items) a.push_back(json{{"def", defJson(d, it.def)}, {"count", it.count}});
+    return a;
+}
+std::vector<sim::ScenarioItem> readItems(const SaveDefs& d, const json& a, const char* what) {
+    if (!a.is_array()) fail(LoadError::Corrupt, std::string(what) + ": items");
+    std::vector<sim::ScenarioItem> out;
+    for (const json& it : a) out.push_back({toDef(d, field(it, "def", what), what), num<i32>(it, "count", what)});
+    return out;
+}
+json goodsJson(const SaveDefs& d, const std::vector<sim::GoodAmount>& goods) {
+    json a = json::array();
+    for (const sim::GoodAmount& g : goods) a.push_back(json{{"good", goodJson(d, g.first)}, {"amount", g.second}});
+    return a;
+}
+std::vector<sim::GoodAmount> readGoods(const SaveDefs& d, const json& a, const char* what) {
+    if (!a.is_array()) fail(LoadError::Corrupt, std::string(what) + ": goods");
+    std::vector<sim::GoodAmount> out;
+    for (const json& g : a) out.emplace_back(toGood(d, field(g, "good", what), what), num<i32>(g, "amount", what));
+    return out;
+}
+
+json scenarioJson(const SaveDefs& d, const sim::Scenario& sc) {
+    json j;
+    j["player"] = sc.player;
+    j["island"] = sc.island;
+    j["roads"] = sc.roads;
+    j["window"] = rectJson(sc.window);
+    j["items"] = itemsJson(d, sc.items);
+    json tl = json::array();
+    for (const sim::TimelineStep& s : sc.timeline) {
+        json sj;
+        sj["kind"] = enumJson(kTimelineKindIds, static_cast<int>(s.kind));
+        sj["tick"] = s.tick;
+        sj["island"] = s.island;
+        sj["tile"] = ivec(s.tile);
+        sj["goods"] = goodsJson(d, s.goods);
+        sj["items"] = itemsJson(d, s.items);
+        sj["roads"] = s.roads;
+        sj["window"] = rectJson(s.window);
+        if (s.kind == sim::TimelineStep::Kind::Route) sj["route"] = routeJson(d, s.route);
+        tl.push_back(std::move(sj));
+    }
+    j["timeline"] = std::move(tl);
+    return j;
+}
+sim::Scenario readScenario(const SaveDefs& d, const json& j) {
+    if (!j.is_object()) fail(LoadError::Corrupt, "scenario: kein Objekt");
+    sim::Scenario sc;
+    sc.player = num<u8>(j, "player", "scenario");
+    sc.island = num<u8>(j, "island", "scenario");
+    sc.roads = boolean(j, "roads", "scenario");
+    sc.window = toRect(field(j, "window", "scenario"), "scenario.window");
+    sc.items = readItems(d, field(j, "items", "scenario"), "scenario.items");
+    const json& tl = field(j, "timeline", "scenario");
+    if (!tl.is_array()) fail(LoadError::Corrupt, "scenario: timeline");
+    for (const json& sj : tl) {
+        sim::TimelineStep s;
+        s.kind = static_cast<sim::TimelineStep::Kind>(toEnum(kTimelineKindIds, field(sj, "kind", "scenario.timeline"), "scenario.timeline.kind"));
+        s.tick = num<u64>(sj, "tick", "scenario.timeline");
+        s.island = num<u8>(sj, "island", "scenario.timeline");
+        s.tile = toIVec(field(sj, "tile", "scenario.timeline"), "scenario.timeline.tile");
+        s.goods = readGoods(d, field(sj, "goods", "scenario.timeline"), "scenario.timeline.goods");
+        s.items = readItems(d, field(sj, "items", "scenario.timeline"), "scenario.timeline.items");
+        s.roads = boolean(sj, "roads", "scenario.timeline");
+        s.window = toRect(field(sj, "window", "scenario.timeline"), "scenario.timeline.window");
+        if (s.kind == sim::TimelineStep::Kind::Route) s.route = readRoute(d, field(sj, "route", "scenario.timeline"));
+        sc.timeline.push_back(std::move(s));
+    }
+    return sc;
 }
 
 // --- World -----------------------------------------------------------------------------------------------------
@@ -618,6 +709,29 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
 // (w.city(island, owner), pop.tiers[tier], stock[good], buildings[freeHead] ...). readWorld prueft Form und Typen,
 // das hier die Werte. Laeuft fuer jede Version: migrierte Staende ueberspringen den worldHash-Vergleich, und auch
 // der schuetzt nur vor Zufall, nicht vor einer gezielt neu berechneten Datei. Pruefsumme und Hash sind kein Ersatz.
+// Wie validateLoaded, fuer die Zeitleiste im Stand: buildSettlement und timelineCommands indizieren defs[item.def]
+// und die Inseln der Welt. Commands laufen spaeter zwar durch die ueblichen Pruefungen, der Aufbau davor nicht.
+void validateScenario(const SaveDefs& d, const sim::World& w, const sim::Scenario& sc) {
+    const auto bad = [](const std::string& what) { fail(LoadError::Corrupt, what); };
+    const usize nGoods = d.goodIds.empty() ? sim::kMaxGoods : std::min(d.goodIds.size(), sim::kMaxGoods);
+    const auto itemsOk = [&](const std::vector<sim::ScenarioItem>& items) {
+        return std::all_of(items.begin(), items.end(), [&](const sim::ScenarioItem& it) { return it.def < d.buildings.size(); });
+    };
+    const auto goodsOk = [&](const std::vector<sim::GoodAmount>& goods) {
+        return std::all_of(goods.begin(), goods.end(), [&](const sim::GoodAmount& g) { return g.first >= 0 && static_cast<usize>(g.first) < nGoods; });
+    };
+    if (!sim::validPlayer(sc.player)) bad("scenario: player ausserhalb");
+    if (sc.island > w.islands.size()) bad("scenario: island ausserhalb");
+    if (!itemsOk(sc.items)) bad("scenario: Def-Index ausserhalb");
+    for (const sim::TimelineStep& s : sc.timeline) {
+        if (s.island > w.islands.size()) bad("scenario.timeline: island ausserhalb");
+        if (!itemsOk(s.items) || !goodsOk(s.goods)) bad("scenario.timeline: Def/Ware ausserhalb");
+        for (const sim::RouteStop& st : s.route.stops)
+            if (st.island > w.islands.size() || !goodsOk(st.goods) || (st.waitGood != -1 && (st.waitGood < 0 || static_cast<usize>(st.waitGood) >= nGoods)))
+                bad("scenario.timeline: Route ausserhalb");
+    }
+}
+
 void validateLoaded(const SaveDefs& d, const sim::World& w) {
     const auto bad = [](const std::string& what) { fail(LoadError::Corrupt, what); };
     const usize nIslands = w.islands.size();
@@ -730,6 +844,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
                  {"mapName", meta.mapName},
                  {"name", meta.name}, // M22: freier Anzeigename, optional (aeltere Staende haben ihn nicht)
                  {"mapSize", ivec(w.size)}}; // eine Quelle: die Weltgroesse, nicht der Wert des Aufrufers (M18, v6)
+    if (meta.scenario) j["meta"]["scenario"] = scenarioJson(d, *meta.scenario); // optional, s. SaveMeta::scenario
 
     json world;
     world["size"] = ivec(w.size);
@@ -906,6 +1021,10 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
             }
             if (mj.contains("mapName") && mj["mapName"].is_string()) m.mapName = mj["mapName"].get<std::string>();
             if (mj.contains("name") && mj["name"].is_string()) m.name = mj["name"].get<std::string>(); // M22
+            if (mj.contains("scenario")) { // optional (Review 2026-09); kaputt ist kaputt wie jedes andere Feld
+                m.scenario = readScenario(d, mj["scenario"]);
+                validateScenario(d, loaded, *m.scenario);
+            }
         }
         m.mapSize = loaded.size; // eine Quelle, auch fuer v5
         const std::string expected = (*doc)["worldHash"].get<std::string>();

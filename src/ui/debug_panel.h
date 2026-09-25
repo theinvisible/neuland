@@ -57,7 +57,8 @@ struct DebugInfo {
     std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
     u32 atlasPagesTotal = 0; // ueber *alle* Stufen — daran haengt das Speicherbudget, nicht an atlasPages
-    u32 atlasMb = 0;         // CPU-Schattenkopien aller Seiten; die GPU-Texturen kosten dasselbe noch einmal
+    u32 atlasMb = 0;         // CPU-Kopien aller Seiten (nur Alpha, fuer den Treffertest)
+    u32 atlasGpuMb = 0;      // GPU-Texturen aller Seiten (RGBA, 4x so gross)
     bool prewarmDone = false;
     // Optionale Pipelines (die Shader-Blobs liegen eingecheckt in shaders/compiled). Fehlt eine, faellt sie
     // still zurueck — Wasser wird statisch, die Auswahl zeigt nur die Grundriss-Rauten statt der Kontur.

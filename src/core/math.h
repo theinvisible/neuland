@@ -36,6 +36,7 @@ struct IRect {
     constexpr i32 right() const { return x + w; }
     constexpr i32 bottom() const { return y + h; }
     constexpr bool contains(IVec2 p) const { return p.x >= x && p.y >= y && p.x < right() && p.y < bottom(); }
+    constexpr bool operator==(const IRect&) const = default;
 };
 
 constexpr f32 lerp(f32 a, f32 b, f32 t) { return a + (b - a) * t; }

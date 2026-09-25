@@ -2,11 +2,13 @@
 #include "core/types.h"
 #include "sim/buildings.h"
 #include "sim/population.h"
+#include "sim/scenario.h"
 #include "sim/ship.h"
 #include "sim/world.h"
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,6 +46,11 @@ struct SaveMeta {
                                        // Angehaengtes, *optionales* Feld — kein Versionssprung, v5..v9 lesen es als ""
     int camRot = 0;                    // Kartendrehung 0..3 (Devlog 034): Blick, kein Sim-Zustand. camX/camY sind View-Welt-
                                        // Pixel und gelten nur zusammen mit ihr. Optional wie `name`; aeltere Staende: 0
+    // Szenario samt Zeitleiste, unter dem der Stand lief (Review 2026-09). Die Zeitleiste ist Tick-Zustand: ohne sie
+    // liefe ein geladener Stand mit der Zeitleiste der *ladenden* Sitzung weiter. Optional wie `name` — kein
+    // Versionssprung, nicht im worldHash; aeltere Staende haben keins (nullopt), dann entscheidet der Aufrufer wie bisher.
+    // Neue Staende schreiben es immer, auch leer: "lief ohne Szenario" ist etwas anderes als "weiss nicht".
+    std::optional<sim::Scenario> scenario;
 };
 
 // ID-Aufloesung fuer den Save: Defs-Listen + Waren-IDs (Index = Good). Tests koennen sie ohne JSON bauen.

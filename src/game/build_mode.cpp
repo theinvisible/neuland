@@ -46,8 +46,13 @@ void BuildMode::foundMode(u16 kontorDef, u16 ship) {
 
 void BuildMode::cancel() {
     mode_ = Mode::None;
+    abortDrag();
+}
+
+void BuildMode::abortDrag() {
     dragStart_.reset();
     dragTiles_.clear();
+    paint_ = false;
 }
 
 bool BuildMode::paintDrag(sim::BuildingDefs defs) const {

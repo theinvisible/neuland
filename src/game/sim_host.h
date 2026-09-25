@@ -59,7 +59,9 @@ public:
     // Szenario (--demo, F1-Panel, Tests): die Startsiedlung wird sofort eingereiht, die Zeitleiste laeuft
     // ab jetzt **im Tick** mit. Beides muss sim-seitig passieren, sonst haengt die Zuordnung Command->Tick
     // am Main-Thread und `anno --demo --skip N` verliert seine Bitgleichheit mit `sim_headless`.
-    void setScenario(const sim::Scenario& sc, bool active, bool queueSettlement);
+    // Veroeffentlicht wie jede mutierende Methode: Snapshot::scenarioActive muss den neuen Stand tragen, sonst
+    // schriebe ein Spielstand direkt danach noch den alten.
+    void setScenario(const sim::Scenario& sc, bool active, bool queueSettlement, sim::Snapshot& out);
     void clearScenario();
     const sim::Scenario& scenario() const { return scenario_; }
     bool scenarioActive() const { return scenarioActive_; }

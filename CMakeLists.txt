@@ -9,6 +9,9 @@ set(BUILD_SHARED_LIBS OFF)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 option(ANNO_BUILD_TESTS "Build headless sim tests" ON)
+# Warnungen als Fehler (/WX bzw. -Werror), nur fuer eigene Targets — die CI schaltet es ein, damit sich
+# Warnungen nicht still ansammeln. Lokal aus: ein halbfertiger Zwischenstand soll bauen duerfen.
+option(ANNO_WERROR "Treat warnings as errors in own targets" OFF)
 
 if(MSVC)
     # Statische CRT: die Exe soll ohne installiertes VC++-Redistributable laufen
@@ -24,8 +27,14 @@ endif()
 function(anno_set_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+        if(ANNO_WERROR)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wno-missing-field-initializers)
+        if(ANNO_WERROR)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
 endfunction()
 
@@ -67,6 +76,14 @@ target_include_directories(anno_core PUBLIC src)
 target_link_libraries(anno_core PUBLIC nlohmann_json::nlohmann_json)
 target_compile_definitions(anno_core PUBLIC ANNO_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 anno_set_warnings(anno_core)
+# Determinismus (Regel 2): keine FMA-Kontraktion. Die Kartenerzeugung rechnet in f32 (fbm, smootherstep, sqrt),
+# und a*b+c als ein FMA rundet einmal statt zweimal — GCC/Clang tun das auf aarch64 oder mit -march=native von
+# selbst, der Golden-Hash (terrainHash) braeche dann je nach Rechner. PUBLIC, weil Sim-Rechnungen auch inline in
+# Headern stehen, die Spiel und Tests mitkompilieren. MSVC kontrahiert unter /fp:precise seit VS 2022 nicht mehr
+# (erst mit /fp:contract), dort ist nichts zu tun.
+if(NOT MSVC)
+    target_compile_options(anno_core PUBLIC -ffp-contract=off)
+endif()
 
 # ---------------------------------------------------------------------------
 # anno: das Spiel
@@ -94,12 +111,19 @@ add_executable(anno
     src/platform/keymap.cpp
     src/platform/settings.cpp
     src/game/game.cpp
+    src/game/game_render.cpp
+    src/game/game_session.cpp
     src/game/sim_host.cpp
     src/game/sim_runner.cpp
     src/game/build_mode.cpp
     src/game/carts.cpp
     src/game/ships.cpp
     src/game/game_hud.cpp
+    src/game/game_input.cpp
+    src/game/game_debug.cpp
+    src/game/game_saves.cpp
+    src/game/game_settings.cpp
+    src/game/game_ship_panel.cpp
     src/game/game_menu.cpp
     src/game/minimap.cpp
     src/ui/debug_panel.cpp
@@ -150,7 +174,12 @@ if(ANNO_BUILD_TESTS)
     # sim_host/sim_runner direkt mit: die Tabelle Aktion->Taste soll headless pruefbar sein (M22).
     # gfx/raster_worker.cpp ist SDL-frei (nur ISvgRasterizer + Bitmap): der Rasterizer-Thread (M23.2) wird mit einem
     # Fake-Rasterizer geprueft — Reihenfolge, A/B-Gleichheit zum Inline-Modus, Disk-Cache, Stop mit offenen Jobs.
-    add_executable(sim_tests tests/sim_tests.cpp src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
+    # Test-Dateien je Thema (Review 2026-09, vorher eine Datei mit 12k Zeilen); Helfer in tests/test_common.h.
+    add_executable(sim_tests tests/test_main.cpp tests/test_basics.cpp tests/test_buildings.cpp tests/test_economy.cpp
+                             tests/test_ships.cpp tests/test_save.cpp tests/test_hud_audio.cpp tests/test_players.cpp
+                             tests/test_ai.cpp tests/test_threads.cpp tests/test_bigmap_roads.cpp tests/test_terrain.cpp
+                             tests/test_trade.cpp tests/test_rotation_anim.cpp
+                             src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp src/gfx/raster_worker.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)
     target_include_directories(sim_tests PRIVATE $<TARGET_PROPERTY:SDL3::SDL3-static,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -159,4 +188,7 @@ if(ANNO_BUILD_TESTS)
         target_compile_options(sim_tests PRIVATE /bigobj) # >65k Sektionen seit den Rodungs-Tests (C1128 im Release)
     endif()
     add_test(NAME sim_tests COMMAND sim_tests)
+    # Barrieren- und Thread-Tests koennen haengen statt scheitern. Normal ~1,5 min (Debug), unter TSan ~9 min
+    # (Devlog 047) — 30 min ist ein Haenger, kein langsamer Lauf.
+    set_tests_properties(sim_tests PROPERTIES TIMEOUT 1800)
 endif()

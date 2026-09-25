@@ -65,7 +65,9 @@ inline SpriteRegion inflate(const SpriteRegion& r, u32 t) {
     return s;
 }
 
-// Mehrseitiger Textur-Atlas mit Shelf-Packer. CPU-Kopie der Pixel bleibt erhalten (Debug-Dump, Re-Upload).
+// Mehrseitiger Textur-Atlas mit Shelf-Packer. Auf der CPU bleibt nur der Alphakanal (Treffertest, alphaAt) — 1 statt
+// 4 Byte je Texel, bei 4096er-Seiten 16 statt 64 MB (Review 2026-09; acht Zoomstufen = 384 MB weniger). Neue Pixel
+// warten als eigene Bloecke bis zum naechsten flush() und werden einzeln hochgeladen, der Debug-Dump liest die GPU.
 class SpriteAtlas {
 public:
     bool init(SDL_GPUDevice* dev, u32 pageSize = 4096, u32 padding = 2);
@@ -84,25 +86,34 @@ public:
     // Alpha eines Pixels *innerhalb* der Region (0 ausserhalb / bei fremder Region). Liest die CPU-Kopie, kein
     // GPU-Readback: der Treffertest gegen die Sprite-Silhouette laeuft damit im Ereignispfad (Devlog 038).
     u8 alphaAt(const SpriteRegion& r, u32 px, u32 py) const;
-    bool dumpPage(u32 page, const std::string& pngPath) const;
+    // Liest die Seite von der GPU zurueck (wartet auf die GPU — nur fuer den Debug-Dump, F2).
+    bool dumpPage(u32 page, const std::string& pngPath);
+    // CPU-Speicher je Seite (Alpha) bzw. GPU-Speicher je Seite (RGBA-Textur).
+    usize cpuBytesPerPage() const { return static_cast<usize>(pageSize_) * pageSize_; }
+    usize gpuBytesPerPage() const { return static_cast<usize>(pageSize_) * pageSize_ * 4; }
 
 private:
     struct Shelf {
         u32 y, h, x; // x = naechste freie Spalte
     };
+    // Ein noch nicht hochgeladener Block (RGBA, Zeilen dicht). Einzeln statt als Huellbox: die wuchs bei First-Fit
+    // ueber alte Regale schnell zur ganzen Seite, und aus 8 MB Budget wurden bis zu 64 MB Upload.
+    struct Pending {
+        IRect rect;
+        std::vector<u8> rgba;
+    };
     struct Page {
         SDL_GPUTexture* tex = nullptr;
-        std::vector<u8> pixels;
+        std::vector<u8> alpha; // pageSize * pageSize, nur der Alphakanal
         std::vector<Shelf> shelves;
         u32 nextShelfY = 0;
-        IRect dirty{};
-        bool hasDirty = false;
+        std::vector<Pending> pending;
     };
 
     bool newPage();
     bool packInto(Page& page, u32 w, u32 h, u32& outX, u32& outY);
-    void blit(Page& page, const Bitmap& bmp, u32 x, u32 y);
-    void markDirty(Page& page, IRect r);
+    // bmp nach (x, y) in einen Block `rect` (enthaelt x/y); der Rest des Blocks bleibt transparent.
+    void stage(Page& page, IRect rect, const Bitmap& bmp, u32 x, u32 y);
 
     SDL_GPUDevice* dev_ = nullptr;
     u32 pageSize_ = 4096;

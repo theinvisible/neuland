@@ -53,7 +53,7 @@ public:
     void flush(SDL_GPUCommandBuffer* cmd) { atlas_.flush(cmd); }
     u32 pageCount() const { return atlas_.pageCount(); }
     u32 glyphCount() const { return glyphs_; }
-    bool dumpPage(u32 page, const std::string& png) const { return atlas_.dumpPage(page, png); }
+    bool dumpPage(u32 page, const std::string& png) { return atlas_.dumpPage(page, png); } // liest die GPU zurueck (F2)
 
 private:
     struct SizeCache {
@@ -68,6 +68,7 @@ private:
     stbtt_fontinfo* info_ = nullptr;
     SpriteAtlas atlas_;
     std::vector<SizeCache> sizes_;
+    std::unordered_map<u64, int> kernUnits_; // (GlyphA << 32 | GlyphB) -> Kerning in Font-Einheiten, groessenunabhaengig
     u32 glyphs_ = 0;
     Glyph empty_{};
 };

@@ -199,7 +199,12 @@ int main(int argc, char** argv) {
     std::vector<sim::Command> cmds;
     sim::Scenario sc; // inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
     if (useScenario) {
-        if (!defs.loadScenario(scenarioFile, sc)) return 1;
+        if (loaded && meta.scenario) { // der Stand bringt seine Zeitleiste mit (SaveMeta::scenario) — wie beim Laden im Spiel
+            sc = *meta.scenario;
+            if (!meta.demoActive) sc.timeline.clear(); // lief im Stand nicht (mehr): hier auch nicht
+        } else if (!defs.loadScenario(scenarioFile, sc)) {
+            return 1;
+        }
         if (!loaded) cmds = sim::buildSettlement(world, bd, sc); // geladener Stand hat die Siedlung schon
         log::info("szenario: {} Commands, {} Zeitleisten-Schritte", cmds.size(), sc.timeline.size());
     }
@@ -670,6 +675,7 @@ int main(int argc, char** argv) {
                 sec > 0 ? static_cast<f64>(world.tick) / sec : 0.0, static_cast<unsigned long long>(sim::worldHash(world)));
     if (!saveFile.empty()) {
         meta.demoActive = useScenario && !sc.timeline.empty();
+        meta.scenario = useScenario ? sc : sim::Scenario{};
         if (!loaded) meta.mapName = defs.mapgen().name; // geladene Staende behalten ihren Namen (v5: "unbekannt")
         if (!data::saveGame(saveFile, world, defs.saveDefs(), meta)) return 1;
         std::error_code ec;

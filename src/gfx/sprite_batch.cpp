@@ -207,6 +207,10 @@ void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32
     const SDL_Rect full{0, 0, static_cast<int>(viewportW), static_cast<int>(viewportH)};
     u32 curClip = 0, curFlags = ~0u;
     bool anyClip = false;
+    // Liegt der aktuelle Clip ganz ausserhalb, wird der Scissor nicht gesetzt (leer waere ungueltig) — dann muessen
+    // auch alle *folgenden* Runs mit demselben Clip entfallen (anderer Textur-Run, gleicher Clip). Sonst zeichneten
+    // sie mit dem Scissor des vorigen Clips.
+    bool clipEmpty = false;
     for (const Run& run : runs_) {
         if (run.flags != curFlags) { // Pipeline-Wechsel: Uniforms neu pushen
             curFlags = run.flags;
@@ -220,6 +224,7 @@ void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32
         if (run.clip != curClip) {
             curClip = run.clip;
             anyClip = true;
+            clipEmpty = false;
             if (curClip == 0) {
                 SDL_SetGPUScissor(pass, &full);
             } else {
@@ -228,10 +233,11 @@ void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32
                 const int x0 = std::clamp(c.x, 0, full.w), y0 = std::clamp(c.y, 0, full.h);
                 const int x1 = std::clamp(c.right(), 0, full.w), y1 = std::clamp(c.bottom(), 0, full.h);
                 const SDL_Rect sc{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
-                if (sc.w == 0 || sc.h == 0) continue; // nichts sichtbar
-                SDL_SetGPUScissor(pass, &sc);
+                clipEmpty = sc.w == 0 || sc.h == 0;
+                if (!clipEmpty) SDL_SetGPUScissor(pass, &sc);
             }
         }
+        if (clipEmpty) continue; // nichts sichtbar
         SDL_GPUTextureSamplerBinding tsb{run.texture, sampler_};
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_DrawGPUPrimitives(pass, 6, run.count, 0, run.first);

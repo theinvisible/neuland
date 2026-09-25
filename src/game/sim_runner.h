@@ -90,6 +90,7 @@ public:
     struct LoadResult {
         data::LoadError error = data::LoadError::None;
         data::SaveMeta meta;
+        bool scenarioActive = false; // laeuft die Zeitleiste nach dem Laden? Die Sim-Regel (mit Schiff), nicht geraten
         std::string path;
     };
 

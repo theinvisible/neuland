@@ -439,7 +439,11 @@ void SimRunner::execute(Request& r) {
         if (res.error == data::LoadError::None) {
             // Die Zeitleiste laeuft weiter (Ticks sind absolut), aber es wird **keine** neue Siedlung
             // eingereiht — der geladene Stand hat seine schon.
-            host_.setScenario(r.scenario, res.meta.demoActive, false);
+            // Die Zeitleiste des Stands gewinnt (seit Review 2026-09 im Spielstand): mitgeschickt wird nur noch der
+            // Rueckfall fuer aeltere Staende ohne sie. Sonst liefe ein Stand aus `--scenario X` in einer anderen
+            // Sitzung mit der Zeitleiste *dieser* Sitzung weiter — anders als ohne Unterbrechung.
+            host_.setScenario(res.meta.scenario ? *res.meta.scenario : r.scenario, res.meta.demoActive, false, *target);
+            res.scenarioActive = host_.scenarioActive();
             commitWorldChange(slot, *target, false);
             dispatchPlanning(*target);
         }
@@ -451,9 +455,23 @@ void SimRunner::execute(Request& r) {
         break;
     }
     case Request::Kind::Scenario: {
-        host_.setScenario(r.scenario, r.scenarioActive, r.queueSettlement);
-        std::lock_guard<std::mutex> lk(mx_);
-        if (published_ >= 0) newOriginLocked(pool_[published_].snap, r.queueSettlement);
+        // Neu veroeffentlichen (dieselbe Welt, neuer Szenario-Stand): Snapshot::scenarioActive muss stimmen, und der
+        // Replay-Ursprung kommt so aus einem frischen Snapshot. Vorher war es pool_[published_] — nach einem
+        // uebersprungenen Publish (Notpuffer spare_) ein aelterer Stand als die Host-Welt, und verifyReplay meldete
+        // eine Abweichung, die es nicht gab. `target` ist nie der Slot, den die KI-Planer gerade lesen (reserve
+        // schliesst published_ aus); dispatchPlanning sammelt deren Runde ein und plant auf dem neuen Snapshot neu —
+        // gleiche Welt, also gleiche Plaene.
+        const int slot = reserveBlocking(target);
+        host_.setScenario(r.scenario, r.scenarioActive, r.queueSettlement, *target);
+        {
+            std::lock_guard<std::mutex> lk(mx_);
+            if (slot >= 0) {
+                pool_[slot].stamp = nowSeconds();
+                published_ = slot;
+            }
+            newOriginLocked(*target, r.queueSettlement);
+        }
+        dispatchPlanning(*target);
         break;
     }
     case Request::Kind::RunTicks: {
@@ -578,7 +596,7 @@ bool SimRunner::verifyReplay(u64& liveHash, u64& replayHash, u64& tick) {
     host.init(defs_, viewPlayer_, aiEnabled_, snap);
     host.setEventsEnabled(false);
     host.adoptWorld(origin, snap);
-    host.setScenario(sc, active, queued);
+    host.setScenario(sc, active, queued, snap);
 
     usize ji = 0;
     for (u64 t = startTick; t < liveTick; ++t) {

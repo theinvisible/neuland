@@ -4,8 +4,8 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M16 (fertig), M17 (Netzwerk, **zurückgestellt**) und M18–M23
-  (geplant, Abschnitt „Weiterer Fahrplan") mit Status (✅/⬜/⏸),
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M16 und M18–M22 (fertig), M17 (Netzwerk, **zurückgestellt**),
+  M23 (offen; Abschnitt „Weiterer Fahrplan", dazu fertige Zwischenschritte) mit Status (✅/⬜/⏸),
   Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
   Ist-Stand eintragen.
 - **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt (nummeriert, deutsch). Nach jedem
@@ -57,7 +57,11 @@ build\windows-msvc-debug\bin\anno.exe [--zoom 0..7] [--overview] [--size WxH] [-
 ```
 
 Shader neu kompilieren: macht CMake automatisch, wenn dxc gefunden wird — **nicht** den
-Windows-SDK-dxc (kein SPIR-V), sondern den GitHub-Release (liegt in `H:\DEV\tools\dxc`).
+Windows-SDK-dxc (kein SPIR-V), sondern den GitHub-Release (liegt in `tools\dxc`, anderswo: `ANNO_DXC_DIR`).
+
+`tools\build-win.cmd` nimmt CMake/Ninja aus dem PATH, sonst aus der neuesten CLion-Installation
+(`ANNO_CLION_BIN` überschreibt). CI: `.github/workflows/ci.yml` (MSVC mit `/WX`, Linux-GCC, TSan);
+lokal `-DANNO_WERROR=ON` für denselben Warnungs-Maßstab.
 
 Aus Git-Bash heraus `cmd.exe` nur mit `MSYS_NO_PATHCONV=1` und absoluten Windows-Pfaden aufrufen.
 

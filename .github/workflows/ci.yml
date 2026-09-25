@@ -1,0 +1,72 @@
+# CI (Review 2026-09): Determinismus- und Sanitizer-Laeufe liefen bisher nur von Hand (Devlog 047).
+# Drei Jobs:
+#  - windows-msvc: das ganze Spiel + sim_tests, Warnungen als Fehler (/WX) — die Referenzplattform.
+#  - linux-gcc:    sim_tests + sim_headless mit GCC; dieselben Golden-Hashes muessen auch hier halten (Regel 2).
+#  - linux-tsan:   sim_tests unter ThreadSanitizer (Sim-Thread, KI-Planer, Rasterizer; THREADING.md §9).
+# Die Linux-Jobs bauen nur die headless Targets. SDL wird dafuer zwar konfiguriert (sim_tests nimmt dessen
+# Include-Pfade fuer SDL_keycode.h), aber nicht gebaut — SDL_UNIX_CONSOLE_BUILD spart die X11/Wayland-Pakete.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-msvc:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Configure
+        run: cmake --preset windows-msvc-debug -DANNO_WERROR=ON
+      - name: Build
+        run: cmake --build --preset windows-msvc-debug
+      - name: Test
+        run: ctest --preset windows-msvc-debug
+
+  linux-gcc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      - name: Configure
+        # ANNO_WERROR bleibt hier aus, bis ein GCC-Lauf nachweislich warnungsfrei ist (lokal wird mit MSVC gebaut).
+        run: >
+          cmake --preset linux-gcc-debug -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+          -DSDL_UNIX_CONSOLE_BUILD=ON
+      - name: Build
+        run: cmake --build --preset linux-gcc-debug --target sim_tests sim_headless
+      - name: Test
+        run: ctest --preset linux-gcc-debug
+
+  linux-tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      - name: ASLR fuer TSan
+        # Neuere Kernel randomisieren mit 32 Bit; TSan bricht dann mit "unexpected memory mapping" ab.
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >
+          cmake --preset linux-gcc-tsan -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+          -DSDL_UNIX_CONSOLE_BUILD=ON
+      - name: Build
+        run: cmake --build --preset linux-gcc-tsan
+      - name: Test
+        env:
+          TSAN_OPTIONS: suppressions=${{ github.workspace }}/tools/sanitizers/tsan.supp halt_on_error=1
+        run: ctest --preset linux-gcc-tsan

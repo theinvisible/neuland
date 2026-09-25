@@ -18,6 +18,14 @@ BuildingHandle islandPier(const World& w, BuildingDefs bdefs, u8 island, u8 play
 }
 
 i32 transferAtDock(World& w, BuildingDefs bdefs, const ShipDef& d, Ship& s, u8 island, i32 good, i32 amount) {
+    if (amount >= 0) return transferAtDock(w, bdefs, d, s, island, good, amount, {}); // Laden braucht keine Kapazitaet
+    static thread_local RoadScratch rs; // Einzelaufruf (Command Transfer): Reichweite hier, nur fuers Entladen
+    roadReach(w, bdefs, rs);
+    return transferAtDock(w, bdefs, d, s, island, good, amount, rs.hubActive);
+}
+
+i32 transferAtDock(World& w, BuildingDefs bdefs, const ShipDef& d, Ship& s, u8 island, i32 good, i32 amount,
+                   std::span<const u8> hubActive) {
     if (island == 0 || island > w.islands.size() || good < 0 || good >= static_cast<i32>(kMaxGoods) || amount == 0) return 0;
     if (!validPlayer(s.owner)) return 0;
     // Umgeschlagen wird immer mit dem Lager der Partei, der das Schiff gehoert (M12).
@@ -29,7 +37,7 @@ i32 transferAtDock(World& w, BuildingDefs bdefs, const ShipDef& d, Ship& s, u8 i
         stock -= moved;
         return moved;
     }
-    const i32 room = std::max(0, islandCapacity(w, bdefs, island, s.owner) - stock);
+    const i32 room = std::max(0, islandCapacity(w, bdefs, island, s.owner, hubActive) - stock);
     const i32 n = std::min({-amount, holdTotal(s, good), room});
     if (n <= 0) return 0;
     const i32 moved = unloadHold(s, good, n);
@@ -73,6 +81,18 @@ bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute&
 }
 
 void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
+    // Hub-Reichweite fuer die Lagerkapazitaet beim Entladen: einmal je Aufruf und erst beim ersten Entladen. Hier
+    // aendern sich weder Strassen noch Gebaeude (nur Ware und Schiffe), das Ergebnis ist fuer alle Schiffe dasselbe —
+    // vorher lief roadReach ueber die ganze Karte bei *jedem* Umschlag (512x512: 262k Tiles).
+    static thread_local RoadScratch reach; // nur Arbeitsspeicher (R7)
+    bool reachReady = false;
+    const auto hubActive = [&]() -> std::span<const u8> {
+        if (!reachReady) {
+            roadReach(w, d.buildings, reach);
+            reachReady = true;
+        }
+        return reach.hubActive;
+    };
     for (usize i = 0; i < w.ships.size(); ++i) {
         Ship& s = w.ships[i];
         TradeRoute& r = s.route;
@@ -91,9 +111,9 @@ void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
         const ShipDef& def = d.ships[s.def];
         if (dockedIsland(w, d.buildings, s) == stop.island && stop.island != 0) { // am Zielstop: umschlagen
             for (const GoodAmount& g : stop.goods)
-                if (g.second < 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second);
+                if (g.second < 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second, hubActive());
             for (const GoodAmount& g : stop.goods)
-                if (g.second > 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second - holdTotal(s, g.first));
+                if (g.second > 0) transferAtDock(w, d.buildings, def, s, stop.island, g.first, g.second - holdTotal(s, g.first), {});
             // M21: Wartebedingung — liegen bleiben und nach der Liegezeit erneut umschlagen, bis genug an Bord ist.
             // Entladen wiederholt sich dabei folgenlos (die Ware ist schon von Bord), Laden fuellt nur auf.
             if (stop.waitGood >= 0 && holdTotal(s, stop.waitGood) < stop.waitAmount) {

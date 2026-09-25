@@ -1,9 +1,12 @@
 #include "platform/keymap.h"
 
+#include "core/utf8.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 
 using nlohmann::json;
 
@@ -147,6 +150,17 @@ void bind(Keymap& km, int slot, Action a, u32 keycode) {
 const char* actionLabel(Action a) { return a == Action::Count ? "" : kEntries[static_cast<usize>(a)].label; }
 const char* actionId(Action a) { return a == Action::Count ? "" : kEntries[static_cast<usize>(a)].id; }
 
+namespace {
+// Latin-1-Zeichen (deutsche Tastatur: ä ö ü ß, dazu ´ ° ...): SDL meldet den Codepunkt des Kleinbuchstabens.
+// Angezeigt wird das Zeichen selbst als UTF-8 (das Sprite-HUD hat Umlaute), Buchstaben gross wie bei ASCII.
+constexpr bool latin1Key(u32 k) { return k >= 0xA1 && k <= 0xFF; }
+constexpr u32 latin1Upper(u32 k) { return k >= 0xE0 && k <= 0xFE && k != 0xF7 ? k - 0x20 : k; } // ß/ÿ haben keins
+constexpr u32 latin1Lower(u32 k) { return k >= 0xC0 && k <= 0xDE && k != 0xD7 ? k + 0x20 : k; }
+// Alles andere (kyrillische Belegung, Sondertasten ohne Namen) als Zahl — und die muss auch zurueck lesbar sein,
+// sonst ginge die Belegung beim naechsten Start still verloren.
+constexpr std::string_view kNumericPrefix = "Taste ";
+} // namespace
+
 std::string keyName(u32 keycode) {
     if (keycode == 0) return {};
     for (const KeyName& k : kKeyNames)
@@ -156,7 +170,11 @@ std::string keyName(u32 keycode) {
         const char c = static_cast<char>(keycode);
         return std::string(1, c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c);
     }
-    return "Taste " + std::to_string(keycode);
+    if (latin1Key(keycode)) { // zwei UTF-8-Bytes
+        const u32 cp = latin1Upper(keycode);
+        return {static_cast<char>(0xC0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3F))};
+    }
+    return std::string(kNumericPrefix) + std::to_string(keycode);
 }
 
 u32 keyFromName(std::string_view name) {
@@ -166,6 +184,17 @@ u32 keyFromName(std::string_view name) {
     if (name.size() == 1) {
         const char c = name[0];
         if (c >= 0x21 && c <= 0x7E) return static_cast<u32>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    if (name.size() == 2) { // ein Latin-1-Zeichen als UTF-8 ("Ä" -> ä)
+        usize i = 0;
+        const u32 cp = utf8Next(name, i);
+        if (i == 2 && latin1Key(cp)) return latin1Lower(cp);
+    }
+    if (name.starts_with(kNumericPrefix)) {
+        const std::string_view digits = name.substr(kNumericPrefix.size());
+        u32 k = 0;
+        const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), k);
+        if (ec == std::errc{} && end == digits.data() + digits.size()) return k;
     }
     return 0;
 }

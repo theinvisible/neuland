@@ -214,7 +214,6 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
     // Slots nach Fuellstand aufsteigend (n <= 2)
     usize order[kMaxInputs] = {0, 1};
     if (n == 2 && home.inStock[1] < home.inStock[0]) std::swap(order[0], order[1]);
-    const IslandCity& city = w.city(home.island, home.owner);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
         if (home.inStock[slot] >= hd.inputBuffer) continue;

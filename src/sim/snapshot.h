@@ -31,6 +31,10 @@ struct Snapshot {
     i64 taxH = 0, upkeepH = 0;                // Hundertstel Gold je Spielminute
     std::vector<i32> capacity;                // Lagerkapazitaet je Ware, Index = Island::id (0 unbenutzt)
     u8 viewPlayer = 1;
+    // Laeuft eine Zeitleiste? Einziges Feld, das nicht aus World + Defs abgeleitet ist: es ist Zustand des SimHost
+    // (game/sim_host.h) und wird dort nach sim::publish gesetzt. Der Spielstand (SaveMeta::demoActive) schreibt es
+    // aus demselben Snapshot wie die Welt — der Main-Thread raet nicht mehr mit eigener Regel mit.
+    bool scenarioActive = false;
 
     u64 tick() const { return world.tick; }
     i32 islandCapacity(u8 island) const {

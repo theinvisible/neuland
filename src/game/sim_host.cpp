@@ -79,7 +79,7 @@ bool SimHost::save(const std::string& path, const data::SaveMeta& meta, const si
     return defs_ && data::saveGame(path, snap.world, defs_->saveDefs(), meta);
 }
 
-void SimHost::setScenario(const sim::Scenario& sc, bool active, bool queueSettlement) {
+void SimHost::setScenario(const sim::Scenario& sc, bool active, bool queueSettlement, sim::Snapshot& out) {
     if (!defs_) return;
     scenario_ = sc;
     // Die Startsiedlung wird auf einer Kopie der Welt vorgeprueft und als Command-Liste eingereiht; sie
@@ -87,6 +87,7 @@ void SimHost::setScenario(const sim::Scenario& sc, bool active, bool queueSettle
     // sie **nicht** eingereiht — dort laeuft nur die Zeitleiste weiter.
     if (queueSettlement) queued_ = sim::buildSettlement(world_, defs_->buildingDefs(), scenario_);
     scenarioActive_ = active && !scenario_.timeline.empty() && !world_.ships.empty();
+    publish(out);
 }
 
 void SimHost::clearScenario() {
@@ -162,6 +163,7 @@ void SimHost::publish(sim::Snapshot& out) {
     if (!defs_) return;
     const auto t0 = std::chrono::steady_clock::now();
     sim::publish(world_, simDefs(), viewPlayer_, scratch_, out);
+    out.scenarioActive = scenarioActive_;
     publishMs_ = msSince(t0);
 }
 

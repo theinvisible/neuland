@@ -74,10 +74,10 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         }
         ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits  |  Font: %u Glyphen, %u Seiten", info.libSprites,
                     info.libLevels, info.libRasterized, info.libCacheHits, info.fontGlyphs, info.fontPages);
-        // Der teuerste Posten des Projekts: je 4096er-Seite 64 MB CPU-Schattenkopie *und* 64 MB GPU-Textur,
+        // Der teuerste Posten des Projekts: je 4096er-Seite 64 MB GPU-Textur (und 16 MB Alpha-Kopie auf der CPU),
         // und Stufen werden nie freigegeben. Seit Devlog 046 stehen beim Start alle acht Zoomstufen.
         ImGui::Text("Atlas: %u Seiten gesamt (%u davon in dieser Stufe)  |  %u MB CPU + %u MB GPU  |  Vorwaermen %s",
-                    info.atlasPagesTotal, info.atlasPages, info.atlasMb, info.atlasMb, info.prewarmDone ? "fertig" : "laeuft");
+                    info.atlasPagesTotal, info.atlasPages, info.atlasMb, info.atlasGpuMb, info.prewarmDone ? "fertig" : "laeuft");
         ImGui::Text("Pipelines: Wasser %s, Kontur %s", info.waterPipeline ? "ja" : "NEIN", info.outlinePipeline ? "ja" : "NEIN");
         // M23.2: SVGs rastert ein eigener Worker-Thread; der Main-Thread packt nur noch fertige Bitmaps in den Atlas.
         char rasterMode[64];

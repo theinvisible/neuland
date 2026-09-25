@@ -113,22 +113,14 @@ bool Game::startMatch(const NewGameDraft& d) {
         return false;
     }
     if (opts_.noRivers) defs_.disableRivers(); // --no-rivers gilt auch fuer Karten aus dem Menue (Devlog 029)
-    commands_.clear();
-    clearSelection();
-    selectedShip_ = 0;
-    buildMode_.cancel();
+    beforeWorldChange();
     demo_ = {};
-    demoActive_ = false;
-    cityIslandAuto_ = 0;
-    levelUpMute_ = realTime_ + kLevelUpCooldown;
     const sim::MatchSetup setup = toSetup(d);
     sim_.requestReset(setup);
     sim_.requestScenario(demo_, false, false); // keine Zeitleiste aus einem frueheren --demo mehr
     sim_.waitIdle();
     lease_ = sim_.acquire();
-    effects_.clear();
-    pendingSavePath_.clear();
-    minimapNext_ = 0.0;
+    onWorldReplaced();
     mapName_ = defs_.mapgen().name;
     stockIsland_ = cityIsland_ = homeIsland();
     if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor))

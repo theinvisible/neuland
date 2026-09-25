@@ -44,6 +44,7 @@ bool Font::init(SDL_GPUDevice* dev, const std::string& ttfPath, u32 pageSize) {
 void Font::shutdown() {
     atlas_.shutdown();
     sizes_.clear();
+    kernUnits_.clear();
     ttf_.clear();
     delete info_;
     info_ = nullptr;
@@ -107,7 +108,12 @@ const Font::Glyph& Font::glyph(u32 codepoint, u32 px) {
 
 f32 Font::kern(u32 px, int glyphA, int glyphB) {
     if (!valid() || glyphA == 0 || glyphB == 0) return 0.f;
-    return static_cast<f32>(stbtt_GetGlyphKernAdvance(info_, glyphA, glyphB)) * size(px).scale;
+    // stbtt_GetGlyphKernAdvance sucht bei Inter in der GPOS-Tabelle — teuer, und ellipsize/measure/wrap fragen jedes
+    // Paar jedes Labels jeden Frame. Der Wert in Font-Einheiten haengt nicht von der Groesse ab: ein Cache fuer alle.
+    const u64 key = (static_cast<u64>(static_cast<u32>(glyphA)) << 32) | static_cast<u32>(glyphB);
+    auto it = kernUnits_.find(key);
+    if (it == kernUnits_.end()) it = kernUnits_.emplace(key, stbtt_GetGlyphKernAdvance(info_, glyphA, glyphB)).first;
+    return static_cast<f32>(it->second) * size(px).scale;
 }
 
 Vec2 Font::measure(std::string_view utf8, u32 px) {

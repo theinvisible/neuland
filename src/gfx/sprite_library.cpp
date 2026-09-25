@@ -144,7 +144,7 @@ const SpriteRegion& SpriteLibrary::get(SpriteId id, f32 scale) {
 }
 
 // Fertige Bitmaps in die Atlanten packen. Zwei Regeln bestimmen, *wann* und *in welcher Reihenfolge* — und
-// beide zusammen entscheiden ueber die Zahl der 4096er-Seiten, also ueber 64 MB CPU + 64 MB GPU je Stueck:
+// beide zusammen entscheiden ueber die Zahl der 4096er-Seiten, also ueber 16 MB CPU + 64 MB GPU je Stueck:
 //
 //  (1) **Eine Stufe wird erst gepackt, wenn sie vollstaendig ist.** SpriteAtlas::packInto ist ein
 //      Shelf-First-Fit: die Regalhoehe legt das *erste* Sprite fest, und wer weniger als zwei Drittel davon
@@ -246,12 +246,15 @@ u32 SpriteLibrary::pageCountTotal() const {
     return n;
 }
 
-usize SpriteLibrary::atlasBytesTotal() const {
+usize SpriteLibrary::atlasCpuBytes() const {
     usize bytes = 0;
-    for (const Level& l : levels_) {
-        const usize side = l.atlas.pageSize();
-        bytes += static_cast<usize>(l.atlas.pageCount()) * side * side * 4;
-    }
+    for (const Level& l : levels_) bytes += static_cast<usize>(l.atlas.pageCount()) * l.atlas.cpuBytesPerPage();
+    return bytes;
+}
+
+usize SpriteLibrary::atlasGpuBytes() const {
+    usize bytes = 0;
+    for (const Level& l : levels_) bytes += static_cast<usize>(l.atlas.pageCount()) * l.atlas.gpuBytesPerPage();
     return bytes;
 }
 

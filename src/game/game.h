@@ -166,6 +166,14 @@ private:
     void quickLoad() { loadFrom(quickSavePath()); }
     // Antwort auf eine Ladeanfrage (laeuft seit M15 auf dem Sim-Thread): UI-Zustand nachziehen.
     void applyLoadResult(const SimRunner::LoadResult& r);
+    // Weltwechsel (Laden, neues Spiel, Szenario): *ein* Protokoll statt fuenf leicht verschiedener Kopien.
+    // `beforeWorldChange` vor der Anfrage — was der Main-Thread gegen die alte Welt gesammelt oder gewaehlt hat
+    // (Commands, Auswahl, Baumodus, Routenentwurf). `onWorldReplaced` nach dem Pachten der neuen Welt — alles,
+    // was an Handles, Schiffsnummern oder Zwischenstaenden der alten hing (Effekte, Autosave, Minimap, Jingles).
+    // Beides ist idempotent; `onWorldReplaced` raeumt die Auswahl noch einmal, weil zwischen Anfrage und
+    // Ergebnis (asynchrones Laden) Frames liegen, in denen geklickt werden kann.
+    void beforeWorldChange();
+    void onWorldReplaced();
     bool saveTo(const std::string& path, const std::string& displayName = {});
     bool loadFrom(const std::string& path);
     std::string quickSavePath() const;
@@ -246,7 +254,6 @@ private:
 
     std::vector<sim::Command> commands_; // gesammelt pro Frame, angewendet am naechsten Tick
     sim::Scenario demo_;                 // --demo / F1: Szenario inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
-    bool demoActive_ = false;
     // Szenario-Dateien fuer das Debug-Panel: Pfade und die Anzeigenamen (Dateiname ohne .json), gleiche Reihenfolge.
     std::vector<std::string> scenarioPaths_;
     std::vector<std::string> scenarioNames_;
@@ -332,7 +339,7 @@ private:
     bool showSettings_ = false;   // Einstellungen-Fenster offen (O)
     Screen screen_ = Screen::Game; // M20: Hauptmenue-Zustand; ausserhalb von Game ist die Sim pausiert
     bool inGame_ = false;          // eine Partie laeuft (Weiter/Esc-Rueckkehr moeglich)
-    f32 resumeSpeed_ = 1.f;        // Tempo vor dem Oeffnen des Menues
+    f32 resumeSpeed_ = 1.f;        // zuletzt gewaehltes Tempo > 0: fuer "Weiter" nach Menue und Pause
     NewGameDraft draft_;
     Vec2 fbSize_;                  // Framebuffer in px (buildHud) fuer Menue-Backdrop und -Zentrierung
     std::vector<data::Defs::MapInfo> maps_; // Kartenliste aus assets/defs/islands*.json

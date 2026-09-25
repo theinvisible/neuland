@@ -57,6 +57,9 @@ public:
     void foundMode(u16 kontorDef, u16 ship);
     u16 foundShip() const { return ship_; }
     void cancel();
+    // Laufenden Drag (Strasse, Felder, Wald, Roden) verwerfen, der Modus bleibt: Loslassen ueber dem HUD setzt nichts.
+    void abortDrag();
+    bool dragging() const { return dragStart_.has_value(); }
     Mode mode() const { return mode_; }
     bool active() const { return mode_ != Mode::None; }
     u16 selectedDef() const { return def_; }
