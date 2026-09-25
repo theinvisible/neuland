@@ -18,6 +18,7 @@ constexpr const char* kFile = "settings.json";
 f32 vol(const json& j, const char* key, f32 fallback) {
     return std::clamp(j.value(key, fallback), 0.f, 1.f);
 }
+void read(const json& j, Settings& s); // die Felder; load() faengt Typfehler darum herum ab
 } // namespace
 
 void load(Settings& s) {
@@ -28,6 +29,20 @@ void load(Settings& s) {
         log::warn("settings: {} ist kein gueltiges JSON, Vorgaben bleiben", kFile);
         return;
     }
+    // Ein falscher Typ ("vsync": "ja", "width": "1920") wirft json::type_error aus value(). Ungefangen waere das
+    // ein Absturz beim Start — genau das, was eine von Hand bearbeitete settings.json nie ausloesen darf. Dann
+    // gelten fuer diesen Start die Vorgaben, ganz oder gar nicht: kein halb uebernommener Stand.
+    const Settings before = s;
+    try {
+        read(j, s);
+    } catch (const json::exception& e) {
+        s = before;
+        log::warn("settings: {} hat einen falschen Wert ({}), Vorgaben bleiben", kFile, e.what());
+    }
+}
+
+namespace {
+void read(const json& j, Settings& s) {
     if (j.contains("volumes") && j["volumes"].is_object()) {
         const json& v = j["volumes"];
         s.volumesFromFile = true;
@@ -90,6 +105,7 @@ void load(Settings& s) {
                 if (v.is_number_integer() && v.get<int>() > 0 && v.get<int>() <= 255) ng.villages.push_back(v.get<int>());
     }
 }
+} // namespace
 
 void save(const Settings& s) {
     json opponents = json::array();

@@ -5,6 +5,7 @@
 #include "sim/world.h"
 
 #include <array>
+#include <limits>
 
 // Handel mit Eingeborenendoerfern (M21). Ein Dorf ist ein Gebaeude mit BuildingDef::village einer **neutralen** Partei
 // (PlayerKind::Neutral): kein Steuer-/Unterhaltsfluss, Geld wird fuer sie nie gebucht. Sein Warenvorrat liegt im
@@ -31,6 +32,9 @@ struct TradeDef {
 constexpr i32 buyTargetOf(i32 t) { return t > 0 ? t : 0; }
 constexpr i32 sellKeepOf(i32 t) { return t < 0 ? -t - 1 : -1; } // -1 = kein Verkaufsauftrag
 constexpr i32 encodeSell(i32 keep) { return -(keep + 1); }
+// Jeder i32 ausser INT_MIN ist ein gueltiger Auftrag: dort liefe sellKeepOf (-t - 1) ueber (UB). Command SetTrade und
+// das Laden (data/save.cpp) lehnen ihn deshalb gleichermassen ab.
+constexpr bool validTrade(i32 t) { return t != std::numeric_limits<i32>::min(); }
 
 // Preis je Einheit, 0 wenn keine TradeDef oder Ware nicht handelbar.
 i64 tradePrice(const SimDefs& d, i32 good);

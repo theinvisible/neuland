@@ -107,6 +107,11 @@ public:
     std::string fertilityNames(u32 mask) const;
 
 private:
+    // Die eigentlichen Leser hinter loadIslands/peekMap/loadScenario. Die oeffentlichen Einstiege fangen
+    // json-Typfehler (String statt Zahl ...) ab und lassen bei Fehlschlag den vorigen Zustand stehen.
+    bool loadIslandsFrom(const std::string& file);
+    static bool peekMapFrom(const std::string& file, MapInfo& out);
+    bool loadScenarioFrom(const std::string& file, sim::Scenario& out) const;
     bool loadGoods(const std::string& file);
     bool loadBuildings(const std::string& file);
     bool loadPopulation(const std::string& file);

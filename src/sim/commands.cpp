@@ -138,7 +138,7 @@ struct Applier {
     }
 
     void operator()(const SetTrade& c) const {
-        if (c.island == 0 || c.island > w.islands.size() || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods)) return;
+        if (c.island == 0 || c.island > w.islands.size() || c.good < 0 || c.good >= static_cast<i32>(kMaxGoods) || !validTrade(c.trade)) return;
         IslandCity& city = w.city(c.island, player);
         if (!w.building(city.kontor)) {
             log::debug("cmd SetTrade Insel {} Ware {}: Partei {} hat dort kein Kontor", c.island, c.good, player);

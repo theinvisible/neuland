@@ -29,6 +29,18 @@ bool parseFile(const std::string& file, json& out) {
     return true;
 }
 
+// Ein Typfehler in einer Def-Datei — "cycleTicks": "40" statt 40, ein Objekt, wo ein Array stehen muss — wirft
+// json::type_error aus j.value()/get<>(). parseFile faengt nur Syntaxfehler ab; ungefangen endete ein Tippfehler
+// beim Balancing in std::terminate. Dieser Rahmen macht daraus eine Logzeile mit Datei und "nicht geladen".
+template <class F> bool guarded(const std::string& file, F&& body) {
+    try {
+        return body();
+    } catch (const json::exception& e) {
+        log::error("defs: {} — falscher Typ oder Aufbau: {}", file, e.what());
+        return false;
+    }
+}
+
 // Terrain-Namen (buildings.json, Savegames) <-> sim::Terrain
 const char* const kTerrainNames[sim::kTerrainCount] = {"deep_water", "water", "beach", "grass", "forest", "mountain", "river"};
 } // namespace
@@ -45,18 +57,60 @@ int terrainByName(std::string_view name) {
 }
 
 bool Defs::load(const std::string& defsDir) {
-    if (!(loadGoods(defsDir + "/goods.json") && loadIslands(defsDir + "/islands.json") &&
-          loadBuildings(defsDir + "/buildings.json") && loadPopulation(defsDir + "/population.json") &&
-          loadShips(defsDir + "/ships.json")))
+    // Pflichtdateien: ein Typfehler bricht das Laden ab wie eine fehlende Datei (guarded loggt, welche).
+    const auto required = [&](bool (Defs::*fn)(const std::string&), const char* name) {
+        const std::string file = defsDir + "/" + name;
+        return guarded(file, [&] { return (this->*fn)(file); });
+    };
+    if (!(required(&Defs::loadGoods, "goods.json") && required(&Defs::loadIslandsFrom, "islands.json") &&
+          required(&Defs::loadBuildings, "buildings.json") && required(&Defs::loadPopulation, "population.json") &&
+          required(&Defs::loadShips, "ships.json")))
         return false;
-    loadAi(defsDir + "/ai.json"); // ohne KI-Def laeuft das Spiel ohne Gegner weiter, daher kein Abbruch
-    loadTrade(defsDir + "/trade.json"); // ohne Handels-Def keine Doerfer, kein Handel — kein Abbruch (M21)
+    // Optionale Dateien: ein Typfehler wirkt wie eine fehlende Datei — der Loader wird auf seinen Leerzustand
+    // zurueckgesetzt, statt halb gefuellt stehenzubleiben.
+    const auto optional = [&](void (Defs::*fn)(const std::string&), const char* name, auto&& reset) {
+        const std::string file = defsDir + "/" + name;
+        if (!guarded(file, [&] { (this->*fn)(file); return true; })) reset();
+    };
+    // ohne KI-Def laeuft das Spiel ohne Gegner weiter, daher kein Abbruch
+    optional(&Defs::loadAi, "ai.json", [&] { ai_ = {}; aiValid_ = false; });
+    // ohne Handels-Def keine Doerfer, kein Handel — kein Abbruch (M21)
+    optional(&Defs::loadTrade, "trade.json", [&] {
+        trade_ = {};
+        std::erase_if(buildings_, [](const sim::BuildingDef& d) { return d.village.active; }); // halb angehaengte Profile
+    });
     resolveDefs();
-    loadAudio(defsDir + "/audio.json"); // ohne Ton laeuft das Spiel weiter, daher kein Abbruch
+    // ohne Ton laeuft das Spiel weiter, daher kein Abbruch
+    optional(&Defs::loadAudio, "audio.json", [&] { audio_ = {}; });
     // Zuletzt (Devlog 045): loadAnimations indiziert nach Gebaeude-Def-Index, und loadTrade/resolveDefs haben
     // buildings_ vorher noch umgebaut (erase_if der Dorf-Platzhalter, Anhaengen der Dorf-Profile). Frueher
     // gerufen zeigten die Overlays nach dem ersten --map auf die falschen Defs.
-    loadAnimations(defsDir + "/animations.json"); // ohne Datei laeuft das Spiel unanimiert weiter
+    // Ohne Datei laeuft das Spiel unanimiert weiter; die Liste bleibt so lang wie buildings() (Renderer indiziert direkt).
+    optional(&Defs::loadAnimations, "animations.json", [&] { anim_ = {}; anim_.buildings.assign(buildings_.size(), {}); });
+    return true;
+}
+
+bool Defs::loadIslands(const std::string& file) {
+    // Bei Fehlschlag bleibt die vorige Karte stehen: startMatch meldet dann nur einen Toast, und die laufende
+    // Welt samt ihrer Defs bleibt gueltig. Frueher blieb eine halb gelesene (oder inselleere) Karte zurueck.
+    sim::MapGenConfig before = mapgen_;
+    if (guarded(file, [&] { return loadIslandsFrom(file); })) return true;
+    mapgen_ = std::move(before);
+    return false;
+}
+
+bool Defs::peekMap(const std::string& file, MapInfo& out) {
+    // Kartenmenue: eine kaputte Kartendatei faellt aus der Liste, statt das Menue abzuschiessen
+    MapInfo info;
+    if (!guarded(file, [&] { return peekMapFrom(file, info); })) return false;
+    out = std::move(info);
+    return true;
+}
+
+bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
+    sim::Scenario sc;
+    if (!guarded(file, [&] { return loadScenarioFrom(file, sc); })) return false;
+    out = std::move(sc);
     return true;
 }
 
@@ -321,7 +375,7 @@ static void parseGoodAmounts(const json& obj, const Defs& defs, const char* what
     }
 }
 
-bool Defs::peekMap(const std::string& file, MapInfo& out) {
+bool Defs::peekMapFrom(const std::string& file, MapInfo& out) {
     json j;
     if (!parseFile(file, j)) return false;
     out.path = file;
@@ -343,7 +397,7 @@ bool Defs::peekMap(const std::string& file, MapInfo& out) {
     return out.islands > 0;
 }
 
-bool Defs::loadIslands(const std::string& file) {
+bool Defs::loadIslandsFrom(const std::string& file) {
     json j;
     if (!parseFile(file, j)) return false;
     mapgen_ = {};
@@ -675,7 +729,7 @@ bool Defs::loadBuildings(const std::string& file) {
     return !buildings_.empty();
 }
 
-bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
+bool Defs::loadScenarioFrom(const std::string& file, sim::Scenario& out) const {
     json j;
     if (!parseFile(file, j)) return false;
     out = {};

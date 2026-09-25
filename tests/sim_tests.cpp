@@ -52,6 +52,7 @@
 #include <functional>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <vector>
@@ -3511,6 +3512,166 @@ TEST_CASE("save: datei schreiben und lesen (binaer, kein klartext)") {
     CHECK(metaOut.zoomLevel == 5);
     CHECK(data::loadGame(path + ".gibtsnicht", saveDefs, r, metaOut) == data::LoadError::FileNotFound);
     std::remove(path.c_str());
+}
+
+TEST_CASE("save: querbezuege werden geprueft - kein index oder handle hinter dem array") {
+    // readWorld prueft Form und Typen, validateLoaded die Werte, die die Sim spaeter blind als Index nimmt. Jeder Fall
+    // unten waere ohne die Pruefung ein Zugriff ausserhalb (w.city(0, ..), pop.tiers[9], buildings[next] ...) oder
+    // eine Free-List-Schleife. Migrierte Staende ueberspringen den Hash-Vergleich, deshalb zaehlt hier Corrupt.
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const sim::SimDefs sd{bdefs, &pop, sdefs, &kTestNav};
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, &pop);
+
+    sim::World target = makeFlatWorld(4, 4); // darf bei Fehlern unveraendert bleiben
+    const u64 ht = sim::worldHash(target);
+    data::SaveMeta meta;
+    auto expectCorrupt = [&](const nlohmann::json& j) {
+        CHECK(data::worldFromJson(j, saveDefs, target, meta) == data::LoadError::Corrupt);
+        CHECK(sim::worldHash(target) == ht);
+    };
+
+    // Teil 1: Gebaeude, Free-List, Karren, Staedte, KI
+    sim::World w = makeFlatWorld(24, 12);
+    sim::initEconomy(w, pop);
+    REQUIRE(place1(w, bdefs, kKontor, {2, 2}, 1) == 1);
+    REQUIRE(place1(w, bdefs, kHouse, {6, 2}, 1) == 2);
+    const sim::BuildingHandle h3 = place1(w, bdefs, kHouse, {10, 2}, 1), h4 = place1(w, bdefs, kHouse, {14, 2}, 1);
+    REQUIRE((h3 != 0 && h4 != 0));
+    run(w, sd, 30);
+    REQUIRE(sim::demolish(w, bdefs, h3));
+    REQUIRE(sim::demolish(w, bdefs, h4));
+    REQUIRE(w.freeHead != 0); // zwei tote Slots in der Free-List
+    REQUIRE(!w.carts.empty());
+    const nlohmann::json good = data::worldToJson(w, saveDefs, {});
+    REQUIRE(data::worldFromJson(good, saveDefs, target, meta) == data::LoadError::None); // Gegenprobe: laedt
+    target = makeFlatWorld(4, 4);
+
+    nlohmann::json j = good;
+    const u32 head = good["world"]["freeHead"].get<u32>();
+    j["world"]["freeHead"] = 1; expectCorrupt(j);                                        // zeigt auf das lebende Kontor
+    j = good; j["world"]["buildings"][head]["next"] = head; expectCorrupt(j);            // Schleife
+    j = good; j["world"]["buildings"][head]["next"] = 4000; expectCorrupt(j);            // hinter dem Vektorende
+    j = good; j["world"]["buildings"][1]["island"] = 0; expectCorrupt(j);                // w.city(0, ..)
+    j = good; j["world"]["buildings"][1]["island"] = 7; expectCorrupt(j);
+    j = good; j["world"]["buildings"][1]["owner"] = 0; expectCorrupt(j);
+    j = good; j["world"]["buildings"][1]["owner"] = 257; expectCorrupt(j);              // frueher still zu 1 abgeschnitten
+    j = good; j["world"]["buildings"][1]["rot"] = 4; expectCorrupt(j);
+    j = good; j["world"]["buildings"][2]["tier"] = 9; expectCorrupt(j);                 // pop.tiers[9]
+    j = good; j["world"]["buildings"][2]["residents"] = 70000; expectCorrupt(j);        // passt nicht in u16
+    j = good; j["world"]["buildings"][2]["inStock"][0] = 1.5; expectCorrupt(j);         // Bruch statt Ganzzahl
+    j = good; j["world"]["islands"][0]["cities"][0]["taxRate"][0] = 300; expectCorrupt(j);
+    j = good; j["world"]["islands"][0]["cities"][0]["trade"]["wood"] = std::numeric_limits<i32>::min(); expectCorrupt(j);
+    j = good; j["world"]["islands"][0]["bbox"] = nlohmann::json::array({20, 0, 10, 5}); expectCorrupt(j);
+    j = good; j["world"]["carts"][0]["good"] = 40; expectCorrupt(j);                    // stock[40]
+    j = good; j["world"]["carts"][0]["inputSlot"] = 3; expectCorrupt(j);                // inStock[3]
+    j = good; j["world"]["carts"][0]["home"] = 99999; expectCorrupt(j);
+    j = good; j["world"]["carts"][0]["path"] = nlohmann::json::array({50, 50}); expectCorrupt(j);
+    j = good; j["world"]["ai"][0]["sea"]["island"] = 9; expectCorrupt(j);
+    j = good; j["world"]["ai"][1]["sea"]["phase"] = "sailing"; expectCorrupt(j);         // Phase ohne Zielinsel
+    j = good; j["world"]["ai"][0]["goalDef"] = 60000; expectCorrupt(j);
+    j = good; j["world"]["ai"][0]["profile"][0] = 7; expectCorrupt(j);
+
+    // Teil 2: Schiffe
+    sim::World ws = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(ws, bdefs, kKontor, kPier, 1, kP1));
+    REQUIRE(sim::placeStartShip(ws, bdefs, sdefs, 0, 1) == 1);
+    const nlohmann::json goodShip = data::worldToJson(ws, saveDefs, {});
+    REQUIRE(data::worldFromJson(goodShip, saveDefs, target, meta) == data::LoadError::None);
+    target = makeFlatWorld(4, 4);
+    j = goodShip; j["world"]["ships"][0]["heading"] = 8; expectCorrupt(j);             // Sprite-/kDir8-Index
+    j = goodShip; j["world"]["ships"][0]["owner"] = 0; expectCorrupt(j);
+    j = goodShip; j["world"]["ships"][0]["pos"] = nlohmann::json::array({-5, 0}); expectCorrupt(j);
+    j = goodShip; j["world"]["ships"][0]["path"] = nlohmann::json::array({999, 999}); expectCorrupt(j);
+    j = goodShip; j["world"]["ships"][0]["target"] = nlohmann::json::array({999, 3}); expectCorrupt(j);
+    j = goodShip; j["world"]["ships"][0]["hold"][0] = nlohmann::json{{"good", 50}, {"amount", 1}}; expectCorrupt(j);
+    j = goodShip; j["world"]["ships"][0]["route"]["stops"][0]["island"] = 9; expectCorrupt(j);
+}
+
+TEST_CASE("save: speichern ist atomar - temp-datei, dann umbenennen") {
+    std::vector<sim::BuildingDef> bdefs = makeTestDefs();
+    const std::vector<sim::ShipDef> sdefs = makeTestShipDefs();
+    const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
+    sim::World w = makeTwoIslands();
+    REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1, kP1));
+    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_atomic.sav";
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream stale(tmp, std::ios::binary); // Rest eines abgebrochenen Laufs: stoert nicht
+        stale << "halb";
+    }
+    REQUIRE(data::saveGame(path, w, saveDefs, {}));
+    CHECK(!std::filesystem::exists(tmp));
+    w.islands[0].city(1).stock[gWood] = 42;
+    REQUIRE(data::saveGame(path, w, saveDefs, {})); // ueberschreibt den vorhandenen Stand
+    CHECK(!std::filesystem::exists(tmp));
+    sim::World r;
+    data::SaveMeta m;
+    REQUIRE(data::loadGame(path, saveDefs, r, m) == data::LoadError::None);
+    CHECK(r.islands[0].city(1).stock[gWood] == 42);
+    // Verzeichnis gibt es nicht: false, und nichts bleibt liegen
+    const std::string nowhere = std::string(ANNO_SOURCE_DIR) + "/build/gibtsnicht/x.sav";
+    CHECK(!data::saveGame(nowhere, w, saveDefs, {}));
+    CHECK(!std::filesystem::exists(nowhere + ".tmp"));
+    std::remove(path.c_str());
+}
+
+TEST_CASE("defs: ein typfehler im json ist eine logzeile, kein absturz") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_defs_typo";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    for (const fs::directory_entry& e : fs::directory_iterator(kDefsDir))
+        if (e.is_regular_file()) fs::copy_file(e.path(), dir / e.path().filename(), fs::copy_options::overwrite_existing);
+    const auto readJson = [&](const char* name) {
+        std::ifstream f(dir / name);
+        return nlohmann::json::parse(f);
+    };
+    const auto writeJson = [&](const fs::path& p, const nlohmann::json& j) {
+        std::ofstream f(p);
+        f << j.dump(2);
+    };
+    const nlohmann::json buildings = readJson("buildings.json"), ai = readJson("ai.json");
+
+    // Pflichtdatei: load() meldet false statt std::terminate
+    nlohmann::json j = buildings;
+    j["logistics"]["cartCapacity"] = "vier";
+    writeJson(dir / "buildings.json", j);
+    {
+        data::Defs d;
+        CHECK(!d.load(dir.string()));
+    }
+    writeJson(dir / "buildings.json", buildings);
+
+    // Optionale Datei: wirkt wie eine fehlende — das Spiel laeuft, nur ohne Gegner
+    j = ai;
+    j["thinkTicks"] = "40";
+    writeJson(dir / "ai.json", j);
+    data::Defs d;
+    REQUIRE(d.load(dir.string()));
+    CHECK(!d.hasAi());
+    CHECK(d.buildings().size() > 0);
+
+    // Laufzeit-Einstiege (Menue, --map, Szenario): false, und der vorige Stand bleibt
+    const std::string mapName = d.mapgen().name;
+    const u64 seed = d.mapgen().seed;
+    const usize islands = d.mapgen().islands.size();
+    writeJson(dir / "bad_map.json", nlohmann::json{{"name", "kaputt"}, {"seed", "abc"}, {"islands", nlohmann::json::array()}});
+    CHECK(!d.loadIslands((dir / "bad_map.json").string()));
+    CHECK(d.mapgen().name == mapName);
+    CHECK(d.mapgen().seed == seed);
+    CHECK(d.mapgen().islands.size() == islands);
+    writeJson(dir / "bad_map2.json", nlohmann::json{{"map", {{"width", "breit"}}}, {"islands", nlohmann::json::array({nlohmann::json::object()})}});
+    data::Defs::MapInfo info;
+    CHECK(!data::Defs::peekMap((dir / "bad_map2.json").string(), info));
+    writeJson(dir / "bad_scenario.json", nlohmann::json{{"island", "eins"}});
+    sim::Scenario sc;
+    sc.island = 3;
+    CHECK(!d.loadScenario((dir / "bad_scenario.json").string(), sc));
+    CHECK(sc.island == 3); // unveraendert
+    fs::remove_all(dir, ec);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -9137,6 +9298,17 @@ TEST_CASE("m21: SetTrade schreibt den auftrag der eigenen stadt — nur mit kont
     CHECK(w.city(1, 1).trade[gWood] == 0);
     const sim::Command bad[2] = {sim::SetTrade{9, gWood, 1}, sim::SetTrade{1, 99, 1}};
     sim::step(w, defs, bad); // ignoriert
+    // INT_MIN ist kein Auftrag: sellKeepOf rechnete -t - 1 mit signed Ueberlauf (UB). Eins darueber ist der groesste
+    // gueltige Verkaufsauftrag ("behalte INT_MAX - 1") und kommt durch.
+    constexpr i32 kMin = std::numeric_limits<i32>::min();
+    CHECK(!sim::validTrade(kMin));
+    const sim::Command overflow[1] = {sim::SetTrade{1, gWood, kMin}};
+    sim::step(w, defs, overflow);
+    CHECK(w.city(1, 1).trade[gWood] == 0);
+    const sim::Command edge[1] = {sim::SetTrade{1, gWood, kMin + 1}};
+    sim::step(w, defs, edge);
+    CHECK(w.city(1, 1).trade[gWood] == kMin + 1);
+    CHECK(sim::sellKeepOf(w.city(1, 1).trade[gWood]) == std::numeric_limits<i32>::max() - 1);
 }
 
 TEST_CASE("m21: route mit drei stops und wartebedingung — das schiff bleibt liegen, bis genug an bord ist, deterministisch") {

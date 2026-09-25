@@ -4,14 +4,19 @@
 #include "core/log.h"
 #include "core/utf8.h"
 #include "data/defs.h"
+#include "sim/trade.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <type_traits>
+#include <utility>
 
 using nlohmann::json;
 
@@ -48,9 +53,22 @@ struct LoadFail {
 };
 [[noreturn]] void fail(LoadError e, std::string what) { throw LoadFail{e, std::move(what)}; }
 
+// Passt der JSON-Wert als Ganzzahl in T? nlohmann schneidet sonst still ab: get<u8>() auf 300 liefert 44,
+// get<u16>() auf 65537 liefert 1 — und ein abgeschnittener Index besteht danach jede Bereichspruefung.
+template <class T> bool intFits(const json& f) {
+    if (!f.is_number_integer()) return false;
+    if (f.is_number_unsigned()) return std::in_range<T>(f.get<u64>());
+    return std::in_range<T>(f.get<i64>());
+}
+// Array-Element als Ganzzahl mit Bereichspruefung
+template <class T> T elem(const json& a, usize i, const char* what) {
+    if (!a.is_array() || i >= a.size() || !intFits<T>(a[i])) fail(LoadError::Corrupt, std::string(what) + ": Element ausserhalb des Wertebereichs");
+    return a[i].get<T>();
+}
+
 json ivec(IVec2 v) { return json::array({v.x, v.y}); }
 IVec2 toIVec(const json& j, const char* what) {
-    if (!j.is_array() || j.size() != 2 || !j[0].is_number_integer() || !j[1].is_number_integer()) fail(LoadError::Corrupt, what);
+    if (!j.is_array() || j.size() != 2 || !intFits<i32>(j[0]) || !intFits<i32>(j[1])) fail(LoadError::Corrupt, what);
     return {j[0].get<i32>(), j[1].get<i32>()};
 }
 
@@ -64,7 +82,7 @@ std::vector<IVec2> toPath(const json& j, const char* what) {
     std::vector<IVec2> out;
     out.reserve(j.size() / 2);
     for (usize i = 0; i + 1 < j.size(); i += 2) {
-        if (!j[i].is_number_integer() || !j[i + 1].is_number_integer()) fail(LoadError::Corrupt, what);
+        if (!intFits<i32>(j[i]) || !intFits<i32>(j[i + 1])) fail(LoadError::Corrupt, what);
         out.push_back({j[i].get<i32>(), j[i + 1].get<i32>()});
     }
     return out;
@@ -78,6 +96,8 @@ const json& field(const json& j, const char* key, const char* what) {
 template <class T> T num(const json& j, const char* key, const char* what) {
     const json& f = field(j, key, what);
     if (!f.is_number()) fail(LoadError::Corrupt, std::string(what) + ": '" + key + "' ist keine Zahl");
+    if constexpr (std::is_integral_v<T>) // kein Bruch, kein stilles Abschneiden (s. intFits)
+        if (!intFits<T>(f)) fail(LoadError::Corrupt, std::string(what) + ": '" + key + "' ausserhalb des Wertebereichs");
     return f.get<T>();
 }
 template <class T> T numOr(const json& j, const char* key, T def) {
@@ -103,7 +123,10 @@ json goodJson(const SaveDefs& d, i32 good) {
 }
 i32 toGood(const SaveDefs& d, const json& j, const char* what) {
     if (j.is_null()) return -1;
-    if (j.is_number_integer()) return j.get<i32>();
+    if (j.is_number_integer()) { // unbekannter Index (goodJson): Bereich prueft validateLoaded
+        if (!intFits<i32>(j)) fail(LoadError::Corrupt, std::string(what) + ": Ware ausserhalb");
+        return j.get<i32>();
+    }
     if (!j.is_string()) fail(LoadError::Corrupt, std::string(what) + ": Ware ist weder ID noch null");
     const std::string id = j.get<std::string>();
     for (usize i = 0; i < d.goodIds.size(); ++i)
@@ -115,7 +138,11 @@ json defJson(const SaveDefs& d, u16 def) {
     return def < d.buildings.size() ? json(d.buildings[def].id) : json(def);
 }
 u16 toDef(const SaveDefs& d, const json& j, const char* what) {
-    if (j.is_number_integer()) return static_cast<u16>(j.get<int>());
+    if (j.is_number_integer()) {
+        if (!intFits<int>(j)) fail(LoadError::Corrupt, std::string(what) + ": Enum-Wert ausserhalb");
+        if (!intFits<u16>(j)) fail(LoadError::Corrupt, std::string(what) + ": def ausserhalb");
+        return j.get<u16>();
+    }
     if (!j.is_string()) fail(LoadError::Corrupt, std::string(what) + ": def ist keine ID");
     const std::string id = j.get<std::string>();
     for (usize i = 0; i < d.buildings.size(); ++i)
@@ -127,7 +154,10 @@ json shipDefJson(const SaveDefs& d, u16 def) {
     return def < d.ships.size() ? json(d.ships[def].id) : json(def);
 }
 u16 toShipDef(const SaveDefs& d, const json& j, const char* what) {
-    if (j.is_number_integer()) return static_cast<u16>(j.get<int>());
+    if (j.is_number_integer()) {
+        if (!intFits<u16>(j)) fail(LoadError::Corrupt, std::string(what) + ": def ausserhalb");
+        return j.get<u16>();
+    }
     if (!j.is_string()) fail(LoadError::Corrupt, std::string(what) + ": def ist keine ID");
     const std::string id = j.get<std::string>();
     for (usize i = 0; i < d.ships.size(); ++i)
@@ -140,7 +170,10 @@ json tierJson(const SaveDefs& d, u8 tier) {
     return tier;
 }
 u8 toTier(const SaveDefs& d, const json& j, const char* what) {
-    if (j.is_number_integer()) return static_cast<u8>(j.get<int>());
+    if (j.is_number_integer()) {
+        if (!intFits<u8>(j)) fail(LoadError::Corrupt, std::string(what) + ": tier ausserhalb");
+        return j.get<u8>();
+    }
     if (!j.is_string()) fail(LoadError::Corrupt, std::string(what) + ": tier ist keine ID");
     const std::string id = j.get<std::string>();
     if (d.population)
@@ -152,7 +185,7 @@ u8 toTier(const SaveDefs& d, const json& j, const char* what) {
 template <int N> json enumJson(const char* const (&ids)[N], int v) { return v >= 0 && v < N ? json(ids[v]) : json(v); }
 template <int N> int toEnum(const char* const (&ids)[N], const json& j, const char* what) {
     if (j.is_number_integer()) {
-        const int v = j.get<int>();
+        const int v = intFits<int>(j) ? j.get<int>() : -1;
         if (v < 0 || v >= N) fail(LoadError::Corrupt, std::string(what) + ": Enum-Wert ausserhalb");
         return v;
     }
@@ -284,7 +317,7 @@ sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
     isl.name = str(j, "name", "island");
     const json& bb = field(j, "bbox", "island");
     if (!bb.is_array() || bb.size() != 4) fail(LoadError::Corrupt, "island: bbox");
-    isl.bbox = {bb[0].get<i32>(), bb[1].get<i32>(), bb[2].get<i32>(), bb[3].get<i32>()};
+    isl.bbox = {elem<i32>(bb, 0, "island.bbox"), elem<i32>(bb, 1, "island.bbox"), elem<i32>(bb, 2, "island.bbox"), elem<i32>(bb, 3, "island.bbox")};
     for (const json& f : field(j, "fertility", "island")) {
         const i32 g = toGood(d, f, "island.fertility");
         if (g >= 0 && static_cast<usize>(g) < sim::kMaxGoods) isl.fertilityMask |= 1u << g;
@@ -306,7 +339,7 @@ sim::Island readIsland(const SaveDefs& d, const json& j, usize index) {
         }
         const json& tax = field(cj, "taxRate", "island.city");
         if (!tax.is_array() || tax.size() != sim::kMaxTiers) fail(LoadError::Corrupt, "island: taxRate");
-        for (usize t = 0; t < sim::kMaxTiers; ++t) c.taxRate[t] = static_cast<u8>(tax[t].get<int>());
+        for (usize t = 0; t < sim::kMaxTiers; ++t) c.taxRate[t] = elem<u8>(tax, t, "island.taxRate");
         const json& trade = field(cj, "trade", "island.city"); // v9
         if (!trade.is_object()) fail(LoadError::Corrupt, "island: trade");
         for (auto it = trade.begin(); it != trade.end(); ++it) {
@@ -367,8 +400,8 @@ sim::Building readBuilding(const SaveDefs& d, const json& j) {
     const json& acc = field(j, "needAcc", "building");
     if (!in.is_array() || in.size() != sim::kMaxInputs || !acc.is_array() || acc.size() != sim::kMaxInputs) fail(LoadError::Corrupt, "building: Puffer");
     for (usize k = 0; k < sim::kMaxInputs; ++k) {
-        b.inStock[k] = in[k].get<i32>();
-        b.needAcc[k] = acc[k].get<u32>();
+        b.inStock[k] = elem<i32>(in, k, "building.inStock");
+        b.needAcc[k] = elem<u32>(acc, k, "building.needAcc");
     }
     b.tier = toTier(d, field(j, "tier", "building"), "building");
     b.residents = num<u16>(j, "residents", "building");
@@ -563,9 +596,9 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         // v8 (M20): Profil, See-Automat, Abriss-Gedaechtnis — Pflichtfelder, migrate7to8 legt sie an
         const json& prof = field(aj, "profile", "ai");
         if (!prof.is_array() || prof.size() != 3) fail(LoadError::Corrupt, "ai.profile");
-        st.profile.economy = prof[0].get<u8>();
-        st.profile.expansion = prof[1].get<u8>();
-        st.profile.combat = prof[2].get<u8>();
+        st.profile.economy = elem<u8>(prof, 0, "ai.profile");
+        st.profile.expansion = elem<u8>(prof, 1, "ai.profile");
+        st.profile.combat = elem<u8>(prof, 2, "ai.profile");
         const json& sea = field(aj, "sea", "ai");
         if (!sea.is_object()) fail(LoadError::Corrupt, "ai.sea");
         st.sea.phase = toAiSeaPhase(field(sea, "phase", "ai.sea"));
@@ -578,6 +611,92 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         if (!dem.is_object()) fail(LoadError::Corrupt, "ai.demolish");
         st.lastDemolishTick = num<u32>(dem, "tick", "ai.demolish");
         st.lastDemolishDef = num<u16>(dem, "def", "ai.demolish");
+    }
+}
+
+// Querbezuege des eingelesenen Stands: alles, was die Sim spaeter **ungeprueft** als Index oder Handle benutzt
+// (w.city(island, owner), pop.tiers[tier], stock[good], buildings[freeHead] ...). readWorld prueft Form und Typen,
+// das hier die Werte. Laeuft fuer jede Version: migrierte Staende ueberspringen den worldHash-Vergleich, und auch
+// der schuetzt nur vor Zufall, nicht vor einer gezielt neu berechneten Datei. Pruefsumme und Hash sind kein Ersatz.
+void validateLoaded(const SaveDefs& d, const sim::World& w) {
+    const auto bad = [](const std::string& what) { fail(LoadError::Corrupt, what); };
+    const usize nIslands = w.islands.size();
+    const auto islandOk = [&](u8 id) { return id >= 1 && id <= nIslands; };
+    // Ware: -1 = keine; sonst Index in die Goods-Defs (Lager-Arrays haben kMaxGoods Plaetze)
+    const usize nGoods = d.goodIds.empty() ? sim::kMaxGoods : std::min(d.goodIds.size(), sim::kMaxGoods);
+    const auto goodOk = [&](i32 g) { return g == -1 || (g >= 0 && static_cast<usize>(g) < nGoods); };
+    const auto pathOk = [&](const std::vector<IVec2>& path) {
+        return std::all_of(path.begin(), path.end(), [&](IVec2 p) { return w.inBounds(p.x, p.y); });
+    };
+
+    for (const sim::Island& isl : w.islands) {
+        const IRect& b = isl.bbox;
+        if (b.w < 0 || b.h < 0) bad("island: bbox negativ");
+        // Leere Insel (w/h 0): x/y sind Platzhalter und werden nie durchlaufen
+        if (b.w > 0 && b.h > 0 && (b.x < 0 || b.y < 0 || b.x > w.size.x - b.w || b.y > w.size.y - b.h)) bad("island: bbox ausserhalb der Karte");
+        for (const sim::IslandCity& c : isl.cities)
+            for (const i32 t : c.trade)
+                if (!sim::validTrade(t)) bad("island: trade ausserhalb"); // sellKeepOf(-t - 1) liefe ueber
+    }
+
+    usize deadSlots = 0;
+    for (usize h = 1; h < w.buildings.size(); ++h) {
+        const sim::Building& b = w.buildings[h];
+        if (!b.alive) {
+            ++deadSlots;
+            continue;
+        }
+        if (!sim::validPlayer(b.owner)) bad("building: owner ausserhalb");
+        if (!islandOk(b.island)) bad("building: island ausserhalb");
+        if (b.rot > 3) bad("building: rot ausserhalb");
+        const usize nTiers = d.population ? d.population->tiers.size() : sim::kMaxTiers;
+        if (d.buildings[b.def].residence ? b.tier >= nTiers : b.tier >= sim::kMaxTiers) bad("building: tier ausserhalb");
+    }
+    // Free-List: jeder Knoten ein toter Slot, keine Schleife. placeBuilding haengt sonst ein lebendes Gebaeude aus
+    // bzw. liest buildings[next] hinter dem Vektorende.
+    usize steps = 0;
+    for (sim::BuildingHandle h = w.freeHead; h != 0; h = w.buildings[h].next) {
+        if (h >= w.buildings.size() || w.buildings[h].alive) bad("world: Free-List zeigt auf kein freies Slot");
+        if (++steps > deadSlots) bad("world: Free-List hat eine Schleife");
+    }
+
+    for (const sim::Cart& c : w.carts) {
+        // home/source duerfen tot sein — runCarts raeumt solche Karren ab, load() prueft die Quelle —, aber kein Index
+        // hinter dem Vektorende.
+        if (c.home >= w.buildings.size() || c.source >= w.buildings.size()) bad("cart: Handle ausserhalb");
+        if (!goodOk(c.good)) bad("cart: Ware ausserhalb");
+        if (c.fromStock && c.state != sim::CartState::Idle && c.good < 0) bad("cart: Lager-Fahrt ohne Ware"); // stock[good]
+        if (c.inputSlot < -1 || c.inputSlot >= static_cast<i32>(sim::kMaxInputs)) bad("cart: inputSlot ausserhalb");
+        if (!pathOk(c.path)) bad("cart: Pfad ausserhalb der Karte");
+        if (c.progress > c.total()) bad("cart: progress hinter dem Pfadende");
+    }
+
+    for (const sim::Ship& s : w.ships) {
+        if (!sim::validPlayer(s.owner)) bad("ship: owner ausserhalb");
+        if (s.pos.x < 0 || s.pos.y < 0 || s.pos.x / sim::kPosScale >= w.size.x || s.pos.y / sim::kPosScale >= w.size.y)
+            bad("ship: Position ausserhalb der Karte");
+        if (s.heading >= 8 || s.targetHeading >= 8) bad("ship: heading ausserhalb"); // kDir8, zugleich Sprite-Index
+        if (!pathOk(s.path) || s.pathIdx > s.path.size()) bad("ship: Pfad ausserhalb");
+        if (s.target != IVec2{-1, -1} && !w.inBounds(s.target.x, s.target.y)) bad("ship: target ausserhalb");
+        if (s.dockedAt >= w.buildings.size()) bad("ship: dockedAt ausserhalb");
+        for (const sim::HoldSlot& h : s.hold)
+            if (!goodOk(h.good)) bad("ship: Ware im Laderaum ausserhalb");
+        for (const sim::RouteStop& st : s.route.stops) {
+            if (st.island > nIslands) bad("ship.route: island ausserhalb");
+            if (!goodOk(st.waitGood)) bad("ship.route: Warte-Ware ausserhalb");
+            for (const sim::GoodAmount& g : st.goods)
+                if (g.first < 0 || !goodOk(g.first)) bad("ship.route: Ware ausserhalb");
+        }
+    }
+
+    for (const sim::AiState& a : w.ai) {
+        if (a.profile.economy > 3 || a.profile.expansion > 3 || a.profile.combat > 3) bad("ai: profile ausserhalb");
+        if (a.sea.island > nIslands) bad("ai.sea: island ausserhalb");
+        // Jede Phase ausser Idle/Failed arbeitet auf w.city(sea.island, ...) — dort braucht es eine echte Insel
+        if (a.sea.phase != sim::AiSeaPhase::Idle && a.sea.phase != sim::AiSeaPhase::Failed && !islandOk(a.sea.island))
+            bad("ai.sea: Phase ohne Zielinsel");
+        if (!d.buildings.empty() && (a.goalDef >= d.buildings.size() || a.lastDemolishDef >= d.buildings.size()))
+            bad("ai: Def-Index ausserhalb");
     }
 }
 
@@ -772,6 +891,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
         }
         if (!doc->contains("worldHash") || !(*doc)["worldHash"].is_string()) fail(LoadError::Corrupt, "worldHash fehlt");
         readWorld(d, field(*doc, "world", "save"), loaded);
+        validateLoaded(d, loaded);
         if (doc->contains("meta") && (*doc)["meta"].is_object()) {
             const json& mj = (*doc)["meta"];
             m.demoActive = mj.value("demoActive", false);
@@ -881,15 +1001,30 @@ LoadError decodeSave(const std::vector<u8>& bytes, json& out, int* versionOut) {
 }
 
 bool saveGame(const std::string& path, const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
-    std::ofstream f(path, std::ios::binary);
-    if (!f) {
-        log::error("save: kann {} nicht schreiben", path);
-        return false;
-    }
     const std::vector<u8> bytes = encodeSave(worldToJson(w, d, meta));
-    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!f) {
-        log::error("save: Fehler beim Schreiben von {}", path);
+    // Atomar: erst neben die Zieldatei schreiben, dann umbenennen. Direkt hineingeschrieben liesse ein Absturz oder
+    // ein voller Datentraeger mitten im Autosave einen halben Stand zurueck — und der vorige waere schon weg.
+    // Eine liegengebliebene .tmp stoert nicht: die Spielstand-Liste zeigt nur *.sav.
+    const std::string tmp = path + ".tmp";
+    std::error_code ec;
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) {
+            log::error("save: kann {} nicht schreiben", tmp);
+            return false;
+        }
+        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        f.close(); // erst nach close() ist sicher, dass alles den Puffer verlassen hat
+        if (!f) {
+            log::error("save: Fehler beim Schreiben von {}", tmp);
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+    }
+    std::filesystem::rename(tmp, path, ec); // ersetzt eine vorhandene Zieldatei (auch unter Windows)
+    if (ec) {
+        log::error("save: {} -> {} fehlgeschlagen: {}", tmp, path, ec.message());
+        std::filesystem::remove(tmp, ec);
         return false;
     }
     log::info("save: {} geschrieben (Tick {}, {} Bytes)", path, w.tick, bytes.size());
@@ -949,8 +1084,12 @@ SaveInfo saveInfo(const std::string& path) {
         if (mj.contains("mapName") && mj["mapName"].is_string()) info.mapName = mj["mapName"].get<std::string>();
         if (mj.contains("name") && mj["name"].is_string()) info.name = mj["name"].get<std::string>(); // M22
     }
-    if (j.contains("world") && j["world"].is_object() && j["world"].contains("size") && j["world"]["size"].is_array() && j["world"]["size"].size() == 2)
-        info.mapSize = {j["world"]["size"][0].get<i32>(), j["world"]["size"][1].get<i32>()};
+    // Nur Vorschau fuers Ladefenster: eine unlesbare Groesse bleibt 0x0, statt eine json::type_error
+    // (kein try hier) aus dem Spielstand-Menue zu werfen
+    if (j.contains("world") && j["world"].is_object() && j["world"].contains("size")) {
+        const json& sz = j["world"]["size"];
+        if (sz.is_array() && sz.size() == 2 && intFits<i32>(sz[0]) && intFits<i32>(sz[1])) info.mapSize = {sz[0].get<i32>(), sz[1].get<i32>()};
+    }
     return info;
 }
 
