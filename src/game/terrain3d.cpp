@@ -128,6 +128,56 @@ f32 groundHeight(const sim::World& w, Vec2 tile) {
     return heightAt(tileShape(w, tx, ty), tile.x - static_cast<f32>(tx), tile.y - static_cast<f32>(ty));
 }
 
+bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out) {
+    if (!(d.y < -1e-6f)) return false;
+    // Zwischen der Oberkante alles Gelaendes und der Wasserlinie kann der Strahl Land treffen; faellt er durch,
+    // trifft er das Wasser. Er faellt monoton, also ist der erste Dreieckstreffer entlang des Wegs der naechste.
+    const f32 t0 = std::max(0.f, (kMaxY - o.y) / d.y), t1 = (kWaterY - o.y) / d.y;
+    const gfx::Vec3 end = o + d * t1;
+    out = {end.x, end.z};
+    if (t1 <= t0) return true; // Auge unter der Wasserlinie: kommt mit den Kameragrenzen nicht vor
+    const gfx::Vec3 start = o + d * t0;
+    // Gitterdurchlauf (Amanatides/Woo) ueber die Kacheln unter dem Strahlstueck [t0, t1], s = Anteil daran.
+    const f32 dx = end.x - start.x, dz = end.z - start.z;
+    i32 tx = static_cast<i32>(std::floor(start.x)), tz = static_cast<i32>(std::floor(start.z));
+    const i32 ex = static_cast<i32>(std::floor(end.x)), ez = static_cast<i32>(std::floor(end.z));
+    const i32 stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+    const f32 invX = std::abs(dx) > 1e-9f ? 1.f / std::abs(dx) : 1e30f, invZ = std::abs(dz) > 1e-9f ? 1.f / std::abs(dz) : 1e30f;
+    f32 sx = (dx > 0 ? static_cast<f32>(tx + 1) - start.x : start.x - static_cast<f32>(tx)) * invX;
+    f32 sz = (dz > 0 ? static_cast<f32>(tz + 1) - start.z : start.z - static_cast<f32>(tz)) * invZ;
+    for (int guard = 0; guard < 4096; ++guard) {
+        if (w.inBounds(tx, tz)) {
+            const TileShape s = tileShape(w, tx, tz);
+            const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(tz);
+            const gfx::Vec3 c{fx + 0.5f, s.center, fz + 0.5f};
+            const gfx::Vec3 k[4] = {{fx, s.corner[0], fz}, {fx + 1.f, s.corner[1], fz}, {fx + 1.f, s.corner[2], fz + 1.f}, {fx, s.corner[3], fz + 1.f}};
+            f32 best = t1;
+            bool hit = false;
+            for (int e = 0; e < 4; ++e) {
+                f32 t = 0.f;
+                if (gfx::rayTriangle(o, d, k[e], k[(e + 1) & 3], c, t) && t >= t0 && t <= best) {
+                    best = t;
+                    hit = true;
+                }
+            }
+            if (hit) {
+                const gfx::Vec3 p = o + d * best;
+                out = {p.x, p.z};
+                return true;
+            }
+        }
+        if (tx == ex && tz == ez) break;
+        if (sx < sz) {
+            tx += stepX;
+            sx += invX;
+        } else {
+            tz += stepZ;
+            sz += invZ;
+        }
+    }
+    return true; // kein Land im Weg: Wasserflaeche (oder offenes Meer ausserhalb der Karte)
+}
+
 u64 chunkHash(const sim::World& w, i32 cx, i32 cy) {
     u64 h = 1469598103934665603ull; // FNV-1a
     for (i32 y = cy * kChunk - 1; y <= (cy + 1) * kChunk; ++y)

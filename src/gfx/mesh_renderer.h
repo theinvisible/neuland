@@ -52,7 +52,8 @@ public:
     };
     enum Layer { Opaque = 0, Water = 1, Alpha = 2, LayerCount = 3 };
 
-    bool init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples);
+    // `mask` = Farbformat der Kontur-Maske (gfx::OutlinePass::kMaskFormat): dorthin zeichnet drawModelsMask.
+    bool init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples, SDL_GPUTextureFormat mask);
     void shutdown();
 
     // Uploads: alles zwischen beginUploads und endUploads laeuft in *einem* Copy-Pass. Ausserhalb eines Render-Pass.
@@ -69,16 +70,27 @@ public:
     void drawDynamic(Layer layer); // eine Schicht des dynamischen Puffers
     // Instanzierte Modelle aus `models` (dem Netz eines gfx::ModelSet) mit den Instanzen aus setInstances.
     void drawModels(const Mesh& models, std::span<const ModelDraw> draws, bool translucent);
+    // Dieselben Instanzen in eine Maske: ein Pass ohne Tiefenziel und ohne MSAA im Format `mask` aus init()
+    // (gfx::OutlinePass::beginMask). Geschrieben wird Alpha 1, wo das Modell liegt — ausser unterhalb von
+    // SceneParams::waterY des begin()-Aufrufs (mask.frag): dort setzt der Aufrufer die Hoehe ein, unter der das
+    // Modell im Boden bzw. im Wasser steckt.
+    void drawModelsMask(const Mesh& models, std::span<const ModelDraw> draws);
     void end();
 
     u32 dynamicVertices() const { return dynVerts_; }
     u32 dynamicIndices() const { return dynIndices_; }
     u32 instances() const { return instCount_; }
-    u32 drawCalls() const { return drawCalls_; } // des letzten Szene-Passes
+    u32 drawCalls() const { return drawCalls_; } // dieses Frames, ueber alle Paesse
     u64 staticBytes() const { return staticBytes_; } // lebende statische Netze (VRAM)
 
 private:
-    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced);
+    struct Target { // wohin eine Pipeline zeichnet: Farbformat, Sample-Zahl, mit oder ohne Tiefenziel
+        SDL_GPUTextureFormat format;
+        SDL_GPUSampleCount samples;
+        bool depth;
+    };
+    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced, Target target);
+    void drawModelsWith(SDL_GPUGraphicsPipeline* p, const Mesh& models, std::span<const ModelDraw> draws);
     bool growDynamic(u32 vertBytes, u32 indexBytes);
     bool growInstances(u32 bytes);
     void bind(SDL_GPUGraphicsPipeline* p);
@@ -88,6 +100,7 @@ private:
     SDL_GPUSampleCount samples_ = SDL_GPU_SAMPLECOUNT_1;
     SDL_GPUGraphicsPipeline* pipelines_[LayerCount] = {nullptr, nullptr, nullptr};
     SDL_GPUGraphicsPipeline* modelPipelines_[2] = {nullptr, nullptr}; // [0] opak, [1] halbtransparent
+    SDL_GPUGraphicsPipeline* maskPipeline_ = nullptr;                 // Modelle in die Kontur-Maske
     SDL_GPUGraphicsPipeline* bound_ = nullptr;                        // im laufenden Pass gebunden
 
     SDL_GPUCommandBuffer* cmd_ = nullptr; // nur zwischen beginUploads/endUploads bzw. begin/drawDynamic

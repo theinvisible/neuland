@@ -1,6 +1,7 @@
 #include "game/game.h"
 
 #include "core/log.h"
+#include "game/terrain3d.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
@@ -161,6 +162,17 @@ bool Game::init(App& app) {
     // Start-Aufwaermen (M23.2): die HUD-Sprites synchron abwarten, damit Menue und erster Frame nicht ploppen.
     // Danach rastert nur noch der Worker im Hintergrund (eine andere HUD-Groesse in den Einstellungen).
     sprites_.warmBlocking(uiScale());
+    // Sichtpruefung ohne Maus: --select waehlt das Gebaeude auf einem Tile aus, --demolish-at schaltet den
+    // Abriss-Modus ein (frame() haelt die Maus dann ueber dem Tile). Beides laeuft durch dieselben Wege wie ein Klick.
+    if (opts_.selectTile.x >= 0) {
+        selectTile(opts_.selectTile);
+        if (selected_) showInfoTab();
+        centerOnTile({static_cast<f32>(opts_.selectTile.x) + 0.5f, static_cast<f32>(opts_.selectTile.y) + 0.5f});
+    }
+    if (opts_.demolishTile.x >= 0) {
+        buildMode_.demolishMode();
+        centerOnTile({static_cast<f32>(opts_.demolishTile.x) + 0.5f, static_cast<f32>(opts_.demolishTile.y) + 0.5f});
+    }
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
@@ -199,9 +211,12 @@ Vec2 Game::mouseToPixels(f32 x, f32 y) const {
     return {x * d, y * d};
 }
 
-IVec2 Game::hoveredTile() const { // Strahl durch den Mauspixel, geschnitten mit der Bodenebene
+// Kachel unter der Maus: der Mausstrahl gegen das Gelaende selbst (Berge, Ufer) und gegen die Wasserflaeche —
+// nicht gegen die Ebene y = 0, die an Bergen und ueber Wasser sichtbar daneben laege (Devlog 055).
+IVec2 Game::hoveredTile() const {
+    const gfx::Ray3 ray = s3_.cam.ray(mousePx_, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
     Vec2 g;
-    if (!s3_.cam.groundHit(mousePx_, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), g)) return {-1, -1};
+    if (!terrain3d::rayHit(world(), ray.origin, ray.dir, g)) return {-1, -1};
     const IVec2 t{static_cast<i32>(std::floor(g.x)), static_cast<i32>(std::floor(g.y))};
     return world().inBounds(t.x, t.y) ? t : IVec2{-1, -1};
 }
@@ -246,6 +261,14 @@ void Game::frame(f64 dt) {
     frameDt_ = dt;
     realTime_ += dt;
     hud_.setViewport(app_->stats().pixelWidth, app_->stats().pixelHeight, uiScale());
+    if (opts_.demolishTile.x >= 0) { // --demolish-at: die Maus steht ueber der Mitte dieses Tiles, ein Stueck ueber dem Boden
+        Vec2 px;
+        if (s3_.cam.project({static_cast<f32>(opts_.demolishTile.x) + 0.5f, 0.3f, static_cast<f32>(opts_.demolishTile.y) + 0.5f},
+                            static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), px)) {
+            mousePx_ = px;
+            hud_.onMotion(mousePx_);
+        }
+    }
     // Im Abriss-Modus zeigt die Markierung auf das Gebaeude, das der Klick auch trifft — also auf das Modell,
     // nicht auf die Bodenkachel dahinter. Nur dort: die Platzier-Modi bauen auf den Boden und bleiben tile-basiert.
     const bool pickForDemolish = buildMode_.mode() == BuildMode::Mode::Demolish && !mouseOnUi();
@@ -337,7 +360,11 @@ void Game::selectTile(IVec2 t) {
 }
 
 // Haupt-Pass: nur noch das HUD (und die Status-Icons) — die Szene steht seit prepare() schon im Bild.
-void Game::render(gfx::Frame& f) { batch_.render(f.cmd, f.pass, f.width, f.height); }
+void Game::render(gfx::Frame& f) {
+    // Auswahl-Kontur zuerst: sie liegt ueber der Szene und unter dem HUD.
+    if (s3_.outline.pending()) s3_.outline.composite(f.cmd, f.pass, s3_.outlineColor, 2.5f * app_->stats().displayScale);
+    batch_.render(f.cmd, f.pass, f.width, f.height);
+}
 
 // Rechtsklick-Ziel: Anleger -> dorthin; Kontor/Gebaeude einer besiedelten Insel -> deren Anleger; sonst das Tile selbst
 // (Land -> naechstes Wasser, eigenes Tile = Stopp; sim/ship.h orderMove).

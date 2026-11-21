@@ -285,3 +285,123 @@ TEST_CASE("terrain3d: Baumvarianten werden in den Chunk gebacken, deterministisc
         CHECK(v.x < 4.5f); // ein Baum steht in seiner Kachel, auch gedreht und skaliert
     }
 }
+
+// --- Devlog 055: Treffertest gegen die Form, Bodentreffer gegen das Gelaende ---------------------------------
+
+TEST_CASE("pick: Strahl/Dreieck trifft von beiden Seiten und nur innerhalb") {
+    const gfx::Vec3 a{0, 0, 0}, b{2, 0, 0}, c{0, 0, 2};
+    f32 t = 0.f;
+    REQUIRE(gfx::rayTriangle({0.5f, 3.f, 0.5f}, {0, -1, 0}, a, b, c, t));
+    CHECK(t == doctest::Approx(3.f));
+    REQUIRE(gfx::rayTriangle({0.5f, -2.f, 0.5f}, {0, 1, 0}, a, b, c, t)); // von unten: die Umlaufrichtung ist egal
+    CHECK(t == doctest::Approx(2.f));
+    CHECK_FALSE(gfx::rayTriangle({1.5f, 3.f, 1.5f}, {0, -1, 0}, a, b, c, t)); // jenseits der Schraegen
+    CHECK_FALSE(gfx::rayTriangle({0.5f, 3.f, 0.5f}, {0, 1, 0}, a, b, c, t));  // zeigt weg
+    CHECK_FALSE(gfx::rayTriangle({0.5f, 3.f, 0.5f}, {1, 0, 0}, a, b, c, t));  // parallel
+    // Der Parameter zaehlt in Einheiten der (nicht normierten) Richtung
+    REQUIRE(gfx::rayTriangle({0.5f, 3.f, 0.5f}, {0, -6, 0}, a, b, c, t));
+    CHECK(t == doctest::Approx(0.5f));
+}
+
+TEST_CASE("pick: Affine-Umkehrung macht die Abbildung rueckgaengig") {
+    for (int rot = 0; rot < 4; ++rot) {
+        const gfx::Affine a = gfx::mul(gfx::Affine::from(gfx::Xform::footprint({10.f, 0.5f, 20.f}, 3.f, 2.f, rot), 1.3f),
+                                       gfx::rotateAbout({1.f, 0.4f, 0.7f}, data::ModelAxis::X, 0.9f));
+        gfx::Affine inv;
+        REQUIRE(gfx::inverse(a, inv));
+        for (const gfx::Vec3 p : {gfx::Vec3{0, 0, 0}, gfx::Vec3{3, 1, 2}, gfx::Vec3{-1.5f, 0.3f, 4.2f}}) {
+            const gfx::Vec3 q = inv.apply(a.apply(p));
+            CHECK(q.x == doctest::Approx(p.x).epsilon(0.0001));
+            CHECK(q.y == doctest::Approx(p.y).epsilon(0.0001));
+            CHECK(q.z == doctest::Approx(p.z).epsilon(0.0001));
+        }
+        // Richtungen: nur der lineare Teil, die Verschiebung faellt heraus
+        const gfx::Vec3 d = inv.applyDir(a.applyDir({0.2f, -1.f, 0.4f}));
+        CHECK(d.x == doctest::Approx(0.2f).epsilon(0.0001));
+        CHECK(d.y == doctest::Approx(-1.f).epsilon(0.0001));
+    }
+    gfx::Affine flat; // alles auf eine Ebene gedrueckt: nicht umkehrbar
+    flat.m[5] = 0.f;
+    gfx::Affine out;
+    CHECK_FALSE(gfx::inverse(flat, out));
+}
+
+// Zwei Tuerme mit einer Luecke: der Quader um beide wird getroffen, die Form nicht. Genau dieser Unterschied ist der
+// Grund fuer den Treffertest gegen die Dreiecke — ein Klick durch die Luecke soll das Gebaeude dahinter erreichen.
+TEST_CASE("pick: der Strahl trifft die Form, nicht die Huellbox") {
+    const data::ModelDefs d = parse(R"({ "models": { "m": { "parts": [
+        { "box": [0.0, 0.0, 0.4, 2.0], "y": [0, 1], "color": "#808080" },
+        { "box": [1.6, 0.0, 2.0, 2.0], "y": [0, 1], "color": "#808080" } ] } } })");
+    gfx::ModelSet set;
+    set.add(d.models[0]);
+    const gfx::CompiledModel& cm = set.models[0];
+    const gfx::ModelRange body = set.parts[cm.body];
+    CHECK(cm.hi.x == doctest::Approx(2.f)); // die Huellbox ueberspannt die Luecke
+
+    f32 t = 0.f;
+    // Von oben in die Luecke: nichts. Von oben auf einen Turm: Deckel bei y = 1.
+    CHECK_FALSE(gfx::rayRange(set.mesh, body, {1.f, 5.f, 1.f}, {0, -1, 0}, t));
+    REQUIRE(gfx::rayRange(set.mesh, body, {0.2f, 5.f, 1.f}, {0, -1, 0}, t));
+    CHECK(t == doctest::Approx(4.f));
+    // Waagerecht durch beide Tuerme: der naechste Treffer zaehlt (die Aussenwand des ersten bei x = 0)
+    REQUIRE(gfx::rayRange(set.mesh, body, {-3.f, 0.5f, 1.f}, {1, 0, 0}, t));
+    CHECK(t == doctest::Approx(3.f));
+
+    // Dasselbe ueber eine Instanz: Gebaeude um eine Vierteldrehung gedreht an (10, 0, 20). Der Welt-Strahl wird mit
+    // der Umkehrung der Instanzmatrix ins Modell geschickt; t bleibt der Abstand in der Welt.
+    const gfx::Affine m = gfx::Affine::from(gfx::Xform::footprint({10.f, 0.f, 20.f}, 2.f, 2.f, 1));
+    gfx::Affine inv;
+    REQUIRE(gfx::inverse(m, inv));
+    const gfx::Vec3 top = m.apply({0.2f, 1.f, 1.f}); // ein Punkt auf dem Deckel des ersten Turms, in der Welt
+    const gfx::Vec3 o{top.x, 6.f, top.z}, dir{0, -1, 0};
+    REQUIRE(gfx::rayRange(set.mesh, body, inv.apply(o), inv.applyDir(dir), t));
+    CHECK(t == doctest::Approx(5.f));
+    const gfx::Vec3 gap = m.apply({1.f, 1.f, 1.f});
+    CHECK_FALSE(gfx::rayRange(set.mesh, body, inv.apply({gap.x, 6.f, gap.z}), inv.applyDir(dir), t));
+}
+
+TEST_CASE("terrain3d: der Mausstrahl trifft Land, Wasserflaeche und Berge dort, wo man sie sieht") {
+    sim::World w;
+    w.size = {12, 6};
+    w.tiles.assign(72, {});
+    auto set = [&](i32 x, i32 y, sim::Terrain t) { w.at(x, y).terrain = t; };
+    for (i32 y = 0; y < 6; ++y)
+        for (i32 x = 0; x < 12; ++x) set(x, y, x < 4 ? sim::Terrain::Water : sim::Terrain::Grass); // links Wasser, rechts Land
+    for (i32 y = 1; y < 5; ++y)
+        for (i32 x = 7; x < 10; ++x) set(x, y, sim::Terrain::Mountain);
+
+    Vec2 hit;
+    // Senkrecht von oben: die Kachel darunter, egal was sie ist
+    REQUIRE(terrain3d::rayHit(w, {5.5f, 20.f, 2.5f}, {0, -1, 0}, hit));
+    CHECK(hit.x == doctest::Approx(5.5f));
+    CHECK(hit.y == doctest::Approx(2.5f));
+    // Nach oben oder waagerecht: kein Treffer
+    CHECK_FALSE(terrain3d::rayHit(w, {5.5f, 20.f, 2.5f}, {0, 1, 0}, hit));
+    CHECK_FALSE(terrain3d::rayHit(w, {5.5f, 20.f, 2.5f}, {1, 0, 0}, hit));
+
+    // Schraeg auf flaches Land: wie die Ebene y = 0
+    const gfx::Vec3 o{5.5f, 10.f, 13.f}, d{0.f, -1.f, -1.f}; // 45 Grad, trifft y = 0 bei z = 3
+    REQUIRE(terrain3d::rayHit(w, o, d, hit));
+    CHECK(hit.x == doctest::Approx(5.5f));
+    CHECK(hit.y == doctest::Approx(3.f).epsilon(0.001));
+
+    // Schraeg aufs Wasser: die Wasserflaeche liegt unter Null — der Strahl fliegt weiter als bis zur Ebene y = 0
+    REQUIRE(terrain3d::rayHit(w, {1.5f, 10.f, 13.f}, d, hit));
+    CHECK(hit.x == doctest::Approx(1.5f));
+    CHECK(hit.y == doctest::Approx(3.f + terrain3d::kWaterY).epsilon(0.001)); // z = 13 - (10 - kWaterY)
+    CHECK(hit.y < 3.f);
+
+    // Schraeg auf den Berg: er steht im Weg. Die Ebene y = 0 laege hinter ihm (z = 3), getroffen wird davor.
+    REQUIRE(terrain3d::rayHit(w, {8.5f, 10.f, 13.f}, d, hit));
+    CHECK(hit.x == doctest::Approx(8.5f));
+    CHECK(hit.y > 3.2f);
+    CHECK(hit.y < 5.f); // auf der Bergflanke, nicht davor im Gras
+    CHECK(terrain3d::groundHeight(w, hit) > 0.2f);
+    // Der Treffer liegt auf dem Strahl *und* auf dem Gelaende
+    const f32 tHit = 13.f - hit.y; // d = (0, -1, -1): z faellt wie y
+    CHECK(10.f - tHit == doctest::Approx(terrain3d::groundHeight(w, hit)).epsilon(0.02));
+
+    // Ausserhalb der Karte: offenes Meer, der Punkt auf der Wasserflaeche
+    REQUIRE(terrain3d::rayHit(w, {-20.f, 5.f, 2.5f}, {0, -1, 0}, hit));
+    CHECK(hit.x == doctest::Approx(-20.f));
+}

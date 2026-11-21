@@ -70,6 +70,9 @@ anno_add_shader(mesh.vert vs)      # 3D-Szene (Devlog 052): Gelaende, Wasser, dy
 anno_add_shader(mesh.frag ps)
 anno_add_shader(water3d.frag ps)
 anno_add_shader(model.vert vs)     # instanzierte Modelle (Devlog 053)
+anno_add_shader(fullscreen.vert vs) # Auswahl-Kontur im Bildraum (Devlog 055)
+anno_add_shader(outline.frag ps)
+anno_add_shader(mask.frag ps)
 
 if(ANNO_DXC)
     message(STATUS "dxc: ${ANNO_DXC} — shaders werden bei Aenderung neu kompiliert")

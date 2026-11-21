@@ -24,7 +24,8 @@ struct FragUniforms {
 static_assert(sizeof(FragUniforms) == 64);
 } // namespace
 
-bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples) {
+bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples,
+                        SDL_GPUTextureFormat mask) {
     dev_ = dev;
     color_ = color;
     depth_ = depth;
@@ -33,18 +34,22 @@ bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUT
     SDL_GPUShader* mvs = loadShader(dev, "model.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     SDL_GPUShader* fs = loadShader(dev, "mesh.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
     SDL_GPUShader* wfs = loadShader(dev, "water3d.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
-    if (vs && mvs && fs && wfs) {
-        pipelines_[Opaque] = makePipeline(vs, fs, false, true, false);
-        pipelines_[Water] = makePipeline(vs, wfs, true, false, false);
-        pipelines_[Alpha] = makePipeline(vs, fs, true, false, false);
-        modelPipelines_[0] = makePipeline(mvs, fs, false, true, true);
-        modelPipelines_[1] = makePipeline(mvs, fs, true, false, true);
+    SDL_GPUShader* kfs = loadShader(dev, "mask.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
+    if (vs && mvs && fs && wfs && kfs) {
+        const Target scene{color_, samples_, true};
+        pipelines_[Opaque] = makePipeline(vs, fs, false, true, false, scene);
+        pipelines_[Water] = makePipeline(vs, wfs, true, false, false, scene);
+        pipelines_[Alpha] = makePipeline(vs, fs, true, false, false, scene);
+        modelPipelines_[0] = makePipeline(mvs, fs, false, true, true, scene);
+        modelPipelines_[1] = makePipeline(mvs, fs, true, false, true, scene);
+        maskPipeline_ = makePipeline(mvs, kfs, false, false, true, Target{mask, SDL_GPU_SAMPLECOUNT_1, false});
     }
     if (vs) SDL_ReleaseGPUShader(dev, vs);
     if (mvs) SDL_ReleaseGPUShader(dev, mvs);
     if (fs) SDL_ReleaseGPUShader(dev, fs);
     if (wfs) SDL_ReleaseGPUShader(dev, wfs);
-    if (!pipelines_[Opaque] || !pipelines_[Water] || !pipelines_[Alpha] || !modelPipelines_[0] || !modelPipelines_[1]) {
+    if (kfs) SDL_ReleaseGPUShader(dev, kfs);
+    if (!pipelines_[Opaque] || !pipelines_[Water] || !pipelines_[Alpha] || !modelPipelines_[0] || !modelPipelines_[1] || !maskPipeline_) {
         log::error("mesh pipelines failed: {}", SDL_GetError());
         return false;
     }
@@ -52,7 +57,8 @@ bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUT
     return growDynamic(256u * 1024u, 256u * 1024u);
 }
 
-SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced) {
+SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced,
+                                                    Target target) {
     SDL_GPUVertexBufferDescription vbDesc[2]{};
     vbDesc[0].slot = 0;
     vbDesc[0].pitch = sizeof(MeshVertex);
@@ -71,7 +77,7 @@ SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUSh
     attrs[6] = {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(ModelInstance, party)};
 
     SDL_GPUColorTargetDescription colorTarget{};
-    colorTarget.format = color_;
+    colorTarget.format = target.format;
     if (blend) { // Vertexfarben sind nicht vormultipliziert
         colorTarget.blend_state.enable_blend = true;
         colorTarget.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
@@ -93,14 +99,14 @@ SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUSh
     info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
     // Kein Culling: der Shader dreht die Normale zum Betrachter, die Umlaufrichtung ist damit frei (mesh_builder.h).
     info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-    info.multisample_state.sample_count = samples_;
-    info.depth_stencil_state.enable_depth_test = true;
-    info.depth_stencil_state.enable_depth_write = depthWrite;
+    info.multisample_state.sample_count = target.samples;
+    info.depth_stencil_state.enable_depth_test = target.depth;
+    info.depth_stencil_state.enable_depth_write = target.depth && depthWrite;
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     info.target_info.color_target_descriptions = &colorTarget;
     info.target_info.num_color_targets = 1;
-    info.target_info.has_depth_stencil_target = true;
-    info.target_info.depth_stencil_format = depth_;
+    info.target_info.has_depth_stencil_target = target.depth;
+    if (target.depth) info.target_info.depth_stencil_format = depth_;
     return SDL_CreateGPUGraphicsPipeline(dev_, &info);
 }
 
@@ -122,6 +128,8 @@ void MeshRenderer::shutdown() {
         if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
         p = nullptr;
     }
+    if (maskPipeline_) SDL_ReleaseGPUGraphicsPipeline(dev_, maskPipeline_);
+    maskPipeline_ = nullptr;
     dynTbo_ = nullptr;
     dynVbo_ = nullptr;
     dynIbo_ = nullptr;
@@ -200,6 +208,7 @@ void MeshRenderer::beginUploads(SDL_GPUCommandBuffer* cmd) {
     cmd_ = cmd;
     copy_ = SDL_BeginGPUCopyPass(cmd);
     instCount_ = 0;
+    drawCalls_ = 0; // zaehlt alle Paesse dieses Frames: Szene, Kontur-Maske und (selten) die Vorschaubilder
     for (const MeshBuilder*& p : pending_) p = nullptr;
 }
 
@@ -310,7 +319,6 @@ void MeshRenderer::begin(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, con
     SDL_PushGPUVertexUniformData(cmd, 0, p.viewProj.m, sizeof p.viewProj.m);
     SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof fu);
     bound_ = nullptr;
-    drawCalls_ = 0;
 }
 
 void MeshRenderer::bind(SDL_GPUGraphicsPipeline* p) {
@@ -341,8 +349,14 @@ void MeshRenderer::drawDynamic(Layer layer) {
 }
 
 void MeshRenderer::drawModels(const Mesh& models, std::span<const ModelDraw> draws, bool translucent) {
-    if (!models.valid() || draws.empty() || instCount_ == 0 || !instVbo_) return;
-    bind(modelPipelines_[translucent ? 1 : 0]);
+    drawModelsWith(modelPipelines_[translucent ? 1 : 0], models, draws);
+}
+
+void MeshRenderer::drawModelsMask(const Mesh& models, std::span<const ModelDraw> draws) { drawModelsWith(maskPipeline_, models, draws); }
+
+void MeshRenderer::drawModelsWith(SDL_GPUGraphicsPipeline* p, const Mesh& models, std::span<const ModelDraw> draws) {
+    if (!p || !models.valid() || draws.empty() || instCount_ == 0 || !instVbo_) return;
+    bind(p);
     const SDL_GPUBufferBinding vbs[2] = {{models.vbo, 0}, {instVbo_, 0}};
     const SDL_GPUBufferBinding ib{models.ibo, 0};
     SDL_BindGPUVertexBuffers(pass_, 0, vbs, 2);

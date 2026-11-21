@@ -41,6 +41,13 @@ f32 heightAt(const TileShape& s, f32 lx, f32 lz);
 // Gelaendehoehe an einer kontinuierlichen Welt-Tile-Position (Karren, Laeufer). Ausserhalb der Karte: Meeresboden.
 f32 groundHeight(const sim::World& w, Vec2 tile);
 
+// Wo ein Strahl (Ursprung `o`, Richtung `d`, nicht normiert, muss nach unten zeigen) zuerst auf die Welt trifft: auf
+// das Gelaende oder — wo der Boden darunter liegt — auf die Wasserflaeche. Liefert die kontinuierliche
+// Welt-Tile-Position; sie kann ausserhalb der Karte liegen (offenes Meer). false nur, wenn der Strahl nicht faellt.
+// Das ist der Bodentreffer der Maus (Devlog 055): gegen die flache Ebene y = 0 laege er an Bergen und ueber Wasser
+// sichtbar daneben.
+bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out);
+
 // Chunk (cx, cy) deckt die Kacheln [cx*kChunk, (cx+1)*kChunk) x [cy*kChunk, (cy+1)*kChunk) ab.
 // Pruefsumme ueber alles, wovon sein Netz abhaengt (Terrain und Strassen, mit einer Kachel Rand) — aendert sie
 // sich, muss das Netz neu gebaut werden (Wald pflanzen/roden, Strassenbau).

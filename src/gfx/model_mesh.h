@@ -15,6 +15,10 @@ struct Affine {
     constexpr Vec3 apply(Vec3 p) const {
         return {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7], m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]};
     }
+    // Nur der lineare Teil: fuer Richtungen (ein Strahl) statt Punkten.
+    constexpr Vec3 applyDir(Vec3 d) const {
+        return {m[0] * d.x + m[1] * d.y + m[2] * d.z, m[4] * d.x + m[5] * d.y + m[6] * d.z, m[8] * d.x + m[9] * d.y + m[10] * d.z};
+    }
     // Aus dem Koordinatensystem auf der Bodenebene (gedrehter Footprint, Fahrtrichtung); `scale` streckt gleichmaessig.
     static constexpr Affine from(const Xform& xf, f32 scale = 1.f) {
         return {{xf.ax.x * scale, 0.f, xf.az.x * scale, xf.o.x, 0.f, scale, 0.f, xf.o.y, xf.ax.y * scale, 0.f, xf.az.y * scale, xf.o.z}};
@@ -31,6 +35,8 @@ constexpr Affine mul(const Affine& a, const Affine& b) {
         }
     return r;
 }
+// Umkehrung; false, wenn die Abbildung nicht umkehrbar ist (dann bleibt `out` unberuehrt).
+bool inverse(const Affine& a, Affine& out);
 // Drehung um `angle` (Bogenmass) um die Koordinatenachse `axis` durch den Punkt `pivot`.
 Affine rotateAbout(Vec3 pivot, data::ModelAxis axis, f32 angle);
 
@@ -69,6 +75,11 @@ struct ModelSet {
     // Haengt das Modell an und liefert seinen Index in `models`.
     u32 add(const data::ModelDef& def);
 };
+
+// Naechster Schnitt eines Strahls mit den Dreiecken eines Bereichs, Strahl in Modellkoordinaten (also schon durch
+// die Umkehrung der Instanzmatrix geschickt — der Parameter t bleibt dabei derselbe wie in der Welt). Fuer den
+// Treffertest gegen die Form statt gegen die Huellbox (Devlog 055).
+bool rayRange(const MeshBuilder& mesh, ModelRange range, Vec3 origin, Vec3 dir, f32& t);
 
 // Baut die Teile in `out` (Modellkoordinaten). `rotor` liefert Achse und Mittelpunkt fuer Blade/Disc, die keine
 // eigenen nennen. Vertexfarbe: Alpha 255 = eigene Farbe, Alpha 0 = Parteifarbe der Instanz (model.vert.hlsl).

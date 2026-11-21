@@ -766,6 +766,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **3D-Spike** | Zwischenschritt nach dem Review ([Devlog 052](docs/devlog/052-render3d-spike.md)): `--render3d` zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung — zweiter Renderer hinter demselben Snapshot, Sprite-Pfad bleibt Standard. Gelände als Höhenfeld aus dem Tile-Gitter (`game/terrain3d`, 32er-Chunks), Gebäude/Einheiten als Platzhalter-Körper, eigener Szene-Pass mit Tiefenpuffer + MSAA (`GpuDevice::beginScenePass`), Orbit-Kamera (`gfx/camera3d.h`), Treffertest per Strahl. Nähte: `prepareWorld2d`/`prepareWorld3d`, `Game::tileUnderPx`, `BuildMode::describeGhost`. D3D12 und Maus-Bedienung noch ungeprüft | nein | **unverändert** (`--demo --skip 6000` mit und ohne: `c48f74944c382ee2`) | **unverändert** (v9; im Stand steht weiter die 2D-Kamera) |
 | ✅ **3D-Modelle** | Erster Schritt zum 3D-Hauptpfad ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): **entschieden ist, dass 3D der Hauptpfad wird und der Sprite-Pfad entfällt.** Gebäude, Wohnstufen, Schiff, Karren, Läufer und Bäume kommen aus `assets/defs/models.json` (acht Bausteine, Palette, Parteifarbe `party`, Rotoren mit den Antrieben aus `game/anim.h`), liegen als ein Netz auf der GPU und werden instanziert gezeichnet (`gfx/model_mesh`, `model.vert`); in `game_render3d.cpp` steht keine Form und keine Modellfarbe mehr. `Tiles` 1,47 → 0,50 ms. Werkzeuge: F1 „Modelle neu laden", `--model-sheet` | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9) |
 | ✅ **Sprite-Renderer entfernt** | [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md): die 3D-Szene ist der einzige Renderer der Welt, `--render3d` entfällt als Schalter. Weg sind Iso-Kamera und `ViewRot` (`gfx/iso.h`), Streifen-Sprites und Silhouetten-Treffertest (`footprint_draw.h`), Sprite-Bildfolgen (`gfx/anim.h`, `animations.json`), Wasser- und Kontur-Pipeline des Sprite-Batch, die acht Zoomstufen samt Vorwärmen, 107 Welt-SVGs, `tools/gen-sprites` und die `sprite`-Felder der Defs. Das Bau-Menü zeigt Vorschaubilder der Modelle (`gfx/icon_atlas`). Sprites gibt es nur noch fürs HUD | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9; 3D-Kamera optional unter `meta.camera.view3d`, ältere Stände werden umgerechnet) |
+| ✅ **Interaktion 3D** | [Devlog 055](docs/devlog/055-interaktion.md): Auswahl-Kontur im Bildraum (Maske der markierten Instanzen + Ring, `gfx/outline_pass`; weiß für die Auswahl, rot im Abriss-Modus), Treffertest gegen die Dreiecke des Modells samt Rotoren (`gfx::rayRange`, der Quader ist nur Vorfilter), Bodentreffer gegen Gelände und Wasserfläche statt gegen die Ebene (`terrain3d::rayHit`). `buildingInstances3d`/`shipInstances3d` sind die eine Quelle für Zeichnen, Kontur und Treffer. Schalter `--select`, `--demolish-at` für die Sichtprüfung ohne Maus | nein | **unverändert** | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1897,8 +1898,30 @@ Start ohne Vorwärmen der Zoomstufen. `worldHash` unverändert.
 **Offen:** D3D12 ist weiterhin nicht gelaufen — und es gibt jetzt keinen Sprite-Pfad mehr als Rückfall. Maus-Bedienung
 (Ziehen, Ghost, Auswahl, Abriss) ist nur am Code geprüft.
 
-**Als Nächstes:** Interaktion fertig (Auswahl-Kontur, Treffertest gegen die Modellform und das Höhenfeld), dann Licht
-(Schatten, eventuell Gelände-Texturen).
+**Danach:** Interaktion (nächster Abschnitt).
+
+### ✅ Interaktion in der 3D-Szene — Kontur, Treffer auf die Form, Bodentreffer (fertig)
+
+**Sichtbar:** Ein gewähltes Gebäude oder Schiff trägt einen weißen Ring um seine Silhouette, auch hinter Bäumen. Im
+Abriss-Modus ist das Gebäude unter der Maus rot umrandet (grau: unzerstörbar). Ein Klick trifft, was man sieht —
+neben dem Mühlenturm hindurch das Gebäude dahinter. Die Kachel unter der Maus stimmt auch über Wasser und an Bergen.
+
+**Ist-Stand** ([Devlog 055](docs/devlog/055-interaktion.md)): `gfx/outline_pass.*` zeichnet die markierten Instanzen
+in eine Maske und daraus im Haupt-Pass einen Ring (`fullscreen.vert`, `mask.frag`, `outline.frag`).
+`Game::pickBuilding`/`pickShip` testen den Mausstrahl gegen die Dreiecke des Modells (`gfx::rayRange`, Strahl über
+die Umkehrung der Instanzmatrix), `Game::hoveredTile` gegen das Gelände und die Wasserfläche (`terrain3d::rayHit`).
+Die Kamera rechnet weiter gegen die Ebene y = 0.
+
+**Regel für die Zukunft:** `Game::buildingInstances3d` und `shipInstances3d` sind die eine Stelle, die sagt, wo ein
+Gebäude oder Schiff steht und wie seine Rotoren stehen. Zeichnen, Kontur und Treffertest nehmen alle diese Liste —
+wer daran vorbei zeichnet, bekommt einen Treffertest, der nicht zum Bild passt.
+
+**Sichtprüfung ohne Maus:** `--select x,y` (Gebäude wählen, Kamera darauf) und `--demolish-at x,y` (Abriss-Modus,
+Maus über dem Tile). Beide laufen durch die normalen Wege (`selectTile`, `pickBuilding`, `BuildMode::hover`).
+
+**Offen:** Ziehen, Bauen per Klick und Schiffsbefehl mit der echten Maus; D3D12; MSVC-Build.
+
+**Als Nächstes:** Licht — Schatten, eventuell Gelände-Texturen.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

@@ -94,6 +94,24 @@ constexpr Mat4 orthographic(f32 left, f32 right, f32 bottom, f32 top, f32 zNear,
     return r;
 }
 
+// Schnitt Strahl / Dreieck (Moeller-Trumbore), von beiden Seiten. `t` = Parameter entlang `d` (nicht normiert).
+// Fuer den Treffertest gegen Modelle und Gelaende (Devlog 055).
+inline bool rayTriangle(Vec3 o, Vec3 d, Vec3 a, Vec3 b, Vec3 c, f32& t) {
+    const Vec3 e1 = b - a, e2 = c - a;
+    const Vec3 p = cross(d, e2);
+    const f32 det = dot(e1, p);
+    if (std::abs(det) < 1e-12f) return false; // parallel oder entartetes Dreieck
+    const f32 inv = 1.f / det;
+    const Vec3 s = o - a;
+    const f32 u = dot(s, p) * inv;
+    if (u < 0.f || u > 1.f) return false;
+    const Vec3 q = cross(s, e1);
+    const f32 v = dot(d, q) * inv;
+    if (v < 0.f || u + v > 1.f) return false;
+    t = dot(e2, q) * inv;
+    return t > 0.f;
+}
+
 // Sichtkoerper als sechs Ebenen (Normale nach innen): ein Punkt p liegt drin, wenn fuer alle Ebenen
 // dot(n, p) + d >= 0. Aus der kombinierten Matrix abgelesen (Gribb/Hartmann), fuer Tiefe 0..1.
 struct Frustum {

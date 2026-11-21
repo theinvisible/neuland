@@ -104,6 +104,7 @@ add_executable(anno
     src/gfx/sprite_batch.cpp
     src/gfx/mesh_renderer.cpp
     src/gfx/icon_atlas.cpp
+    src/gfx/outline_pass.cpp
     src/gfx/model_mesh.cpp
     src/gfx/stb_impl.cpp
     src/gfx/font.cpp

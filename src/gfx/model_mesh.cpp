@@ -43,6 +43,49 @@ Affine rotateAbout(Vec3 pivot, ModelAxis axis, f32 angle) {
     return r;
 }
 
+bool inverse(const Affine& a, Affine& out) {
+    const f32* m = a.m;
+    // Kofaktoren des 3x3-Teils
+    const f32 c00 = m[5] * m[10] - m[6] * m[9], c01 = m[6] * m[8] - m[4] * m[10], c02 = m[4] * m[9] - m[5] * m[8];
+    const f32 det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+    if (std::abs(det) < 1e-12f) return false;
+    const f32 id = 1.f / det;
+    Affine r;
+    r.m[0] = c00 * id;
+    r.m[1] = (m[2] * m[9] - m[1] * m[10]) * id;
+    r.m[2] = (m[1] * m[6] - m[2] * m[5]) * id;
+    r.m[4] = c01 * id;
+    r.m[5] = (m[0] * m[10] - m[2] * m[8]) * id;
+    r.m[6] = (m[2] * m[4] - m[0] * m[6]) * id;
+    r.m[8] = c02 * id;
+    r.m[9] = (m[1] * m[8] - m[0] * m[9]) * id;
+    r.m[10] = (m[0] * m[5] - m[1] * m[4]) * id;
+    const Vec3 t = r.applyDir({m[3], m[7], m[11]}); // x = R^-1 * (y - t)
+    r.m[3] = -t.x;
+    r.m[7] = -t.y;
+    r.m[11] = -t.z;
+    out = r;
+    return true;
+}
+
+bool rayRange(const MeshBuilder& mesh, ModelRange range, Vec3 origin, Vec3 dir, f32& t) {
+    bool hit = false;
+    f32 best = 0.f;
+    const usize end = std::min<usize>(mesh.indices.size(), static_cast<usize>(range.firstIndex) + range.indexCount);
+    for (usize i = range.firstIndex; i + 2 < end; i += 3) {
+        const MeshVertex& a = mesh.verts[mesh.indices[i]];
+        const MeshVertex& b = mesh.verts[mesh.indices[i + 1]];
+        const MeshVertex& c = mesh.verts[mesh.indices[i + 2]];
+        f32 tt = 0.f;
+        if (rayTriangle(origin, dir, {a.x, a.y, a.z}, {b.x, b.y, b.z}, {c.x, c.y, c.z}, tt) && (!hit || tt < best)) {
+            best = tt;
+            hit = true;
+        }
+    }
+    if (hit) t = best;
+    return hit;
+}
+
 void buildParts(std::span<const ModelPart> parts, const data::ModelRotor* rotor, MeshBuilder& out) {
     const Xform id{};
     for (const ModelPart& p : parts) {

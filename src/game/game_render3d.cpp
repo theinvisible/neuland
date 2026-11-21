@@ -40,6 +40,8 @@ constexpr u32 kHashChecksPerFrame = 16; // sichtbare Chunks, deren Pruefsumme je
 constexpr f32 kSeaMargin = 3000.f;      // Wasser und Meeresboden reichen so weit ueber die Karte hinaus (Horizont)
 
 constexpr u32 kWaterColor = rgb3(70, 136, 176, 70); // duenn: den Tiefenverlauf macht der Boden darunter
+// Unterkante der Gebaeudesockel in models.json (tiefer reicht kein Gebaeudemodell): untere Grenze des Vorfilters.
+constexpr f32 kPlinthBottom = -0.45f;
 // Status-Icons ueber den Gebaeuden liegen im Sprite-Batch unter dem ganzen HUD (ui::kHudDepth = 2e6).
 constexpr f32 kWorldIconDepth = 1e6f;
 constexpr u32 kGhostOk3 = rgb3(90, 230, 90);
@@ -82,7 +84,9 @@ bool rayBox(const gfx::Ray3& r, Vec3 lo, Vec3 hi, f32& tHit) {
 bool Game::init3d() {
     gfx::GpuDevice& gpu = app_->gpu();
     if (!gpu.initScene(opts_.msaa)) return false;
-    if (!s3_.mesh.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples())) return false;
+    if (!s3_.mesh.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples(), gfx::OutlinePass::kMaskFormat)) return false;
+    // Ohne Kontur-Pass laeuft das Spiel weiter, die Auswahl zeigt dann nur die helle Flaeche unter dem Gebaeude.
+    if (!s3_.outline.init(gpu.handle(), gpu.swapchainFormat())) log::warn("Auswahl-Kontur nicht verfuegbar (Shader fullscreen/outline fehlen)");
     s3_.ready = true;
     if (opts_.cam3dGiven) { // --cam3d: feste Startansicht fuer Sichtpruefungen
         s3_.cam.yaw = gfx::radians(opts_.cam3dYaw);
@@ -194,6 +198,7 @@ void Game::shutdown3d() {
     if (!s3_.ready) return;
     resetChunks3d();
     s3_.icons.shutdown();
+    s3_.outline.shutdown();
     s3_.mesh.release(s3_.modelMesh);
     s3_.mesh.shutdown();
     s3_.ready = false;
@@ -236,23 +241,64 @@ void Game::updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx) {
 }
 
 // --- Treffertest ------------------------------------------------------------------------------------------------
-// Strahl gegen Quader: Gebaeude mit Footprint mal Modellhoehe, Schiffe mit einem grosszuegigen Kasten. Beide liefern
-// als "Tiefe" den negativen Strahlparameter: groesser = naeher an der Kamera. Treffer gegen die Modellform selbst
-// (ein Klick durch die Luecke neben einem Turm) ist noch offen.
+// Gebaeude: eine Instanz seines Modells, gedreht wie sein Footprint; Rotoren stehen, wo ihr Antrieb sie hinstellt.
+void Game::buildingInstances3d(const sim::Building& b, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const {
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    if (b.def >= bd.size()) return;
+    const sim::BuildingDef& d = bd[b.def];
+    const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
+    const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
+    emitModel3d(out, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::CompiledRotor& r) {
+        return buildingPhase(r.drive, r.cycles, r.period, b, d, index, tickAlpha_, realTime_); // Antriebe: game/anim.h
+    });
+}
 
+// Schiff: auf der Wasserlinie, leicht schaukelnd, der Bug in Fahrtrichtung.
+void Game::shipInstances3d(const sim::Ship& ship, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const {
+    if (ship.def >= s3_.shipModel.size()) return;
+    const Vec2 p = shipPosition(ship, defs_.shipDefs(), tickAlpha_);
+    const f32 bob = 0.012f * static_cast<f32>(std::sin(realTime_ * 1.7 + static_cast<f64>(index) * 2.1));
+    const IVec2 d8 = sim::kDir8[ship.heading & 7];
+    const Affine m = Affine::from(Xform::heading({p.x, terrain3d::kWaterY + bob, p.y}, {static_cast<f32>(d8.x), static_cast<f32>(d8.y)}));
+    emitModel3d(out, s3_.shipModel[ship.def], m, tint, partyRgb(ship.owner), [&](const gfx::CompiledRotor& r) { return timePhase(realTime_, r.period, index); });
+}
+
+bool Game::rayInstances3d(const gfx::Ray3& ray, std::span<const Scene3D::Inst> insts, f32& t) const {
+    bool hit = false;
+    for (const Scene3D::Inst& inst : insts) {
+        Affine m, inv;
+        for (int i = 0; i < 12; ++i) m.m[i] = inst.data.m[i];
+        if (!gfx::inverse(m, inv)) continue;
+        // Der Strahl in Modellkoordinaten: affin abgebildet behaelt er seinen Parameter, t ist also Weltabstand.
+        f32 tt = 0.f;
+        if (gfx::rayRange(s3_.modelSet.mesh, s3_.modelSet.parts[inst.part], inv.apply(ray.origin), inv.applyDir(ray.dir), tt) && (!hit || tt < t)) {
+            t = tt;
+            hit = true;
+        }
+    }
+    return hit;
+}
+
+// Gebaeude unter dem Pixel: Vorfilter ist der Quader aus Footprint und Modellhoehe, entschieden wird an den
+// Dreiecken des Modells. Ein Klick durch die Luecke neben einem Turm oder unter den Muehlenfluegeln hindurch faellt
+// damit auf den Boden — oder auf das Gebaeude dahinter.
 sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) const {
     const gfx::Ray3 ray = s3_.cam.ray(screenPx, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
     const sim::BuildingDefs bd = defs_.buildingDefs();
+    static thread_local std::vector<Scene3D::Inst> insts; // Arbeitsliste, ohne Allokation nach dem Aufwaermen
     sim::BuildingHandle best = 0;
     f32 bestT = 1e30f;
     for (usize i = 1; i < world().buildings.size(); ++i) {
         const sim::Building& b = world().buildings[i];
         if (!b.alive || b.def >= bd.size()) continue;
         const IVec2 fp = sim::footprintOf(bd, b);
-        const Vec3 lo{static_cast<f32>(b.origin.x), -0.1f, static_cast<f32>(b.origin.y)};
+        const Vec3 lo{static_cast<f32>(b.origin.x), kPlinthBottom, static_cast<f32>(b.origin.y)};
         const Vec3 hi{static_cast<f32>(b.origin.x + fp.x), modelTop3d(b.def, b.tier), static_cast<f32>(b.origin.y + fp.y)};
         f32 t = 0.f;
-        if (rayBox(ray, lo, hi, t) && t < bestT) {
+        if (!rayBox(ray, lo, hi, t) || t >= bestT) continue; // der Quader liegt schon hinter dem besten Treffer
+        insts.clear();
+        buildingInstances3d(b, i, 0u, insts);
+        if (rayInstances3d(ray, insts, t) && t < bestT) {
             bestT = t;
             best = static_cast<sim::BuildingHandle>(i);
         }
@@ -269,19 +315,36 @@ f32 Game::modelTop3d(u16 def, u8 tier) const {
 
 u16 Game::pickShip(Vec2 screenPx, f32* outDepth) const {
     const gfx::Ray3 ray = s3_.cam.ray(screenPx, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
-    u16 best = 0;
-    f32 bestT = 1e30f;
+    static thread_local std::vector<Scene3D::Inst> insts;
+    u16 best = 0, nearMiss = 0;
+    f32 bestT = 1e30f, nearT = 1e30f;
     for (usize i = 0; i < world().ships.size(); ++i) {
-        const Vec2 p = shipPosition(world().ships[i], defs_.shipDefs(), tickAlpha_);
+        const sim::Ship& ship = world().ships[i];
+        const Vec2 p = shipPosition(ship, defs_.shipDefs(), tickAlpha_);
+        f32 tBox = 0.f;
+        // Grosszuegiger Quader um Rumpf und Segel: Vorfilter — und der Rueckfall, wenn der Strahl die Form knapp verfehlt.
+        if (!rayBox(ray, {p.x - 0.7f, terrain3d::kWaterY - 0.15f, p.y - 0.7f}, {p.x + 0.7f, 1.6f, p.y + 0.7f}, tBox)) continue;
+        insts.clear();
+        shipInstances3d(ship, i, 0u, insts);
         f32 t = 0.f;
-        // Grosszuegiger Quader um Rumpf und Segel — ein Schiff ist klein, es soll sich trotzdem leicht greifen lassen.
-        if (rayBox(ray, {p.x - 0.7f, terrain3d::kWaterY - 0.1f, p.y - 0.7f}, {p.x + 0.7f, 1.3f, p.y + 0.7f}, t) && t < bestT) {
-            bestT = t;
-            best = static_cast<u16>(i + 1);
+        if (rayInstances3d(ray, insts, t)) {
+            if (t < bestT) {
+                bestT = t;
+                best = static_cast<u16>(i + 1);
+            }
+        } else if (tBox < nearT) {
+            nearT = tBox;
+            nearMiss = static_cast<u16>(i + 1);
         }
     }
-    if (outDepth) *outDepth = best ? -bestT : 0.f;
-    return best;
+    if (best) {
+        if (outDepth) *outDepth = -bestT;
+        return best;
+    }
+    // Knapp daneben: das Schiff gilt als getroffen, aber mit der kleinstmoeglichen "Naehe" — jedes Gebaeude unter
+    // dem Pixel geht vor (Game::event vergleicht die Tiefen).
+    if (outDepth) *outDepth = -1e30f;
+    return nearMiss;
 }
 
 // --- Frame ------------------------------------------------------------------------------------------------------
@@ -339,6 +402,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.water.clear();
     S.solid.clear();
     S.translucent.clear();
+    S.outlined.clear();
+    S.outlineDraws.clear();
 
     if (opts_.modelSheet) { // Musterbogen statt Welt (--model-sheet)
         prepareModelSheet3d(frustum);
@@ -431,8 +496,19 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             }
     }
 
-    // Gebaeude: je eines eine Instanz seines Modells, gedreht wie sein Footprint.
+    // Kontur (Devlog 055): im Abriss-Modus das Gebaeude, das der Klick treffen wuerde, in Rot; sonst die Auswahl in
+    // Weiss. Sie umlaeuft die Silhouette — die Modelle selbst bleiben in ihren Farben.
     const sim::Building* sel = selectedBuilding();
+    const sim::Building* outlineB = sel;
+    S.outlineColor = gfx::rgbaPremul(255, 255, 255, 255);
+    S.outlineFloorY = 0.f; // Gebaeude: der Sockel reicht in den Boden, die Kontur folgt der Bodenlinie
+    if (buildMode_.mode() == BuildMode::Mode::Demolish && !mouseOnUi()) {
+        outlineB = w.building(pickBuilding(mousePx_));
+        const bool blocked = outlineB && outlineB->def < bd.size() && bd[outlineB->def].indestructible;
+        S.outlineColor = blocked ? gfx::rgbaPremul(200, 200, 200, 255) : gfx::rgbaPremul(240, 70, 70, 255);
+    }
+
+    // Gebaeude: je eines eine Instanz seines Modells, gedreht wie sein Footprint.
     const f32 iconScale = uiScale(); // die Skala, in der das HUD seine Sprites ohnehin gerastert hat
     visibleBuildings_ = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
@@ -446,11 +522,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             continue;
         ++visibleBuildings_;
         const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * w.size.x + b.origin.x] & kOvHit);
-        const u32 tint = &b == sel ? rgb3(255, 255, 255, 76) : hit ? rgb3(120, 255, 120, 102) : 0u; // Auswahl hell, Treffer gruen
-        const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
-        emitModel3d(S.solid, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::CompiledRotor& r) {
-            return buildingPhase(r.drive, r.cycles, r.period, b, d, i, tickAlpha_, realTime_); // Antriebe: game/anim.h
-        });
+        buildingInstances3d(b, i, hit ? rgb3(120, 255, 120, 102) : 0u, S.solid); // gezaehlte Felder gruen getoent
+        if (&b == outlineB) buildingInstances3d(b, i, 0u, S.outlined);               // dasselbe noch einmal in die Kontur-Maske
 
         // Status-Icon: ein HUD-Sprite als Billboard ueber dem Dach, im Sprite-Batch unter dem HUD.
         gfx::SpriteId icon = gfx::kInvalidSprite;
@@ -468,10 +541,10 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             }
         }
     }
-    if (sel && sel->def < bd.size()) { // Auswahl: helle Flaeche unter dem (aufgehellten) Gebaeude
+    if (sel && sel->def < bd.size()) { // Auswahl: helle Flaeche unter dem Gebaeude — welche Tiles es belegt
         const IVec2 fp = sim::footprintOf(bd, *sel);
         al.flat(Xform{}, static_cast<f32>(sel->origin.x) - 0.1f, static_cast<f32>(sel->origin.y) - 0.1f, static_cast<f32>(sel->origin.x + fp.x) + 0.1f,
-                static_cast<f32>(sel->origin.y + fp.y) + 0.1f, 0.055f, rgb3(255, 255, 255, 90));
+                static_cast<f32>(sel->origin.y + fp.y) + 0.1f, 0.055f, rgb3(255, 255, 255, 70));
     }
 
     // Karren und Laeufer (Einwohner): Position und Richtung aus game/units.h; die Raeder drehen ueber die
@@ -501,12 +574,11 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     for (usize i = 0; i < w.ships.size(); ++i) {
         const sim::Ship& ship = w.ships[i];
         const Vec2 p = shipPosition(ship, defs_.shipDefs(), tickAlpha_);
-        const f32 bob = 0.012f * static_cast<f32>(std::sin(realTime_ * 1.7 + static_cast<f64>(i) * 2.1));
-        const IVec2 d8 = sim::kDir8[ship.heading & 7];
-        if (ship.def < S.shipModel.size())
-            emitModel3d(S.solid, S.shipModel[ship.def], Affine::from(Xform::heading({p.x, terrain3d::kWaterY + bob, p.y}, {static_cast<f32>(d8.x), static_cast<f32>(d8.y)})),
-                        selectedShip_ == i + 1 ? rgb3(255, 255, 255, 60) : 0u, partyRgb(ship.owner),
-                        [&](const gfx::CompiledRotor& r) { return timePhase(realTime_, r.period, i); });
+        shipInstances3d(ship, i, 0u, S.solid);
+        if (selectedShip_ == i + 1 && !outlineB) { // gewaehltes Schiff: Kontur, ohne den Kiel unter der Wasserlinie
+            shipInstances3d(ship, i, 0u, S.outlined);
+            S.outlineFloorY = terrain3d::kWaterY;
+        }
         if (selectedShip_ == i + 1) {
             const u32 ring = partyRgb(ship.owner, 150);
             const u32 first = al.v({p.x, terrain3d::kWaterY + 0.03f, p.y}, ring);
@@ -566,6 +638,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.mesh.setDynamic(gfx::MeshRenderer::Alpha, al);
     flushInstances3d(S.solid, S.solidDraws);
     flushInstances3d(S.translucent, S.translucentDraws);
+    flushInstances3d(S.outlined, S.outlineDraws);
     prepareIcons3d();
     S.mesh.setInstances(S.instData);
     S.mesh.endUploads();
@@ -667,6 +740,18 @@ void Game::drawScene3d(gfx::Frame& f) {
     S.mesh.drawModels(S.modelMesh, S.translucentDraws, true);
     S.mesh.end();
     gpu.endScenePass(f);
+
+    // Kontur-Maske: die markierten Instanzen noch einmal, in eine eigene Textur und ohne Tiefentest. Den Ring daraus
+    // zeichnet Game::render im Haupt-Pass, ueber der Szene und unter dem HUD.
+    if (S.outlineDraws.empty()) return;
+    if (SDL_GPURenderPass* mask = S.outline.beginMask(f.cmd, f.width, f.height)) {
+        gfx::SceneParams p = S.params;
+        p.waterY = S.outlineFloorY; // darunter ist das Modell nicht zu sehen (mask.frag schneidet dort)
+        S.mesh.begin(f.cmd, mask, p);
+        S.mesh.drawModelsMask(S.modelMesh, S.outlineDraws);
+        S.mesh.end();
+        S.outline.endMask(mask);
+    }
 }
 
 } // namespace anno

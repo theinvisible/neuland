@@ -12,6 +12,7 @@
 #include "gfx/icon_atlas.h"
 #include "gfx/mesh_renderer.h"
 #include "gfx/model_mesh.h"
+#include "gfx/outline_pass.h"
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
 #include "gfx/svg_raster.h"
@@ -56,6 +57,8 @@ struct GameOptions {
     int msaa = 4;                                               // --msaa N: Kantenglaettung der 3D-Szene (1 = aus)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
+    IVec2 selectTile{-1, -1};                                   // --select x,y: Gebaeude auf diesem Tile beim Start auswaehlen (Sichtpruefung ohne Maus)
+    IVec2 demolishTile{-1, -1};                                 // --demolish-at x,y: Abriss-Modus mit der Maus ueber diesem Tile (dito)
     bool modelSheet = false;                                    // --model-sheet: alle Modelle im Raster statt der Welt (Devlog 053)
     bool matchGiven() const { return humanIsland > 0 || !opponents.empty() || !villages.empty(); }
 };
@@ -133,6 +136,13 @@ private:
         std::vector<Inst> solid, translucent;            // Instanzen dieses Frames (Ghosts sind halbtransparent)
         std::vector<gfx::ModelInstance> instData;        // beide Listen nach Teilnetz geordnet hintereinander
         std::vector<gfx::ModelDraw> solidDraws, translucentDraws;
+        // Auswahl-Kontur (Devlog 055): die markierten Instanzen gehen zusaetzlich in eine Maske, aus der im
+        // Haupt-Pass ein Ring um ihre Silhouette wird. Leer = nichts markiert, kein Pass.
+        gfx::OutlinePass outline;
+        std::vector<Inst> outlined;
+        std::vector<gfx::ModelDraw> outlineDraws;
+        u32 outlineColor = 0;     // vormultipliziert
+        f32 outlineFloorY = 0.f;  // Welt-Hoehe, unter der die Maske nichts schreibt (Boden bzw. Wasserlinie)
         bool sheetCentered = false;                      // --model-sheet: Kamera steht schon ueber dem Bogen
         // Vorschaubilder der Modelle fuers HUD (Devlog 054): Zelle = Modell-Index. Neu gezeichnet, wenn die Modelle
         // neu gebaut wurden; die Instanzen dafuer haengen in dem Frame hinten an instData.
@@ -158,6 +168,12 @@ private:
     template <class Phase>
     void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const;
     void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);
+    // Die Instanzen eines Gebaeudes bzw. Schiffs in ihrer *aktuellen* Stellung (Rotoren, Schaukeln) — die eine
+    // Quelle fuer Zeichnen, Kontur und Treffertest: was man sieht, ist, was man trifft.
+    void buildingInstances3d(const sim::Building& b, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const;
+    void shipInstances3d(const sim::Ship& ship, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const;
+    // Naechster Schnitt des Strahls mit den Dreiecken dieser Instanzen.
+    bool rayInstances3d(const gfx::Ray3& ray, std::span<const Scene3D::Inst> insts, f32& t) const;
     void prepareModelSheet3d(const gfx::Frustum& frustum); // --model-sheet
     void prepareIcons3d();                // Instanzen und Kameras fuer die Vorschaubilder sammeln (nur wenn iconsDirty)
     void drawIcons3d(gfx::Frame& f);      // ... und in den Icon-Atlas zeichnen, vor dem Szene-Pass
@@ -167,8 +183,11 @@ private:
     IRect prepareWorld3d(gfx::Frame& f);  // Gegenstueck zu prepareWorld2d: Netze bauen und hochladen
     void drawScene3d(gfx::Frame& f);      // Szene-Pass (Farbe + Tiefe), am Ende von prepare()
     void updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx); // gehaltene Kameratasten, Rand-Scrollen, weiches Drehen
-    // Treffertest: Strahl durch den Pixel gegen die Quader der Gebaeude bzw. Schiffe. `outDepth` ist der negative
+    // Treffertest: Strahl durch den Pixel gegen die *Form* der Modelle (ihre Dreiecke, samt Rotoren in der
+    // aktuellen Stellung); der Quader um das Modell ist nur der Vorfilter. `outDepth` ist der negative
     // Strahlparameter (groesser = naeher), damit der Aufrufer Schiff gegen Gebaeude abwaegen kann. 0 = kein Treffer.
+    // Schiffe sind klein: verfehlt der Strahl den Rumpf knapp, zaehlt ihr Quader trotzdem — dann aber hinter
+    // jedem Gebaeude.
     sim::BuildingHandle pickBuilding(Vec2 screenPx, f32* outDepth = nullptr) const;
     u16 pickShip(Vec2 screenPx, f32* outDepth = nullptr) const;
     void queueDemoSettlement();

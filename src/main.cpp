@@ -89,6 +89,10 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(a, "--cam3d") == 0 && i + 1 < argc) {
             // yaw,pitch,dist — Startansicht der 3D-Kamera in Grad, Grad, Tiles (Sichtpruefung ohne Maus)
             opts.cam3dGiven = std::sscanf(argv[++i], "%f,%f,%f", &opts.cam3dYaw, &opts.cam3dPitch, &opts.cam3dDist) == 3;
+        } else if (std::strcmp(a, "--select") == 0 && i + 1 < argc) {
+            std::sscanf(argv[++i], "%d,%d", &opts.selectTile.x, &opts.selectTile.y); // Gebaeude auf dem Tile auswaehlen
+        } else if (std::strcmp(a, "--demolish-at") == 0 && i + 1 < argc) {
+            std::sscanf(argv[++i], "%d,%d", &opts.demolishTile.x, &opts.demolishTile.y); // Abriss-Modus, Maus ueber dem Tile
         } else if (std::strcmp(a, "--model-sheet") == 0) {
             opts.modelSheet = true; // alle Modelle aus models.json im Raster statt der Welt (Devlog 053)
         } else if (std::strcmp(a, "--msaa") == 0 && i + 1 < argc) {

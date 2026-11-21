@@ -118,7 +118,7 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
-| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs: `mesh`/`model`/`water3d` für die 3D-Szene, `sprite` fürs HUD |
+| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs: `mesh`/`model`/`water3d` für die 3D-Szene, `fullscreen`/`mask`/`outline` für die Auswahl-Kontur, `sprite` fürs HUD |
 | `tests` | doctest Sim-Tests |
 
 ### Shader
@@ -455,7 +455,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | Rechte Maustaste + Ziehen | Kamera schieben — der gegriffene Bodenpunkt bleibt unter der Maus |
 | Mittlere Maustaste + Ziehen (oder `Strg` + rechte) | Kamera **frei drehen und neigen** (Neigung 22°–85°) |
 | Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
-| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
+| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf). Getroffen wird das Modell selbst, nicht sein Quader; die Auswahl trägt einen weißen Ring um die Silhouette (Devlog 055) |
 | `,` / `.` | Im Baumodus: **Gebäude** links/rechts drehen (Devlog 035) — vier Stufen, der Ghost zeigt sie sofort; nicht quadratische Gebäude (Werft 3×2) belegen gedreht eine andere Fläche. Straße und Feld sind richtungslos und drehen nicht. |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
@@ -473,12 +473,14 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --cam3d yaw,pitch,abstand --model-sheet` —
+`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --cam3d yaw,pitch,abstand --model-sheet --select x,y --demolish-at x,y` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 **`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene (Vorgabe 4), **`--cam3d 125,27,60`** setzt die Startansicht
 (Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus. `--render3d` wird noch angenommen und tut
 nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) der einzige Renderer.
 **`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).
+**`--select x,y`** wählt beim Start das Gebäude auf diesem Tile aus, **`--demolish-at x,y`** schaltet den Abriss-Modus
+ein und hält die Maus über dem Tile — beide für Sichtprüfungen ohne Maus (Kontur, Treffertest; Devlog 055).
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -593,7 +595,8 @@ Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029) · KI-Tempo ✅ (Devlog 0
 M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034) ·
 Gebäude-Drehung ✅ (M23.5, Devlog 035) · Rasterizer-Thread ✅ (M23.2, Devlog 036) ·
 KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037) · 3D-Szene ✅ (Devlog 052) · 3D-Modelle ✅ (Devlog 053) ·
-Sprite-Renderer entfernt, 3D ist der Renderer ✅ (Devlog 054).
+Sprite-Renderer entfernt, 3D ist der Renderer ✅ (Devlog 054) · Interaktion: Kontur, Treffer auf die Form,
+Bodentreffer ✅ (Devlog 055).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).
