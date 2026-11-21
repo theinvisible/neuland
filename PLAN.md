@@ -763,6 +763,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Sprite-Sortierung** | M23 Punkt 1 ([Devlog 049](docs/devlog/049-sprite-sort.md)): `SpriteBatch::upload` sortiert `{depthKey, idx}`-Paare per stabilem Radix (`gfx/sprite_sort.h`, SDL-frei, Orakel-Test gegen `stable_sort`) statt die 56-B-Nutzlast per `stable_sort`; nur noch 36 B je Sprite (`SpriteGpu`) wandern in Sortierreihenfolge direkt in den gemappten Transfer-Buffer, der 1-MB-`memcpy` entfällt. `Sort` 0,19 → 0,06 ms, `Prepare` 0,49 → 0,34 ms (Release, 2560×1600, 9458 Sprites). Neu: `Upload`-Zeile im F1-Panel, `--debug` öffnet das Panel beim Start. | nein | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
 | ✅ **Kachelschleife exakt** | M23 Punkt 3 ([Devlog 050](docs/devlog/050-kachelschleife.md)): `gfx::visibleBand`/`rowSpan` (iso.h) rechnen das Sichtband in (vx−vy, vx+vy) geschlossen aus; die Schleife besucht 7907 statt 13 871 Kacheln für 7857 sichtbare, Sprite-Zahl bitgleich, `Tiles` 0,18 → 0,15 ms; Orakel-Test „genau dann, wenn" über Drehung × Zoom × DPI × Viewport. `drawRect` inline im Header (kein messbarer Effekt auf GCC). F1-Panel zeigt „durchlaufen". | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Review 2026-09** | Querschnitt ([Devlog 051](docs/devlog/051-review.md)): Stop-Reihenfolge SimRunner, verlorenes Aufwecken, Inbox beim Weltwechsel, `validateLoaded` + BereichsprÃ¼fung beim Laden, Typfehler in Defs/Settings ohne Absturz, atomares Speichern, Zeitleiste im Spielstand (`meta.scenario`), Atlas-CPU-Kopie nur Alpha (128 statt 512 MB), `AiRound` statt 900-Zeilen-`aiCommands`, `game_hud`/`game`/`sim_tests` aufgeteilt, CI + `ANNO_WERROR` + `-ffp-contract=off`. | nein | **unverÃ¤ndert** (Referenz-Hashes bitgleich) | **unverÃ¤ndert** (v9; `meta.scenario` optional) |
+| ✅ **3D-Spike** | Zwischenschritt nach dem Review ([Devlog 052](docs/devlog/052-render3d-spike.md)): `--render3d` zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung — zweiter Renderer hinter demselben Snapshot, Sprite-Pfad bleibt Standard. Gelände als Höhenfeld aus dem Tile-Gitter (`game/terrain3d`, 32er-Chunks), Gebäude/Einheiten als Platzhalter-Körper, eigener Szene-Pass mit Tiefenpuffer + MSAA (`GpuDevice::beginScenePass`), Orbit-Kamera (`gfx/camera3d.h`), Treffertest per Strahl. Nähte: `prepareWorld2d`/`prepareWorld3d`, `Game::tileUnderPx`, `BuildMode::describeGhost`. D3D12 und Maus-Bedienung noch ungeprüft | nein | **unverändert** (`--demo --skip 6000` mit und ohne: `c48f74944c382ee2`) | **unverändert** (v9; im Stand steht weiter die 2D-Kamera) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1812,6 +1813,33 @@ denselben Pfad nur bei inhaltsgleichen SVGs, schreiben dann aber dieselben Bytes
 
 **Hash (Verifikation 7):** `worldHash` **unverändert** (15 min `demo` = `88a0da3e33ea6b87`), Save-Format v9
 unberührt, kein `anno_core`-Quelltext angefasst.
+
+### ✅ 3D-Spike `--render3d` — Zwischenschritt nach dem Review (fertig)
+
+**Sichtbar:** `anno --render3d` zeigt dieselbe Welt als 3D-Szene: Mausrad zoomt stufenlos auf den Punkt unter der Maus,
+rechte Maustaste schiebt, mittlere (oder `Strg` + rechte) dreht und neigt frei, `Q`/`E` drehen weich um 90°. HUD,
+Minimap, Bauen, Auswahl und Ton laufen unverändert darüber. Ohne den Schalter ist alles wie vorher.
+
+**Ist-Stand** ([Devlog 052](docs/devlog/052-render3d-spike.md)): ein **Spike** — er beantwortet, ob der Look trägt, nicht
+mehr. `anno_core` ist unberührt. Neu sind `gfx/math3d.h` (legt die Konventionen fest: rechtshändig, x = Tile-x,
+z = Tile-y, Yaw 0 = Kartendrehung 0), `gfx/camera3d.h`, `gfx/mesh_builder.h`, `gfx/mesh_renderer.*`,
+`game/terrain3d.*`, `game/game_render3d.cpp`, drei Shader und der Szene-Pass in `GpuDevice` (Farbe + Tiefe + MSAA, **vor**
+dem Haupt-Pass; Sprite-Batch und ImGui behalten ihre Pipelines ohne Tiefenziel). Kamera, Footprint-Drehung und Gelände
+sind SDL-frei und in `sim_tests` geprüft (`tests/test_render3d.cpp`).
+
+Drei Nähte trennen die Renderpfade, alles andere ist gemeinsam: `Game::prepareWorld2d`/`prepareWorld3d` (Weltbild),
+`Game::tileUnderPx` (Bildschirm → Welt-Tile für Minimap, Ton, Kamera-Insel) und `BuildMode::describeGhost` (was der
+Ghost zeigt, getrennt vom Zeichnen). **Wer am Sprite-Pfad eine Bauregel oder Markierung ändert, ändert sie dort** — sonst
+laufen die Pfade auseinander.
+
+**Gemessen** (Linux/GCC Debug, RTX 5070 Laptop, Vulkan, 2560×1600, MSAA ×4): 165 fps (VSync) auf der Standardkarte und
+auf 512² im Überblick (120 Chunks, 2,9 MB Gelände), `Prepare` 2,2–2,3 ms. `worldHash` nach `--demo --skip 6000` mit und
+ohne `--render3d` gleich.
+
+**Offen, bevor daraus ein Renderer wird:** echte Modelle statt Körpern im Code (Format, Lader oder Generator aus
+`tools/gen-sprites/gen_rot.py`), Instancing statt Neuaufbau je Frame, Schatten, Auswahl-Kontur, Treffertest gegen
+Silhouette und Höhenfeld. **Ungeprüft:** D3D12 (Blobs sind gebaut; MSAA-Auflösen in die Swapchain ansehen, `--msaa 1`
+umgeht es) und die Maus-Bedienung im 3D-Pfad (Ziehen, Ghost, Auswahl, Abriss).
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

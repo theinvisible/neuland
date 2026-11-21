@@ -137,6 +137,67 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
     paint_ = false;
 }
 
+// Entscheidet, *was* der Ghost zeigt (Tiles, Gueltigkeit) — gezeichnet wird woanders: drawGhost unten mit Sprites,
+// Game::prepareWorld3d mit Netzen. Vorher stand diese Logik in drawGhost; sie zweimal zu fuehren hiesse, dass
+// die beiden Renderpfade bei der naechsten Bauregel auseinanderlaufen.
+void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd, u8 player, std::vector<GhostItem>& out) const {
+    out.clear();
+    if (mode_ == Mode::None) return;
+    const sim::BuildingDefs defs = sd.buildings;
+    using Kind = GhostItem::Kind;
+    using Tone = GhostItem::Tone;
+    auto tone = [](bool ok) { return ok ? Tone::Ok : Tone::Bad; };
+
+    if (mode_ == Mode::Demolish) {
+        // Sprite-Treffer vor Boden-Raute: ragt ein Dach ueber ein Nachbar-Tile, markiert es trotzdem sein Gebaeude.
+        const sim::Building* b = hoverBuilding_.x >= 0 ? snap.world.buildingAt(hoverBuilding_.x, hoverBuilding_.y)
+                                                      : (hover_.x >= 0 ? snap.world.buildingAt(hover_.x, hover_.y) : nullptr);
+        if (!b) { // eigene Strasse/Bruecke (Devlog 029)
+            if (hover_.x >= 0 && sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player)) out.push_back({Kind::Cursor, Tone::Bad, hover_});
+            return;
+        }
+        const Tone t = defs[b->def].indestructible ? Tone::Blocked : Tone::Bad;
+        const IVec2 fp = sim::footprintOf(defs, *b);
+        for (i32 dy = 0; dy < fp.y; ++dy)
+            for (i32 dx = 0; dx < fp.x; ++dx) out.push_back({Kind::Cursor, t, b->origin + IVec2{dx, dy}});
+        return;
+    }
+    if (hover_.x < 0) return; // alles Weitere setzt eine Boden-Raute unter der Maus voraus
+
+    if (mode_ == Mode::Found) {
+        if (def_ >= defs.size()) return;
+        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_, nullptr, rot_) == sim::PlaceError::None;
+        out.push_back({Kind::Footprint, tone(ok), hover_});
+        return;
+    }
+
+    if (mode_ == Mode::Plant || mode_ == Mode::Clear) {
+        const bool clear = mode_ == Mode::Clear;
+        auto add = [&](IVec2 t) {
+            const bool ok = (clear ? sim::canClearForest(snap.world, defs, t, player, snap.hubActive)
+                                   : sim::canPlantForest(snap.world, defs, t, player)) == sim::PlaceError::None;
+            out.push_back({Kind::Cursor, tone(ok), t});
+        };
+        if (dragStart_) for (const IVec2 t : dragTiles_) add(t);
+        else add(hover_);
+        return;
+    }
+
+    if (def_ >= defs.size()) return;
+    const sim::BuildingDef& d = defs[def_];
+    if (d.road || d.field) { // 1x1, richtungslos
+        auto add = [&](IVec2 t) {
+            const bool ok = sim::canPlace(snap.world, defs, def_, t, player, snap.hubActive) == sim::PlaceError::None;
+            out.push_back({Kind::Tile, tone(ok), t});
+        };
+        if (dragStart_) for (const IVec2 t : dragTiles_) add(t);
+        else add(hover_);
+        return;
+    }
+    const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive, false, nullptr, rot_) == sim::PlaceError::None;
+    out.push_back({Kind::Footprint, tone(ok), hover_});
+}
+
 void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
                           const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
     if (mode_ == Mode::None || !sprites.buildings) return;
@@ -159,63 +220,25 @@ void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, cons
         gfx::drawAnchored(batch, lib.get(ov.clip.at(0).id[0], s), cam, org, ap, ov.anchor.z, color, gfx::kGhostDepth);
     };
 
-    if (mode_ == Mode::Demolish) {
-        if (sprites.cursor == gfx::kInvalidSprite) return;
-        // Sprite-Treffer vor Boden-Raute: ragt ein Dach ueber ein Nachbar-Tile, markiert es trotzdem sein Gebaeude.
-        const sim::Building* b = hoverBuilding_.x >= 0 ? snap.world.buildingAt(hoverBuilding_.x, hoverBuilding_.y)
-                                                      : (hover_.x >= 0 ? snap.world.buildingAt(hover_.x, hover_.y) : nullptr);
-        if (!b) { // eigene Strasse/Bruecke (Devlog 029)
-            if (hover_.x >= 0 && sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player))
-                gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, view.toView(hover_), gfx::kGhostBad, gfx::kGhostDepth);
-            return;
+    static thread_local std::vector<GhostItem> items; // je Frame neu gefuellt, ohne Allokation nach dem Aufwaermen
+    describeGhost(snap, sd, player, items);
+    for (const GhostItem& it : items) {
+        const u32 color = it.tone == GhostItem::Tone::Ok ? gfx::kGhostOk
+                          : it.tone == GhostItem::Tone::Bad ? gfx::kGhostBad : gfx::rgbaPremul(200, 200, 200, 120);
+        switch (it.kind) {
+        case GhostItem::Kind::Cursor:
+            if (sprites.cursor != gfx::kInvalidSprite)
+                gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, view.toView(it.tile), color, gfx::kGhostDepth);
+            break;
+        case GhostItem::Kind::Tile: // 1x1, richtungslos: Basis-Sprite reicht
+            if (def_ < sprites.buildings->size())
+                gfx::drawTileSprite(batch, lib.get((*sprites.buildings)[def_].base(), s), cam, org, view.toView(it.tile), color, gfx::kGhostDepth);
+            break;
+        case GhostItem::Kind::Footprint:
+            if (def_ < sprites.buildings->size()) ghostFootprint(it.tile, defs[def_].footprint, color);
+            break;
         }
-        const sim::BuildingDef& d = defs[b->def];
-        const u32 color = d.indestructible ? gfx::rgbaPremul(200, 200, 200, 120) : gfx::kGhostBad;
-        const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
-        const IVec2 fp = sim::footprintOf(defs, *b);
-        for (i32 dy = 0; dy < fp.y; ++dy)
-            for (i32 dx = 0; dx < fp.x; ++dx)
-                gfx::drawTileSprite(batch, r, cam, org, view.toView(b->origin + IVec2{dx, dy}), color, gfx::kGhostDepth);
-        return;
     }
-    if (hover_.x < 0) return; // alles Weitere setzt eine Boden-Raute unter der Maus voraus
-
-    if (mode_ == Mode::Found) {
-        if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
-        const sim::BuildingDef& d = defs[def_];
-        const bool ok = sim::canFoundKontor(snap.world, defs, sd.ships, sd.navDef(), ship_, hover_, nullptr, rot_) == sim::PlaceError::None;
-        ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
-        return;
-    }
-
-    if (mode_ == Mode::Plant || mode_ == Mode::Clear) {
-        if (sprites.cursor == gfx::kInvalidSprite) return;
-        const gfx::SpriteRegion& r = lib.get(sprites.cursor, s);
-        const bool clear = mode_ == Mode::Clear;
-        auto drawAt = [&](IVec2 t) {
-            const bool ok = (clear ? sim::canClearForest(snap.world, defs, t, player, snap.hubActive)
-                                   : sim::canPlantForest(snap.world, defs, t, player)) == sim::PlaceError::None;
-            gfx::drawTileSprite(batch, r, cam, org, view.toView(t), ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
-        };
-        if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
-        else drawAt(hover_);
-        return;
-    }
-
-    if (def_ >= defs.size() || def_ >= sprites.buildings->size()) return;
-    const sim::BuildingDef& d = defs[def_];
-    if (d.road || d.field) { // 1x1, richtungslos: Basis-Sprite reicht
-        const gfx::SpriteRegion& r = lib.get((*sprites.buildings)[def_].base(), s);
-        auto drawAt = [&](IVec2 t) {
-            const bool ok = sim::canPlace(snap.world, defs, def_, t, player, snap.hubActive) == sim::PlaceError::None;
-            gfx::drawTileSprite(batch, r, cam, org, view.toView(t), ok ? gfx::kGhostOk : gfx::kGhostBad, gfx::kGhostDepth);
-        };
-        if (dragStart_) for (const IVec2 t : dragTiles_) drawAt(t);
-        else drawAt(hover_);
-        return;
-    }
-    const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive, false, nullptr, rot_) == sim::PlaceError::None;
-    ghostFootprint(hover_, d.footprint, ok ? gfx::kGhostOk : gfx::kGhostBad);
 }
 
 std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {

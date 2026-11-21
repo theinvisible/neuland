@@ -35,6 +35,7 @@ bool Game::saveTo(const std::string& p, const std::string& displayName) {
     m.demoActive = snap().scenarioActive;
     m.scenario = demo_; // Game stellt jede Szenario-Anfrage selbst, demo_ ist also das, was der Host faehrt
     m.stockIsland = stockIsland_;
+    if (opts_.render3d) syncCam2dFrom3d(); // im Stand steht die 2D-Kamera: Ziel-Tile + naechste Vierteldrehung
     m.camX = cam_.center.x;
     m.camY = cam_.center.y;
     m.zoomLevel = cam_.zoomLevel;
@@ -86,6 +87,7 @@ void Game::onWorldReplaced() {
     minimapNext_ = 0.0;       // Basisbild sofort neu, nicht erst in 2 s
     cityIslandAuto_ = 0;      // Flankenerkennung der Kamera-Insel neu beginnen
     levelUpMute_ = realTime_ + kLevelUpCooldown; // keine Aufstiegs-Jingles aus dem Wechsel selbst
+    if (opts_.render3d) resetChunks3d();         // Gelaendenetze der alten Welt
 }
 
 void Game::applyLoadResult(const SimRunner::LoadResult& r) {
@@ -110,6 +112,7 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
         cam_.center = {r.meta.camX, r.meta.camY};
         cam_.zoomLevel = std::clamp(r.meta.zoomLevel, 0, gfx::kZoomLevels - 1);
         cam_.rot = r.meta.camRot & 3; // aeltere Staende: 0
+        if (opts_.render3d) syncCam3dFrom2d();
     }
     // Karte des Stands (M18): der Name kommt aus dem Spielstand, nicht aus den geladenen Defs — ein v5-Stand bleibt
     // "unbekannt", geraten wird nichts. Passt er nicht zur aktiven Karte, ist das erklaerbar statt ein HashMismatch.

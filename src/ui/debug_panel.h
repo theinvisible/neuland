@@ -22,6 +22,12 @@ struct DebugInfo {
     f32 zoom = 1.f, scale = 1.f, uiScale = 1.f;
     Vec2 camCenter;
     int viewRot = 0; // Kartendrehung 0..3 (gfx::Camera::rot)
+    // 3D-Renderpfad (--render3d, Devlog 052); render3d = false blendet die Zeile aus
+    bool render3d = false;
+    f32 cam3dYaw = 0, cam3dPitch = 0, cam3dDist = 0; // Grad, Grad, Tiles
+    Vec2 cam3dTarget;
+    u32 chunks3d = 0, meshVerts3d = 0, meshTris3d = 0; // sichtbare Gelaende-Chunks; dynamische Geometrie je Frame
+    f32 meshStaticMb = 0;                              // Gelaendenetze im VRAM
     u32 visibleTiles = 0, iteratedTiles = 0, visibleRoads = 0, visibleBuildings = 0, carts = 0, ships = 0; // iterated = Schleife inkl. Cull
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
     f64 prepareMs = 0; // ganzes Game::prepare(), gleich gemittelt wie die Zeilen darunter — sonst nicht vergleichbar

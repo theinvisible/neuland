@@ -28,10 +28,7 @@ namespace anno {
 
 namespace {
 
-// Overlay-Bits pro Tile (Game::overlay_)
-constexpr u8 kOvReach = 1; // Bauradius eines Hubs (blau)
-constexpr u8 kOvArea = 2;  // Rohstoff-Radius eines Betriebs (gelb)
-constexpr u8 kOvHit = 4;   // gezaehltes Rohstoff-Tile -> Terrain-Sprite gruen getoent
+// Overlay-Bits pro Tile: Game::kOvReach / kOvArea / kOvHit (game.h)
 constexpr u32 kReachColor = gfx::rgbaPremul(70, 150, 255, 100);
 constexpr u32 kAreaColor = gfx::rgbaPremul(255, 210, 80, 80);
 constexpr u32 kHitTint = gfx::rgba(120, 255, 120);
@@ -103,6 +100,7 @@ Game::BuildingView Game::buildingFrame(const sim::Building& b, usize index, int 
 }
 
 sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) {
+    if (opts_.render3d) return pickBuilding3d(screenPx, outDepth); // Strahl gegen Quader statt Pixel gegen Silhouette
     const f32 s = cam_.scale();
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
     const sim::BuildingDefs bd = defs_.buildingDefs();
@@ -264,6 +262,50 @@ void Game::prepare(gfx::Frame& f) {
         const ScopeMs tmr{timings_.overlay};
         buildOverlayMask();
     }
+    // Weltbild: Iso-Sprites in den Batch oder (--render3d, Devlog 052) Netze fuer den Szene-Pass. Beide liefern den
+    // sichtbaren Kachelbereich; alles danach (Minimap, Ton, HUD, Uploads) ist fuer beide Pfade dasselbe.
+    const IRect visibleWorld = opts_.render3d ? prepareWorld3d(f) : prepareWorld2d(f);
+
+    // Minimap-Basisbild alle 2 s neu (Terrain aendert sich durch Wald pflanzen/roden und Bauen auf Wald, Gebaeude kommen dazu)
+    if (realTime_ >= minimapNext_) {
+        minimap_.rebuild(world(), defs_.buildingDefs());
+        minimapNext_ = realTime_ + 2.0;
+    }
+
+    // Ton (M10): der sichtbare Kachelbereich von oben (in Welt-Tiles) — genau die Region,
+    // aus der sich das Ambiente speist.
+    updateAudio(visibleWorld, static_cast<f32>(frameDt_));
+
+    { const ScopeMs tmr{timings_.hud}; buildHud(f); } // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
+
+    // Atlas-Prewarm: alle Zoomstufen einreihen — idempotent, nach dem ersten Mal kostet das nur den
+    // Level-Lookup. Game::init hat sie bereits alle angelegt; hier steht die Schleife fuer den *DPI-Wechsel
+    // zur Laufzeit* (Fenster auf einen anderen Monitor: cam_.dpiScale aendert sich und damit die ganze
+    // Familie von Scales). Genau dort duerfen nicht acht neue Stufen in einem Frame entstehen, deshalb
+    // hoechstens eine neue je Frame — acht mal newPage waeren ~145 ms Stillstand mitten im Spiel.
+    bool created = false;
+    for (int lvl = 0; lvl < gfx::kZoomLevels && !opts_.render3d; ++lvl) { // 3D: keine Zoomstufen (Game::init)
+        const f32 lvlScale = gfx::kZoomScales[lvl] * cam_.dpiScale;
+        if (!sprites_.hasLevel(lvlScale)) {
+            if (created) continue;
+            created = true;
+        }
+        sprites_.prewarm(lvlScale);
+    }
+
+    sprites_.flush(f.cmd);
+    font_.flush(f.cmd);
+    minimap_.flush(f.cmd);
+    batch_.upload(f.cmd);
+    // 3D: die Szene bekommt ihren eigenen Pass mit Tiefenpuffer, bevor App den Haupt-Pass fuer HUD und ImGui
+    // oeffnet — der laedt dann das Bild, statt es zu loeschen (gfx::Frame::sceneDrawn).
+    if (opts_.render3d) drawScene3d(f);
+    addMs(prepareMs_, t0); // wie die Unter-Timer geglaettet — sonst sind die beiden Panel-Zeilen nicht vergleichbar
+}
+
+
+// Die Welt als Iso-Sprites: Kacheln, Gebaeude, Karren, Schiffe, dann Auswahl, Ghost und Blitze.
+IRect Game::prepareWorld2d(gfx::Frame& f) {
     const bool overlayOn = overlaySprite_ != gfx::kInvalidSprite;
 
     const f32 s = cam_.scale();
@@ -458,38 +500,7 @@ void Game::prepare(gfx::Frame& f) {
         std::erase_if(effects_, [&](const Effect& e) { return realTime_ - e.t0 > kEffectSeconds; });
     }
 
-    // Minimap-Basisbild alle 2 s neu (Terrain aendert sich durch Wald pflanzen/roden und Bauen auf Wald, Gebaeude kommen dazu)
-    if (realTime_ >= minimapNext_) {
-        minimap_.rebuild(world(), defs_.buildingDefs());
-        minimapNext_ = realTime_ + 2.0;
-    }
-
-    // Ton (M10): der sichtbare Kachelbereich von oben (in Welt-Tiles) — genau die Region,
-    // aus der sich das Ambiente speist.
-    updateAudio(visibleWorld, static_cast<f32>(frameDt_));
-
-    { const ScopeMs tmr{timings_.hud}; buildHud(f); } // Top-Bar + Seitenleiste (game_hud.cpp), Tiefenband ueber der Welt
-
-    // Atlas-Prewarm: alle Zoomstufen einreihen — idempotent, nach dem ersten Mal kostet das nur den
-    // Level-Lookup. Game::init hat sie bereits alle angelegt; hier steht die Schleife fuer den *DPI-Wechsel
-    // zur Laufzeit* (Fenster auf einen anderen Monitor: cam_.dpiScale aendert sich und damit die ganze
-    // Familie von Scales). Genau dort duerfen nicht acht neue Stufen in einem Frame entstehen, deshalb
-    // hoechstens eine neue je Frame — acht mal newPage waeren ~145 ms Stillstand mitten im Spiel.
-    bool created = false;
-    for (int lvl = 0; lvl < gfx::kZoomLevels; ++lvl) {
-        const f32 lvlScale = gfx::kZoomScales[lvl] * cam_.dpiScale;
-        if (!sprites_.hasLevel(lvlScale)) {
-            if (created) continue;
-            created = true;
-        }
-        sprites_.prewarm(lvlScale);
-    }
-
-    sprites_.flush(f.cmd);
-    font_.flush(f.cmd);
-    minimap_.flush(f.cmd);
-    batch_.upload(f.cmd);
-    addMs(prepareMs_, t0); // wie die Unter-Timer geglaettet — sonst sind die beiden Panel-Zeilen nicht vergleichbar
+    return visibleWorld;
 }
 
 // Was der Spieler sieht, an das Ambiente weiterreichen. Der Hoerer sitzt in der Mitte des
@@ -499,13 +510,22 @@ void Game::updateAudio(IRect visible, f32 dt) {
     const ScopeMs tmr{timings_.audio};
     audio::ListenerView view;
     view.tiles = visible;
-    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-    view.center = this->view().fromViewF(gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org))); // Hoerer in Welt-Tiles
-    view.rot = cam_.rot; // das Panorama folgt der Kartendrehung (soundscape.cpp isoPan)
-    view.zoom = cam_.zoom();
-    // Halbe Viewport-Breite in Welt-px, umgerechnet auf die Iso-Achse (tx - ty): x = (tx - ty) * kTileW/2.
-    const f32 halfPx = std::max(1.f, hud_.layout().viewport.w * 0.5f);
-    view.halfWidthIso = std::max(1.f, halfPx / cam_.scale() / (gfx::kTileW * 0.5f));
+    view.center = tileUnderPx(viewCenterPx()); // Hoerer in Welt-Tiles
+    if (opts_.render3d) {
+        // Der Ton kennt nur Viertel und einen Zoomfaktor: naechste Vierteldrehung, Zoom aus dem Abstand (der
+        // Vorgabe-Abstand entspricht Zoom 1), Breite aus dem Bodenpunkt am rechten Viewport-Rand. Ein Tile quer
+        // zum Blick sind sqrt(2) Schritte auf der Iso-Achse (tx - ty).
+        view.rot = s3_.cam.quarter();
+        view.zoom = std::clamp(gfx::Camera3D::kDefaultDist / s3_.cam.dist, 0.25f, 4.f);
+        const Rect& v = hud_.layout().viewport;
+        view.halfWidthIso = std::max(1.f, length(tileUnderPx({v.right(), v.y + v.h * 0.5f}) - view.center) * 1.41421356f);
+    } else {
+        view.rot = cam_.rot; // das Panorama folgt der Kartendrehung (soundscape.cpp isoPan)
+        view.zoom = cam_.zoom();
+        // Halbe Viewport-Breite in Welt-px, umgerechnet auf die Iso-Achse (tx - ty): x = (tx - ty) * kTileW/2.
+        const f32 halfPx = std::max(1.f, hud_.layout().viewport.w * 0.5f);
+        view.halfWidthIso = std::max(1.f, halfPx / cam_.scale() / (gfx::kTileW * 0.5f));
+    }
     audio_.update(world(), defs_.buildingDefs(), view, dt);
 }
 

@@ -72,6 +72,10 @@ void Game::centerOn(Vec2 world) {
 }
 
 void Game::centerOnTile(Vec2 worldTile) {
+    if (opts_.render3d) { // das Tile unter die Mitte des freien Viewports legen
+        s3_.cam.placeUnder(worldTile, viewCenterPx(), static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
+        return;
+    }
     const Vec2 v = view().toViewF(worldTile);
     centerOn(gfx::tileToWorld(v.x, v.y));
 }
@@ -79,8 +83,14 @@ void Game::centerOnTile(Vec2 worldTile) {
 // Kartendrehung (Devlog 034): Pivot ist das Welt-Tile unter der Mitte des *freien* Viewports, nicht cam_.center —
 // centerOn() versetzt um die Seitenleiste, um cam_.center gedreht wanderte die Ansicht bei jedem Druck ein Stueck.
 void Game::rotateView(int delta) {
-    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-    const Vec2 pivot = view().fromViewF(gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org)));
+    if (opts_.render3d) {
+        // Eine Vierteldrehung weiter, weich (Game::updateCamera3d). Vom aktuellen Winkel aus, nicht vom naechsten
+        // Viertel: wer frei gedreht hat, behaelt seinen Versatz. Mehrere Druecke hintereinander addieren sich.
+        s3_.yawGoal = (s3_.turning ? s3_.yawGoal : s3_.cam.yaw) + static_cast<f32>(delta) * (gfx::kPi * 0.5f);
+        s3_.turning = true;
+        return;
+    }
+    const Vec2 pivot = tileUnderPx(viewCenterPx());
     cam_.rot = (cam_.rot + delta) & 3;
     centerOnTile(pivot);
 }
@@ -353,14 +363,13 @@ void Game::hudMinimap() {
             }
         }
     }
-    // Kamera-Rahmen: die vier Viewport-Ecken in Tile-Koordinaten (Raute im Top-Down-Bild), gepunktet
-    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
+    // Kamera-Rahmen: die vier Viewport-Ecken in Tile-Koordinaten (Raute im Top-Down-Bild, im 3D-Pfad ein Trapez), gepunktet
     const Rect v = L.viewport;
     const Vec2 corners[4] = {{v.x, v.y}, {v.right(), v.y}, {v.right(), v.bottom()}, {v.x, v.bottom()}};
     Vec2 mp[4];
     for (int k = 0; k < 4; ++k) {
         // View-Tile -> Welt-Tile: die Minimap bleibt Nord-oben, der Rahmen dreht sich mit (Devlog 034)
-        Vec2 t = view().fromViewF(gfx::worldToTile(cam_.screenToWorld(corners[k], org)));
+        Vec2 t = tileUnderPx(corners[k]);
         t.x = std::clamp(t.x, 0.f, static_cast<f32>(size.x));
         t.y = std::clamp(t.y, 0.f, static_cast<f32>(size.y));
         mp[k] = ui::tileToMinimap(map, size, t);
@@ -537,9 +546,15 @@ void Game::hudCompass() {
     const Rect rr{x0 + btn + gap, std::round(c.y + (c.h - rose) * 0.5f), rose, rose};
     bool hover = false, held = false;
     const bool clicked = hud_.hotspot("compass#rose", rr, &hover, &held);
-    const int r = cam_.rot & 3;
+    // 3D-Pfad: die Rose zeigt das naechste Viertel der freien Drehung; der Klick dreht exakt auf Norden zurueck.
+    const int r = opts_.render3d ? s3_.cam.quarter() : cam_.rot & 3;
     hud_.icon(hudSprites_.compass[r], rr, hover || held ? gfx::kWhite : gfx::rgba(235, 235, 235), ui::Layer::Icon);
-    if (clicked && r != 0) rotateView((4 - r) & 3); // kuerzester Weg zurueck: 1 -> +3 == -1, 2 -> +2, 3 -> +1
+    if (clicked && opts_.render3d) {
+        s3_.yawGoal = 0.f;
+        s3_.turning = true;
+    } else if (clicked && r != 0) {
+        rotateView((4 - r) & 3); // kuerzester Weg zurueck: 1 -> +3 == -1, 2 -> +2, 3 -> +1
+    }
     static const char* kDeg[4] = {"0°", "90°", "180°", "270°"};
     hud_.tooltip({{r == 0 ? std::string("Ansicht: Norden (0°)") : std::string("Ansicht: ") + kDeg[r] + " gedreht — Klick: zurück auf Norden",
                    ui::Tone::Normal}});
@@ -681,8 +696,7 @@ void Game::hudStockTab() {
 // Insel in der Mitte des freien Viewports (der Stadt-Tab folgt der Kamera). Die Mitte kann auf Wasser liegen,
 // darum ringweise nach aussen suchen; 0 = keine besiedelte Insel in der Naehe.
 u8 Game::cameraIsland() const {
-    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-    const Vec2 c = view().fromViewF(gfx::worldToTile(cam_.screenToWorld(viewCenterPx(), org)));
+    const Vec2 c = tileUnderPx(viewCenterPx());
     const IVec2 mid{static_cast<i32>(std::floor(c.x)), static_cast<i32>(std::floor(c.y))};
     constexpr i32 kSearch = 16;
     for (i32 r = 0; r <= kSearch; ++r)

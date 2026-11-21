@@ -8,8 +8,10 @@
 #include "game/minimap.h"
 #include "game/sim_runner.h"
 #include "game/ships.h"
+#include "gfx/camera3d.h"
 #include "gfx/font.h"
 #include "gfx/iso.h"
+#include "gfx/mesh_renderer.h"
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
 #include "gfx/svg_raster.h"
@@ -52,6 +54,13 @@ struct GameOptions {
     std::vector<std::pair<int, std::string>> villages;          // M21: --village N[:profil] ersetzt die Doerfer der Karte
     bool noVillages = false;                                    // M21: --no-villages
     bool noRivers = false;                                      // Devlog 029: --no-rivers (Kontrollkarte ohne Fluesse)
+    // Devlog 052: --render3d zeichnet die Welt als 3D-Szene (freier Zoom, freie Drehung) statt mit Iso-Sprites.
+    // Zweiter Renderer hinter demselben Snapshot — Sim, HUD und Ton merken davon nichts. Scheitert der Aufbau
+    // (kein Tiefenformat, Shader fehlen), faellt Game::init auf den Sprite-Pfad zurueck.
+    bool render3d = false;
+    int msaa = 4;                                               // --msaa N: Kantenglaettung der 3D-Szene (1 = aus)
+    bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
+    f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
     bool matchGiven() const { return humanIsland > 0 || !opponents.empty() || !villages.empty(); }
 };
 
@@ -82,6 +91,53 @@ private:
     IVec2 hoveredTile() const; // (-1,-1) wenn ausserhalb der Karte
     bool mouseOnUi() const;    // Maus ueber HUD (oder Debug-Panel): Welt-Hover/-Klicks aus
     void prepareBuildings(const gfx::Frame& f, Vec2 org);
+    // Weltbild in den Sprite-Batch: Kacheln, Gebaeude, Karren, Schiffe, Auswahl, Ghost, Blitze. Liefert den
+    // sichtbaren Kachelbereich in Welt-Tiles (Ton, Karren-Culling). Der Rumpf war bis Devlog 052 Teil von prepare().
+    IRect prepareWorld2d(gfx::Frame& f);
+    // Kontinuierliche Welt-Tile-Koordinate unter einem Framebuffer-Pixel — die eine Naht "Bildschirm -> Welt"
+    // fuer alles, was nicht selbst zeichnet (Minimap-Rahmen, Kamera-Insel, Hoerer, Drehpunkt), in beiden Renderpfaden.
+    Vec2 tileUnderPx(Vec2 px) const;
+
+    // --- 3D-Renderpfad (--render3d, Devlog 052; game_render3d.cpp) ---------------------------------------------
+    struct Scene3D {
+        gfx::Camera3D cam;
+        f32 yawGoal = 0.f;     // Q/E und Kompass drehen weich auf dieses Ziel zu ...
+        bool turning = false;  // ... solange das hier gesetzt ist (freies Drehen mit der Maus hebt es auf)
+        bool orbiting = false; // Drag dreht/neigt (mittlere Maustaste oder Strg + rechte) statt zu schieben
+        bool grabbed = false;  // rechte Maustaste: der Bodenpunkt `grabTile` haengt an der Maus
+        Vec2 grabTile{};
+        gfx::MeshRenderer mesh;
+        // Gelaende: ein statisches Netz je Chunk (game/terrain3d.h), gebaut, sobald der Chunk ins Bild kommt, und
+        // neu gebaut, wenn seine Pruefsumme wechselt (Wald, Strassen).
+        struct Chunk {
+            gfx::MeshRenderer::Mesh mesh;
+            u64 hash = 0;
+            bool built = false;
+        };
+        std::vector<Chunk> chunks;
+        IVec2 grid{};      // Chunks je Achse
+        IVec2 worldSize{}; // Kartengroesse, fuer die `chunks` angelegt wurde
+        std::vector<u32> visible; // Chunk-Indizes im Sichtkoerper dieses Frames
+        u32 hashCursor = 0;       // Reihum-Pruefung der sichtbaren Chunks auf Aenderungen
+        gfx::MeshBuilder opaque, water, alpha, scratch;
+        std::vector<BuildMode::GhostItem> ghost;
+        gfx::SceneParams params;
+        u32 chunksDrawn = 0;
+        bool ready = false;
+    };
+    Scene3D s3_;
+    bool init3d();
+    void shutdown3d();
+    void resetChunks3d();                 // Weltwechsel: alle Gelaendenetze verwerfen
+    IRect prepareWorld3d(gfx::Frame& f);  // Gegenstueck zu prepareWorld2d: Netze bauen und hochladen
+    void drawScene3d(gfx::Frame& f);      // Szene-Pass (Farbe + Tiefe), am Ende von prepare()
+    void updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx); // gehaltene Kameratasten, Rand-Scrollen, weiches Drehen
+    sim::BuildingHandle pickBuilding3d(Vec2 screenPx, f32* outDepth) const; // Strahl gegen die Quader der Gebaeude
+    u16 pickShip3d(Vec2 screenPx, f32* outDepth) const;
+    // Die 2D-Kamera bleibt das, was im Spielstand steht; im 3D-Modus wird sie beim Speichern aus der 3D-Kamera
+    // abgeleitet und nach dem Laden zurueckuebersetzt (Ziel-Tile + naechste Vierteldrehung).
+    void syncCam2dFrom3d();
+    void syncCam3dFrom2d();
     void queueDemoSettlement();
     // Szenario an die Sim uebergeben: sie reiht die Startsiedlung ein und laesst die Zeitleiste im Tick
     // mitlaufen. Seit M15 sim-seitig — sonst haengt die Zuordnung Command->Tick am Main-Thread.
@@ -313,7 +369,11 @@ private:
     };
     std::vector<Effect> effects_;
 
-    std::vector<u8> overlay_; // pro Tile: Overlay-Bits (game.cpp kOv*), nur gefuellt wenn overlayActive_
+    // Overlay-Bits pro Tile (overlay_). Hier statt dateilokal, weil beide Renderpfade sie lesen.
+    static constexpr u8 kOvReach = 1; // Bauradius eines Hubs (blau)
+    static constexpr u8 kOvArea = 2;  // Rohstoff-Radius eines Betriebs (gelb)
+    static constexpr u8 kOvHit = 4;   // gezaehltes Rohstoff-Tile -> gruen getoent
+    std::vector<u8> overlay_; // pro Tile: Overlay-Bits (kOv*), nur gefuellt wenn overlayActive_
     bool overlayActive_ = false; // false: nichts zu markieren, overlay_ ist ungueltig und wird nicht gelesen
 
     // worldHash fuers Debug-Panel: laeuft ueber alle Tiles und waere je Frame zu teuer (bei 1024^2 rund

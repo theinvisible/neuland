@@ -12,6 +12,7 @@ if(DEFINED ENV{ANNO_DXC_DIR})
     list(APPEND _dxc_hints "$ENV{ANNO_DXC_DIR}")
 endif()
 list(APPEND _dxc_hints "${CMAKE_SOURCE_DIR}/tools/dxc/bin/x64") # anderer Ort: ANNO_DXC_DIR setzen
+list(APPEND _dxc_hints "${CMAKE_SOURCE_DIR}/tools/dxc/bin")     # Linux-Release: bin/dxc, lib/libdxcompiler.so
 if(DEFINED ENV{VULKAN_SDK})
     list(APPEND _dxc_hints "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin")
 endif()
@@ -67,6 +68,9 @@ anno_add_shader(sprite.vert vs)
 anno_add_shader(sprite.frag ps)
 anno_add_shader(water.frag ps)
 anno_add_shader(outline.frag ps)
+anno_add_shader(mesh.vert vs)      # 3D-Renderpfad (--render3d, Devlog 052)
+anno_add_shader(mesh.frag ps)
+anno_add_shader(water3d.frag ps)
 
 if(ANNO_DXC)
     message(STATUS "dxc: ${ANNO_DXC} — shaders werden bei Aenderung neu kompiliert")

@@ -44,6 +44,18 @@ void Game::gui() {
     d.uiScale = uiScale();
     d.camCenter = cam_.center;
     d.viewRot = cam_.rot;
+    d.render3d = opts_.render3d;
+    if (opts_.render3d) {
+        constexpr f32 kDeg = 180.f / gfx::kPi;
+        d.cam3dYaw = s3_.cam.yaw * kDeg;
+        d.cam3dPitch = s3_.cam.pitch * kDeg;
+        d.cam3dDist = s3_.cam.dist;
+        d.cam3dTarget = s3_.cam.target;
+        d.chunks3d = s3_.chunksDrawn;
+        d.meshVerts3d = s3_.mesh.dynamicVertices();
+        d.meshTris3d = s3_.mesh.dynamicIndices() / 3;
+        d.meshStaticMb = static_cast<f32>(s3_.mesh.staticBytes()) / (1024.f * 1024.f);
+    }
     d.visibleTiles = visibleTiles_;
     d.iteratedTiles = iteratedTiles_;
     d.visibleBuildings = visibleBuildings_;

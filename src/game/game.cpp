@@ -80,6 +80,11 @@ bool Game::init(App& app) {
     raster_.start();
     if (!sprites_.init(app.gpu().handle(), &raster_, paths::asset("svg"))) return false;
     if (!batch_.init(app.gpu().handle(), app.gpu().swapchainFormat())) return false;
+    // 3D-Renderpfad (Devlog 052): scheitert der Aufbau, laeuft das Spiel mit Sprites weiter statt gar nicht.
+    if (opts_.render3d && !init3d()) {
+        log::warn("--render3d: 3D-Pfad nicht verfuegbar — weiter mit dem Sprite-Renderer");
+        opts_.render3d = false;
+    }
 
     const char* names[sim::kTerrainCount] = {"tiles/deep_water", "tiles/water",  "tiles/beach",   "tiles/grass",
                                              "tiles/forest",     "tiles/mountain", "tiles/river"};
@@ -287,7 +292,8 @@ bool Game::init(App& app) {
     // Speicher: acht Stufen sind acht Atlas-Seiten, also 128 MB CPU (nur Alpha) und 512 MB GPU (F1 zeigt es). Dieses
     // Dach erreichte man vorher auch schon, nur eben erst, wenn man einmal durch alle Stufen gezoomt hatte —
     // Stufen werden nie freigegeben (M18.7 waere der Hebel dagegen).
-    for (int d = 1; d < gfx::kZoomLevels; ++d)
+    // Im 3D-Pfad gibt es keine Zoomstufen der Welt-Sprites: dort bleibt es bei der Startstufe (Status-Icons).
+    for (int d = 1; d < gfx::kZoomLevels && !opts_.render3d; ++d)
         for (const int lvl : {cam_.zoomLevel - d, cam_.zoomLevel + d})
             if (lvl >= 0 && lvl < gfx::kZoomLevels) sprites_.prewarm(gfx::kZoomScales[lvl] * cam_.dpiScale);
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
@@ -304,6 +310,7 @@ void Game::shutdown() {
     audio_.shutdown();
     minimap_.shutdown();
     font_.shutdown();
+    shutdown3d();
     batch_.shutdown();
     sprites_.shutdown();
 }
@@ -328,6 +335,12 @@ Vec2 Game::mouseToPixels(f32 x, f32 y) const {
 }
 
 IVec2 Game::hoveredTile() const {
+    if (opts_.render3d) { // Strahl durch den Mauspixel, geschnitten mit der Bodenebene
+        Vec2 g;
+        if (!s3_.cam.groundHit(mousePx_, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), g)) return {-1, -1};
+        const IVec2 t{static_cast<i32>(std::floor(g.x)), static_cast<i32>(std::floor(g.y))};
+        return world().inBounds(t.x, t.y) ? t : IVec2{-1, -1};
+    }
     const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
     const Vec2 v = gfx::worldToTile(cam_.screenToWorld(mousePx_, org)); // View-Tile (kontinuierlich)
     // Erst floor im View-Gitter, dann zurueck in die Welt: toView/fromView sind eine Bijektion auf ganz Z^2, der
@@ -388,6 +401,8 @@ void Game::frame(f64 dt) {
 
     // Solange ein HUD-Widget den Fokus hat (M22), gehoeren die Pfeiltasten dem Regler, nicht der Kamera —
     // sonst wuerde beides gleichzeitig laufen (die Kamera pollt den Tastenzustand, das HUD sieht Events).
+    Vec2 pan3;          // 3D-Pfad: Scrollrichtung und -tempo dieses Frames, angewandt in updateCamera3d unten
+    f32 panSpeed3 = 0.f;
     if (!(showDebug_ && ImGui::GetIO().WantCaptureKeyboard) && !hud_.wantsKeyboard()) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         // Die Keymap speichert Keycodes (auf QWERTZ liegt "+" anders als auf QWERTY); der gehaltene
@@ -422,9 +437,16 @@ void Game::frame(f64 dt) {
         if (dir.x != 0 || dir.y != 0) {
             const f32 base = static_cast<f32>(settings_.gameplay.scrollSpeed);
             const f32 speedPx = (held(keymap::Action::CameraFast) ? base * 2.f : base) * cam_.dpiScale;
-            cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
+            if (opts_.render3d) {
+                pan3 = dir;
+                panSpeed3 = speedPx;
+            } else {
+                cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
+            }
         }
     }
+    // Auch ohne Tastendruck: das weiche Drehen (Q/E, Kompass) laeuft hier weiter und das Ziel bleibt auf der Karte.
+    if (opts_.render3d) updateCamera3d(dt, pan3, panSpeed3);
     // Systemtastatur nur einschalten, wenn ein HUD-Textfeld den Fokus hat (M22) — sonst liefert Windows
     // keine SDL_EVENT_TEXT_INPUT, und mit IME stuende sonst dauerhaft ein Kandidatenfenster bereit.
     if (const bool wantText = hud_.wantsTextInput(); wantText != textInputOn_) {

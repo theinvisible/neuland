@@ -109,11 +109,13 @@ void Game::event(const SDL_Event& e) {
         case keymap::Action::Faster: setTimeScale(ts <= 0.f ? 1.f : (ts < 2.f ? 2.f : 4.f)); break;
         case keymap::Action::Slower: setTimeScale(ts > 2.f ? 2.f : (ts > 1.f ? 1.f : ts)); break;
         case keymap::Action::ZoomIn:
-            cam_.zoomAt(cam_.zoomLevel + 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
+        case keymap::Action::ZoomOut: {
+            const bool in = act == keymap::Action::ZoomIn;
+            const u32 vw = app_->stats().pixelWidth, vh = app_->stats().pixelHeight;
+            if (opts_.render3d) s3_.cam.zoomAt(in ? 0.8f : 1.25f, viewCenterPx(), static_cast<f32>(vw), static_cast<f32>(vh)); // stufenlos
+            else cam_.zoomAt(cam_.zoomLevel + (in ? 1 : -1), viewCenterPx(), vw, vh);
             break;
-        case keymap::Action::ZoomOut:
-            cam_.zoomAt(cam_.zoomLevel - 1, viewCenterPx(), app_->stats().pixelWidth, app_->stats().pixelHeight);
-            break;
+        }
         case keymap::Action::RotateLeft: rotateView(-1); break;  // Kartendrehung (Devlog 034), reine Ansicht
         case keymap::Action::RotateRight: rotateView(+1); break;
         case keymap::Action::BuildRotateLeft: rotateBuild(-1); break;  // Gebaeude-Drehung (M23.5), Sim-Zustand
@@ -139,7 +141,18 @@ void Game::event(const SDL_Event& e) {
         hud_.onMotion(mousePx_);
         if (dragging_) {
             const Vec2 d = mouseToPixels(e.motion.xrel, e.motion.yrel);
-            cam_.center -= d / cam_.scale();
+            if (!opts_.render3d) {
+                cam_.center -= d / cam_.scale();
+            } else {
+                const f32 vw = static_cast<f32>(app_->stats().pixelWidth), vh = static_cast<f32>(app_->stats().pixelHeight);
+                if (s3_.orbiting) { // drehen/neigen um die Mitte des freien Viewports: die Szene folgt der Maus
+                    const f32 k = 0.006f / std::max(0.5f, app_->stats().pixelDensity);
+                    s3_.cam.orbit(d.x * k, d.y * k, viewCenterPx(), vw, vh);
+                    s3_.turning = false; // freies Drehen bricht ein laufendes Q/E-Drehen ab
+                } else if (s3_.grabbed) { // schieben: der gegriffene Bodenpunkt bleibt unter der Maus
+                    s3_.cam.placeUnder(s3_.grabTile, mousePx_, vw, vh);
+                }
+            }
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
@@ -150,6 +163,12 @@ void Game::event(const SDL_Event& e) {
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
             dragging_ = true;
             rmbDownPx_ = mousePx_;
+            if (opts_.render3d) {
+                // Mittlere Taste dreht und neigt; ohne Mausrad-Taste (Notebook) geht dasselbe mit Strg + rechts.
+                s3_.orbiting = e.button.button == SDL_BUTTON_MIDDLE || (SDL_GetModState() & SDL_KMOD_CTRL) != 0;
+                s3_.grabbed = !s3_.orbiting && s3_.cam.groundHit(mousePx_, static_cast<f32>(app_->stats().pixelWidth),
+                                                                 static_cast<f32>(app_->stats().pixelHeight), s3_.grabTile);
+            }
         }
         break;
     }
@@ -160,6 +179,7 @@ void Game::event(const SDL_Event& e) {
         // sonst waehlte ein Klick neben die Menuebox Gebaeude oder Schiffe hinter dem Menue aus.
         if (screen_ != Screen::Game) {
             dragging_ = false;
+            s3_.orbiting = s3_.grabbed = false;
             break;
         }
         const bool onUi = hud_.contains(mousePx_) || debugMouse;
@@ -188,8 +208,10 @@ void Game::event(const SDL_Event& e) {
                 // entityDepth (s + 0.25 + 0.25*(fx+fy)) trifft dort exakt die Streifentiefe s + 0.5.
                 const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
                 f32 shipDepth = 0.f, buildingDepth = 0.f;
-                const u16 ship = ships_.hit(sprites_, shipSprites_, cam_, org, view(), world(), defs_.shipDefs(), tickAlpha_, mousePx_,
-                                            &shipDepth);
+                // 3D-Pfad: Strahl gegen Quader, "Tiefe" = Naehe zur Kamera — die Abwaegung unten bleibt dieselbe.
+                const u16 ship = opts_.render3d ? pickShip3d(mousePx_, &shipDepth)
+                                                : ships_.hit(sprites_, shipSprites_, cam_, org, view(), world(), defs_.shipDefs(), tickAlpha_,
+                                                             mousePx_, &shipDepth);
                 const sim::BuildingHandle hit = pickBuilding(mousePx_, &buildingDepth);
                 if (ship && (!hit || shipDepth >= buildingDepth)) {
                     selectedShip_ = ship;
@@ -210,6 +232,7 @@ void Game::event(const SDL_Event& e) {
         }
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) {
             dragging_ = false;
+            s3_.orbiting = s3_.grabbed = false;
             // Rechtsklick ohne Bewegung (Drag bleibt Kamera-Pan): Baumodus abbrechen; sonst ausgewaehltes Schiff zum
             // Tile schicken (Land -> naechstes Wasser, eigenes Tile = Stopp); sonst Auswahl aufheben
             if (e.button.button == SDL_BUTTON_RIGHT && !onUi && length(mousePx_ - rmbDownPx_) < 4.f * app_->stats().pixelDensity) {
@@ -225,7 +248,9 @@ void Game::event(const SDL_Event& e) {
         if (hud_.onWheel(e.wheel.y, mousePx_)) break;
         if (debugMouse || screen_ != Screen::Game) break;
         const int dir = e.wheel.y > 0 ? 1 : (e.wheel.y < 0 ? -1 : 0);
-        if (dir != 0) cam_.zoomAt(cam_.zoomLevel + dir, mousePx_, app_->stats().pixelWidth, app_->stats().pixelHeight);
+        if (dir != 0 && opts_.render3d) // stufenlos, der Bodenpunkt unter der Maus bleibt stehen
+            s3_.cam.zoomAt(dir > 0 ? 0.87f : 1.f / 0.87f, mousePx_, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
+        else if (dir != 0) cam_.zoomAt(cam_.zoomLevel + dir, mousePx_, app_->stats().pixelWidth, app_->stats().pixelHeight);
         break;
     }
     default:

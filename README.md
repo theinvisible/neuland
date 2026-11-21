@@ -117,14 +117,14 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
-| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs |
+| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs (`sprite`/`water`/`outline` für den Sprite-Pfad, `mesh`/`water3d` für `--render3d`) |
 | `tests` | doctest Sim-Tests |
 
 ### Shader
 
 HLSL in `shaders/` wird per **dxc** nach SPIR-V (Vulkan) und DXIL (D3D12) kompiliert; die Blobs in
 `shaders/compiled/` sind eingecheckt, der Build funktioniert also auch ohne dxc. Wird dxc gefunden
-(`tools/dxc/bin/x64`, `H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` oder `ANNO_DXC_DIR`), kompiliert CMake
+(`tools/dxc/bin/x64`, unter Linux `tools/dxc/bin`, `H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` oder `ANNO_DXC_DIR`), kompiliert CMake
 bei Änderungen automatisch neu. **Achtung:** der dxc aus dem Windows SDK kann kein SPIR-V — den Release von
 [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases) nehmen.
 CMake filtert `Windows Kits`-Pfade aus und macht einen Probe-Compile (`-spirv`); ein untauglicher dxc wird
@@ -521,6 +521,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
 | `Q` / `E` | Ansicht in 90°-Schritten links/rechts drehen (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich; der Punkt unter der Viewport-Mitte bleibt stehen, Devlog 034) |
 | Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
+| *nur `--render3d`* | Mausrad zoomt stufenlos, rechte Maustaste schiebt, **mittlere Maustaste (oder `Strg` + rechte) dreht und neigt frei**, `Q`/`E` drehen weich um 90°, Klick auf die Kompass-Rose dreht zurück auf Norden (Spike, Devlog 052) |
 | Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
 | Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
 | `,` / `.` | Im Baumodus: **Gebäude** links/rechts drehen (Devlog 035). Gebäude mit gezeichneten Ansichten (Kontor, Fischer, Mühle, Werft, Anleger) haben vier Stufen, alle anderen zwei (Basis / gespiegelt); Straße und Feld sind richtungslos und drehen nicht. Bei der Werft (3×2) dreht der **Footprint** mit — die Ausrichtung steht in der Bauleiste, dort auch zwei Knöpfe |
@@ -540,8 +541,12 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --render3d --msaa N --cam3d yaw,pitch,abstand` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
+**`--render3d`** zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung statt mit Iso-Sprites (Spike,
+[Devlog 052](docs/devlog/052-render3d-spike.md)) — derselbe Snapshot, dieselbe Sim, das HUD liegt unverändert darüber;
+`--msaa 1|2|4|8` stellt die Kantenglättung der Szene (Vorgabe 4), `--cam3d 125,27,60` setzt die Startansicht (Yaw und
+Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus.
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf

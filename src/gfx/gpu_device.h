@@ -14,6 +14,9 @@ struct Frame {
     SDL_GPURenderPass* pass = nullptr;
     u32 width = 0;
     u32 height = 0;
+    // 3D-Renderpfad (--render3d): der Szene-Pass hat die Swapchain schon gefuellt — der Haupt-Pass (HUD, ImGui)
+    // laedt dann, statt zu loeschen.
+    bool sceneDrawn = false;
 };
 
 class GpuDevice {
@@ -45,6 +48,18 @@ public:
     void endMainPass(Frame& f);
     void endFrame(Frame& f);
 
+    // --- 3D-Szene (--render3d, Devlog 052) ---------------------------------------------------------------------
+    // Eigener Render-Pass *vor* dem Haupt-Pass: Farbe + Tiefenpuffer, auf Wunsch mit MSAA, das am Ende in die
+    // Swapchain aufgeloest wird. Getrennt statt "Tiefe an den Haupt-Pass", weil Sprite-Batch und ImGui ihre
+    // Pipelines ohne Tiefenziel gebaut haben — die bleiben so unveraendert und zeichnen danach ueber das Bild.
+    // initScene waehlt Tiefenformat und Sample-Zahl (msaa 1 = aus; was der Treiber nicht kann, faellt auf 1).
+    bool initScene(int msaa);
+    SDL_GPUTextureFormat depthFormat() const { return depthFormat_; }
+    SDL_GPUSampleCount sceneSamples() const { return samples_; }
+    // Ausserhalb jedes anderen Passes aufrufen (Game::prepare, nach den Uploads). false = Ziele nicht anlegbar.
+    bool beginScenePass(Frame& f, SDL_FColor clear);
+    void endScenePass(Frame& f);
+
     SDL_GPUDevice* handle() const { return dev_; }
     SDL_GPUTextureFormat swapchainFormat() const;
     const char* driver() const;
@@ -61,6 +76,15 @@ private:
     bool preferLowPower_ = false;
     bool initialized_ = false; // init durch: setVsync geht ab hier nur noch, wo canSwitchVsyncLive()
     bool inFrame_ = false;     // zwischen beginFrame und endFrame: kein Swapchain-Umbau
+
+    // Ziele des Szene-Passes; entstehen beim ersten beginScenePass und bei jeder Groessenaenderung neu.
+    bool ensureSceneTargets(u32 w, u32 h);
+    void releaseSceneTargets();
+    SDL_GPUTextureFormat depthFormat_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    SDL_GPUSampleCount samples_ = SDL_GPU_SAMPLECOUNT_1;
+    SDL_GPUTexture* depthTex_ = nullptr;
+    SDL_GPUTexture* msaaTex_ = nullptr; // nur bei samples_ > 1
+    u32 sceneW_ = 0, sceneH_ = 0;
 };
 
 } // namespace anno::gfx

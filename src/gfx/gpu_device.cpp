@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstring>
+#include <utility>
 
 namespace anno::gfx {
 
@@ -122,6 +123,7 @@ const char* GpuDevice::presentModeName() const {
 void GpuDevice::shutdown() {
     if (dev_) {
         SDL_WaitForGPUIdle(dev_);
+        releaseSceneTargets();
         if (win_) SDL_ReleaseWindowFromGPUDevice(dev_, win_);
         SDL_DestroyGPUDevice(dev_);
     }
@@ -160,9 +162,102 @@ void GpuDevice::beginMainPass(Frame& f, SDL_FColor clear) {
     SDL_GPUColorTargetInfo target{};
     target.texture = f.swapchain;
     target.clear_color = clear;
-    target.load_op = SDL_GPU_LOADOP_CLEAR;
+    target.load_op = f.sceneDrawn ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR; // 3D: die Szene steht schon drin
     target.store_op = SDL_GPU_STOREOP_STORE;
     f.pass = SDL_BeginGPURenderPass(f.cmd, &target, 1, nullptr);
+}
+
+// --- 3D-Szene (--render3d, Devlog 052) --------------------------------------------------------------------------
+
+bool GpuDevice::initScene(int msaa) {
+    if (!dev_) return false;
+    depthFormat_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+    for (const SDL_GPUTextureFormat fmt : {SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTUREFORMAT_D16_UNORM})
+        if (SDL_GPUTextureSupportsFormat(dev_, fmt, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
+            depthFormat_ = fmt;
+            break;
+        }
+    if (depthFormat_ == SDL_GPU_TEXTUREFORMAT_INVALID) {
+        log::error("kein Tiefenformat verfuegbar — 3D-Pfad nicht moeglich");
+        return false;
+    }
+    samples_ = SDL_GPU_SAMPLECOUNT_1;
+    for (const auto& [n, sc] : {std::pair{8, SDL_GPU_SAMPLECOUNT_8}, std::pair{4, SDL_GPU_SAMPLECOUNT_4}, std::pair{2, SDL_GPU_SAMPLECOUNT_2}})
+        if (msaa >= n && SDL_GPUTextureSupportsSampleCount(dev_, swapchainFormat(), sc) && SDL_GPUTextureSupportsSampleCount(dev_, depthFormat_, sc)) {
+            samples_ = sc;
+            break;
+        }
+    log::info("3D-Szene: Tiefenformat {}, MSAA x{}", static_cast<int>(depthFormat_), 1 << static_cast<int>(samples_));
+    return true;
+}
+
+void GpuDevice::releaseSceneTargets() {
+    if (!dev_) return;
+    if (depthTex_) SDL_ReleaseGPUTexture(dev_, depthTex_);
+    if (msaaTex_) SDL_ReleaseGPUTexture(dev_, msaaTex_);
+    depthTex_ = nullptr;
+    msaaTex_ = nullptr;
+    sceneW_ = sceneH_ = 0;
+}
+
+bool GpuDevice::ensureSceneTargets(u32 w, u32 h) {
+    if (depthTex_ && sceneW_ == w && sceneH_ == h) return true;
+    releaseSceneTargets(); // Freigabe ist verzoegert: laufende Frames behalten ihre Textur
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.width = w;
+    info.height = h;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = samples_;
+    info.format = depthFormat_;
+    info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    depthTex_ = SDL_CreateGPUTexture(dev_, &info);
+    if (samples_ != SDL_GPU_SAMPLECOUNT_1) {
+        info.format = swapchainFormat();
+        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        msaaTex_ = SDL_CreateGPUTexture(dev_, &info);
+    }
+    if (!depthTex_ || (samples_ != SDL_GPU_SAMPLECOUNT_1 && !msaaTex_)) {
+        log::error("Szene-Ziele {}x{} nicht anlegbar: {}", w, h, SDL_GetError());
+        releaseSceneTargets();
+        return false;
+    }
+    sceneW_ = w;
+    sceneH_ = h;
+    return true;
+}
+
+bool GpuDevice::beginScenePass(Frame& f, SDL_FColor clear) {
+    if (depthFormat_ == SDL_GPU_TEXTUREFORMAT_INVALID || !ensureSceneTargets(f.width, f.height)) return false;
+    SDL_GPUColorTargetInfo color{};
+    color.clear_color = clear;
+    color.load_op = SDL_GPU_LOADOP_CLEAR;
+    if (msaaTex_) { // in die MSAA-Textur zeichnen, am Pass-Ende in die Swapchain aufloesen
+        color.texture = msaaTex_;
+        color.resolve_texture = f.swapchain;
+        color.store_op = SDL_GPU_STOREOP_RESOLVE;
+        color.cycle = true;
+    } else {
+        color.texture = f.swapchain;
+        color.store_op = SDL_GPU_STOREOP_STORE;
+    }
+    SDL_GPUDepthStencilTargetInfo depth{};
+    depth.texture = depthTex_;
+    depth.clear_depth = 1.f;
+    depth.load_op = SDL_GPU_LOADOP_CLEAR;
+    depth.store_op = SDL_GPU_STOREOP_DONT_CARE; // nach dem Pass braucht die Tiefe niemand mehr
+    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    depth.cycle = true;
+    f.pass = SDL_BeginGPURenderPass(f.cmd, &color, 1, &depth);
+    return f.pass != nullptr;
+}
+
+void GpuDevice::endScenePass(Frame& f) {
+    SDL_EndGPURenderPass(f.pass);
+    f.pass = nullptr;
+    f.sceneDrawn = true;
 }
 
 void GpuDevice::endMainPass(Frame& f) {

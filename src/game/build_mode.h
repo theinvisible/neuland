@@ -71,6 +71,21 @@ public:
     void leftDown(IVec2 tile, sim::BuildingDefs defs);
     void leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out);
 
+    // Was der Ghost gerade zeigt, unabhaengig davon, *wie* es gezeichnet wird — die eine Quelle fuer den Sprite-Ghost
+    // (drawGhost) und den 3D-Pfad (Devlog 052). Tiles sind Welt-Tiles; Def und Drehung stehen in selectedDef()/rot().
+    struct GhostItem {
+        enum class Kind : u8 {
+            Cursor,    // Markierung auf einem Tile (Abriss, Pflanzen, Roden)
+            Tile,      // das gewaehlte 1x1-Def auf einem Tile (Strasse, Feld — auch entlang eines Drags)
+            Footprint, // das gewaehlte Def mit ganzem Footprint, `tile` = Ursprung
+        };
+        enum class Tone : u8 { Ok, Bad, Blocked }; // Blocked = unzerstoerbar (grau)
+        Kind kind = Kind::Cursor;
+        Tone tone = Tone::Ok;
+        IVec2 tile{};
+    };
+    void describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd, u8 player, std::vector<GhostItem>& out) const;
+
     // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
     // `view` = Kartendrehung: hover_/Drag-Tiles sind Welt-Tiles, gezeichnet wird in View-Tiles (Devlog 034).
     void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
