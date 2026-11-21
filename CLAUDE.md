@@ -30,6 +30,8 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 4. Balancing-Werte gehören in `assets/defs/*.json`, nicht in C++.
 5. Aussehen gehört in `assets/defs/models.json`, nicht in C++: `game_render3d.cpp` sammelt nur Instanzen. Ein neues
    Gebäude braucht dort einen Eintrag unter seiner Def-ID (Test „models: assets/defs/models.json deckt alle …").
+   Dort stehen auch die Materialien (Texturen entstehen beim Laden aus Zahlen, es gibt keine Bilddateien) und das
+   Licht. `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,
    Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
@@ -57,7 +59,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
 ```
 tools\build-win.cmd [debug|release]   # configure + build + ctest (vcvars + CLion-CMake/Ninja)
-build\windows-msvc-debug\bin\anno.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand] [--model-sheet]
+build\windows-msvc-debug\bin\anno.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand] [--model-sheet] [--shadows N]
 ```
 
 Shader neu kompilieren: macht CMake automatisch, wenn dxc gefunden wird — **nicht** den

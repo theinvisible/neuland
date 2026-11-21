@@ -45,7 +45,7 @@ endif()
 
 set(ANNO_SHADER_OUTPUTS "")
 
-# anno_add_shader(<basename> <vs|ps>)  z.B. anno_add_shader(sprite.vert vs)
+# anno_add_shader(<basename> <vs|ps> [<include>...])  z.B. anno_add_shader(sprite.vert vs)
 function(anno_add_shader name stage)
     if(NOT ANNO_DXC)
         return()
@@ -54,11 +54,16 @@ function(anno_add_shader name stage)
     set(spv "${ANNO_SHADER_OUT_DIR}/${name}.spv")
     set(dxil "${ANNO_SHADER_OUT_DIR}/${name}.dxil")
     set(profile "${stage}_6_0")
+    # Weitere Argumente: eingebundene Dateien (*.hlsli), von denen der Shader abhaengt.
+    set(deps "${src}")
+    foreach(inc ${ARGN})
+        list(APPEND deps "${ANNO_SHADER_SRC_DIR}/${inc}")
+    endforeach()
     add_custom_command(
         OUTPUT "${spv}" "${dxil}"
         COMMAND "${ANNO_DXC}" -T ${profile} -E main -spirv -fspv-target-env=vulkan1.1 -Fo "${spv}" "${src}"
         COMMAND "${ANNO_DXC}" -T ${profile} -E main -Wno-ignored-attributes -Fo "${dxil}" "${src}"
-        DEPENDS "${src}"
+        DEPENDS ${deps}
         COMMENT "dxc ${name}"
         VERBATIM)
     set(ANNO_SHADER_OUTPUTS ${ANNO_SHADER_OUTPUTS} "${spv}" "${dxil}" PARENT_SCOPE)
@@ -67,12 +72,13 @@ endfunction()
 anno_add_shader(sprite.vert vs)
 anno_add_shader(sprite.frag ps)
 anno_add_shader(mesh.vert vs)      # 3D-Szene (Devlog 052): Gelaende, Wasser, dynamische Flaechen
-anno_add_shader(mesh.frag ps)
-anno_add_shader(water3d.frag ps)
+anno_add_shader(mesh.frag ps scene.hlsli shadow.hlsli)   # seit Devlog 056 mit Schatten und Texturen
+anno_add_shader(water3d.frag ps scene.hlsli shadow.hlsli)
 anno_add_shader(model.vert vs)     # instanzierte Modelle (Devlog 053)
 anno_add_shader(fullscreen.vert vs) # Auswahl-Kontur im Bildraum (Devlog 055)
 anno_add_shader(outline.frag ps)
-anno_add_shader(mask.frag ps)
+anno_add_shader(mask.frag ps scene.hlsli)
+anno_add_shader(depth.frag ps)     # Schattenkarte: nur Tiefe (Devlog 056)
 
 if(ANNO_DXC)
     message(STATUS "dxc: ${ANNO_DXC} — shaders werden bei Aenderung neu kompiliert")

@@ -56,6 +56,12 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy);
 // es aus (die Bodenebene deckt sie) — ein Chunk mitten im Meer liefert ein leeres Netz.
 // `trees`: Baumvarianten (Netze um den Ursprung, Fuss auf y = 0, aus models.json), die je Waldkachel gedreht,
 // skaliert und leicht umgefaerbt eingebacken werden. Leer = ein schlichter Kegel je Baum.
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {});
+// Texturen (Devlog 056): der Boden traegt je Ecke die Gewichte der vier Gelaende-Schichten (gfx::matSplat) — aus
+// denselben vier Kacheln gemittelt wie seine Farbe, die Texturen gehen also mit der Farbe ineinander ueber.
+// Strassen und Bruecken bekommen die Schichten aus `tex` (0 = keine).
+struct ChunkTextures {
+    u8 road = 0, bridge = 0;
+};
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkTextures tex = {});
 
 } // namespace anno::terrain3d

@@ -49,11 +49,27 @@ u32 baseColor(const sim::World& w, i32 x, i32 y) {
 struct Corner {
     f32 h;
     u32 color;
+    u32 mat; // Gewichte der Gelaende-Schichten (gfx::matSplat)
 };
+
+// Welche der vier Gelaende-Schichten eine Kachel traegt: 0 Gras, 1 Sand, 2 Fels, 3 Waldboden.
+int splatLayer(Terrain t) {
+    switch (t) {
+    case Terrain::Grass: return 0;
+    case Terrain::Mountain: return 2;
+    case Terrain::Forest: return 3;
+    default: return 1; // Strand, Flussbett, Meeresboden
+    }
+}
+u32 splatOf(const int n[4]) { // n = Kacheln je Schicht an einer Ecke (zusammen 4) bzw. {.., 4, ..} fuer die Mitte
+    auto w = [](int k) { return static_cast<u32>(std::min(255, k * 64)); };
+    return gfx::matSplat(w(n[1]), w(n[2]), w(n[3]));
+}
 
 // Ecke (cx, cy) ist die gemeinsame Ecke der Kacheln (cx-1, cy-1), (cx, cy-1), (cx-1, cy), (cx, cy).
 Corner cornerAt(const sim::World& w, i32 cx, i32 cy) {
     int deep = 0, shallow = 0, river = 0, mountain = 0;
+    int layers[4] = {0, 0, 0, 0};
     u32 r = 0, g = 0, b = 0;
     for (int k = 0; k < 4; ++k) {
         const i32 x = cx - 1 + (k & 1), y = cy - 1 + (k >> 1);
@@ -62,18 +78,20 @@ Corner cornerAt(const sim::World& w, i32 cx, i32 cy) {
         shallow += t == Terrain::Water;
         river += t == Terrain::River;
         mountain += t == Terrain::Mountain;
+        ++layers[splatLayer(t)];
         const u32 c = baseColor(w, x, y);
         r += c & 0xFF;
         g += (c >> 8) & 0xFF;
         b += (c >> 16) & 0xFF;
     }
     const u32 color = gfx::rgb3(static_cast<u8>(r / 4), static_cast<u8>(g / 4), static_cast<u8>(b / 4));
+    const u32 mat = splatOf(layers);
     const int water = deep + shallow + river;
-    if (water == 4) return {deep > 0 ? kDeepY : (shallow > 0 ? kShallowY : kRiverY), color};
-    if (water > 0) return {kShoreY, color};
+    if (water == 4) return {deep > 0 ? kDeepY : (shallow > 0 ? kShallowY : kRiverY), color, mat};
+    if (water > 0) return {kShoreY, color, mat};
     constexpr f32 kFoot[4] = {0.f, 0.12f, 0.30f, 0.55f}; // Vorberge: je mehr Bergkacheln an der Ecke, desto hoeher
-    if (mountain == 4) return {0.95f + 0.5f * hash01(cx, cy, 2), color};
-    return {kFoot[mountain], color};
+    if (mountain == 4) return {0.95f + 0.5f * hash01(cx, cy, 2), color, mat};
+    return {kFoot[mountain], color, mat};
 }
 
 f32 centerHeight(const sim::World& w, i32 tx, i32 ty, const f32 corner[4]) {
@@ -192,7 +210,7 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy) {
     return h;
 }
 
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees) {
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees, ChunkTextures tex) {
     const i32 x0 = cx * kChunk, y0 = cy * kChunk;
     const i32 x1 = std::min(x0 + kChunk, w.size.x), y1 = std::min(y0 + kChunk, w.size.y);
     if (x0 >= x1 || y0 >= y1 || x0 < 0 || y0 < 0) return;
@@ -220,11 +238,20 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             if (!allDeep) {
                 u32 mid = baseColor(w, tx, ty);
                 if (t == Terrain::Mountain) mid = gfx::mixRgb(mid, kSnowColor, std::clamp((s.center - 1.45f) / 0.7f, 0.f, 1.f));
+                // Jede Ecke mit den Gewichten ihrer vier Kacheln, die Mitte ganz mit der eigenen Schicht.
+                out.mat = c[0].mat;
                 const u32 i = out.v({fx, c[0].h, fz}, c[0].color);
+                out.mat = c[1].mat;
                 out.v({fx + 1.f, c[1].h, fz}, c[1].color);
+                out.mat = c[2].mat;
                 out.v({fx + 1.f, c[2].h, fz + 1.f}, c[2].color);
+                out.mat = c[3].mat;
                 out.v({fx, c[3].h, fz + 1.f}, c[3].color);
+                int own[4] = {0, 0, 0, 0};
+                own[splatLayer(t)] = 4;
+                out.mat = splatOf(own);
                 out.v({fx + 0.5f, s.center, fz + 0.5f}, mid);
+                out.mat = 0;
                 out.tri(i, i + 1, i + 4);
                 out.tri(i + 1, i + 2, i + 4);
                 out.tri(i + 2, i + 3, i + 4);
@@ -249,8 +276,10 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     const f32 ang = hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), scale = 0.8f + 0.45f * r;
                     const f32 ca = std::cos(ang) * scale, sa = std::sin(ang) * scale;
                     const u32 base = static_cast<u32>(out.verts.size());
+                    // Die Textur eines Baums haengt hier an Weltkoordinaten: entlang der Achsen statt in der Flaeche (kMatBox).
                     for (const gfx::MeshVertex& v : tree.verts)
-                        out.verts.push_back({foot.x + v.x * ca - v.z * sa, foot.y + v.y * scale, foot.z + v.x * sa + v.z * ca, gfx::scaleRgb(v.color | 0xFF000000u, shade)});
+                        out.verts.push_back({foot.x + v.x * ca - v.z * sa, foot.y + v.y * scale, foot.z + v.x * sa + v.z * ca,
+                                             gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox)});
                     for (const u32 idx : tree.indices) out.indices.push_back(base + idx);
                 }
             }
@@ -258,6 +287,10 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             if (tile.roadOwner != 0) {
                 const bool bridge = sim::isRiver(t);
                 const u32 color = bridge ? kBridgeColor : kRoadColor;
+                // Pflaster liegt in der Bodenebene und schliesst von Kachel zu Kachel an; die Bohlen einer Bruecke
+                // liegen quer zur Fahrtrichtung.
+                const bool alongX = sim::isRoadAt(w, tx + 1, ty) || sim::isRoadAt(w, tx - 1, ty);
+                out.setMaterial(bridge ? gfx::matLayer(tex.bridge, gfx::kMatPlanar, alongX) : gfx::matLayer(tex.road, gfx::kMatPlanar));
                 constexpr f32 a = 0.26f, b = 0.74f; // Fahrbahn: mittleres Quadrat, Arme zu jedem Strassen-Nachbarn
                 auto piece = [&](f32 lx0, f32 lz0, f32 lx1, f32 lz1) {
                     // Strasse folgt dem Gelaende knapp darueber, die Bruecke liegt als flaches Deck ueber dem Fluss.
@@ -272,6 +305,7 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     else if (d.y > 0) piece(a, b, b, 1.f);
                     else piece(a, 0.f, b, a);
                 }
+                out.setMaterial(0);
             }
         }
 }

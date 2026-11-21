@@ -106,6 +106,7 @@ add_executable(anno
     src/gfx/icon_atlas.cpp
     src/gfx/outline_pass.cpp
     src/gfx/model_mesh.cpp
+    src/gfx/texture_gen.cpp
     src/gfx/stb_impl.cpp
     src/gfx/font.cpp
     src/audio/vorbis_impl.c
@@ -184,8 +185,8 @@ if(ANNO_BUILD_TESTS)
     add_executable(sim_tests tests/test_main.cpp tests/test_basics.cpp tests/test_buildings.cpp tests/test_economy.cpp
                              tests/test_ships.cpp tests/test_save.cpp tests/test_hud_audio.cpp tests/test_players.cpp
                              tests/test_ai.cpp tests/test_threads.cpp tests/test_bigmap_roads.cpp tests/test_terrain.cpp
-                             tests/test_trade.cpp tests/test_rotation_anim.cpp tests/test_render3d.cpp tests/test_models3d.cpp
-                             src/game/terrain3d.cpp src/gfx/model_mesh.cpp
+                             tests/test_trade.cpp tests/test_rotation_anim.cpp tests/test_render3d.cpp tests/test_models3d.cpp tests/test_light3d.cpp
+                             src/game/terrain3d.cpp src/gfx/model_mesh.cpp src/gfx/texture_gen.cpp
                              src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp src/gfx/raster_worker.cpp)
     target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)

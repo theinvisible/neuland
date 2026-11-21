@@ -15,6 +15,7 @@ constexpr u32 pack(u32 r, u32 g, u32 b) { return r | (g << 8) | (b << 16) | 0xFF
 
 struct Ctx {
     std::map<std::string, ModelColor, std::less<>> palette;
+    const ModelDefs* defs = nullptr; // die schon gelesenen Materialien
     std::vector<std::string>* warnings;
     std::string where; // "kontor", "mill/rotor 0" — Vorspann jeder Warnung
     void warn(const std::string& what) const { warnings->push_back("models: " + where + ": " + what); }
@@ -56,6 +57,18 @@ bool parseColor(const json& j, const Ctx& c, ModelColor& out) {
         return true;
     }
     return false;
+}
+
+// Name eines Materials -> Texturschicht. "none" (oder "") = ausdruecklich keine.
+bool parseTex(const json& j, const Ctx& c, u8& out) {
+    if (!j.is_string()) return false;
+    const std::string s = j.get<std::string>();
+    if (s.empty() || s == "none") {
+        out = 0;
+        return true;
+    }
+    out = c.defs ? c.defs->layerOf(s) : u8{0};
+    return out != 0;
 }
 
 // Liest ein Array aus genau `n` Zahlen.
@@ -112,6 +125,17 @@ bool parsePart(const json& j, const Ctx& c, bool inRotor, ModelPart& p) {
     auto second = [&](const char* name) { // optionale Zweitfarbe; ein Tippfehler darin soll auffallen
         if (!j.contains(name)) return true;
         return parseColor(j[name], c, p.color2);
+    };
+    // "tex": Material der Flaechen in `color`, als ["a", "b"] auch das der Zweitfarbe (Deckel, Giebel). Ohne "tex"
+    // gilt, was die Palettenfarbe mitbringt. Erst nach dem switch auswerten: dort entsteht color2.
+    auto textures = [&] {
+        if (!j.contains("tex")) return true;
+        const json& t = j["tex"];
+        if (t.is_array()) return t.size() == 2 && parseTex(t[0], c, p.color.tex) && parseTex(t[1], c, p.color2.tex);
+        const bool same = p.color2 == p.color; // Zweitfarbe nicht eigens gesetzt: sie traegt dasselbe Material
+        if (!parseTex(t, c, p.color.tex)) return false;
+        if (same) p.color2.tex = p.color.tex;
+        return true;
     };
     auto yRange = [&] {
         f32 y[2];
@@ -224,7 +248,127 @@ bool parsePart(const json& j, const Ctx& c, bool inRotor, ModelPart& p) {
         if (!(p.width > 0.f) || p.sides < 3 || p.sides > 32) return fail("width > 0, sides 3..32");
         break;
     }
+    if (!textures()) return fail("tex: unbekanntes Material (Name aus materials, \"none\", oder [Flaeche, Zweitfarbe])");
     return true;
+}
+
+MaterialPattern patternByName(const std::string& s, bool& ok) {
+    static constexpr struct {
+        const char* name;
+        MaterialPattern pattern;
+    } kPatterns[] = {{"noise", MaterialPattern::Noise},   {"bricks", MaterialPattern::Bricks}, {"shingles", MaterialPattern::Shingles},
+                     {"planks", MaterialPattern::Planks}, {"cobble", MaterialPattern::Cobble}, {"rows", MaterialPattern::Rows}};
+    for (const auto& k : kPatterns)
+        if (s == k.name) {
+            ok = true;
+            return k.pattern;
+        }
+    ok = false;
+    return MaterialPattern::Noise;
+}
+
+// Eine Zahl oder ein Paar [u, v]. Fehlt der Schluessel, bleibt `out`, wie es ist.
+template <class T>
+bool pairOf(const json& j, const char* key, T out[2]) {
+    if (!j.contains(key)) return true;
+    const json& v = j[key];
+    if (v.is_number()) {
+        out[0] = out[1] = v.get<T>();
+        return true;
+    }
+    if (!v.is_array() || v.size() != 2 || !v[0].is_number() || !v[1].is_number()) return false;
+    out[0] = v[0].get<T>();
+    out[1] = v[1].get<T>();
+    return true;
+}
+
+bool parseMaterial(const json& j, const Ctx& c, MaterialDef& m) {
+    if (!j.is_object()) {
+        c.warn("Material ist kein Objekt");
+        return false;
+    }
+    bool ok = false;
+    const std::string pattern = j.value("pattern", std::string("noise"));
+    m.pattern = patternByName(pattern, ok);
+    if (!ok) {
+        c.warn("pattern '" + pattern + "' unbekannt (noise, bricks, shingles, planks, cobble, rows)");
+        return false;
+    }
+    if (!pairOf(j, "size", m.size) || !(m.size[0] > 0.01f) || !(m.size[1] > 0.01f)) {
+        c.warn("size: Tiles je Wiederholung, eine Zahl oder [u, v], > 0");
+        return false;
+    }
+    if (!pairOf(j, "count", m.count) || m.count[0] < 1 || m.count[1] < 1 || m.count[0] > 128 || m.count[1] > 128) {
+        c.warn("count: Zellen je Wiederholung, eine Zahl oder [u, v], 1..128");
+        return false;
+    }
+    m.strength = std::clamp(j.value("strength", 0.25f), 0.f, 1.f);
+    m.gap = std::clamp(j.value("gap", m.gap), 0.f, 0.45f);
+    m.vary = std::clamp(j.value("vary", m.vary), 0.f, 1.f);
+    m.grain = std::clamp(j.value("grain", m.grain), 0.f, 1.f);
+    m.octaves = std::clamp(j.value("octaves", m.octaves), 1, 6);
+    m.seed = j.value("seed", m.seed);
+    return true;
+}
+
+void parseMaterials(const json& j, Ctx& c, ModelDefs& out) {
+    // Die vier Gelaende-Schichten stehen immer vorn (Schicht 1..4), ob die Datei sie nennt oder nicht.
+    for (const std::string_view id : kTerrainMaterials) out.materials.emplace_back().id = std::string(id);
+    if (!j.contains("materials")) return;
+    if (!j["materials"].is_object()) {
+        c.warn("materials ist kein Objekt");
+        return;
+    }
+    for (const auto& [id, jm] : j["materials"].items()) {
+        if (id.empty() || id[0] == '_') continue;
+        c.where = "materials/" + id;
+        try {
+            MaterialDef m;
+            m.id = id;
+            if (!parseMaterial(jm, c, m)) continue;
+            if (const u8 layer = out.layerOf(id)) { // eine der festen Schichten
+                out.materials[layer - 1u] = std::move(m);
+            } else if (out.materials.size() >= kMaxMaterials) {
+                c.warn("zu viele Materialien (hoechstens " + std::to_string(kMaxMaterials) + ") — uebersprungen");
+            } else {
+                out.materials.push_back(std::move(m));
+            }
+        } catch (const json::exception& e) {
+            c.warn(std::string("falscher Typ — Material uebersprungen: ") + e.what());
+        }
+    }
+}
+
+void parseLight(const json& j, const Ctx& c, LightDef& out) {
+    if (!j.contains("light")) return;
+    const json& l = j["light"];
+    if (!l.is_object()) {
+        c.warn("light ist kein Objekt");
+        return;
+    }
+    auto vec = [&](const char* key, f32 dst[3], f32 lo, f32 hi) {
+        if (!l.contains(key)) return;
+        f32 v[3];
+        if (!numbers(l[key], v, 3) || v[0] < lo || v[1] < lo || v[2] < lo || v[0] > hi || v[1] > hi || v[2] > hi) {
+            c.warn(std::string(key) + ": erwartet drei Zahlen im Bereich — Vorgabe bleibt");
+            return;
+        }
+        for (int i = 0; i < 3; ++i) dst[i] = v[i];
+    };
+    f32 dir[3] = {out.sunDir[0], out.sunDir[1], out.sunDir[2]};
+    vec("sun_dir", dir, -1e3f, 1e3f);
+    if (dir[1] > 0.05f) { // die Sonne steht ueber dem Horizont, sonst gibt es weder Licht noch eine Schattenkarte
+        for (int i = 0; i < 3; ++i) out.sunDir[i] = dir[i];
+    } else {
+        c.warn("sun_dir: y muss > 0 sein (Richtung zur Sonne) — Vorgabe bleibt");
+    }
+    vec("sun", out.sun, 0.f, 4.f);
+    vec("sky", out.sky, 0.f, 4.f);
+    vec("ground", out.ground, 0.f, 4.f);
+    if (l.contains("shadow")) {
+        if (l["shadow"].is_number()) out.shadow = std::clamp(l["shadow"].get<f32>(), 0.f, 1.f);
+        else c.warn("shadow: erwartet eine Zahl 0..1 — Vorgabe bleibt");
+    }
 }
 
 void parseParts(const json& arr, const Ctx& c, bool inRotor, std::vector<ModelPart>& out) {
@@ -258,22 +402,40 @@ const ModelDef* ModelDefs::find(std::string_view id) const {
     return nullptr;
 }
 
+u8 ModelDefs::layerOf(std::string_view material) const {
+    for (usize i = 0; i < materials.size(); ++i)
+        if (materials[i].id == material) return static_cast<u8>(i + 1);
+    return 0;
+}
+
 bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::string>& warnings) {
     out = {};
     const json j = json::parse(jsonText, nullptr, false, true); // keine Ausnahmen, Kommentare erlaubt
     if (!j.is_object()) {
+        for (const std::string_view id : kTerrainMaterials) out.materials.emplace_back().id = std::string(id);
         warnings.push_back("models: kein gueltiges JSON-Objekt");
         return false;
     }
     Ctx c;
     c.warnings = &warnings;
+    c.defs = &out;
+    c.where = "materials";
+    parseMaterials(j, c, out); // zuerst: Palette und Teile verweisen darauf
+    c.where = "light";
+    parseLight(j, c, out.light);
     c.where = "palette";
     if (j.contains("palette") && j["palette"].is_object())
         for (const auto& [name, v] : j["palette"].items()) {
             if (name.empty() || name[0] == '_') continue; // "_": Kommentar
+            // "#rrggbb" oder { "color": ..., "tex": Material } — die Farbe bringt dann ihr Material mit.
             ModelColor col;
-            if (parseColor(v, c, col)) c.palette[name] = col; // darf auf fruehere Eintraege und "party" verweisen
-            else c.warn("'" + name + "' ist keine Farbe (#rrggbb)");
+            const bool obj = v.is_object();
+            if (!parseColor(obj && v.contains("color") ? v["color"] : v, c, col)) { // darf auf fruehere Eintraege und "party" verweisen
+                c.warn("'" + name + "' ist keine Farbe (#rrggbb)");
+                continue;
+            }
+            if (obj && v.contains("tex") && !parseTex(v["tex"], c, col.tex)) c.warn("'" + name + "': tex nennt kein bekanntes Material");
+            c.palette[name] = col;
         }
     if (!j.contains("models") || !j["models"].is_object()) return true; // leere Datei: alles faellt auf den Ersatzquader
     for (const auto& [id, m] : j["models"].items()) {

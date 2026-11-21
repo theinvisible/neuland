@@ -7,7 +7,7 @@
 #include <vector>
 
 // Reine Daten aus assets/defs/models.json (Devlog 053) — die Koerper, aus denen der 3D-Renderpfad Gebaeude,
-// Einheiten und Baeume baut. Kein SDL, kein gfx: Parser und Structs liegen in anno_core, damit die Datei headless
+// Einheiten und Baeume baut, seit Devlog 056 dazu die Materialien (Texturen) und das Licht der Szene. Kein SDL, kein gfx: Parser und Structs liegen in anno_core, damit die Datei headless
 // in sim_tests pruefbar ist. Gebaut wird daraus in gfx/model_mesh.h.
 //
 // Reine Ansichtsdaten: die Sim liest sie nie, Aenderungen beruehren weder worldHash noch
@@ -19,10 +19,49 @@ namespace anno::data {
 
 // Farbe eines Teils. `party`: statt der eigenen Farbe die Parteifarbe der Instanz, `rgba` ist dann nur noch ein
 // Helligkeitsfaktor je Kanal (weiss = die reine Parteifarbe). Byte-Layout R | G<<8 | B<<16 | A<<24 wie gfx::rgb3.
+// `tex`: Texturschicht des Materials, das die Flaeche traegt (0 = keins, sonst Index in ModelDefs::materials + 1).
 struct ModelColor {
     u32 rgba = 0xFFFFFFFFu;
     bool party = false;
+    u8 tex = 0;
     bool operator==(const ModelColor&) const = default;
+};
+
+// Ein Material (Devlog 056): eine nahtlos wiederholbare Graustufen-Textur, die die Farbe der Flaeche moduliert —
+// die Farbe selbst bleibt beim Teil bzw. bei der Kachel. Erzeugt wird sie beim Laden aus diesen Zahlen
+// (gfx/texture_gen.h), es gibt keine Bilddateien. Welche Felder ein Muster liest, steht dort.
+enum class MaterialPattern : u8 {
+    Noise,    // Rauschen in mehreren Oktaven; mit ungleichem `count` gerichtet (Stroh, Maserung, Gesteinsschichten)
+    Bricks,   // Mauerwerk im Laeuferverband
+    Shingles, // Dachschindeln / Ziegelreihen, versetzt, mit Schattenkante
+    Planks,   // Bretter entlang u, mit Fugen und Maserung
+    Cobble,   // Pflaster: unregelmaessige Steine mit dunklen Fugen
+    Rows,     // Ackerfurchen / Pflanzreihen entlang u
+};
+struct MaterialDef {
+    std::string id;
+    MaterialPattern pattern = MaterialPattern::Noise;
+    f32 size[2] = {1.f, 1.f}; // Tiles je Wiederholung der Textur (u, v)
+    f32 strength = 0.f;       // wie stark die Textur die Farbe moduliert (0 = gar nicht, 1 = von Schwarz bis doppelt hell)
+    i32 count[2] = {8, 8};    // Zellen je Wiederholung (Steine, Schindeln, Bretter, Furchen; bei Noise die Grundfrequenz)
+    f32 gap = 0.08f;          // Fugenbreite als Anteil der Zelle
+    f32 vary = 0.3f;          // Helligkeitsstreuung von Zelle zu Zelle
+    f32 grain = 0.2f;         // Anteil feinen Rauschens ueber dem Muster
+    i32 octaves = 3;          // Noise: Zahl der Oktaven
+    u32 seed = 1;
+};
+// Die vier Schichten, zwischen denen das Gelaende ueberblendet (game/terrain3d.h). Sie stehen in
+// ModelDefs::materials immer vorn, in dieser Reihenfolge — fehlt eine in der Datei, bleibt sie neutral.
+inline constexpr std::string_view kTerrainMaterials[4] = {"terrain:grass", "terrain:sand", "terrain:rock", "terrain:forest"};
+inline constexpr usize kMaxMaterials = 31; // Texturschichten 1..31; Schicht 0 ist "keine Textur"
+
+// Licht der Szene ("light" in models.json). Farben linear 0..1, schon mit ihrer Staerke multipliziert.
+struct LightDef {
+    f32 sunDir[3] = {-0.62f, 0.72f, 0.30f}; // zur Sonne, wird normiert; y > 0
+    f32 sun[3] = {0.84f, 0.77f, 0.66f};    // direktes Sonnenlicht auf einer ihr zugewandten Flaeche
+    f32 sky[3] = {0.43f, 0.48f, 0.58f};    // Streulicht auf Flaechen, die nach oben zeigen
+    f32 ground[3] = {0.27f, 0.26f, 0.30f}; // Streulicht auf Flaechen, die nach unten zeigen
+    f32 shadow = 1.f;                      // wie viel Sonne ein Schatten wegnimmt (0 = keine Schatten, 1 = alles)
 };
 
 enum class ModelPartKind : u8 {
@@ -80,7 +119,10 @@ struct ModelDef {
 
 struct ModelDefs {
     std::vector<ModelDef> models;
+    std::vector<MaterialDef> materials; // [0..3] = kTerrainMaterials; Texturschicht = Index + 1
+    LightDef light;
     const ModelDef* find(std::string_view id) const;
+    u8 layerOf(std::string_view material) const; // Texturschicht eines Materials, 0 = unbekannt
 };
 
 // Liest den Text von models.json. Einzelne kaputte Teile oder Modelle werden uebersprungen und in `warnings`

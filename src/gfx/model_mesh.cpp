@@ -90,6 +90,7 @@ void buildParts(std::span<const ModelPart> parts, const data::ModelRotor* rotor,
     const Xform id{};
     for (const ModelPart& p : parts) {
         const u32 col = colorOf(p.color), col2 = colorOf(p.color2);
+        out.setMaterial(matLayer(p.color.tex), matLayer(p.color2.tex));
         switch (p.kind) {
         case ModelPartKind::Box:
             out.taperedBox(id, p.rect[0], p.rect[1], p.rect[2], p.rect[3], p.y0, p.y1, p.taper, col, col2);
@@ -135,6 +136,7 @@ void buildParts(std::span<const ModelPart> parts, const data::ModelRotor* rotor,
         }
         }
     }
+    out.setMaterial(0);
 }
 
 u32 ModelSet::add(const data::ModelDef& def) {

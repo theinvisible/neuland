@@ -47,6 +47,17 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         ImGui::Text("Szene: %u Modelle, %u Instanzen, %u Draw-Calls", info.models3d, info.instances3d, info.drawCalls3d);
         ImGui::SameLine();
         if (ImGui::SmallButton("Modelle neu laden")) act.reloadModels = true; // models.json geaendert: ohne Neustart ansehen
+        {
+            bool shadows = info.shadowsOn, textures = info.texturesOn;
+            if (ImGui::Checkbox("Schatten", &shadows)) act.toggleShadows = true;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Texturen", &textures)) act.toggleTextures = true;
+            ImGui::SameLine();
+            if (info.shadowSize == 0) ImGui::Text("|  Schattenkarte aus (--shadows 0)  |  %u Texturschichten", info.texLayers);
+            else
+                ImGui::Text("|  Schattenkarte %u px, %.0f Texel je Tile, %u Chunks + %u Instanzen neben dem Bild  |  %u Texturschichten", info.shadowSize,
+                            info.shadowTexelsPerTile, info.shadowChunks, info.shadowCasters, info.texLayers);
+        }
         ImGui::Text("Sichtbar: %u Tiles in Chunks, %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleBuildings, info.carts,
                     info.ships);
         ImGui::Text("Batch: %u Sprites, %u Draw-Calls, %u dropped  |  HUD-Widgets %u  |  Prepare %.2f ms", info.batchSprites, info.drawCalls, info.dropped,

@@ -1,47 +1,113 @@
-// 3D-Renderpfad (--render3d, Devlog 052): facettierte Schattierung fuer Gelaende, Gebaeude und Einheiten.
+// 3D-Szene (Devlog 052): facettierte Schattierung fuer Gelaende, Gebaeude und Einheiten.
 // Die Normale kommt aus den Bildschirm-Ableitungen der Weltposition (eine je Dreieck -> Low-Poly-Look ohne
 // doppelte Ecken) und wird zum Betrachter gedreht — damit ist die Umlaufrichtung der Dreiecke egal und das
 // Ergebnis auf allen Backends gleich, egal wie herum deren Framebuffer steht.
+// Seit Devlog 056 dazu der Schatten der Sonne (shadow.hlsli) und Texturen: Graustufen-Kacheln, die die Farbe der
+// Flaeche modulieren. Auch sie brauchen keine Koordinaten im Vertex — die Lage ergibt sich aus Punkt und Normale.
 //
 // Resource-Layout nach SDL_GPU-Konvention:
-//   Fragment-Uniforms: register(b0, space3)      (SPIR-V: set 3, binding 0)
+//   Fragment-Samplers: register(t0/s0, space2) Schattenkarte, register(t1/s1, space2) Texturschichten
+//   Fragment-Uniforms: register(b0, space3)
 
-cbuffer Light : register(b0, space3)
-{
-    float3 camPos;    float time;      // time in Sekunden, umlaufend (Periode 20*pi)
-    float3 sunDir;    float fogStart;  // sunDir zeigt *zur* Sonne, normiert
-    float3 fogColor;  float fogEnd;
-    float3 waterDeep; float waterY;    // Farbe tiefen Wassers, Hoehe der Wasserebene
-};
+#include "scene.hlsli"
+#include "shadow.hlsli"
+
+Texture2DArray<float> matTex : register(t1, space2); // Schicht 0 = neutral, sonst ein Material aus models.json
+SamplerState          matSmp : register(s1, space2);
 
 struct PSInput
 {
     float4 position : SV_Position;
     float3 wpos     : TEXCOORD0;
     float4 color    : TEXCOORD1;
+    float3 tpos     : TEXCOORD2; // Punkt, an dem die Textur haengt (Welt- bzw. Modellkoordinaten)
+    float4 mat      : TEXCOORD3; // gfx/mesh_builder.h: a = Art (0 Flaeche, 1 Bodenebene, 2 Gelaende, 3 Achsen)
 };
+
+// Abweichung einer Schicht von ihrer Mitte, schon mit ihrer Staerke: -s .. +s. Die Ableitungen kommen von aussen,
+// damit der Aufruf in einer Verzweigung stehen darf.
+float layerAt(float layer, float2 uv, float2 dx, float2 dy)
+{
+    float4 info = layerInfo[(int)layer];
+    float t = matTex.SampleGrad(matSmp, float3(uv * info.xy, layer), dx * info.xy, dy * info.xy);
+    return (t - 0.5) * 2.0 * info.z;
+}
 
 float4 main(PSInput input) : SV_Target
 {
     float3 toEye = camPos - input.wpos;
-    float3 n = normalize(cross(ddx(input.wpos), ddy(input.wpos)));
-    if (dot(n, toEye) < 0.0) n = -n;
+    float3 nRaw = cross(ddx(input.wpos), ddy(input.wpos));
+    float side = dot(nRaw, toEye) < 0.0 ? -1.0 : 1.0;
+    float3 n = normalize(nRaw) * side;
 
+    // --- Textur ---------------------------------------------------------------------------------------------------
+    // Normale im Raum der Textur (bei Modellen: Modellkoordinaten), gleich herum gedreht wie die der Welt.
+    float3 p = input.tpos;
+    float3 tRaw = cross(ddx(p), ddy(p));
+    float tLen = dot(tRaw, tRaw);
+    float3 nt = tLen > 0.0 ? tRaw * (side / sqrt(tLen)) : float3(0.0, 1.0, 0.0);
+    float3 an = abs(nt);
+    float kind = floor(input.mat.a * 255.0 + 0.5);
+    float tone = 0.0;
+    if (kind > 1.5 && kind < 2.5)
+    {
+        // Gelaende: vier Schichten in der Bodenebene, gewichtet aus den Ecken der Kachel.
+        float2 uv = p.xz, dx = ddx(uv), dy = ddy(uv);
+        float3 w = input.mat.rgb;
+        float w0 = saturate(1.0 - w.r - w.g - w.b);
+        if (w0 > 0.004)  tone += w0  * layerAt(1.0, uv, dx, dy);
+        if (w.r > 0.004) tone += w.r * layerAt(2.0, uv, dx, dy);
+        if (w.g > 0.004) tone += w.g * layerAt(3.0, uv, dx, dy);
+        if (w.b > 0.004) tone += w.b * layerAt(4.0, uv, dx, dy);
+        // Steile Flanken: von oben gesehen waere die Textur dort langgezogen. Fels von der Seite, je nachdem, wohin
+        // die Wand schaut — als Mischung, damit an der 45-Grad-Grenze nichts springt.
+        float steep = 1.0 - smoothstep(0.50, 0.78, an.y);
+        if (steep > 0.004)
+        {
+            float2 ua = p.zy, ub = p.xy;
+            float k = smoothstep(0.35, 0.65, an.x / max(an.x + an.z, 1e-5));
+            float rock = lerp(layerAt(3.0, ub, ddx(ub), ddy(ub)), layerAt(3.0, ua, ddx(ua), ddy(ua)), k);
+            tone = lerp(tone, rock, steep);
+        }
+    }
+    else
+    {
+        float2 uv = p.xz;
+        if (kind < 0.5)
+        {
+            // In der Flaeche: u waagerecht, v die Wand bzw. das Dach hinauf. Waagerechte Flaechen bleiben bei (x, z).
+            if (an.y < 0.99)
+            {
+                float3 tu = normalize(float3(nt.z, 0.0, -nt.x));
+                uv = float2(dot(p, tu), dot(p, cross(nt, tu)));
+            }
+        }
+        else if (kind > 2.5)
+        {
+            // Entlang der Achse, zu der die Flaeche am ehesten schaut — auch weit vom Ursprung noch ruhig (Baeume im
+            // Gelaendenetz stehen in Weltkoordinaten).
+            if (an.y < 0.7) uv = an.x > an.z ? p.zy : p.xy;
+        }
+        if (input.mat.g > 0.5) uv = uv.yx; // quer gelegt (Brueckenbohlen)
+        tone = layerAt(floor(input.mat.r * 255.0 + 0.5), uv, ddx(uv), ddy(uv));
+    }
+    float3 albedo = input.color.rgb * max(1.0 + tone * detailOn, 0.0);
+
+    // --- Licht ----------------------------------------------------------------------------------------------------
     // Unter Wasser zaehlt die Facette nicht mehr: der Meeresboden soll als ruhiger Verlauf durchscheinen,
     // nicht als Dreiecksmuster. Die Normale kippt mit der Tiefe nach oben.
     float depth = waterY - input.wpos.y; // > 0: unter der Wasserlinie
     n = normalize(lerp(n, float3(0.0, 1.0, 0.0), saturate(depth * 14.0)));
 
-    // Sonne + Himmelslicht von oben + Gegenlicht vom Boden: genug, damit jede Dachflaeche und jede Wand
-    // einen eigenen Ton bekommt, ohne dass Schatten gerechnet werden.
-    float sun = saturate(dot(n, sunDir));
-    float sky = n.y * 0.5 + 0.5;
-    float3 light = float3(1.00, 0.95, 0.86) * (sun * 0.70) + lerp(float3(0.30, 0.29, 0.33), float3(0.46, 0.50, 0.56), sky);
-    float3 c = input.color.rgb * light;
+    // Sonne (nur, wo kein Schatten liegt) + Himmelslicht von oben + Gegenlicht vom Boden.
+    float dist = length(toEye);
+    float sun = saturate(dot(n, sunDir)) * sunVisibility(input.wpos, n, dist);
+    float3 light = sunColor * sun + lerp(groundColor, skyColor, n.y * 0.5 + 0.5);
+    float3 c = albedo * light;
 
-    // Waende und Baeume werden zum Boden hin dunkler — ein billiger Ersatz fuer Kontaktschatten, der die Koerper
-    // auf dem Gelaende verankert. Flaechen, die nach oben zeigen (Boden, Daecher), bleiben unberuehrt.
-    c *= lerp(lerp(0.70, 1.0, saturate(input.wpos.y * 2.4)), 1.0, saturate(n.y * 1.6));
+    // Waende und Baeume werden zum Boden hin dunkler — der Kontaktschatten, den die Schattenkarte nicht aufloest.
+    // Flaechen, die nach oben zeigen (Boden, Daecher), bleiben unberuehrt.
+    c *= lerp(lerp(0.76, 1.0, saturate(input.wpos.y * 2.4)), 1.0, saturate(n.y * 1.6));
 
     if (depth > 0.0)
     {
@@ -52,7 +118,7 @@ float4 main(PSInput input) : SV_Target
         c = lerp(c, float3(0.93, 0.96, 1.0), (1.0 - smoothstep(0.0, edge, depth)) * 0.85);
     }
 
-    float fog = saturate((length(toEye) - fogStart) / max(fogEnd - fogStart, 1e-3)) * 0.55;
+    float fog = saturate((dist - fogStart) / max(fogEnd - fogStart, 1e-3)) * 0.55;
     c = lerp(c, fogColor, fog);
     return float4(c, input.color.a);
 }

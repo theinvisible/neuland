@@ -25,6 +25,11 @@ struct DebugInfo {
     u32 chunks3d = 0, meshVerts3d = 0, meshTris3d = 0; // sichtbare Gelaende-Chunks; dynamische Geometrie je Frame
     u32 models3d = 0, instances3d = 0, drawCalls3d = 0; // Modelle im Netz; Instanzen und Draw-Calls des Szene-Passes
     f32 meshStaticMb = 0;                              // Gelaendenetze im VRAM
+    // Schatten und Texturen (Devlog 056): Kantenlaenge der Schattenkarte (0 = aus), wie fein sie den Ausschnitt
+    // gerade aufloest, was hineingezeichnet wird, und der Stand der beiden Schalter.
+    u32 shadowSize = 0, shadowChunks = 0, shadowCasters = 0, texLayers = 0;
+    f32 shadowTexelsPerTile = 0;
+    bool shadowsOn = true, texturesOn = true;
     u32 visibleTiles = 0, visibleBuildings = 0, carts = 0, ships = 0; // visibleTiles = Kacheln der sichtbaren Gelaende-Chunks
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
     f64 prepareMs = 0; // ganzes Game::prepare(), gleich gemittelt wie die Zeilen darunter — sonst nicht vergleichbar
@@ -97,6 +102,7 @@ struct DebugAction {
     int skipMinutes = 0;  // Spielminuten, die nach dem Laden vorgespult werden
     bool verifyReplay = false; // Journal nachfahren und die Hashes vergleichen (M15)
     bool reloadModels = false; // models.json neu lesen und die Modellnetze neu bauen (Devlog 053)
+    bool toggleShadows = false, toggleTextures = false; // zum Vergleichen an- und abschalten (Devlog 056)
 };
 
 DebugAction drawDebugPanel(const DebugInfo& info);

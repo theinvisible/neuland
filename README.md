@@ -118,7 +118,7 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
-| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs: `mesh`/`model`/`water3d` für die 3D-Szene, `fullscreen`/`mask`/`outline` für die Auswahl-Kontur, `sprite` fürs HUD |
+| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs: `mesh`/`model`/`water3d` für die 3D-Szene (gemeinsam: `scene.hlsli`, `shadow.hlsli`), `depth` für die Schattenkarte, `fullscreen`/`mask`/`outline` für die Auswahl-Kontur, `sprite` fürs HUD |
 | `tests` | doctest Sim-Tests |
 
 ### Shader
@@ -148,11 +148,19 @@ Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/de
   gefahrenen Strecke (Karrenräder), `time` läuft frei. Kein Zustand — Pause und Tempo stimmen von selbst.
 - **Schlüssel:** Def-ID des Gebäudes, `tier:<stufe>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; Varianten als
   `<id>#2`, `<id>#3`, … Die Straße ist Gelände; ihr Modell `road` ist nur das Bild im Bau-Menü.
+- **Materialien** ([Devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` beschreibt Texturen als
+  Zahlen — `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`), `size` (Tiles je Wiederholung),
+  `count` (Zellen), `strength`. Daraus entsteht beim Laden eine nahtlose Graustufenkachel, die die Farbe der Fläche
+  nur moduliert; Bilddateien gibt es nicht. Ein Teil nennt sein Material mit `"tex"` (als `["a", "b"]` auch das der
+  Zweitfarbe), oder die Palettenfarbe bringt es mit. Texturkoordinaten braucht es keine: Mauerwerk liegt waagerecht,
+  Schindeln laufen das Dach hinauf.
+- **Licht:** `light` setzt Sonnenrichtung, Sonnen-, Himmels- und Bodenlicht und die Stärke der Schatten.
 - **Bau-Menü:** die Kacheln zeigen das Modell selbst — Vorschaubilder werden beim Start und nach „Modelle neu laden"
   aus den Modellen gezeichnet (`gfx/icon_atlas.h`).
 
 Ein neues Gebäude braucht dort einen Eintrag — sonst erscheint ein lila Ersatzquader, und `sim_tests` schlägt an.
-Zum Abstimmen: `anno --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart.
+Zum Abstimmen: `anno --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart —
+auch an Materialien und Licht.
 
 ### Gelände
 
@@ -161,6 +169,17 @@ Land liegt auf 0, Ecken an Wasser tauchen knapp unter die Wasserlinie, Wasserkac
 halbtransparenten Wasserebene; Flüsse sind Rinnen, Brücken ein Deck darüber, Berge ein Gipfel je Kachel. Gebaut wird in
 32×32-Chunks, sobald sie ins Bild kommen; ein Chunk entsteht neu, wenn sich sein Terrain oder seine Straßen ändern.
 Tiefenverlauf und Schaumsaum des Wassers rechnet `shaders/mesh.frag.hlsl` am Boden.
+
+Der Boden trägt vier Texturen — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` aus `models.json` —,
+je Ecke gewichtet aus den vier Kacheln, die sie teilen: sie gehen ineinander über wie die Farben. Straßen nehmen
+`terrain:road`, Brücken `terrain:bridge`.
+
+### Licht und Schatten
+
+Die Sonne wirft Schatten über eine Tiefenkarte, die jedes Bild neu aus ihrer Sicht gezeichnet wird
+([Devlog 056](docs/devlog/056-licht-schatten-texturen.md)). Sie deckt genau den sichtbaren Ausschnitt
+(`gfx/shadow_fit.h`) und blendet in der Ferne aus. `--shadows N` setzt ihre Kantenlänge (Vorgabe 4096, `0` = keine
+Schatten); im F1-Panel lassen sich Schatten und Texturen zum Vergleich abschalten.
 
 ### HUD-Grafik & Font
 
@@ -473,9 +492,10 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --cam3d yaw,pitch,abstand --model-sheet --select x,y --demolish-at x,y` —
+`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand --model-sheet --select x,y --demolish-at x,y` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
-**`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene (Vorgabe 4), **`--cam3d 125,27,60`** setzt die Startansicht
+**`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene (Vorgabe 4), **`--shadows 0|2048|4096|…`** die Kantenlänge
+der Schattenkarte (Vorgabe 4096, 0 = keine Schatten; Devlog 056), **`--cam3d 125,27,60`** setzt die Startansicht
 (Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus. `--render3d` wird noch angenommen und tut
 nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) der einzige Renderer.
 **`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).

@@ -767,6 +767,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **3D-Modelle** | Erster Schritt zum 3D-Hauptpfad ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): **entschieden ist, dass 3D der Hauptpfad wird und der Sprite-Pfad entfällt.** Gebäude, Wohnstufen, Schiff, Karren, Läufer und Bäume kommen aus `assets/defs/models.json` (acht Bausteine, Palette, Parteifarbe `party`, Rotoren mit den Antrieben aus `game/anim.h`), liegen als ein Netz auf der GPU und werden instanziert gezeichnet (`gfx/model_mesh`, `model.vert`); in `game_render3d.cpp` steht keine Form und keine Modellfarbe mehr. `Tiles` 1,47 → 0,50 ms. Werkzeuge: F1 „Modelle neu laden", `--model-sheet` | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9) |
 | ✅ **Sprite-Renderer entfernt** | [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md): die 3D-Szene ist der einzige Renderer der Welt, `--render3d` entfällt als Schalter. Weg sind Iso-Kamera und `ViewRot` (`gfx/iso.h`), Streifen-Sprites und Silhouetten-Treffertest (`footprint_draw.h`), Sprite-Bildfolgen (`gfx/anim.h`, `animations.json`), Wasser- und Kontur-Pipeline des Sprite-Batch, die acht Zoomstufen samt Vorwärmen, 107 Welt-SVGs, `tools/gen-sprites` und die `sprite`-Felder der Defs. Das Bau-Menü zeigt Vorschaubilder der Modelle (`gfx/icon_atlas`). Sprites gibt es nur noch fürs HUD | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9; 3D-Kamera optional unter `meta.camera.view3d`, ältere Stände werden umgerechnet) |
 | ✅ **Interaktion 3D** | [Devlog 055](docs/devlog/055-interaktion.md): Auswahl-Kontur im Bildraum (Maske der markierten Instanzen + Ring, `gfx/outline_pass`; weiß für die Auswahl, rot im Abriss-Modus), Treffertest gegen die Dreiecke des Modells samt Rotoren (`gfx::rayRange`, der Quader ist nur Vorfilter), Bodentreffer gegen Gelände und Wasserfläche statt gegen die Ebene (`terrain3d::rayHit`). `buildingInstances3d`/`shipInstances3d` sind die eine Quelle für Zeichnen, Kontur und Treffer. Schalter `--select`, `--demolish-at` für die Sichtprüfung ohne Maus | nein | **unverändert** | **unverändert** (v9) |
+| ✅ **Licht, Schatten, Texturen** | [Devlog 056](docs/devlog/056-licht-schatten-texturen.md): Schattenkarte der Sonne (eigener Tiefen-Pass, 4096², weich gefiltert; Ausschnitt exakt aus Sichtpyramide × Geländeschicht, rastet in Texelschritten ein — `gfx/shadow_fit.h`), Licht aus `models.json` (`light`), Texturen ohne Bilddateien: Materialien als Zahlen in `models.json` → nahtlose Graustufenkacheln (`gfx/texture_gen`, sechs Muster), die die Farbe der Fläche modulieren; Lage aus Punkt und Normale statt aus Texturkoordinaten, Boden mit vier überblendeten Schichten. `MeshVertex` 16 → 20 Byte (Material). Schalter `--shadows N`, F1: „Schatten"/„Texturen" | nein | **unverändert** | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1921,7 +1922,39 @@ Maus über dem Tile). Beide laufen durch die normalen Wege (`selectTile`, `pickB
 
 **Offen:** Ziehen, Bauen per Klick und Schiffsbefehl mit der echten Maus; D3D12; MSVC-Build.
 
-**Als Nächstes:** Licht — Schatten, eventuell Gelände-Texturen.
+**Danach:** Licht, Schatten, Texturen (nächster Abschnitt).
+
+### ✅ Licht, Schatten, Texturen (fertig)
+
+**Sichtbar:** Gebäude, Bäume und Berge werfen weiche Schatten, auch aufs Wasser. Die Sonne steht links hinten: eine
+sichtbare Wand im Licht, eine im Schatten. Dächer tragen Schindeln, Mauern Quader oder Ziegel, Holzbauten Bretter,
+Straßen Pflaster; Gras, Sand, Fels und Waldboden haben Struktur und gehen ineinander über.
+
+**Ist-Stand** ([Devlog 056](docs/devlog/056-licht-schatten-texturen.md)):
+
+- **Schatten:** `MeshRenderer::beginShadow` zeichnet vor dem Szene-Pass eine Tiefenkarte aus Sicht der Sonne
+  (`mesh.vert`/`model.vert` + `depth.frag`), `shaders/shadow.hlsli` fragt sie mit neun Vergleichen ab. Den Ausschnitt
+  rechnet `gfx/shadow_fit.h`: Sichtpyramide bis zum 3,2-fachen Kameraabstand, beschnitten auf die Schicht
+  Meeresboden..`kMaxY`, in Texelschritten eingerastet. In die Karte gehen auch Chunks und Gebäude neben dem Bild.
+- **Licht:** `light` in `models.json` (`data::LightDef`) → `gfx::SceneParams`.
+- **Texturen:** `materials` in `models.json` (`data::MaterialDef`) → `gfx::buildMaterialAtlas` → ein 2D-Array (R8,
+  256², mit Stufen). Schicht 0 ist „keine", Schicht 1..4 sind fest Gras, Sand, Fels, Waldboden.
+- **Material im Vertex:** `MeshVertex::mat` (Art + Schicht bzw. Gewichte), gesetzt über `MeshBuilder::setMaterial`.
+
+**Regeln für die Zukunft:**
+
+- Eine Textur **moduliert** die Farbe und hat den Mittelwert 0,5. Wer eine Fläche heller oder dunkler will, ändert
+  die Farbe, nicht die Textur.
+- Texturen **in der Fläche** (`kMatAuto`) nur in Modellkoordinaten. Was in Weltkoordinaten im Geländenetz liegt, nimmt
+  `kMatPlanar`, `kMatSplat` oder `kMatBox` — die Normale aus Bildschirm-Ableitungen ist weit vom Ursprung zu ungenau
+  als Achse einer Textur.
+- `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` sind dasselbe Layout in zwei Sprachen.
+- Was Schatten werfen soll, muss in `drawScene3d` auch in den Tiefen-Pass.
+
+**Offen:** D3D12 (Pass ohne Farbziel, lesbare Tiefentextur, Vergleichs-Sampler, R8-Array — alles neu und ungeprüft);
+MSVC-Build; Schatten in Bewegung (nur Standbilder gesehen); integrierte Grafik; Maus-Bedienung wie bisher.
+
+**Als Nächstes (Vorschlag):** ein Lauf unter Windows/D3D12, bevor mehr darauf aufbaut.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

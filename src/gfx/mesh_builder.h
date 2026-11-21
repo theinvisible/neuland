@@ -15,9 +15,27 @@ namespace anno::gfx {
 
 struct MeshVertex {
     f32 x, y, z;
-    u32 color; // R | G<<8 | B<<16 | A<<24, nicht vormultipliziert
+    u32 color;   // R | G<<8 | B<<16 | A<<24, nicht vormultipliziert
+    u32 mat = 0; // Material (Devlog 056), siehe unten; 0 = keine Textur
 };
-static_assert(sizeof(MeshVertex) == 16);
+static_assert(sizeof(MeshVertex) == 20);
+
+// Material eines Vertex, so wie mesh.frag es liest: Byte 3 nennt die Art, die Bytes 0..2 haengen daran. Alle Ecken
+// eines Dreiecks tragen dieselbe Art und (ausser bei kMatSplat) dieselbe Schicht.
+//   kMatAuto   Byte 0 = Texturschicht. Die Textur liegt in der Flaeche: u waagerecht, v die Wand bzw. das Dach hinauf
+//              (waagerechte Flaechen: u = x, v = z). Fuer Modelle — gerechnet in Modellkoordinaten, die Textur
+//              faehrt und dreht sich also mit.
+//   kMatPlanar Byte 0 = Texturschicht. Die Textur liegt immer in der Bodenebene (u = x, v = z): Strassen, die dem
+//              Gelaende folgen und trotzdem nahtlos aneinanderschliessen sollen.
+//   kMatSplat  Gelaende: Bytes 0..2 = Gewichte der Schichten 2, 3, 4 (Sand, Fels, Waldboden), der Rest zu 255 gehoert
+//              Schicht 1 (Gras). Die Gewichte werden ueber das Dreieck interpoliert, die Texturen gehen ineinander ueber.
+//   kMatBox    Byte 0 = Texturschicht. Die Textur liegt entlang der Koordinatenachse, zu der die Flaeche am ehesten
+//              schaut. Fuer Modelle, die in Weltkoordinaten ins Gelaendenetz gebacken sind (Baeume): kMatAuto
+//              rechnet mit der Normale, und die ist weit vom Ursprung zu ungenau dafuer.
+// Bei kMatAuto/kMatPlanar/kMatBox tauscht Byte 1 != 0 u und v (Brueckenbohlen quer zur Fahrtrichtung).
+constexpr u32 kMatAuto = 0, kMatPlanar = 1, kMatSplat = 2, kMatBox = 3;
+constexpr u32 matLayer(u32 layer, u32 kind = kMatAuto, bool swapUv = false) { return (layer & 0xFFu) | (swapUv ? 0xFF00u : 0u) | (kind << 24); }
+constexpr u32 matSplat(u32 sand, u32 rock, u32 forest) { return (sand & 0xFFu) | ((rock & 0xFFu) << 8) | ((forest & 0xFFu) << 16) | (kMatSplat << 24); }
 
 constexpr u32 rgb3(u8 r, u8 g, u8 b, u8 a = 255) {
     return static_cast<u32>(r) | (static_cast<u32>(g) << 8) | (static_cast<u32>(b) << 16) | (static_cast<u32>(a) << 24);
@@ -75,11 +93,20 @@ struct MeshBuilder {
     u32 tint = 0;
     f32 tintT = 0.f;
     int alpha = -1; // -1 = Alpha der Farbe behalten
+    // Material fuer alles, was danach kommt (matLayer/matSplat). `mat2` gilt fuer die Flaechen in der Zweitfarbe
+    // eines Koerpers: Deckel eines Quaders oder Kegelstumpfs, Giebeldreiecke eines Satteldachs.
+    u32 mat = 0, mat2 = 0;
 
     void clear() {
         verts.clear();
         indices.clear();
         resetTint();
+        mat = mat2 = 0;
+    }
+    void setMaterial(u32 m) { mat = mat2 = m; }
+    void setMaterial(u32 m, u32 second) {
+        mat = m;
+        mat2 = second;
     }
     void setTint(u32 color, f32 t, int a = -1) {
         tint = color;
@@ -95,7 +122,7 @@ struct MeshBuilder {
     u32 v(Vec3 p, u32 color) {
         if (tintT > 0.f) color = mixRgb(color, tint, tintT);
         if (alpha >= 0) color = (color & 0x00FFFFFFu) | (static_cast<u32>(alpha) << 24);
-        verts.push_back({p.x, p.y, p.z, color});
+        verts.push_back({p.x, p.y, p.z, color, mat});
         return static_cast<u32>(verts.size() - 1);
     }
     void tri(u32 a, u32 b, u32 c) {
@@ -125,7 +152,7 @@ struct MeshBuilder {
         quad(b, c, g, f, side);
         quad(c, d, h, g, side);
         quad(d, a, e, h, side);
-        quad(e, f, g, h, top);
+        second([&] { quad(e, f, g, h, top); });
     }
     void box(const Xform& xf, f32 x0, f32 z0, f32 x1, f32 z1, f32 y0, f32 y1, u32 color) { box(xf, x0, z0, x1, z1, y0, y1, color, color); }
     // Quader, dessen Oberkante sich je Seite um `taper` nach innen zieht (Turm, Schornstein).
@@ -137,7 +164,7 @@ struct MeshBuilder {
         quad(b, c, g, f, side);
         quad(c, d, h, g, side);
         quad(d, a, e, h, side);
-        quad(e, f, g, h, top);
+        second([&] { quad(e, f, g, h, top); });
     }
     // Fluegelkreuz: `count` flache Fluegel in der Ebene durch `c`, aufgespannt von e1/e2 (orthonormal), jeder von
     // Radius r0 bis r1 und `width` breit.
@@ -177,16 +204,20 @@ struct MeshBuilder {
             const Vec3 a = xf.apply({x0, yEave, z0}), b = xf.apply({x1, yEave, z0}), c = xf.apply({x1, yEave, z1}), d = xf.apply({x0, yEave, z1});
             quad(a, b, r1, r0, roof);
             quad(c, d, r0, r1, roof);
-            tri(a, r0, d, gable);
-            tri(b, c, r1, gable);
+            second([&] {
+                tri(a, r0, d, gable);
+                tri(b, c, r1, gable);
+            });
         } else {
             const f32 xm = (x0 + x1) * 0.5f;
             const Vec3 r0 = xf.apply({xm, yRidge, z0}), r1 = xf.apply({xm, yRidge, z1});
             const Vec3 a = xf.apply({x0, yEave, z0}), b = xf.apply({x1, yEave, z0}), c = xf.apply({x1, yEave, z1}), d = xf.apply({x0, yEave, z1});
             quad(d, a, r0, r1, roof);
             quad(b, c, r1, r0, roof);
-            tri(a, b, r0, gable);
-            tri(c, d, r1, gable);
+            second([&] {
+                tri(a, b, r0, gable);
+                tri(c, d, r1, gable);
+            });
         }
     }
     // Zeltdach (Pyramide) ueber dem Rechteck.
@@ -218,8 +249,18 @@ struct MeshBuilder {
             tri(a0, a1, a1 + 1);
             tri(a0, a1 + 1, a0 + 1);
         }
-        const u32 cap = v({base.x, base.y + height, base.z}, top ? top : color); // Deckel als Faecher
+        // Deckel als Faecher. Er teilt sich die oberen Ecken mit dem Mantel und traegt deshalb dessen Material.
+        const u32 cap = v({base.x, base.y + height, base.z}, top ? top : color);
         for (int i = 0; i < sides; ++i) tri(first + static_cast<u32>(i) * 2 + 1, first + static_cast<u32>((i + 1) % sides) * 2 + 1, cap);
+    }
+
+private:
+    template <class F>
+    void second(F&& f) { // die Flaechen in der Zweitfarbe tragen mat2
+        const u32 keep = mat;
+        mat = mat2;
+        f();
+        mat = keep;
     }
 };
 

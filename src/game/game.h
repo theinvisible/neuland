@@ -55,6 +55,7 @@ struct GameOptions {
     bool noVillages = false;                                    // M21: --no-villages
     bool noRivers = false;                                      // Devlog 029: --no-rivers (Kontrollkarte ohne Fluesse)
     int msaa = 4;                                               // --msaa N: Kantenglaettung der 3D-Szene (1 = aus)
+    int shadowSize = 4096;                                      // --shadows N: Kantenlaenge der Schattenkarte (0 = keine Schatten)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
     IVec2 selectTile{-1, -1};                                   // --select x,y: Gebaeude auf diesem Tile beim Start auswaehlen (Sichtpruefung ohne Maus)
@@ -129,6 +130,17 @@ private:
         std::vector<u32> shipModel;        // ShipDef-Index -> Modell
         std::vector<u32> cartModels, walkerModels; // Varianten, je Einheit eine
         std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
+        u8 roadLayer = 0, bridgeLayer = 0;         // Texturschichten fuer Strasse und Bruecke (models.json), 0 = keine
+        u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
+        // Schatten (Devlog 056): die Sonne zeichnet vor dem Szene-Pass eine Tiefenkarte des sichtbaren Ausschnitts.
+        // Hinein gehen auch Chunks und Gebaeude knapp ausserhalb des Bildes, deren Schatten hineinfaellt.
+        bool shadowsOn = true, texturesOn = true;  // F1-Schalter zum Vergleichen
+        bool shadowPass = false;                   // dieses Frame gibt es eine Schattenkarte
+        gfx::Mat4 lightViewProj;
+        f32 shadowTexel = 0.f;                     // Tiles je Texel der Karte (F1-Anzeige)
+        std::vector<gfx::Vec3> receivers;          // Arbeitsliste fuer gfx::fitShadow
+        std::vector<u32> shadowChunks;             // Chunk-Indizes im Ausschnitt der Sonne
+        u32 shadowHashCursor = 0;                  // Reihum-Pruefung dieser Chunks auf Aenderungen
         struct Inst {
             u32 part = 0; // Index in modelSet.parts
             gfx::ModelInstance data{};
@@ -136,6 +148,8 @@ private:
         std::vector<Inst> solid, translucent;            // Instanzen dieses Frames (Ghosts sind halbtransparent)
         std::vector<gfx::ModelInstance> instData;        // beide Listen nach Teilnetz geordnet hintereinander
         std::vector<gfx::ModelDraw> solidDraws, translucentDraws;
+        std::vector<Inst> casters;                       // Gebaeude ausserhalb des Bildes, die nur Schatten werfen
+        std::vector<gfx::ModelDraw> casterDraws;
         // Auswahl-Kontur (Devlog 055): die markierten Instanzen gehen zusaetzlich in eine Maske, aus der im
         // Haupt-Pass ein Ring um ihre Silhouette wird. Leer = nichts markiert, kein Pass.
         gfx::OutlinePass outline;

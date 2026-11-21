@@ -4,15 +4,11 @@
 // der das Wasser deckender macht.
 //
 // Resource-Layout nach SDL_GPU-Konvention:
-//   Fragment-Uniforms: register(b0, space3)      (SPIR-V: set 3, binding 0)
+//   Fragment-Samplers: register(t0/s0, space2) Schattenkarte
+//   Fragment-Uniforms: register(b0, space3)
 
-cbuffer Light : register(b0, space3)
-{
-    float3 camPos;    float time;      // time in Sekunden, umlaufend (Periode 20*pi)
-    float3 sunDir;    float fogStart;  // sunDir zeigt *zur* Sonne, normiert
-    float3 fogColor;  float fogEnd;
-    float3 waterDeep; float waterY;    // Farbe tiefen Wassers, Hoehe der Wasserebene
-};
+#include "scene.hlsli"
+#include "shadow.hlsli"
 
 struct PSInput
 {
@@ -38,9 +34,13 @@ float4 main(PSInput input) : SV_Target
     float3 h = normalize(sunDir + v);
     float spec = pow(saturate(dot(n, h)), 90.0);
 
-    float3 c = input.color.rgb * (0.82 + 0.10 * (w1 + w2) * 0.5);
-    c = lerp(c, float3(0.62, 0.74, 0.84), fresnel * 0.55) + spec * 0.55;
-    float a = saturate(input.color.a + fresnel * 0.30 + spec * 0.4);
+    // Im Schatten (Schiff, Anleger, Ufergebaeude) spiegelt das Wasser weniger Himmel und keine Sonne; den Schatten
+    // selbst traegt der Meeresboden darunter (mesh.frag), hier wird die Flaeche nur etwas dunkler und dichter.
+    float lit = sunVisibility(input.wpos, float3(0.0, 1.0, 0.0), dist);
+    spec *= lit;
+    float3 c = input.color.rgb * (0.82 + 0.10 * (w1 + w2) * 0.5) * lerp(0.62, 1.0, lit);
+    c = lerp(c, float3(0.62, 0.74, 0.84), fresnel * 0.55 * lerp(0.6, 1.0, lit)) + spec * 0.55;
+    float a = saturate(input.color.a + fresnel * 0.30 + spec * 0.4 + (1.0 - lit) * 0.16);
 
     float fog = saturate((dist - fogStart) / max(fogEnd - fogStart, 1e-3)) * 0.55;
     c = lerp(c, fogColor, fog);

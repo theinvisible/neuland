@@ -11,6 +11,8 @@
 #include "core/log.h"
 #include "game/terrain3d.h"
 #include "gfx/model_mesh.h"
+#include "gfx/shadow_fit.h"
+#include "gfx/texture_gen.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "ui/party_colors.h"
@@ -37,6 +39,7 @@ using gfx::rgb3;
 constexpr f64 kBuildBudgetMs = 6.0;
 constexpr int kMinBuilds = 4;
 constexpr u32 kHashChecksPerFrame = 16; // sichtbare Chunks, deren Pruefsumme je Frame nachgerechnet wird
+constexpr u32 kShadowHashChecksPerFrame = 4; // ... und Chunks der Schattenkarte (auch die neben dem Bild)
 constexpr f32 kSeaMargin = 3000.f;      // Wasser und Meeresboden reichen so weit ueber die Karte hinaus (Horizont)
 
 constexpr u32 kWaterColor = rgb3(70, 136, 176, 70); // duenn: den Tiefenverlauf macht der Boden darunter
@@ -47,6 +50,10 @@ constexpr f32 kWorldIconDepth = 1e6f;
 constexpr u32 kGhostOk3 = rgb3(90, 230, 90);
 constexpr u32 kGhostBad3 = rgb3(240, 70, 70);
 constexpr u32 kGhostBlocked3 = rgb3(200, 200, 200);
+// Schatten: so weit (in Vielfachen des Kameraabstands) reicht die Schattenkarte in die Tiefe. Bei der flachsten
+// Neigung liegt der fernste sichtbare Boden bei etwa dem 3-fachen; dahinter blendet der Schatten aus.
+constexpr f32 kShadowRange = 3.2f;
+constexpr f32 kShadowMinTexels = 3.f; // Texel der Karte je Kachel, unter denen es keinen Schatten mehr gibt (voll ab dem Doppelten)
 
 struct ScopeAdd { // geglaettete Messung wie ScopeMs in game_render.cpp
     f64& out;
@@ -84,7 +91,9 @@ bool rayBox(const gfx::Ray3& r, Vec3 lo, Vec3 hi, f32& tHit) {
 bool Game::init3d() {
     gfx::GpuDevice& gpu = app_->gpu();
     if (!gpu.initScene(opts_.msaa)) return false;
-    if (!s3_.mesh.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples(), gfx::OutlinePass::kMaskFormat)) return false;
+    if (!s3_.mesh.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples(), gfx::OutlinePass::kMaskFormat,
+                       static_cast<u32>(std::max(0, opts_.shadowSize))))
+        return false;
     // Ohne Kontur-Pass laeuft das Spiel weiter, die Auswahl zeigt dann nur die helle Flaeche unter dem Gebaeude.
     if (!s3_.outline.init(gpu.handle(), gpu.swapchainFormat())) log::warn("Auswahl-Kontur nicht verfuegbar (Shader fullscreen/outline fehlen)");
     s3_.ready = true;
@@ -152,11 +161,21 @@ void Game::buildModels3d() {
     }
 
     S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
+    // Materialien und Licht kommen aus derselben Datei und werden mit den Modellen neu geladen.
+    const gfx::MaterialAtlas atlas = gfx::buildMaterialAtlas(md.materials);
+    S.mesh.setMaterials(atlas);
+    S.texLayers = atlas.layers;
+    S.roadLayer = md.layerOf("terrain:road");
+    S.bridgeLayer = md.layerOf("terrain:bridge");
+    S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
+    S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
+    S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};
+    S.params.groundColor = {md.light.ground[0], md.light.ground[1], md.light.ground[2]};
     S.modelsDirty = false;
     S.iconsDirty = true; // neue Modelle, neue Vorschaubilder
     resetChunks3d(); // die Chunks tragen die alten Baeume
-    log::info("render3d: {} Modelle, {} Teilnetze, {} Dreiecke, {} Baumvarianten", S.modelSet.models.size(), S.modelSet.parts.size(),
-              S.modelSet.mesh.indices.size() / 3, S.trees.size());
+    log::info("render3d: {} Modelle, {} Teilnetze, {} Dreiecke, {} Baumvarianten, {} Texturschichten", S.modelSet.models.size(),
+              S.modelSet.parts.size(), S.modelSet.mesh.indices.size() / 3, S.trees.size(), atlas.layers);
 }
 
 // Modell eines Gebaeudes: Wohnhaeuser nach Stufe, alles andere nach Def. kNoPart = keins (Strasse).
@@ -189,9 +208,11 @@ void Game::resetChunks3d() {
     for (Scene3D::Chunk& c : s3_.chunks) s3_.mesh.release(c.mesh);
     s3_.chunks.clear();
     s3_.visible.clear();
+    s3_.shadowChunks.clear();
     s3_.grid = {};
     s3_.worldSize = {};
     s3_.hashCursor = 0;
+    s3_.shadowHashCursor = 0;
 }
 
 void Game::shutdown3d() {
@@ -393,7 +414,37 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.params.fogStart = cam.dist * 2.2f;
     S.params.fogEnd = cam.dist * 7.f;
     S.params.waterY = terrain3d::kWaterY;
+    S.params.textures = S.texturesOn;
     const gfx::Frustum frustum = gfx::Frustum::from(S.params.viewProj);
+
+    // Schattenkarte: die Sonne schaut auf das Stueck Welt, das im Bild ist — bis zur Sichttiefe `range`, dahinter
+    // blendet der Schatten aus. Was in der Karte landet, entscheidet `sunFrustum` (auch Dinge neben dem Bild).
+    S.shadowPass = false;
+    S.params.shadowStrength = 0.f;
+    gfx::Frustum sunFrustum{};
+    const f32 shadowAmount = defs_.models().light.shadow;
+    if (S.shadowsOn && S.mesh.shadowSize() > 0 && shadowAmount > 0.f) {
+        const f32 range = cam.dist * kShadowRange;
+        gfx::shadowReceivers(cam, vw, vh, range, terrain3d::kSeaFloorY, terrain3d::kMaxY, S.receivers);
+        const gfx::ShadowFit fit = gfx::fitShadow(S.params.sunDir, S.receivers, terrain3d::kMaxY - terrain3d::kSeaFloorY, S.mesh.shadowSize());
+        if (fit.valid) {
+            S.shadowPass = true;
+            S.lightViewProj = fit.viewProj;
+            S.shadowTexel = fit.texelWorld;
+            sunFrustum = gfx::Frustum::from(fit.viewProj);
+            S.params.shadowViewProj = fit.viewProj;
+            // Weit herausgezoomt deckt ein Texel der Karte eine Viertelkachel und mehr: dort waere der Schatten nur
+            // noch ein Fleck neben dem Haus. Unter kShadowMinTexels Texeln je Kachel blendet er deshalb ganz aus.
+            S.params.shadowStrength = shadowAmount * std::clamp((1.f / fit.texelWorld - kShadowMinTexels) / kShadowMinTexels, 0.f, 1.f);
+            // Der Messpunkt rueckt gut ein Texel von der Flaeche ab, die Vergleichstiefe ein Stueck nach vorn (mindestens
+            // ein paar Stufen eines 16-Bit-Tiefenwerts): zusammen mit der Neigungs-Verschiebung beim Zeichnen der Karte
+            // beschattet sich keine Flaeche selbst.
+            S.params.shadowOffset = fit.texelWorld * 1.6f + 0.004f;
+            S.params.shadowBias = std::max(0.012f / fit.depthWorld, 2.5f / 65535.f);
+            S.params.shadowFadeStart = range * 0.82f;
+            S.params.shadowFadeEnd = range * 0.98f;
+        }
+    }
 
     MeshBuilder& op = S.opaque;
     MeshBuilder& al = S.alpha;
@@ -404,6 +455,10 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.translucent.clear();
     S.outlined.clear();
     S.outlineDraws.clear();
+
+    S.casters.clear();
+    S.casterDraws.clear();
+    S.shadowChunks.clear();
 
     if (opts_.modelSheet) { // Musterbogen statt Welt (--model-sheet)
         prepareModelSheet3d(frustum);
@@ -438,7 +493,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         auto rebuild = [&](Scene3D::Chunk& c, i32 cx, i32 cy, u64 hash) {
             S.mesh.release(c.mesh);
             S.scratch.clear();
-            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees);
+            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees, {S.roadLayer, S.bridgeLayer});
             c.mesh = S.mesh.createMesh(S.scratch); // reine Tiefsee: leeres, ungueltiges Netz — gebaut ist es trotzdem
             c.hash = hash;
             c.built = true;
@@ -458,6 +513,38 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
                 }
                 S.visible.push_back(idx);
             }
+        // Schattenkarte: alle Chunks im Ausschnitt der Sonne — die sichtbaren und die, deren Berge und Baeume von
+        // ausserhalb ins Bild schatten. Gesucht wird ueber dem Grundriss der Empfaenger, um die Schattenlaenge erweitert.
+        if (S.shadowPass) {
+            f32 rx0 = 1e9f, rz0 = 1e9f, rx1 = -1e9f, rz1 = -1e9f;
+            for (const Vec3& p : S.receivers) {
+                rx0 = std::min(rx0, p.x); rx1 = std::max(rx1, p.x);
+                rz0 = std::min(rz0, p.z); rz1 = std::max(rz1, p.z);
+            }
+            const Vec3 sun = normalize(S.params.sunDir);
+            const f32 reach = (terrain3d::kMaxY - terrain3d::kSeaFloorY) / sun.y;
+            rx0 += std::min(0.f, sun.x * reach); rx1 += std::max(0.f, sun.x * reach);
+            rz0 += std::min(0.f, sun.z * reach); rz1 += std::max(0.f, sun.z * reach);
+            const i32 cx0 = std::clamp(static_cast<i32>(std::floor(rx0)) / terrain3d::kChunk, 0, S.grid.x - 1);
+            const i32 cx1 = std::clamp(static_cast<i32>(std::floor(rx1)) / terrain3d::kChunk, 0, S.grid.x - 1);
+            const i32 cy0 = std::clamp(static_cast<i32>(std::floor(rz0)) / terrain3d::kChunk, 0, S.grid.y - 1);
+            const i32 cy1 = std::clamp(static_cast<i32>(std::floor(rz1)) / terrain3d::kChunk, 0, S.grid.y - 1);
+            if (rx1 >= 0.f && rz1 >= 0.f && rx0 < static_cast<f32>(w.size.x) && rz0 < static_cast<f32>(w.size.y))
+                for (i32 cy = cy0; cy <= cy1; ++cy)
+                    for (i32 cx = cx0; cx <= cx1; ++cx) {
+                        const Vec3 lo{static_cast<f32>(cx * terrain3d::kChunk), terrain3d::kDeepY, static_cast<f32>(cy * terrain3d::kChunk)};
+                        const Vec3 hi{lo.x + terrain3d::kChunk, terrain3d::kMaxY, lo.z + terrain3d::kChunk};
+                        if (!sunFrustum.intersectsBox(lo, hi)) continue;
+                        const u32 idx = static_cast<u32>(cy * S.grid.x + cx);
+                        Scene3D::Chunk& c = S.chunks[idx];
+                        if (!c.built) {
+                            const f64 ms = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - tBuild0).count();
+                            if (builds >= kMinBuilds && ms > kBuildBudgetMs) continue; // naechster Frame
+                            rebuild(c, cx, cy, terrain3d::chunkHash(w, cx, cy));
+                        }
+                        if (c.mesh.valid()) S.shadowChunks.push_back(idx);
+                    }
+        }
         const u32 n = static_cast<u32>(S.visible.size());
         for (u32 k = 0; k < std::min(n, kHashChecksPerFrame); ++k) {
             const u32 idx = S.visible[(S.hashCursor + k) % n];
@@ -465,6 +552,15 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             if (const u64 h = terrain3d::chunkHash(w, cx, cy); h != S.chunks[idx].hash) rebuild(S.chunks[idx], cx, cy, h);
         }
         S.hashCursor = n ? (S.hashCursor + kHashChecksPerFrame) % n : 0;
+        // Dasselbe, sparsamer, fuer die Chunks der Schattenkarte: ein gerodeter Wald neben dem Bild soll nicht weiter
+        // ins Bild schatten, bis man hinschaut.
+        const u32 m = static_cast<u32>(S.shadowChunks.size());
+        for (u32 k = 0; k < std::min(m, kShadowHashChecksPerFrame); ++k) {
+            const u32 idx = S.shadowChunks[(S.shadowHashCursor + k) % m];
+            const i32 cx = static_cast<i32>(idx) % S.grid.x, cy = static_cast<i32>(idx) / S.grid.x;
+            if (const u64 h = terrain3d::chunkHash(w, cx, cy); h != S.chunks[idx].hash) rebuild(S.chunks[idx], cx, cy, h);
+        }
+        S.shadowHashCursor = m ? (S.shadowHashCursor + kShadowHashChecksPerFrame) % m : 0;
     }
     S.chunksDrawn = static_cast<u32>(S.visible.size());
     visibleTiles_ = S.chunksDrawn * static_cast<u32>(terrain3d::kChunk * terrain3d::kChunk);
@@ -518,8 +614,12 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         const IVec2 fp = sim::footprintOf(bd, b);
         const f32 top = modelTop3d(b.def, b.tier);
         const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
-        if (!frustum.intersectsBox({origin.x, terrain3d::kShallowY, origin.z}, {origin.x + static_cast<f32>(fp.x), top + 0.4f, origin.z + static_cast<f32>(fp.y)}))
+        const Vec3 boxLo{origin.x, terrain3d::kShallowY, origin.z}, boxHi{origin.x + static_cast<f32>(fp.x), top + 0.4f, origin.z + static_cast<f32>(fp.y)};
+        if (!frustum.intersectsBox(boxLo, boxHi)) {
+            // Nicht im Bild, aber im Ausschnitt der Sonne: sein Schatten kann hineinfallen.
+            if (S.shadowPass && sunFrustum.intersectsBox(boxLo, boxHi)) buildingInstances3d(b, i, 0u, S.casters);
             continue;
+        }
         ++visibleBuildings_;
         const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * w.size.x + b.origin.x] & kOvHit);
         buildingInstances3d(b, i, hit ? rgb3(120, 255, 120, 102) : 0u, S.solid); // gezaehlte Felder gruen getoent
@@ -639,6 +739,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     flushInstances3d(S.solid, S.solidDraws);
     flushInstances3d(S.translucent, S.translucentDraws);
     flushInstances3d(S.outlined, S.outlineDraws);
+    flushInstances3d(S.casters, S.casterDraws);
     prepareIcons3d();
     S.mesh.setInstances(S.instData);
     S.mesh.endUploads();
@@ -711,6 +812,11 @@ void Game::drawIcons3d(gfx::Frame& f) {
     SDL_GPURenderPass* pass = S.icons.begin(f.cmd);
     if (!pass) return;
     gfx::SceneParams p;
+    p.sunDir = S.params.sunDir; // dasselbe Licht wie in der Szene, aber ohne Schattenkarte (shadowStrength 0)
+    p.sunColor = S.params.sunColor;
+    p.skyColor = S.params.skyColor;
+    p.groundColor = S.params.groundColor;
+    p.textures = S.texturesOn;
     p.fogStart = 1e9f; // kein Dunst, kein Wasser: ein Modell auf durchsichtigem Grund
     p.fogEnd = 2e9f;
     p.waterY = -1e3f;
@@ -728,6 +834,14 @@ void Game::drawIcons3d(gfx::Frame& f) {
 void Game::drawScene3d(gfx::Frame& f) {
     gfx::GpuDevice& gpu = app_->gpu();
     Scene3D& S = s3_;
+    // Schattenkarte zuerst: nur Tiefe, aus Sicht der Sonne. Hinein geht alles Feste — Gelaende samt Baeumen und
+    // Strassen, die Modelle im Bild und die Gebaeude knapp daneben. Wasser, Overlays und Ghosts werfen keinen Schatten.
+    if (S.shadowPass && S.mesh.beginShadow(f.cmd, S.lightViewProj)) {
+        for (const u32 idx : S.shadowChunks) S.mesh.drawShadow(S.chunks[idx].mesh);
+        S.mesh.drawModelsShadow(S.modelMesh, S.solidDraws);
+        S.mesh.drawModelsShadow(S.modelMesh, S.casterDraws);
+        S.mesh.endShadow();
+    }
     const Vec3 fog = S.params.fogColor;
     if (!gpu.beginScenePass(f, SDL_FColor{fog.x, fog.y, fog.z, 1.f})) return;
     S.mesh.begin(f.cmd, f.pass, S.params);

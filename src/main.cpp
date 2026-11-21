@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
 
     // Minimales Argument-Parsing fuer Dev/Test: --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
-    // --lowpower  --map <islands.json>  --msaa N  --cam3d yaw,pitch,dist  --model-sheet
+    // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist  --model-sheet
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -95,6 +95,8 @@ int main(int argc, char** argv) {
             std::sscanf(argv[++i], "%d,%d", &opts.demolishTile.x, &opts.demolishTile.y); // Abriss-Modus, Maus ueber dem Tile
         } else if (std::strcmp(a, "--model-sheet") == 0) {
             opts.modelSheet = true; // alle Modelle aus models.json im Raster statt der Welt (Devlog 053)
+        } else if (std::strcmp(a, "--shadows") == 0 && i + 1 < argc) {
+            opts.shadowSize = std::max(0, std::atoi(argv[++i])); // Kantenlaenge der Schattenkarte, 0 = keine Schatten (Devlog 056)
         } else if (std::strcmp(a, "--msaa") == 0 && i + 1 < argc) {
             opts.msaa = std::atoi(argv[++i]); // Kantenglaettung der 3D-Szene: 1 = aus, 2/4/8
         } else if (std::strcmp(a, "--nosound") == 0) {
