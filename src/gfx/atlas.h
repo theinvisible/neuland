@@ -19,18 +19,6 @@ struct SpriteRegion {
     bool valid() const { return texture != nullptr; }
 };
 
-// Horizontaler Teilausschnitt [px0, px1) einer Region (fuer Streifen-Rendering von Mehr-Tile-Sprites).
-inline SpriteRegion sliceX(const SpriteRegion& r, u32 px0, u32 px1) {
-    SpriteRegion s = r;
-    if (r.w == 0) return s;
-    const f32 du = (r.u1 - r.u0) / static_cast<f32>(r.w);
-    s.x = r.x + px0;
-    s.w = px1 - px0;
-    s.u0 = r.u0 + du * static_cast<f32>(px0);
-    s.u1 = r.u0 + du * static_cast<f32>(px1);
-    return s;
-}
-
 // Teilausschnitt [px0, px1) x [py0, py1) einer Region in Region-Pixeln (9-Slice fuer HUD-Rahmen).
 inline SpriteRegion sliceRect(const SpriteRegion& r, u32 px0, u32 py0, u32 px1, u32 py1) {
     SpriteRegion s = r;
@@ -47,27 +35,9 @@ inline SpriteRegion sliceRect(const SpriteRegion& r, u32 px0, u32 py0, u32 px1, 
     return s;
 }
 
-// Region um t Pixel nach allen Seiten aufblasen (Auswahl-Kontur: der Ring liegt *ausserhalb* des Sprites,
-// sonst waere er an der buendigen Unterkante und den Seitenecken abgeschnitten). Der Rand gehoert zum
-// Padding der Atlas-Zelle und ist transparent — siehe SpriteAtlas::add. Bei zu wenig Rand bleibt r unveraendert.
-inline SpriteRegion inflate(const SpriteRegion& r, u32 t) {
-    if (t == 0 || r.w == 0 || r.h == 0 || r.x < t || r.y < t) return r;
-    const f32 du = (r.u1 - r.u0) / static_cast<f32>(r.w), dv = (r.v1 - r.v0) / static_cast<f32>(r.h);
-    SpriteRegion s = r;
-    s.x = r.x - t;
-    s.y = r.y - t;
-    s.w = r.w + 2 * t;
-    s.h = r.h + 2 * t;
-    s.u0 = r.u0 - du * static_cast<f32>(t);
-    s.v0 = r.v0 - dv * static_cast<f32>(t);
-    s.u1 = r.u1 + du * static_cast<f32>(t);
-    s.v1 = r.v1 + dv * static_cast<f32>(t);
-    return s;
-}
-
-// Mehrseitiger Textur-Atlas mit Shelf-Packer. Auf der CPU bleibt nur der Alphakanal (Treffertest, alphaAt) — 1 statt
-// 4 Byte je Texel, bei 4096er-Seiten 16 statt 64 MB (Review 2026-09; acht Zoomstufen = 384 MB weniger). Neue Pixel
-// warten als eigene Bloecke bis zum naechsten flush() und werden einzeln hochgeladen, der Debug-Dump liest die GPU.
+// Mehrseitiger Textur-Atlas mit Shelf-Packer. Auf der CPU bleibt nichts liegen: neue Pixel warten als eigene
+// Bloecke bis zum naechsten flush() und werden einzeln hochgeladen, der Debug-Dump liest die GPU. (Bis Devlog 054
+// hielt jede Seite eine Alpha-Kopie fuer den Treffertest gegen Sprite-Silhouetten — 16 MB je 4096er-Seite.)
 class SpriteAtlas {
 public:
     bool init(SDL_GPUDevice* dev, u32 pageSize = 4096, u32 padding = 2);
@@ -83,13 +53,9 @@ public:
     u32 pageCount() const { return static_cast<u32>(pages_.size()); }
     u32 pageSize() const { return pageSize_; }
     u32 padding() const { return padding_; }
-    // Alpha eines Pixels *innerhalb* der Region (0 ausserhalb / bei fremder Region). Liest die CPU-Kopie, kein
-    // GPU-Readback: der Treffertest gegen die Sprite-Silhouette laeuft damit im Ereignispfad (Devlog 038).
-    u8 alphaAt(const SpriteRegion& r, u32 px, u32 py) const;
     // Liest die Seite von der GPU zurueck (wartet auf die GPU — nur fuer den Debug-Dump, F2).
     bool dumpPage(u32 page, const std::string& pngPath);
-    // CPU-Speicher je Seite (Alpha) bzw. GPU-Speicher je Seite (RGBA-Textur).
-    usize cpuBytesPerPage() const { return static_cast<usize>(pageSize_) * pageSize_; }
+    // GPU-Speicher je Seite (RGBA-Textur).
     usize gpuBytesPerPage() const { return static_cast<usize>(pageSize_) * pageSize_ * 4; }
 
 private:
@@ -104,7 +70,6 @@ private:
     };
     struct Page {
         SDL_GPUTexture* tex = nullptr;
-        std::vector<u8> alpha; // pageSize * pageSize, nur der Alphakanal
         std::vector<Shelf> shelves;
         u32 nextShelfY = 0;
         std::vector<Pending> pending;

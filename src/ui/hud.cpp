@@ -287,7 +287,10 @@ void Hud::fill(Rect r, u32 color, Layer l) {
 
 void Hud::icon(gfx::SpriteId id, Rect dst, u32 tint, Layer l) {
     if (id == gfx::kInvalidSprite) return;
-    const gfx::SpriteRegion& r = lib_->get(id, spriteScale_);
+    icon(lib_->get(id, spriteScale_), dst, tint, l);
+}
+
+void Hud::icon(const gfx::SpriteRegion& r, Rect dst, u32 tint, Layer l) {
     if (!r.valid() || r.w == 0 || r.h == 0) return;
     const f32 sc = std::min({dst.w / static_cast<f32>(r.w), dst.h / static_cast<f32>(r.h), 1.f});
     const f32 w = std::round(static_cast<f32>(r.w) * sc), h = std::round(static_cast<f32>(r.h) * sc);
@@ -588,7 +591,7 @@ bool Hud::sliderInt(const char* id, Rect r, int& value, int min, int max, int st
     return fired;
 }
 
-bool Hud::gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, bool selected, bool enabled) {
+bool Hud::gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int hotkey, bool selected, bool enabled) {
     const WidgetId wid = makeId(id);
     bool hover = false, held = false;
     bool clicked = behave(wid, r, enabled, hover, held);
@@ -596,7 +599,7 @@ bool Hud::gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, boo
     inset(r, gfx::kWhite, Layer::PanelBg);
     const Rect in = shrink(rounded(r), s(3));
     if (selected) fill(in, col::selected, Layer::Frame);
-    icon(sprite, shrink(in, s(2)), enabled ? gfx::kWhite : dim(gfx::kWhite, 120));
+    icon(image, shrink(in, s(2)), enabled ? gfx::kWhite : dim(gfx::kWhite, 120));
     if (held) fill(in, col::pressed, Layer::Icon);
     else if (hover) fill(in, col::hover, Layer::Icon);
     if (!enabled) fill(in, col::disabled, Layer::Icon);

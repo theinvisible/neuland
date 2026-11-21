@@ -1,6 +1,8 @@
 # anno-poc — Hinweise für Claude
 
-Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + Linux.
+Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, Win + Linux. Die Welt ist eine **3D-Szene**
+(freie Kamera, Modelle aus `assets/defs/models.json`), das HUD eine Schicht aus SVG-Sprites darüber. Den
+Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
 ## Pflichtlektüre vor Änderungen
 
@@ -26,7 +28,9 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
    Commands, die durch dieselben Pruefungen laufen. Sie schreibt an der Welt **nur** ihr eigenes
    `World::ai[]` — wer ihr eine Abkuerzung einbaut, bricht das Anti-Cheat.
 4. Balancing-Werte gehören in `assets/defs/*.json`, nicht in C++.
-5. Zoomstufen (gfx/iso.h) müssen Vielfache von 0,25 sein (DPI-Ganzzahligkeit, Test vorhanden).
+5. Aussehen gehört in `assets/defs/models.json`, nicht in C++: `game_render3d.cpp` sammelt nur Instanzen. Ein neues
+   Gebäude braucht dort einen Eintrag unter seiner Def-ID (Test „models: assets/defs/models.json deckt alle …").
+   Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,
    Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
    JSON-Defs ebenfalls.
@@ -53,7 +57,7 @@ Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, SVG-Sprites, Win + 
 
 ```
 tools\build-win.cmd [debug|release]   # configure + build + ctest (vcvars + CLion-CMake/Ninja)
-build\windows-msvc-debug\bin\anno.exe [--zoom 0..7] [--overview] [--size WxH] [--novsync]
+build\windows-msvc-debug\bin\anno.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand] [--model-sheet]
 ```
 
 Shader neu kompilieren: macht CMake automatisch, wenn dxc gefunden wird — **nicht** den

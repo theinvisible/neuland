@@ -83,11 +83,6 @@ bool Defs::load(const std::string& defsDir) {
     resolveDefs();
     // ohne Ton laeuft das Spiel weiter, daher kein Abbruch
     optional(&Defs::loadAudio, "audio.json", [&] { audio_ = {}; });
-    // Zuletzt (Devlog 045): loadAnimations indiziert nach Gebaeude-Def-Index, und loadTrade/resolveDefs haben
-    // buildings_ vorher noch umgebaut (erase_if der Dorf-Platzhalter, Anhaengen der Dorf-Profile). Frueher
-    // gerufen zeigten die Overlays nach dem ersten --map auf die falschen Defs.
-    // Ohne Datei laeuft das Spiel unanimiert weiter; die Liste bleibt so lang wie buildings() (Renderer indiziert direkt).
-    optional(&Defs::loadAnimations, "animations.json", [&] { anim_ = {}; anim_.buildings.assign(buildings_.size(), {}); });
     loadModels(defsDir + "/models.json"); // faengt alles selbst ab: ein kaputtes Modell kostet nur dieses Modell
     return true;
 }
@@ -297,7 +292,6 @@ bool Defs::loadPopulation(const std::string& file) {
         sim::PopulationDef::Tier tier;
         tier.id = t.value("id", "");
         tier.name = t.value("name", tier.id);
-        tier.sprite = t.value("sprite", "buildings/house");
         tier.maxResidents = std::max(1, t.value("maxResidents", 8));
         tier.taxH = static_cast<i32>(t.value("taxPerResidentPerMinute", 0.0) * 100.0 + 0.5);
         for (const json& n : t.value("needs", json::array())) {
@@ -477,7 +471,6 @@ void Defs::loadTrade(const std::string& file) {
             continue;
         }
         def.name = v.value("name", def.id);
-        def.sprite = v.value("sprite", "buildings/village");
         def.category = 0;
         def.footprint = {3, 3};
         def.terrainMask = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
@@ -576,9 +569,8 @@ bool Defs::loadBuildings(const std::string& file) {
         sim::BuildingDef def;
         def.id = b.value("id", "");
         def.name = b.value("name", def.id);
-        def.sprite = b.value("sprite", "");
-        if (def.id.empty() || def.sprite.empty()) {
-            log::warn("defs: Gebaeude ohne id/sprite in {} uebersprungen", file);
+        if (def.id.empty()) {
+            log::warn("defs: Gebaeude ohne id in {} uebersprungen", file);
             continue;
         }
         const std::string cat = b.value("category", "");
@@ -886,7 +878,6 @@ bool Defs::loadShips(const std::string& file) {
         sim::ShipDef def;
         def.id = s.value("id", "");
         def.name = s.value("name", def.id);
-        def.sprite = s.value("sprite", "units/ship");
         const f64 tilesPerSecond = s.value("speed", 3.0);
         def.speedQ = std::max(1, static_cast<i32>(tilesPerSecond * sim::kPosScale * sim::kTickSeconds + 0.5));
         def.turnTicks = std::max(1, s.value("turnTicks", 2));
@@ -1016,97 +1007,13 @@ void Defs::loadAudio(const std::string& file) {
     log::info("audio: {} Tracks, {} Ambiente-Layer", audio_.tracks.size(), audio_.layers.size());
 }
 
-// animations.json (Devlog 045): Tempo und Ankerpunkte der Bildfolgen. Wie viele Bilder es gibt und welche
-// Blickrichtungen gezeichnet sind, steht nicht hier, sondern in den Dateinamen (gfx::findClip) — das haelt
-// die Def klein und macht ein zusaetzliches Bild zu einer reinen Asset-Aenderung.
-//
-// Muss als *letzter* Loader laufen: die Overlays sind nach Gebaeude-Def-Index abgelegt, und loadTrade
-// (erase_if der Dorf-Platzhalter) sowie resolveDefs bauen buildings_ vorher noch um.
+// Antrieb einer Animation beim Namen (models.json "drive").
 AnimDriveDef animDriveByName(std::string_view name, AnimDriveDef def) {
     if (name == "work") return AnimDriveDef::Work;
     if (name == "distance") return AnimDriveDef::Distance;
     if (name == "time") return AnimDriveDef::Time;
     return def;
 }
-
-namespace {
-// Gemeinsamer Kern von Einheiten-Clip und Overlay.
-void parseAnimClip(const json& j, AnimDriveDef defDrive, const std::string& owner, AnimClipDef& out) {
-    out.sprite = j.value("sprite", std::string{});
-    out.drive = animDriveByName(j.value("drive", std::string{}), defDrive);
-    out.cycles = std::max(0.f, j.value("cycles", 1.f));
-    out.period = std::max(0.f, j.value("period", 1.f));
-    if (out.drive == AnimDriveDef::Work && !(out.cycles > 0.f))
-        log::warn("defs: animation '{}' hat cycles <= 0 — bleibt stehen", owner);
-    if (out.drive != AnimDriveDef::Work && !(out.period > 0.f))
-        log::warn("defs: animation '{}' hat period <= 0 — bleibt stehen", owner);
-}
-} // namespace
-
-void Defs::loadAnimations(const std::string& file) {
-    anim_ = {};
-    anim_.buildings.assign(buildings_.size(), {}); // immer so lang wie buildings(): der Renderer indiziert direkt
-    json j;
-    if (!parseFile(file, j)) return; // ohne Datei wird schlicht nichts animiert
-
-    // "units": { "cart": { "dirs": 4, "drive": "distance", "period": 0.45 }, ... }
-    if (j.contains("units") && j["units"].is_object()) {
-        for (const auto& [id, u] : j["units"].items()) {
-            if (!u.is_object()) continue;
-            AnimUnitDef def;
-            def.id = id;
-            parseAnimClip(u, AnimDriveDef::Distance, id, def);
-            if (def.sprite.empty()) def.sprite = "units/" + id; // Vorgabe: gleichnamiger Ordner
-            def.dirs = u.value("dirs", 1);
-            if (def.dirs != 1 && def.dirs != 4 && def.dirs != 8) {
-                log::warn("defs: animation '{}' hat dirs {} — erlaubt sind 1, 4, 8; nehme 1", id, def.dirs);
-                def.dirs = 1;
-            }
-            anim_.units.push_back(std::move(def));
-        }
-    }
-
-    // "buildings": [ { "id": "mill", "overlay": { ... }, "clip": { ... } } ]
-    for (const json& b : j.value("buildings", json::array())) {
-        if (!b.is_object()) continue;
-        const std::string id = b.value("id", std::string{});
-        const int idx = buildingIndex(id);
-        if (idx < 0) {
-            log::warn("defs: animation fuer unbekanntes Gebaeude '{}' — uebersprungen", id);
-            continue;
-        }
-        AnimBuildingDef& out = anim_.buildings[static_cast<usize>(idx)];
-        if (b.contains("clip") && b["clip"].is_object()) {
-            parseAnimClip(b["clip"], AnimDriveDef::Work, id, out.clip);
-            if (out.clip.sprite.empty()) out.clip.sprite = buildings_[static_cast<usize>(idx)].sprite;
-        }
-        if (b.contains("overlay") && b["overlay"].is_object()) {
-            const json& o = b["overlay"];
-            parseAnimClip(o, AnimDriveDef::Work, id + "/overlay", out.overlay);
-            if (out.overlay.sprite.empty()) {
-                log::warn("defs: overlay von '{}' ohne sprite — uebersprungen", id);
-                out.overlay = {};
-                continue;
-            }
-            // anchor: [fx, fy, z] — Footprint-Koordinaten plus Hoehe in Welt-Pixeln (s. anim_defs.h)
-            const json& a = o.contains("anchor") ? o["anchor"] : json::array();
-            if (a.is_array() && a.size() == 3) {
-                out.overlay.ax = a[0].get<f32>();
-                out.overlay.ay = a[1].get<f32>();
-                out.overlay.az = a[2].get<f32>();
-            } else {
-                const IVec2 fp = buildings_[static_cast<usize>(idx)].footprint;
-                out.overlay.ax = static_cast<f32>(fp.x) * 0.5f; // Vorgabe: Footprint-Mitte, Bodenhoehe
-                out.overlay.ay = static_cast<f32>(fp.y) * 0.5f;
-                log::warn("defs: overlay von '{}' ohne anchor [fx,fy,z] — nehme die Footprint-Mitte", id);
-            }
-        }
-    }
-    log::info("defs: Animationen — {} Einheiten, {} Gebaeude", anim_.units.size(),
-              std::count_if(anim_.buildings.begin(), anim_.buildings.end(),
-                            [](const AnimBuildingDef& d) { return d.clip.active() || d.overlay.active(); }));
-}
-
 
 } // namespace anno::data
 

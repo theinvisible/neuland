@@ -10,7 +10,7 @@
 // Einheiten und Baeume baut. Kein SDL, kein gfx: Parser und Structs liegen in anno_core, damit die Datei headless
 // in sim_tests pruefbar ist. Gebaut wird daraus in gfx/model_mesh.h.
 //
-// Wie animations.json sind das Ansichtsdaten: die Sim liest sie nie, Aenderungen beruehren weder worldHash noch
+// Reine Ansichtsdaten: die Sim liest sie nie, Aenderungen beruehren weder worldHash noch
 // Spielstand.
 //
 // Koordinaten: 1 Einheit = 1 Tile, y nach oben. Gebaeude stehen im ungedrehten Footprint (x in [0, w], z in [0, h]),
@@ -61,7 +61,7 @@ struct ModelPart {
     f32 u0 = 0.f, u1 = 1.f;     // Decal: Ausdehnung entlang der Wand (x bei +-z-Waenden, z bei +-x-Waenden)
 };
 
-// Teilnetz, das sich um `axis` durch `pivot` dreht. Antrieb wie in animations.json: eine Umdrehung je Umlauf.
+// Teilnetz, das sich um `axis` durch `pivot` dreht. Antriebe: data/anim_defs.h; eine Umdrehung je Umlauf.
 struct ModelRotor {
     f32 pivot[3] = {0, 0, 0};
     ModelAxis axis = ModelAxis::X;

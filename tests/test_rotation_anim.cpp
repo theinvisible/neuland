@@ -107,26 +107,18 @@ TEST_CASE("m23: save-rundlauf rekonstruiert tile::building einer gedrehten werft
     CHECK(sameTileBuildings(w, r));
 }
 
-TEST_CASE("m23: buildRotSteps — richtungslos gar nicht, ohne gezeichnete ansichten zwei stufen, sonst vier") {
+TEST_CASE("m23: buildRotSteps — richtungslos gar nicht, drehsymmetrisch zwei stufen, sonst vier") {
     // Strasse und Feld sind richtungslos: drehen waere ein Nullbild.
     CHECK(anno::buildRotSteps(false, IVec2{1, 1}, true) == 1);
     CHECK(anno::buildRotSteps(true, IVec2{1, 1}, true) == 1);
-    // Ohne gezeichnete Ansichten liefert der Rueckfall bei 180 Grad wieder das Basis-Sprite: zwei sichtbare
-    // Stufen (Basis, gespiegelt), damit jeder Tastendruck etwas aendert.
+    // Sieht ein Gebaeude nach 180 Grad wieder gleich aus, gibt es nur zwei sichtbare Stufen, damit jeder
+    // Tastendruck etwas aendert. Seit Devlog 054 uebergibt das Spiel hier immer `true`: ein 3D-Modell zeigt aus
+    // jeder Richtung eine andere Seite.
     CHECK(anno::buildRotSteps(false, IVec2{2, 2}, false) == 2);
     CHECK(anno::buildRotSteps(true, IVec2{2, 2}, false) == 4);
-    // Nicht quadratisch: die Drehung aendert die belegte Flaeche, also immer vier Stufen — auch ohne Ansichten.
+    // Nicht quadratisch: die Drehung aendert die belegte Flaeche, also immer vier Stufen.
     CHECK(anno::buildRotSteps(false, IVec2{3, 2}, false) == 4);
     CHECK(anno::buildRotSteps(true, IVec2{3, 2}, false) == 4);
-
-    // gfx::RotatedSprite::drawnViews entscheidet die erste Eingabe: alles Rueckfall heisst "nichts gezeichnet"
-    gfx::RotatedSprite fallback;
-    fallback.id[0] = fallback.id[1] = fallback.id[2] = fallback.id[3] = 7;
-    fallback.mirror[1] = fallback.mirror[3] = true;
-    CHECK(fallback.drawnViews() == false);
-    gfx::RotatedSprite drawn = fallback;
-    drawn.id[1] = 8;
-    CHECK(drawn.drawnViews() == true);
 }
 
 TEST_CASE("m23: die zwei zyklen laufen rund, clampRot holt eine stehengebliebene drehung ein") {
@@ -195,139 +187,22 @@ TEST_CASE("m23: alte settings.json zieht das tempo auf bild hoch/runter, damit ,
     CHECK(km3.at(0, Action::Faster) == SDLK_F);
 }
 
-// --- Animationen (Devlog 045) -----------------------------------------------------------------------
-// Reiner Ansichtscode, deshalb steht hier nur Arithmetik: Phase -> Bildindex, Anker -> View-Koordinate,
-// Fortschritt -> Phase. Die SpriteLibrary selbst braucht ein SDL_GPUDevice und bleibt draussen; testbar ist
-// der Teil, der sich verrechnen kann.
-
-TEST_CASE("anim: animFrameAt wickelt die phase auf 0..n-1") {
-    CHECK(gfx::animFrameAt(8, 0.f) == 0);
-    CHECK(gfx::animFrameAt(8, 0.99f) == 7);
-    CHECK(gfx::animFrameAt(8, 1.f) == 0);     // genau 1.0 ist wieder Bild 0, nicht Bild 8
-    CHECK(gfx::animFrameAt(8, 1.5f) == 4);
-    CHECK(gfx::animFrameAt(8, -0.125f) == 7); // rueckwaerts laufende Phase bleibt im Bereich
-    CHECK(gfx::animFrameAt(8, -1.f) == 0);
-    CHECK(gfx::animFrameAt(4, 0.25f) == 1);
-    CHECK(gfx::animFrameAt(4, 0.749f) == 2);
-    // Waechter: eine Bildfolge der Laenge 0 oder 1 verhaelt sich wie ein statischer Sprite
-    CHECK(gfx::animFrameAt(0, 0.7f) == 0);
-    CHECK(gfx::animFrameAt(1, 0.7f) == 0);
-    // Jede Phase liefert einen gueltigen Index — der Rueckgabewert indiziert direkt in frames[]
-    for (int i = -40; i <= 40; ++i) CHECK(gfx::animFrameAt(6, static_cast<f32>(i) * 0.1f) < 6);
-}
+// --- Animationen (Devlog 045, seit Devlog 053 die Rotoren der 3D-Modelle) -----------------------------
+// Reiner Ansichtscode, deshalb steht hier nur Arithmetik: Wert -> Phase, Fortschritt -> Phase (game/anim.h).
 
 TEST_CASE("anim: animPhase ist periodisch und faengt entartete perioden ab") {
-    CHECK(gfx::animPhase(0.f, 0.45f) == doctest::Approx(0.f));
-    CHECK(gfx::animPhase(0.45f, 0.45f) == doctest::Approx(0.f)); // volle Periode = wieder am Anfang
-    CHECK(gfx::animPhase(0.225f, 0.45f) == doctest::Approx(0.5f));
-    CHECK(gfx::animPhase(1.35f, 0.45f) == doctest::Approx(0.f));
-    CHECK(gfx::animPhase(-0.1f, 1.f) == doctest::Approx(0.9f));
-    CHECK(gfx::animPhase(5.f, 0.f) == doctest::Approx(0.f)); // Periode 0: kein Nulldivisions-NaN
-    CHECK(gfx::animPhase(5.f, -2.f) == doctest::Approx(0.f));
+    CHECK(anno::animPhase(0.f, 0.45f) == doctest::Approx(0.f));
+    CHECK(anno::animPhase(0.45f, 0.45f) == doctest::Approx(0.f)); // volle Periode = wieder am Anfang
+    CHECK(anno::animPhase(0.225f, 0.45f) == doctest::Approx(0.5f));
+    CHECK(anno::animPhase(1.35f, 0.45f) == doctest::Approx(0.f));
+    CHECK(anno::animPhase(-0.1f, 1.f) == doctest::Approx(0.9f));
+    CHECK(anno::animPhase(5.f, 0.f) == doctest::Approx(0.f)); // Periode 0: kein Nulldivisions-NaN
+    CHECK(anno::animPhase(5.f, -2.f) == doctest::Approx(0.f));
     for (int i = -30; i <= 30; ++i) {
-        const f32 p = gfx::animPhase(static_cast<f32>(i) * 0.37f, 0.6f);
+        const f32 p = anno::animPhase(static_cast<f32>(i) * 0.37f, 0.6f);
         CHECK(p >= 0.f);
         CHECK(p < 1.f);
     }
-}
-
-TEST_CASE("anim: frame-namen folgen der konvention") {
-    CHECK(gfx::animFrameName("units/cart", 0) == "units/cart"); // Bild 0 ist die Datei ohne Suffix
-    CHECK(gfx::animFrameName("units/cart", 1) == "units/cart_a1");
-    CHECK(gfx::animFrameName("units/cart", 3) == "units/cart_a3");
-    CHECK(gfx::animFrameName("units/cart_2", 3) == "units/cart_2_a3"); // Richtung vor Bild
-    CHECK(gfx::animFrameName("buildings/mill_sails", 7) == "buildings/mill_sails_a7");
-}
-
-TEST_CASE("drehung: heading4 stimmt mit kDir8 ueberein") {
-    // Die vier 4-Nachbar-Richtungen liegen auf den geraden kDir8-Indizes; heading4(d) muss dasselbe leisten
-    // wie heading8(2*d), nur in halben Schritten.
-    for (int r = 0; r < 4; ++r) {
-        const gfx::ViewRot vr{r, {10, 10}};
-        for (int d = 0; d < 4; ++d) {
-            const int vd = vr.heading4(d);
-            CHECK(vd >= 0);
-            CHECK(vd < 4);
-            CHECK(vd == vr.heading8(2 * d) / 2);
-            CHECK(vr.rotDir(sim::kDir8[2 * d]) == sim::kDir8[2 * vd]); // Blickrichtung im Bild = gedrehte Welt-Richtung
-        }
-        int hit[4] = {0, 0, 0, 0};
-        for (int d = 0; d < 4; ++d) hit[vr.heading4(d)]++;
-        for (const int n : hit) CHECK(n == 1); // bijektiv
-    }
-    CHECK(gfx::ViewRot{0, {10, 10}}.heading4(2) == 2);
-    CHECK(gfx::ViewRot{2, {10, 10}}.heading4(0) == 2); // 180 Grad: +x wird -x
-}
-
-TEST_CASE("anim: overlay liegt ueber allen streifen seines gebaeudes") {
-    const IVec2 fps[] = {{1, 1}, {2, 2}, {3, 2}, {2, 3}, {3, 3}};
-    const IVec2 origins[] = {{0, 0}, {5, 3}, {12, 9}, {31, 17}};
-    for (const IVec2 fp : fps) {
-        for (const IVec2 o : origins) {
-            const f32 d = gfx::overlayAnchorDepth(o, fp);
-            const i32 front = o.x + o.y + fp.x + fp.y - 2; // groesste Tile-Summe des Footprints
-            CHECK(d == doctest::Approx(static_cast<f32>(front) + 0.75f));
-
-            // (a) ueber jedem Streifen des eigenen Gebaeudes
-            for (int k = 0; k < gfx::footprintStrips(fp); ++k) CHECK(d > gfx::footprintStripDepth(o, fp, k));
-            // ... und ueber jeder Einheit im eigenen Band (entityDepth ist nach oben offen: < Summe + 0.75)
-            const Vec2 front2{static_cast<f32>(o.x + fp.x - 1) + 0.999f, static_cast<f32>(o.y + fp.y - 1) + 0.999f};
-            CHECK(d > gfx::entityDepth(front2));
-
-            // (b) unter allem, was ein Band weiter vorn liegt
-            const IVec2 ahead{o.x + fp.x, o.y + fp.y - 1}; // Tile-Summe = front + 1
-            CHECK(gfx::tileDepth(ahead) == doctest::Approx(static_cast<f32>(front) + 1.f));
-            CHECK(d < gfx::tileDepth(ahead));                      // Wald/Berg davor
-            CHECK(d < gfx::entityDepth(toVec2(ahead)));            // Karren/Schiff davor
-            CHECK(d < gfx::footprintStripDepth(ahead, {1, 1}, 0)); // Gebaeude davor
-            CHECK(d < gfx::kGhostDepth);                           // Ghost und Status-Icons
-        }
-    }
-}
-
-TEST_CASE("anim: overlay-anker dreht mit karte und gebaeude") {
-    // Geprueft wird gegen die Stelle, an der prepareBuildings den Sprite ansetzt: View-Footprint aus
-    // ViewRot::toViewRect und sim::rotFootprint, Bildindex k = (Building::rot + ViewRot::r) & 3.
-    const IVec2 defFp{3, 2}; // nicht quadratisch — quadratische Faelle verdecken jeden Fehler
-    const IVec2 origin{7, 4};
-    const Vec2 centre{1.5f, 1.f};
-    for (int brot = 0; brot < 4; ++brot) {
-        for (int r = 0; r < 4; ++r) {
-            const gfx::ViewRot vr{r, {40, 40}};
-            const gfx::ViewRot::Rect2 v = vr.toViewRect(origin, sim::rotFootprint(defFp, static_cast<u8>(brot)));
-            const int k = (brot + r) & 3;
-            const Vec2 a = gfx::footprintPointToView(v.origin, defFp, k, true, false, centre);
-            // Die Footprint-Mitte trifft die Mitte des View-Rechtecks — fuer jede Kombination beider Drehungen
-            CHECK(a.x == doctest::Approx(static_cast<f32>(v.origin.x) + static_cast<f32>(v.fp.x) * 0.5f));
-            CHECK(a.y == doctest::Approx(static_cast<f32>(v.origin.y) + static_cast<f32>(v.fp.y) * 0.5f));
-
-            // Die vier Footprint-Ecken landen bijektiv auf den Ecken des View-Rechtecks
-            const Vec2 corners[4] = {{0.f, 0.f},
-                                     {static_cast<f32>(defFp.x), 0.f},
-                                     {static_cast<f32>(defFp.x), static_cast<f32>(defFp.y)},
-                                     {0.f, static_cast<f32>(defFp.y)}};
-            const Vec2 want[4] = {toVec2(v.origin),
-                                  toVec2(v.origin) + Vec2{static_cast<f32>(v.fp.x), 0.f},
-                                  toVec2(v.origin) + Vec2{static_cast<f32>(v.fp.x), static_cast<f32>(v.fp.y)},
-                                  toVec2(v.origin) + Vec2{0.f, static_cast<f32>(v.fp.y)}};
-            int hit[4] = {0, 0, 0, 0};
-            for (const Vec2 c : corners) {
-                const Vec2 got = gfx::footprintPointToView(v.origin, defFp, k, true, false, c);
-                for (int j = 0; j < 4; ++j)
-                    if (got == want[j]) hit[j]++;
-            }
-            for (const int n : hit) CHECK(n == 1);
-        }
-    }
-    // Spiegel-Rueckfall (90/270 Grad ohne gezeichnete Variante): gezeichnet wird das *Basisbild* gespiegelt,
-    // die lokale Lage transponiert also, weil die Spiegelung (vx - vy) umdreht und (vx + vy) stehen laesst.
-    const Vec2 m = gfx::footprintPointToView({0, 0}, defFp, 1, false, true, {0.25f, 1.75f});
-    CHECK(m.x == doctest::Approx(1.75f));
-    CHECK(m.y == doctest::Approx(0.25f));
-    // 180 Grad ohne gezeichnete Variante: Basisbild unveraendert, also auch der Anker
-    const Vec2 h = gfx::footprintPointToView({0, 0}, defFp, 2, false, false, {0.25f, 1.75f});
-    CHECK(h.x == doctest::Approx(0.25f));
-    CHECK(h.y == doctest::Approx(1.75f));
 }
 
 TEST_CASE("anim: workPhase folgt dem produktionsfortschritt") {
@@ -397,49 +272,6 @@ TEST_CASE("anim: muehlenphase steht still, wenn die muehle nicht mahlt") {
     CHECK(w.buildings[mill].status == sim::WorkStatus::Working);
     CHECK(w.buildings[mill].progress == 3000);
     CHECK(workPhase(w.buildings[mill], defs[kMill].production.cycleTicks, 1.f, 0.f) == doctest::Approx(0.75f));
-}
-
-TEST_CASE("defs: animations.json laedt einheiten-clips und gebaeude-overlays") {
-    data::Defs defs;
-    REQUIRE(defs.load(kDefsDir));
-    const data::AnimDefs& a = defs.animations();
-    // Der Renderer indiziert direkt nach Gebaeude-Def-Index — die Liste muss immer vollstaendig sein. Das
-    // haelt zugleich fest, dass loadAnimations nach loadTrade laeuft (das haengt die Dorf-Profile hinten an).
-    REQUIRE(a.buildings.size() == defs.buildings().size());
-
-    const data::AnimUnitDef* cart = a.unit("cart");
-    REQUIRE(cart != nullptr);
-    CHECK(cart->sprite == "units/cart");
-    CHECK(cart->dirs == 4);
-    CHECK(cart->drive == data::AnimDriveDef::Distance);
-    CHECK(cart->period > 0.f);
-    const data::AnimUnitDef* walker = a.unit("walker");
-    REQUIRE(walker != nullptr);
-    CHECK(walker->sprite == "units/walker");
-    CHECK(walker->dirs == 4);
-    CHECK(a.unit("gibtsnicht") == nullptr);
-
-    const int mill = defs.buildingIndex("mill");
-    REQUIRE(mill >= 0);
-    const data::AnimOverlayDef& ov = a.buildings[static_cast<usize>(mill)].overlay;
-    CHECK(ov.active());
-    CHECK(ov.sprite == "buildings/mill_sails");
-    CHECK(ov.drive == data::AnimDriveDef::Work);
-    CHECK(ov.cycles > 0.f);
-    // Anker in der Turmmitte des 2x2-Footprints, 40 Welt-Pixel ueber dem Boden (wie billboard() im Generator)
-    CHECK(ov.ax == doctest::Approx(1.125f));
-    CHECK(ov.ay == doctest::Approx(1.125f));
-    CHECK(ov.az == doctest::Approx(40.f));
-
-    // Ein Gebaeude ohne Eintrag bleibt unanimiert — der Normalfall, und er darf nichts kosten
-    const int kontor = defs.buildingIndex("kontor");
-    REQUIRE(kontor >= 0);
-    CHECK_FALSE(a.buildings[static_cast<usize>(kontor)].overlay.active());
-    CHECK_FALSE(a.buildings[static_cast<usize>(kontor)].clip.active());
-
-    CHECK(data::animDriveByName("time", data::AnimDriveDef::Work) == data::AnimDriveDef::Time);
-    CHECK(data::animDriveByName("distance", data::AnimDriveDef::Work) == data::AnimDriveDef::Distance);
-    CHECK(data::animDriveByName("quatsch", data::AnimDriveDef::Work) == data::AnimDriveDef::Work);
 }
 
 TEST_CASE("m23: budgetCount deckelt, was ein frame in die atlanten kopiert") {

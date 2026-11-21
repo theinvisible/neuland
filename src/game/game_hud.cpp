@@ -51,7 +51,6 @@ constexpr const char* kFacingName[4] = {"Nord", "Ost", "Süd", "West"};
 // --- Hilfen -----------------------------------------------------------------------------------------------------
 
 // HUD-Groesse: --uiscale gewinnt (Sichtpruefungen), sonst die Einstellung, sonst die Anzeige-Skalierung.
-// Betrifft nur das HUD — die Iso-/Zoom-Ganzzahligkeit haengt an cam_.dpiScale und bleibt unberuehrt.
 f32 Game::uiScale() const {
     if (opts_.uiScale > 0.f) return opts_.uiScale;
     if (settings_.gameplay.uiScalePct > 0) return static_cast<f32>(settings_.gameplay.uiScalePct) / 100.f;
@@ -65,44 +64,27 @@ Vec2 Game::viewCenterPx() const {
     return {v.x + v.w * 0.5f, v.y + v.h * 0.5f};
 }
 
-// Camera::origin legt `center` in die Framebuffer-Mitte; wir verschieben so, dass `world` in der Viewport-Mitte liegt.
-void Game::centerOn(Vec2 world) {
-    const Vec2 fbMid{static_cast<f32>(app_->stats().pixelWidth) * 0.5f, static_cast<f32>(app_->stats().pixelHeight) * 0.5f};
-    cam_.center = world + (fbMid - viewCenterPx()) / cam_.scale();
-}
-
+// Das Tile unter die Mitte des freien Viewports legen (die Seitenleiste verdeckt die Framebuffer-Mitte).
 void Game::centerOnTile(Vec2 worldTile) {
-    if (opts_.render3d) { // das Tile unter die Mitte des freien Viewports legen
-        s3_.cam.placeUnder(worldTile, viewCenterPx(), static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
-        return;
-    }
-    const Vec2 v = view().toViewF(worldTile);
-    centerOn(gfx::tileToWorld(v.x, v.y));
+    s3_.cam.placeUnder(worldTile, viewCenterPx(), static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
 }
 
-// Kartendrehung (Devlog 034): Pivot ist das Welt-Tile unter der Mitte des *freien* Viewports, nicht cam_.center —
-// centerOn() versetzt um die Seitenleiste, um cam_.center gedreht wanderte die Ansicht bei jedem Druck ein Stueck.
+// Eine Vierteldrehung weiter, weich (Game::updateCamera3d) und um den Punkt unter der Mitte des freien Viewports.
+// Vom aktuellen Winkel aus, nicht vom naechsten Viertel: wer frei gedreht hat, behaelt seinen Versatz. Mehrere
+// Druecke hintereinander addieren sich.
 void Game::rotateView(int delta) {
-    if (opts_.render3d) {
-        // Eine Vierteldrehung weiter, weich (Game::updateCamera3d). Vom aktuellen Winkel aus, nicht vom naechsten
-        // Viertel: wer frei gedreht hat, behaelt seinen Versatz. Mehrere Druecke hintereinander addieren sich.
-        s3_.yawGoal = (s3_.turning ? s3_.yawGoal : s3_.cam.yaw) + static_cast<f32>(delta) * (gfx::kPi * 0.5f);
-        s3_.turning = true;
-        return;
-    }
-    const Vec2 pivot = tileUnderPx(viewCenterPx());
-    cam_.rot = (cam_.rot + delta) & 3;
-    centerOnTile(pivot);
+    s3_.yawGoal = (s3_.turning ? s3_.yawGoal : s3_.cam.yaw) + static_cast<f32>(delta) * (gfx::kPi * 0.5f);
+    s3_.turning = true;
 }
 
 // --- Gebaeude-Drehung (M23.5) --------------------------------------------------------------------------------
 //
-// Die Regel selbst steht in build_mode.h (buildRotSteps, geprueft); hier kommen die beiden Eingaben zusammen:
-// gezeichnete Ansichten aus den Sprites und Footprint/Richtungslosigkeit aus der Def.
+// Die Regel selbst steht in build_mode.h (buildRotSteps, geprueft). Ein 3D-Modell sieht aus jeder der vier
+// Richtungen anders aus (die Tuer wandert mit) — deshalb haben alle Gebaeude ausser Strasse und Feld vier Stufen.
 u8 Game::buildRotSteps(u16 def) const {
     const auto& b = defs_.buildings();
-    if (def >= b.size() || def >= buildingSprite_.size()) return 1;
-    return anno::buildRotSteps(buildingSprite_[def].drawnViews(), b[def].footprint, b[def].road || b[def].field);
+    if (def >= b.size()) return 1;
+    return anno::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field);
 }
 
 void Game::selectBuild(u16 def) {
@@ -170,7 +152,7 @@ void Game::selectNextShip() {
     selectedShip_ = next;
     selected_ = 0;
     showInfoTab();
-    centerOnTile(ShipRenderer::position(world().ships[selectedShip_ - 1], defs_.shipDefs(), tickAlpha_));
+    centerOnTile(shipPosition(world().ships[selectedShip_ - 1], defs_.shipDefs(), tickAlpha_));
 }
 
 // --- HUD --------------------------------------------------------------------------------------------------------
@@ -347,7 +329,7 @@ void Game::hudMinimap() {
             }
     for (usize i = 0; i < world().ships.size(); ++i) {
         const sim::Ship& sh = world().ships[i];
-        const Vec2 tp = ShipRenderer::position(sh, defs_.shipDefs(), tickAlpha_);
+        const Vec2 tp = shipPosition(sh, defs_.shipDefs(), tickAlpha_);
         const Vec2 p = ui::tileToMinimap(map, size, tp);
         const bool sel = static_cast<u16>(i + 1) == selectedShip_;
         if (sel) hud_.fill({p.x - dot - 1.f, p.y - dot - 1.f, dot * 2 + 2.f, dot * 2 + 2.f}, ui::col::textTitle, ui::Layer::Text); // Rahmen
@@ -363,12 +345,12 @@ void Game::hudMinimap() {
             }
         }
     }
-    // Kamera-Rahmen: die vier Viewport-Ecken in Tile-Koordinaten (Raute im Top-Down-Bild, im 3D-Pfad ein Trapez), gepunktet
+    // Kamera-Rahmen: die vier Viewport-Ecken auf dem Boden (ein Trapez im Top-Down-Bild), gepunktet
     const Rect v = L.viewport;
     const Vec2 corners[4] = {{v.x, v.y}, {v.right(), v.y}, {v.right(), v.bottom()}, {v.x, v.bottom()}};
     Vec2 mp[4];
     for (int k = 0; k < 4; ++k) {
-        // View-Tile -> Welt-Tile: die Minimap bleibt Nord-oben, der Rahmen dreht sich mit (Devlog 034)
+        // Die Minimap bleibt Nord-oben, der Rahmen dreht sich mit der Kamera.
         Vec2 t = tileUnderPx(corners[k]);
         t.x = std::clamp(t.x, 0.f, static_cast<f32>(size.x));
         t.y = std::clamp(t.y, 0.f, static_cast<f32>(size.y));
@@ -418,7 +400,7 @@ void Game::hudTopBar() {
     for (usize t = 0; t < defs_.population().tiers.size() && t < sim::kMaxTiers; ++t) {
         if (snap().tiers[t].residents == 0 && snap().tiers[t].houses == 0) continue;
         if (x + ih + hud_.s(2) + hud_.textWidth("000", small) + gap + clockW > rightLimit) break;
-        if (t < tierSprite_.size()) hud_.icon(tierSprite_[t].base(), {x, iy, ih, ih});
+        hud_.icon(tierIcon(t), {x, iy, ih, ih});
         x += ih + hud_.s(2);
         x = hud_.text(fmt("%d", snap().tiers[t].residents), x, tySmall, small, ui::col::textDim) + gap;
     }
@@ -546,14 +528,12 @@ void Game::hudCompass() {
     const Rect rr{x0 + btn + gap, std::round(c.y + (c.h - rose) * 0.5f), rose, rose};
     bool hover = false, held = false;
     const bool clicked = hud_.hotspot("compass#rose", rr, &hover, &held);
-    // 3D-Pfad: die Rose zeigt das naechste Viertel der freien Drehung; der Klick dreht exakt auf Norden zurueck.
-    const int r = opts_.render3d ? s3_.cam.quarter() : cam_.rot & 3;
+    // Die Rose zeigt das naechste Viertel der freien Drehung; der Klick dreht exakt auf Norden zurueck.
+    const int r = s3_.cam.quarter();
     hud_.icon(hudSprites_.compass[r], rr, hover || held ? gfx::kWhite : gfx::rgba(235, 235, 235), ui::Layer::Icon);
-    if (clicked && opts_.render3d) {
+    if (clicked) {
         s3_.yawGoal = 0.f;
         s3_.turning = true;
-    } else if (clicked && r != 0) {
-        rotateView((4 - r) & 3); // kuerzester Weg zurueck: 1 -> +3 == -1, 2 -> +2, 3 -> +1
     }
     static const char* kDeg[4] = {"0°", "90°", "180°", "270°"};
     hud_.tooltip({{r == 0 ? std::string("Ansicht: Norden (0°)") : std::string("Ansicht: ") + kDeg[r] + " gedreht — Klick: zurück auf Norden",
@@ -588,9 +568,8 @@ void Game::hudBuildTab() {
         const bool selected = buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == def;
         char id[32];
         std::snprintf(id, sizeof id, "build#%u", def);
-        // buildingIcon_ statt buildingSprite_: ein Gebaeude, dessen Bild ohne seinen Anbau unvollstaendig
-        // waere (die Muehle ohne Fluegel), liefert ein eigenes <sprite>_icon.svg (Devlog 045).
-        if (hud_.gridCell(id, r, buildingIcon_[def], hotkey <= 9 ? hotkey : 0, selected, true)) selectBuild(def);
+        // Die Kachel zeigt das Modell selbst (Vorschaubild aus dem Icon-Atlas, Devlog 054).
+        if (hud_.gridCell(id, r, buildingIcon(def), hotkey <= 9 ? hotkey : 0, selected, true)) selectBuild(def);
         hud_.tooltip(ui::buildingDatasheetLines(defs_, def));
         ++hotkey;
         ++cellIdx;
@@ -770,7 +749,7 @@ void Game::hudCityTab() {
         hud_.separator();
         Rect r = hud_.row(hud_.metrics().rowH + 2);
         const f32 cy = r.y + std::round((r.h - ih) * 0.5f);
-        if (t < tierSprite_.size()) hud_.icon(tierSprite_[t].base(), {r.x, cy, ih, ih});
+        hud_.icon(tierIcon(t), {r.x, cy, ih, ih});
         hud_.text(pop.tiers[t].name, r.x + ih + hud_.s(6), r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::textTitle);
         hud_.textRight(fmt("%d Häuser (%d ok) · %d Einw.", stats[t].houses, stats[t].satisfied, stats[t].residents), r, hud_.smallPx(), ui::col::textDim);
         r = hud_.row(hud_.metrics().rowH + 2);

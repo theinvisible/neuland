@@ -37,15 +37,8 @@ void Game::gui() {
     d.app = app_;
     d.tick = world().tick;
     d.timeScale = sim_.timeScale();
-    d.zoomLevel = cam_.zoomLevel;
-    d.zoomLevels = gfx::kZoomLevels;
-    d.zoom = cam_.zoom();
-    d.scale = cam_.scale();
     d.uiScale = uiScale();
-    d.camCenter = cam_.center;
-    d.viewRot = cam_.rot;
-    d.render3d = opts_.render3d;
-    if (opts_.render3d) {
+    {
         constexpr f32 kDeg = 180.f / gfx::kPi;
         d.cam3dYaw = s3_.cam.yaw * kDeg;
         d.cam3dPitch = s3_.cam.pitch * kDeg;
@@ -60,9 +53,7 @@ void Game::gui() {
         d.drawCalls3d = s3_.mesh.drawCalls();
     }
     d.visibleTiles = visibleTiles_;
-    d.iteratedTiles = iteratedTiles_;
     d.visibleBuildings = visibleBuildings_;
-    d.visibleRoads = visibleRoads_;
     d.carts = static_cast<u32>(world().carts.size());
     d.ships = static_cast<u32>(world().ships.size());
     d.batchSprites = batch_.count();
@@ -116,17 +107,14 @@ void Game::gui() {
         d.rasterThreads = rs.threads;
         d.rasterDone = rs.done;
     }
-    d.atlasPages = sprites_.pageCount(cam_.scale());
+    d.atlasPages = sprites_.pageCount(uiScale());
     d.atlasPagesTotal = sprites_.pageCountTotal();
-    d.atlasMb = static_cast<u32>(sprites_.atlasCpuBytes() / (1024 * 1024));
     d.atlasGpuMb = static_cast<u32>(sprites_.atlasGpuBytes() / (1024 * 1024));
     d.prewarmDone = sprites_.prewarmDone();
-    d.waterPipeline = batch_.hasWater();
-    d.outlinePipeline = batch_.hasOutline();
     d.fontGlyphs = font_.glyphCount();
     d.fontPages = font_.pageCount();
     d.audioReady = audio_.ready();
-    d.audioZoomVolume = defs_.audio().zoomVolume.eval(cam_.zoom());
+    d.audioZoomVolume = defs_.audio().zoomVolume.eval(audioZoom());
     if (const data::AudioDefs* ad = audio_.defs()) {
         const audio::Mix& m = audio_.mix();
         for (u32 i = 0; i < m.count && i < ad->layers.size(); ++i)

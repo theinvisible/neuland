@@ -4,13 +4,12 @@
 #include "data/defs.h"
 #include "game/anim.h"
 #include "game/build_mode.h"
-#include "game/carts.h"
 #include "game/minimap.h"
 #include "game/sim_runner.h"
-#include "game/ships.h"
+#include "game/units.h"
 #include "gfx/camera3d.h"
 #include "gfx/font.h"
-#include "gfx/iso.h"
+#include "gfx/icon_atlas.h"
 #include "gfx/mesh_renderer.h"
 #include "gfx/model_mesh.h"
 #include "gfx/sprite_batch.h"
@@ -33,7 +32,6 @@
 namespace anno {
 
 struct GameOptions {
-    int zoomLevel = gfx::kDefaultZoomLevel;
     bool overview = false; // Kamera auf Kartenmitte statt erster Insel
     bool demo = false;     // Demo-Siedlung per Commands um das Kontor setzen (Sichtpruefung)
     int skipTicks = 0;     // so viele Sim-Ticks beim Start vorspulen (Sichtpruefung spaeter Zustaende, z.B. --demo --skip 2000)
@@ -55,10 +53,6 @@ struct GameOptions {
     std::vector<std::pair<int, std::string>> villages;          // M21: --village N[:profil] ersetzt die Doerfer der Karte
     bool noVillages = false;                                    // M21: --no-villages
     bool noRivers = false;                                      // Devlog 029: --no-rivers (Kontrollkarte ohne Fluesse)
-    // Devlog 052: --render3d zeichnet die Welt als 3D-Szene (freier Zoom, freie Drehung) statt mit Iso-Sprites.
-    // Zweiter Renderer hinter demselben Snapshot — Sim, HUD und Ton merken davon nichts. Scheitert der Aufbau
-    // (kein Tiefenformat, Shader fehlen), faellt Game::init auf den Sprite-Pfad zurueck.
-    bool render3d = false;
     int msaa = 4;                                               // --msaa N: Kantenglaettung der 3D-Szene (1 = aus)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
@@ -92,15 +86,12 @@ private:
     Vec2 mouseToPixels(f32 x, f32 y) const;
     IVec2 hoveredTile() const; // (-1,-1) wenn ausserhalb der Karte
     bool mouseOnUi() const;    // Maus ueber HUD (oder Debug-Panel): Welt-Hover/-Klicks aus
-    void prepareBuildings(const gfx::Frame& f, Vec2 org);
-    // Weltbild in den Sprite-Batch: Kacheln, Gebaeude, Karren, Schiffe, Auswahl, Ghost, Blitze. Liefert den
-    // sichtbaren Kachelbereich in Welt-Tiles (Ton, Karren-Culling). Der Rumpf war bis Devlog 052 Teil von prepare().
-    IRect prepareWorld2d(gfx::Frame& f);
-    // Kontinuierliche Welt-Tile-Koordinate unter einem Framebuffer-Pixel — die eine Naht "Bildschirm -> Welt"
-    // fuer alles, was nicht selbst zeichnet (Minimap-Rahmen, Kamera-Insel, Hoerer, Drehpunkt), in beiden Renderpfaden.
+    // Kontinuierliche Welt-Tile-Koordinate unter einem Framebuffer-Pixel (Strahl durch den Pixel, geschnitten mit der
+    // Bodenebene) — fuer alles, was nicht selbst zeichnet: Minimap-Rahmen, Kamera-Insel, Hoerer, Drehpunkt.
     Vec2 tileUnderPx(Vec2 px) const;
 
-    // --- 3D-Renderpfad (--render3d, Devlog 052; game_render3d.cpp) ---------------------------------------------
+    // --- Weltbild: 3D-Szene (Devlog 052-054; game_render3d.cpp) -------------------------------------------------
+    // Seit Devlog 054 der einzige Renderer der Welt; das HUD liegt als Sprite-Schicht darueber.
     struct Scene3D {
         gfx::Camera3D cam;
         f32 yawGoal = 0.f;     // Q/E und Kompass drehen weich auf dieses Ziel zu ...
@@ -143,6 +134,19 @@ private:
         std::vector<gfx::ModelInstance> instData;        // beide Listen nach Teilnetz geordnet hintereinander
         std::vector<gfx::ModelDraw> solidDraws, translucentDraws;
         bool sheetCentered = false;                      // --model-sheet: Kamera steht schon ueber dem Bogen
+        // Vorschaubilder der Modelle fuers HUD (Devlog 054): Zelle = Modell-Index. Neu gezeichnet, wenn die Modelle
+        // neu gebaut wurden; die Instanzen dafuer haengen in dem Frame hinten an instData.
+        gfx::IconAtlas icons;
+        bool iconsDirty = false;
+        u32 iconInstBase = 0;                            // erste Icon-Instanz in instData (nur im Frame mit iconsDirty)
+        struct IconDraw {
+            u32 cell = 0;
+            gfx::Mat4 viewProj;
+            gfx::Vec3 eye{};
+            u32 firstDraw = 0, drawCount = 0; // Bereich in iconDraws
+        };
+        std::vector<IconDraw> iconCells;
+        std::vector<gfx::ModelDraw> iconDraws;
     };
     Scene3D s3_;
     bool init3d();
@@ -155,15 +159,18 @@ private:
     void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const;
     void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);
     void prepareModelSheet3d(const gfx::Frustum& frustum); // --model-sheet
+    void prepareIcons3d();                // Instanzen und Kameras fuer die Vorschaubilder sammeln (nur wenn iconsDirty)
+    void drawIcons3d(gfx::Frame& f);      // ... und in den Icon-Atlas zeichnen, vor dem Szene-Pass
+    // Vorschaubild eines Gebaeudes / einer Wohnstufe fuers HUD; ungueltig, bis der erste Frame gezeichnet ist.
+    gfx::SpriteRegion buildingIcon(u16 def) const { return s3_.icons.region(modelOf3d(def, 0)); }
+    gfx::SpriteRegion tierIcon(usize tier) const { return tier < s3_.tierModel.size() ? s3_.icons.region(s3_.tierModel[tier]) : gfx::SpriteRegion{}; }
     IRect prepareWorld3d(gfx::Frame& f);  // Gegenstueck zu prepareWorld2d: Netze bauen und hochladen
     void drawScene3d(gfx::Frame& f);      // Szene-Pass (Farbe + Tiefe), am Ende von prepare()
     void updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx); // gehaltene Kameratasten, Rand-Scrollen, weiches Drehen
-    sim::BuildingHandle pickBuilding3d(Vec2 screenPx, f32* outDepth) const; // Strahl gegen die Quader der Gebaeude
-    u16 pickShip3d(Vec2 screenPx, f32* outDepth) const;
-    // Die 2D-Kamera bleibt das, was im Spielstand steht; im 3D-Modus wird sie beim Speichern aus der 3D-Kamera
-    // abgeleitet und nach dem Laden zurueckuebersetzt (Ziel-Tile + naechste Vierteldrehung).
-    void syncCam2dFrom3d();
-    void syncCam3dFrom2d();
+    // Treffertest: Strahl durch den Pixel gegen die Quader der Gebaeude bzw. Schiffe. `outDepth` ist der negative
+    // Strahlparameter (groesser = naeher), damit der Aufrufer Schiff gegen Gebaeude abwaegen kann. 0 = kein Treffer.
+    sim::BuildingHandle pickBuilding(Vec2 screenPx, f32* outDepth = nullptr) const;
+    u16 pickShip(Vec2 screenPx, f32* outDepth = nullptr) const;
     void queueDemoSettlement();
     // Szenario an die Sim uebergeben: sie reiht die Startsiedlung ein und laesst die Zeitleiste im Tick
     // mitlaufen. Seit M15 sim-seitig — sonst haengt die Zuordnung Command->Tick am Main-Thread.
@@ -198,21 +205,6 @@ private:
     const sim::Building* selectedBuilding();
     void selectTile(IVec2 t);
     void selectBuilding(sim::BuildingHandle h); // Handle + Ursprung setzen (Strassen/tote Handles: hebt auf)
-    // Gebaeude unter dem Bildschirm-Pixel — gegen die *Silhouette* des gezeichneten Sprites, nicht gegen die
-    // Boden-Raute (Devlog 038). Liefert zusaetzlich die Sortiertiefe des getroffenen Streifens, damit der
-    // Aufrufer gegen Schiffe abwaegen kann. 0 = kein Treffer.
-    sim::BuildingHandle pickBuilding(Vec2 screenPx, f32* outDepth = nullptr);
-    // Das Bild, das fuer Gebaeude `b` in Blickvariante k tatsaechlich gezeichnet wird. Bild *und* Treffertest
-    // *und* Auswahl-Kontur gehen hier durch — sonst driften sie auseinander, sobald eine Def eine Bildfolge
-    // bekommt (Devlog 038 hat gezeigt, was das kostet).
-    struct BuildingView {
-        gfx::SpriteId id = gfx::kInvalidSprite;
-        bool mirror = false;
-        bool drawnView = true; // gezeichnete Blickvariante statt Basis-Rueckfall -> Anker dreht mit
-    };
-    BuildingView buildingFrame(const sim::Building& b, usize index, int k) const;
-    // Bildfolgen einer Einheit (units/<id>_<dir>[_a<k>].svg) aus animations.json aufloesen.
-    bool loadUnitClips(const char* id, CartRenderer::Clips& out);
     IVec2 pickedOrigin(sim::BuildingHandle h) const; // Ursprungs-Tile dazu, {-1,-1} = keins
     void clearSelection();
     void showInfoTab();           // Auswahl -> Info-Tab (merkt sich den vorigen Tab)
@@ -220,16 +212,12 @@ private:
     void orderShip(IVec2 target); // MoveShip fuer das ausgewaehlte Schiff einreihen
     void selectNextShip();        // Tab: naechstes Schiff waehlen + Kamera zentrieren
     void focusNextIsland();       // N: Kamera auf das Kontor der naechsten besiedelten Insel
-    void centerOn(Vec2 world);    // Kamera: Weltpunkt (View-Welt-Pixel) in die Mitte des freien Viewports (ohne HUD)
-    void centerOnTile(Vec2 worldTile); // dasselbe fuer eine (kontinuierliche) Welt-Tile-Position, drehungsbewusst
+    void centerOnTile(Vec2 worldTile); // Kamera: Welt-Tile (kontinuierlich) in die Mitte des freien Viewports (ohne HUD)
     Vec2 viewCenterPx() const;    // Mitte des freien Viewports in Framebuffer-px
-    // Kartendrehung (Devlog 034): Welt-Tiles <-> View-Tiles. Kein Member — die Kartengroesse wechselt bei init/
-    // startMatch/startScenario/applyLoadResult, ein Cache waere eine Falle; zwei Ints je Aufruf kosten nichts.
-    gfx::ViewRot view() const { return {cam_.rot, world().size}; }
-    void rotateView(int delta);   // +-1 Viertel; der Weltpunkt unter der Viewport-Mitte bleibt stehen
+    void rotateView(int delta);   // +-1 Viertel, weich; der Weltpunkt unter der Viewport-Mitte bleibt stehen
 
-    // Gebaeude-Drehung (M23.5): wie viele Stufen bietet dieses Def? Braucht die Sprites (gezeichnete Ansichten)
-    // und die Def (Footprint, richtungslos) — deshalb hier und nicht im BuildMode.
+    // Gebaeude-Drehung (M23.5): wie viele Stufen bietet dieses Def? Richtungslose (Strasse, Feld) keine, alle
+    // anderen vier — ein Modell sieht aus jeder Richtung anders aus.
     u8 buildRotSteps(u16 def) const;
     void selectBuild(u16 def);    // Def waehlen und die stehengebliebene Drehung auf seinen Zyklus holen
     void rotateBuild(int delta);  // `,`/`.` im Baumodus
@@ -315,6 +303,8 @@ private:
     f32 uiScale() const;
     // Ambiente: was der Spieler gerade sieht (aus dem sichtbaren Kachelbereich in prepare()).
     void updateAudio(IRect visible, f32 dt);
+    // "Zoom" fuer den Ton (audio.json zoomVolume): der Vorgabe-Abstand der Kamera ist 1, naeher ist groesser.
+    f32 audioZoom() const { return std::clamp(gfx::Camera3D::kDefaultDist / s3_.cam.dist, 0.25f, 4.f); }
     void playCue(audio::Cue cue) { audio_.play(cue); }
 
 
@@ -343,33 +333,16 @@ private:
     u8 cityIsland_ = 1;                  // im Stadt-Tab gezeigte Insel / Stadt (folgt der Kamera, Liste ueberschreibt)
     u8 cityIslandAuto_ = 0;              // zuletzt automatisch erkannte Kamera-Insel (Flankenerkennung)
     BuildMode buildMode_;
-    CartRenderer carts_;
-    ShipRenderer ships_;
-    ShipRenderer::Sprites shipSprites_;
     u16 selectedShip_ = 0; // ausgewaehltes Schiff (Nr. + 1), exklusiv zu selected_
 
+    // Sprites (SVG, zur Laufzeit gerastert) gibt es seit Devlog 054 nur noch fuers HUD: Rahmen, Icons, Waren —
+    // und die Status-Icons, die als Billboards ueber den Gebaeuden der 3D-Szene stehen.
     gfx::RasterWorker raster_; // vor sprites_: der Worker liefert ihr Bitmaps und muss sie ueberleben (M23.2)
     gfx::SpriteLibrary sprites_;
     gfx::SpriteBatch batch_;
     gfx::Font font_;
-    gfx::Camera cam_;
-    gfx::SpriteId tileSprite_[sim::kTerrainCount]{}; // Index = sim::Terrain
-    gfx::SpriteId cursorSprite_ = gfx::kInvalidSprite;
-    std::vector<gfx::RotatedSprite> buildingSprite_; // Index = Def-Index; vier Blickvarianten je Def (Kartendrehung)
-    gfx::SpriteId roadArm_[4]{};                // +x, -x, +y, -y
-    gfx::SpriteId bridgeBase_ = gfx::kInvalidSprite; // buildings/bridge_base: Strasse auf Fluss (Devlog 029), Arme wie Strasse
-    gfx::SpriteId foamSprite_[4]{};             // tiles/foam_{px,nx,py,ny}: Kuestenschaum an der Kante zum Land-Nachbarn (M9)
     gfx::SpriteId iconWarn_ = gfx::kInvalidSprite;  // ui/status_warn (Rohstoff fehlt, Lager voll)
     gfx::SpriteId iconError_ = gfx::kInvalidSprite; // ui/status_error (nicht verbunden, kein Rohstoff)
-    CartRenderer::Sprites cartSprites_;                 // units/cart_0..3 und units/walker_0..3 mit Bildfolgen (Devlog 045)
-    std::vector<gfx::RotatedSprite> tierSprite_;       // Index = Bevoelkerungsstufe (Wohnhaus-Sprite je Stufe)
-    // Animation (Devlog 045), Index = Def-Index, immer so lang wie defs_.buildings():
-    std::vector<AnimBinding> buildingClip_;    // Bildfolge *statt* des Basis-Sprites — heute definiert keine Def eine
-    std::vector<BuildingOverlay> buildingOverlay_; // zusaetzliches Sprite darueber (Muehlenfluegel)
-    // Bau-Menue-Kachel: <sprite>_icon.svg, falls vorhanden, sonst das Basis-Sprite. Ein Gebaeude, dessen Bild
-    // ohne sein Overlay unvollstaendig waere (die Muehle ohne Fluegel), liefert so ein statisches Menuebild.
-    std::vector<gfx::SpriteId> buildingIcon_;
-    gfx::SpriteId overlaySprite_ = gfx::kInvalidSprite; // ui/tile_overlay (Radius-Flaechen)
     std::vector<gfx::SpriteId> goodIcon_;              // Index = Ware (assets/svg/goods/<id>.svg), kInvalidSprite = Text
 
     // HUD
@@ -406,7 +379,6 @@ private:
     // 1 Mio. Tiles). Hoechstens einmal je Sim-Tick, und nur solange das Panel offen ist.
     u64 debugHash_ = 0;
     u64 debugHashTick_ = ~0ull;
-    bool prewarmLogged_ = false; // die "alle Stufen vorgewaermt"-Zeile kommt genau einmal je Lauf
     // Partei, die dieses Spiel steuert (M12). Kein Sim-Zustand — geht in SaveMeta, nicht in den worldHash.
     u8 localPlayer_ = 1;
     u8 homeIsland() const; // Heimatinsel des Spielers (aeltestes Kontor), 1 ohne Kontor (M20)
@@ -444,9 +416,7 @@ private:
     Vec2 rmbDownPx_;
     Vec2 mousePx_;
     u32 visibleBuildings_ = 0;
-    u32 visibleRoads_ = 0;                      // Strassen-Tiles im Sichtfenster (M19: Boden, nicht Gebaeude)
-    u32 visibleTiles_ = 0;
-    u32 iteratedTiles_ = 0; // von der Kachelschleife besuchte View-Tiles, inkl. der vom Cull verworfenen (M23.3)
+    u32 visibleTiles_ = 0; // Kacheln der sichtbaren Gelaende-Chunks (F1-Panel)
     f64 prepareMs_ = 0; // ganzes prepare(), ueber addMs geglaettet wie die Timings darunter (sonst unvergleichbar)
     // Aufschluesselung der CPU-Zeit des **Main-Threads** fuer das F1-Panel, exponentiell gemittelt
     // (ScopeMs in game.cpp). Tick und Publish laufen seit M15 auf dem Sim-Thread und kommen aus

@@ -167,7 +167,7 @@ void GpuDevice::beginMainPass(Frame& f, SDL_FColor clear) {
     f.pass = SDL_BeginGPURenderPass(f.cmd, &target, 1, nullptr);
 }
 
-// --- 3D-Szene (--render3d, Devlog 052) --------------------------------------------------------------------------
+// --- 3D-Szene (Devlog 052) ------------------------------------------------------------------------------------
 
 bool GpuDevice::initScene(int msaa) {
     if (!dev_) return false;

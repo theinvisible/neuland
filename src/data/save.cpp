@@ -844,6 +844,9 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
                  {"mapName", meta.mapName},
                  {"name", meta.name}, // M22: freier Anzeigename, optional (aeltere Staende haben ihn nicht)
                  {"mapSize", ivec(w.size)}}; // eine Quelle: die Weltgroesse, nicht der Wert des Aufrufers (M18, v6)
+    if (meta.camera3) // Devlog 054, optional: die 3D-Kamera unter demselben Schluessel wie die alte Iso-Kamera
+        j["meta"]["camera"]["view3d"] = {{"tx", meta.camera3->targetX}, {"ty", meta.camera3->targetY}, {"yaw", meta.camera3->yaw},
+                                         {"pitch", meta.camera3->pitch}, {"dist", meta.camera3->dist}};
     if (meta.scenario) j["meta"]["scenario"] = scenarioJson(d, *meta.scenario); // optional, s. SaveMeta::scenario
 
     json world;
@@ -1018,6 +1021,11 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
                 m.camY = numOr<f32>(c, "y", 0.f);
                 m.zoomLevel = numOr<int>(c, "zoom", -1);
                 m.camRot = numOr<int>(c, "rot", 0) & 3; // aeltere Staende: 0
+                if (c.contains("view3d") && c["view3d"].is_object()) { // Devlog 054; fehlt in aelteren Staenden
+                    const json& v = c["view3d"];
+                    m.camera3 = SaveMeta::Camera3{numOr<f32>(v, "tx", 0.f), numOr<f32>(v, "ty", 0.f), numOr<f32>(v, "yaw", 0.f),
+                                                  numOr<f32>(v, "pitch", 0.f), numOr<f32>(v, "dist", 0.f)};
+                }
             }
             if (mj.contains("mapName") && mj["mapName"].is_string()) m.mapName = mj["mapName"].get<std::string>();
             if (mj.contains("name") && mj["name"].is_string()) m.name = mj["name"].get<std::string>(); // M22

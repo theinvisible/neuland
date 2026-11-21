@@ -493,6 +493,48 @@ TEST_CASE("drehung: SaveMeta::camRot geht durch den round-trip, aeltere staende 
     CHECK(metaOut3.camRot == 2);
 }
 
+// Seit Devlog 054 schreibt das Spiel die 3D-Kamera; die Iso-Felder darueber bleiben lesbar, damit aeltere Staende
+// ihre Blickposition behalten (Game::applyLoadResult rechnet sie um).
+TEST_CASE("save: 3D-Kamera geht durch den round-trip, aeltere staende haben keine") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const data::SaveDefs saveDefs = defs.saveDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+
+    data::SaveMeta metaIn;
+    metaIn.camera3 = data::SaveMeta::Camera3{41.5f, 77.25f, 2.1f, 0.6f, 55.f};
+    const nlohmann::json doc = data::worldToJson(w, saveDefs, metaIn);
+    CHECK(doc["meta"]["camera"].contains("view3d"));
+    CHECK(data::kSaveVersion == 9); // optional angehaengt: kein Versionssprung
+
+    sim::World r;
+    data::SaveMeta metaOut;
+    REQUIRE(data::worldFromJson(doc, saveDefs, r, metaOut) == data::LoadError::None);
+    REQUIRE(metaOut.camera3.has_value());
+    CHECK(metaOut.camera3->targetX == doctest::Approx(41.5f));
+    CHECK(metaOut.camera3->targetY == doctest::Approx(77.25f));
+    CHECK(metaOut.camera3->yaw == doctest::Approx(2.1f));
+    CHECK(metaOut.camera3->pitch == doctest::Approx(0.6f));
+    CHECK(metaOut.camera3->dist == doctest::Approx(55.f));
+
+    // Ein Stand ohne den Schluessel — alles vor Devlog 054 — hat keine 3D-Kamera, aber weiter seine Iso-Kamera
+    data::SaveMeta legacy;
+    legacy.camX = 640.f;
+    legacy.camY = -96.f;
+    legacy.zoomLevel = 4;
+    legacy.camRot = 1;
+    const nlohmann::json old = data::worldToJson(w, saveDefs, legacy);
+    CHECK_FALSE(old["meta"]["camera"].contains("view3d"));
+    sim::World r2;
+    data::SaveMeta metaOut2;
+    REQUIRE(data::worldFromJson(old, saveDefs, r2, metaOut2) == data::LoadError::None);
+    CHECK_FALSE(metaOut2.camera3.has_value());
+    CHECK(metaOut2.zoomLevel == 4);
+    CHECK(metaOut2.camRot == 1);
+}
+
 TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und belegung") {
     using namespace anno::keymap;
     const Keymap km = defaults();
@@ -808,6 +850,10 @@ TEST_CASE("audio: kurve klemmt und steigt monoton") {
     CHECK(step.eval(0.6f) == doctest::Approx(1.f));
 }
 
+// Zoomwerte von weit weg bis nah dran — die Stufen des frueheren Sprite-Renderers, heute Stuetzstellen des
+// stufenlosen Bereichs.
+constexpr f32 kZooms[] = {0.5f, 0.75f, 1.f, 1.25f, 1.5f, 2.f, 2.5f, 3.f};
+
 TEST_CASE("audio: zoom-pegel folgt der kamerahoehe") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
@@ -818,7 +864,7 @@ TEST_CASE("audio: zoom-pegel folgt der kamerahoehe") {
     CHECK(zv.curve.min == doctest::Approx(0.5f));
     CHECK(zv.curve.max == doctest::Approx(2.0f));
 
-    // Die acht echten Zoomstufen (gfx::kZoomScales)
+    // Der Bereich, den die Kamera abdeckt (Game::audioZoom: Vorgabe-Abstand = 1, naeher ist groesser)
     CHECK(zv.eval(0.5f) == doctest::Approx(0.20f));
     CHECK(zv.eval(0.75f) == doctest::Approx(0.3333f).epsilon(0.005));
     CHECK(zv.eval(1.0f) == doctest::Approx(0.4667f).epsilon(0.005));
@@ -832,8 +878,8 @@ TEST_CASE("audio: zoom-pegel folgt der kamerahoehe") {
     CHECK(zv.eval(0.1f) == doctest::Approx(0.2f));
     CHECK(zv.eval(99.f) == doctest::Approx(1.f));
     f32 prev = -1.f;
-    for (int i = 0; i < gfx::kZoomLevels; ++i) {
-        const f32 v = zv.eval(gfx::kZoomScales[i]);
+    for (const f32 zoom : kZooms) {
+        const f32 v = zv.eval(zoom);
         CHECK(v >= prev);
         CHECK(v >= 0.f);
         CHECK(v <= 1.f);
@@ -881,9 +927,9 @@ TEST_CASE("audio: herauszoomen daempft das ambiente, nicht aber die sim") {
 
     // Ueber die Stufen hinweg steigt der Pegel monoton
     f32 prev = -1.f;
-    for (int i = 0; i < gfx::kZoomLevels; ++i) {
+    for (const f32 zoom : kZooms) {
         audio::Mix m;
-        audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, gfx::kZoomScales[i]), m);
+        audio::evaluate(w, defs.buildingDefs(), ad, viewAt(20, 20, 12, zoom), m);
         const f32 g = layerGain(ad, m, "forest");
         CHECK(g >= prev);
         prev = g;

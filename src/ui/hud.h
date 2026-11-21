@@ -111,6 +111,8 @@ public:
     void inset(Rect r, u32 tint = gfx::kWhite, Layer l = Layer::Frame);
     void fill(Rect r, u32 color, Layer l = Layer::Frame);
     void icon(gfx::SpriteId id, Rect dst, u32 tint = gfx::kWhite, Layer l = Layer::Icon); // eingepasst, zentriert
+    // Dasselbe fuer einen Ausschnitt, der nicht aus der SpriteLibrary kommt (Modellbilder aus gfx::IconAtlas).
+    void icon(const gfx::SpriteRegion& r, Rect dst, u32 tint = gfx::kWhite, Layer l = Layer::Icon);
     void image(const gfx::SpriteRegion& r, Rect dst, u32 tint = gfx::kWhite, Layer l = Layer::Icon); // gestreckt (Minimap)
     void dots(Vec2 a, Vec2 b, f32 step, f32 size, u32 color, Layer l = Layer::Icon); // gepunktete Linie aus Fuellungen
     // Klick-/Hover-Flaeche ohne eigene Grafik (Minimap). Rueckgabe = geklickt.
@@ -142,7 +144,7 @@ public:
     int tabBar(Rect r, std::span<const char* const> names, std::span<const gfx::SpriteId> icons, int active);
     void progress(Rect r, f32 frac, u32 fillColor = col::barFill, std::string_view overlay = {});
     bool sliderInt(const char* id, Rect r, int& value, int min, int max, int step); // true beim Loslassen mit Aenderung
-    bool gridCell(const char* id, Rect r, gfx::SpriteId sprite, int hotkey, bool selected, bool enabled);
+    bool gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int hotkey, bool selected, bool enabled);
     bool selectableRow(const char* id, Rect r, std::string_view label, bool selected);
     // Checkbox (M22): Kaestchen + Beschriftung, kippt `value` beim Klick. Rueckgabe = geaendert.
     bool checkbox(const char* id, Rect r, std::string_view label, bool& value, bool enabled = true);

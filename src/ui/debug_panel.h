@@ -18,18 +18,14 @@ struct DebugInfo {
     const App* app = nullptr;
     u64 tick = 0;
     f32 timeScale = 1.f;
-    int zoomLevel = 0, zoomLevels = 1;
-    f32 zoom = 1.f, scale = 1.f, uiScale = 1.f;
-    Vec2 camCenter;
-    int viewRot = 0; // Kartendrehung 0..3 (gfx::Camera::rot)
-    // 3D-Renderpfad (--render3d, Devlog 052); render3d = false blendet die Zeile aus
-    bool render3d = false;
+    f32 uiScale = 1.f;
+    // 3D-Kamera und Szene (Devlog 052-054)
     f32 cam3dYaw = 0, cam3dPitch = 0, cam3dDist = 0; // Grad, Grad, Tiles
     Vec2 cam3dTarget;
     u32 chunks3d = 0, meshVerts3d = 0, meshTris3d = 0; // sichtbare Gelaende-Chunks; dynamische Geometrie je Frame
     u32 models3d = 0, instances3d = 0, drawCalls3d = 0; // Modelle im Netz; Instanzen und Draw-Calls des Szene-Passes
     f32 meshStaticMb = 0;                              // Gelaendenetze im VRAM
-    u32 visibleTiles = 0, iteratedTiles = 0, visibleRoads = 0, visibleBuildings = 0, carts = 0, ships = 0; // iterated = Schleife inkl. Cull
+    u32 visibleTiles = 0, visibleBuildings = 0, carts = 0, ships = 0; // visibleTiles = Kacheln der sichtbaren Gelaende-Chunks
     u32 batchSprites = 0, drawCalls = 0, dropped = 0, hudWidgets = 0;
     f64 prepareMs = 0; // ganzes Game::prepare(), gleich gemittelt wie die Zeilen darunter — sonst nicht vergleichbar
     // Aufschluesselung der CPU-Zeit (gleitender Mittelwert). tick = Sim-Schritt (publish ist darin enthalten
@@ -64,12 +60,10 @@ struct DebugInfo {
     std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
     u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
     u32 atlasPagesTotal = 0; // ueber *alle* Stufen — daran haengt das Speicherbudget, nicht an atlasPages
-    u32 atlasMb = 0;         // CPU-Kopien aller Seiten (nur Alpha, fuer den Treffertest)
     u32 atlasGpuMb = 0;      // GPU-Texturen aller Seiten (RGBA, 4x so gross)
     bool prewarmDone = false;
     // Optionale Pipelines (die Shader-Blobs liegen eingecheckt in shaders/compiled). Fehlt eine, faellt sie
     // still zurueck — Wasser wird statisch, die Auswahl zeigt nur die Grundriss-Rauten statt der Kontur.
-    bool waterPipeline = false, outlinePipeline = false;
     // Rasterizer-Thread (M23.2): laeuft der Worker nebenlaeufig, wie viele Jobs warten (davon dringend = sichtbar
     // gebraucht), wie viele Sprites endgueltig fehlgeschlagen sind, Arbeitszeit des letzten Jobs.
     bool rasterThreaded = false;

@@ -35,7 +35,7 @@ struct ModelDraw {
     u32 firstInstance = 0, instanceCount = 0;
 };
 
-// GPU-Seite des 3D-Renderpfads (--render3d, Devlog 052): drei Pipelines (opak, Wasser, halbtransparent) ueber
+// GPU-Seite der 3D-Szene (Devlog 052): drei Pipelines (opak, Wasser, halbtransparent) ueber
 // demselben Vertexformat (gfx::MeshVertex), statische Netze (Gelaende-Chunks, das Modellnetz) und ein dynamischer
 // Puffer, der je Frame aus drei Schichten neu gefuellt wird. Seit Devlog 053 dazu instanzierte Modelle: ein Netz,
 // ein Instanzpuffer je Frame, ein Draw-Call je Modellteil.

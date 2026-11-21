@@ -13,22 +13,6 @@ namespace anno::gfx {
 using SpriteId = u16;
 constexpr SpriteId kInvalidSprite = 0xFFFF;
 
-// Vier Blickvarianten eines Footprint-Sprites fuer die Kartendrehung (Devlog 034): Index = Drehung 0..3.
-// Gezeichnete Varianten heissen <name>_r1/_r2/_r3.svg; fehlt eine, springt der Rueckfall ein: r2 = Basis,
-// r1/r3 = Basis horizontal gespiegelt (Footprint transponiert, s. iso.h). Spaeter waehlt (Building::rot + Blick) & 3.
-struct RotatedSprite {
-    SpriteId id[4] = {kInvalidSprite, kInvalidSprite, kInvalidSprite, kInvalidSprite};
-    bool mirror[4] = {false, false, false, false};
-    SpriteId base() const { return id[0]; }
-    bool valid() const { return id[0] != kInvalidSprite; }
-    // Gibt es *gezeichnete* Varianten, oder ist alles Rueckfall (Basis/gespiegelt)? Entscheidet, wie viele
-    // Drehstufen die Gebaeude-Rotation anbietet (M23.5, game/build_mode.h: buildRotSteps).
-    bool drawnViews() const { return id[1] != id[0] || id[2] != id[0] || id[3] != id[0]; }
-    // Ist die Ansicht k *gezeichnet* oder der Rueckfall aufs Basisbild? Entscheidet, nach welcher Geometrie
-    // Anbauten verankert werden (gfx::footprintPointToView): beim Rueckfall gilt die des Basisbilds.
-    bool drawnView(int k) const { return id[k & 3] != id[0] || (k & 3) == 0; }
-};
-
 // Verwaltet alle SVG-Sprites: Name -> Datei, pro Scale-Stufe ein Atlas, lazy Rasterisierung mit Disk-Cache.
 // Sprite-Namen sind Pfade relativ zu assets/svg ohne Endung, z.B. "tiles/grass".
 //
@@ -50,8 +34,6 @@ public:
     void shutdown();
 
     SpriteId find(std::string_view name) const;
-    // Basis + Drehvarianten (<name>_r1.._r3, sonst Rueckfall — s. RotatedSprite). Ungueltig, wenn die Basis fehlt.
-    RotatedSprite findRotated(std::string_view name) const;
     const std::string& name(SpriteId id) const { return names_[id]; }
 
     // Liefert die Region fuer (Sprite, Scale). Fehlt sie, wird sie dringend angefordert und bis zur Ankunft
@@ -71,16 +53,12 @@ public:
     void flush(SDL_GPUCommandBuffer* cmd);
 
     // Vorwaermen (M9/M23.2): alle noch fehlenden Sprites der Stufe als Hintergrund-Jobs einreihen. Idempotent
-    // und billig — Game ruft das je Frame fuer die Nachbar-Zoomstufen, damit der Stufenwechsel nicht ruckelt.
+    // und billig. (Bis Devlog 054 lud Game damit die Zoomstufen der Welt-Sprites vor; heute gibt es nur die HUD-Stufe.)
     void prewarm(f32 scale);
 
     // Start: alle Sprites der Stufe dringend anfordern und auf den Worker warten (Ladebild-Ersatz) — der
     // erste Frame und das Menue ploppen nicht.
     void warmBlocking(f32 scale);
-
-    // Alpha eines Pixels der Region von (Sprite, Scale) — Treffertest gegen die Silhouette (Devlog 038).
-    // Ist die Region noch nicht da, kommt 0: was nicht gezeichnet ist, kann auch nicht getroffen werden.
-    u8 alphaAt(SpriteId id, f32 scale, u32 px, u32 py);
     // Kantenlaenge einer Atlas-Seite dieser Stufe (Texelgroesse fuer die Kontur-Pipeline).
     u32 atlasPageSize(f32 scale);
 
@@ -90,7 +68,6 @@ public:
     // und 64 MB GPU). pageCount(scale) zeigt nur eine Stufe und taugt dafuer nicht.
     u32 pageCountTotal() const;
     // Speicher aller Atlas-Seiten: CPU = Alpha-Kopie fuer den Treffertest, GPU = die RGBA-Texturen.
-    usize atlasCpuBytes() const;
     usize atlasGpuBytes() const;
     // Gibt es diese Stufe schon? Im Gegensatz zu allem anderen hier legt das *keine* an — siehe level().
     bool hasLevel(f32 scale) const;
@@ -114,7 +91,7 @@ private:
 
     // Achtung: level() ist *nicht* harmlos — eine neue Stufe kostet eine 4096er-Atlas-Seite (16 MB CPU
     // nullen + 4096er-Textur, ~18 ms auf dem Main-Thread). Jeder oeffentliche Einstieg mit einem fremden
-    // Scale legt also eine an: get, alphaAt, atlasPageSize, pageCount, dumpAtlas, prewarm, warmBlocking.
+    // Scale legt also eine an: get, atlasPageSize, pageCount, dumpAtlas, prewarm, warmBlocking.
     // Wer nur wissen will, ob es die Stufe gibt, nimmt hasLevel().
     Level& level(f32 scale);
     Level* levelByKey(u32 key);

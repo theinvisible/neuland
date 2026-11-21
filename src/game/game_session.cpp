@@ -3,7 +3,6 @@
 #include "game/game.h"
 
 #include "core/log.h"
-#include "gfx/footprint_draw.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
@@ -35,11 +34,8 @@ bool Game::saveTo(const std::string& p, const std::string& displayName) {
     m.demoActive = snap().scenarioActive;
     m.scenario = demo_; // Game stellt jede Szenario-Anfrage selbst, demo_ ist also das, was der Host faehrt
     m.stockIsland = stockIsland_;
-    if (opts_.render3d) syncCam2dFrom3d(); // im Stand steht die 2D-Kamera: Ziel-Tile + naechste Vierteldrehung
-    m.camX = cam_.center.x;
-    m.camY = cam_.center.y;
-    m.zoomLevel = cam_.zoomLevel;
-    m.camRot = cam_.rot; // Kartendrehung: camX/camY sind View-Welt-Pixel und nur zusammen mit ihr sinnvoll
+    // Kamera: Ziel-Tile, Winkel, Abstand (Devlog 054). Die Felder der frueheren Iso-Kamera bleiben leer.
+    m.camera3 = data::SaveMeta::Camera3{s3_.cam.target.x, s3_.cam.target.y, s3_.cam.yaw, s3_.cam.pitch, s3_.cam.dist};
     m.timeScale = sim_.timeScale();
     m.mapName = mapName_; // Kartengroesse schreibt save.cpp aus World::size
     m.name = displayName;  // M22: freier Anzeigename, leer bei quick/autosave
@@ -87,7 +83,7 @@ void Game::onWorldReplaced() {
     minimapNext_ = 0.0;       // Basisbild sofort neu, nicht erst in 2 s
     cityIslandAuto_ = 0;      // Flankenerkennung der Kamera-Insel neu beginnen
     levelUpMute_ = realTime_ + kLevelUpCooldown; // keine Aufstiegs-Jingles aus dem Wechsel selbst
-    if (opts_.render3d) resetChunks3d();         // Gelaendenetze der alten Welt
+    resetChunks3d();                             // Gelaendenetze der alten Welt
 }
 
 void Game::applyLoadResult(const SimRunner::LoadResult& r) {
@@ -108,11 +104,19 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     // schriebe der naechste Spielstand wieder die Zeitleiste dieser Sitzung.
     if (r.meta.scenario) demo_ = *r.meta.scenario;
     stockIsland_ = (r.meta.stockIsland >= 1 && r.meta.stockIsland <= world().islands.size()) ? r.meta.stockIsland : u8{1};
-    if (r.meta.zoomLevel >= 0) {
-        cam_.center = {r.meta.camX, r.meta.camY};
-        cam_.zoomLevel = std::clamp(r.meta.zoomLevel, 0, gfx::kZoomLevels - 1);
-        cam_.rot = r.meta.camRot & 3; // aeltere Staende: 0
-        if (opts_.render3d) syncCam3dFrom2d();
+    if (r.meta.camera3) {
+        s3_.cam.target = {r.meta.camera3->targetX, r.meta.camera3->targetY};
+        s3_.cam.yaw = r.meta.camera3->yaw;
+        s3_.cam.pitch = r.meta.camera3->pitch;
+        s3_.cam.dist = r.meta.camera3->dist;
+        s3_.cam.clamp(); // ein Stand von Hand oder aus einer anderen Fassung: Winkel und Abstand bleiben im Rahmen
+        s3_.turning = false;
+    } else if (r.meta.zoomLevel >= 0) {
+        // Stand aus der Zeit des Sprite-Renderers: dessen Iso-Kamera auf Ziel-Tile und Vierteldrehung umrechnen.
+        // Abstand und Neigung gab es dort nicht — sie bleiben, wie sie gerade stehen.
+        s3_.cam.target = gfx::legacyIsoCameraTarget(r.meta.camX, r.meta.camY, r.meta.camRot, world().size);
+        s3_.cam.yaw = static_cast<f32>(r.meta.camRot & 3) * (gfx::kPi * 0.5f);
+        s3_.turning = false;
     }
     // Karte des Stands (M18): der Name kommt aus dem Spielstand, nicht aus den geladenen Defs — ein v5-Stand bleibt
     // "unbekannt", geraten wird nichts. Passt er nicht zur aktiven Karte, ist das erklaerbar statt ein HashMismatch.

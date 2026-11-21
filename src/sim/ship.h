@@ -16,7 +16,6 @@ namespace anno::sim {
 
 struct ShipDef {
     std::string id, name;
-    std::string sprite;   // Praefix, Sprites <sprite>_0 .. _7 (Index = Ship::heading)
     i32 speedQ = 300;     // 1/kPosScale Tile pro Tick (3 Tiles/s)
     i32 turnTicks = 2;    // Ticks je 45-Grad-Schritt des Headings
     i32 holdSlots = 4;    // M7

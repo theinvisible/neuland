@@ -51,6 +51,13 @@ struct SaveMeta {
     // Versionssprung, nicht im worldHash; aeltere Staende haben keins (nullopt), dann entscheidet der Aufrufer wie bisher.
     // Neue Staende schreiben es immer, auch leer: "lief ohne Szenario" ist etwas anderes als "weiss nicht".
     std::optional<sim::Scenario> scenario;
+    // 3D-Kamera (Devlog 054), optional angehaengt wie `name`: Ziel auf der Bodenebene in Welt-Tiles, Yaw und Neigung
+    // im Bogenmass, Abstand in Tiles. Staende davor haben nur die Iso-Kamera oben (camX/camY/zoomLevel/camRot) —
+    // die wird beim Laden umgerechnet (gfx::legacyIsoCameraTarget) und von neuen Staenden nicht mehr geschrieben.
+    struct Camera3 {
+        f32 targetX = 0.f, targetY = 0.f, yaw = 0.f, pitch = 0.f, dist = 0.f;
+    };
+    std::optional<Camera3> camera3;
 };
 
 // ID-Aufloesung fuer den Save: Defs-Listen + Waren-IDs (Index = Good). Tests koennen sie ohne JSON bauen.

@@ -66,9 +66,7 @@ endfunction()
 
 anno_add_shader(sprite.vert vs)
 anno_add_shader(sprite.frag ps)
-anno_add_shader(water.frag ps)
-anno_add_shader(outline.frag ps)
-anno_add_shader(mesh.vert vs)      # 3D-Renderpfad (--render3d, Devlog 052)
+anno_add_shader(mesh.vert vs)      # 3D-Szene (Devlog 052): Gelaende, Wasser, dynamische Flaechen
 anno_add_shader(mesh.frag ps)
 anno_add_shader(water3d.frag ps)
 anno_add_shader(model.vert vs)     # instanzierte Modelle (Devlog 053)

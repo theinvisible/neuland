@@ -17,7 +17,6 @@ namespace anno::sim {
 struct BuildingDef {
     std::string id;     // stabiler Bezeichner, z.B. "fisher"
     std::string name;   // Anzeigename (ASCII, ImGui-Default-Font)
-    std::string sprite; // Sprite-Name relativ zu assets/svg, z.B. "buildings/fisher"
     u8 category = 0;    // Index in Defs::categories()
     IVec2 footprint{1, 1};
     u32 terrainMask = 0;        // Bit = static_cast<u32>(Terrain); darauf darf gebaut werden
@@ -126,8 +125,8 @@ enum class Territory : u8 { Ok, NoOwnHub, Foreign };
 // --- Gebaeude-Drehung (M23.5) -----------------------------------------------------------------------
 //
 // `Building::rot` 0..3 zaehlt Vierteldrehungen. Eine *ungerade* Drehung transponiert den Footprint
-// (Werft 3x2 -> 2x3); `origin` bleibt dabei die obere linke Ecke des belegten Rechtecks, genau wie
-// `gfx::ViewRot::toViewRect` es fuer die Kartendrehung tut. Alle Defs ausser der Werft sind heute
+// (Werft 3x2 -> 2x3); `origin` bleibt dabei die obere linke Ecke des belegten Rechtecks (die Darstellung
+// dazu: gfx::Xform::footprint). Alle Defs ausser der Werft sind heute
 // quadratisch — fuer sie ist die Transposition ein No-op, und genau das haelt den worldHash.
 constexpr IVec2 rotFootprint(IVec2 fp, u8 rot) { return (rot & 1) ? IVec2{fp.y, fp.x} : fp; }
 

@@ -16,18 +16,18 @@
     "stayMaxTax": 160
   },
   "tiers": [
-    { "id": "pioneer", "name": "Pioniere", "sprite": "buildings/house", "maxResidents": 8, "taxPerResidentPerMinute": 2.0,
+    { "id": "pioneer", "name": "Pioniere", "maxResidents": 8, "taxPerResidentPerMinute": 2.0,
       "needs": [
         { "goods": ["food"], "perResidentPerMinute": 0.04 },
         { "goods": ["cloth"], "perResidentPerMinute": 0.008, "forAdvance": true }
       ] },
-    { "id": "settler", "name": "Siedler", "sprite": "buildings/house_settler", "maxResidents": 15, "taxPerResidentPerMinute": 3.0,
+    { "id": "settler", "name": "Siedler", "maxResidents": 15, "taxPerResidentPerMinute": 3.0,
       "needs": [
         { "goods": ["food"], "perResidentPerMinute": 0.04 },
         { "goods": ["cloth"], "perResidentPerMinute": 0.019 },
         { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.015, "forAdvance": true }
       ] },
-    { "id": "citizen", "name": "Bürger", "sprite": "buildings/house_citizen", "maxResidents": 25, "taxPerResidentPerMinute": 4.0,
+    { "id": "citizen", "name": "Bürger", "maxResidents": 25, "taxPerResidentPerMinute": 4.0,
       "needs": [
         { "goods": ["food"], "perResidentPerMinute": 0.04 },
         { "goods": ["cloth"], "perResidentPerMinute": 0.021 },

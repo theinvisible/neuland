@@ -2,7 +2,6 @@
 
 #include "data/defs.h"
 #include "sim/roads.h"
-#include "gfx/footprint_draw.h"
 
 
 #include <algorithm>
@@ -137,9 +136,8 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
     paint_ = false;
 }
 
-// Entscheidet, *was* der Ghost zeigt (Tiles, Gueltigkeit) — gezeichnet wird woanders: drawGhost unten mit Sprites,
-// Game::prepareWorld3d mit Netzen. Vorher stand diese Logik in drawGhost; sie zweimal zu fuehren hiesse, dass
-// die beiden Renderpfade bei der naechsten Bauregel auseinanderlaufen.
+// Entscheidet, *was* der Ghost zeigt (Tiles, Gueltigkeit) — gezeichnet wird in Game::prepareWorld3d. Die Trennung
+// haelt die Bauregeln an einer Stelle und ohne Grafik pruefbar.
 void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd, u8 player, std::vector<GhostItem>& out) const {
     out.clear();
     if (mode_ == Mode::None) return;
@@ -149,7 +147,7 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
     auto tone = [](bool ok) { return ok ? Tone::Ok : Tone::Bad; };
 
     if (mode_ == Mode::Demolish) {
-        // Sprite-Treffer vor Boden-Raute: ragt ein Dach ueber ein Nachbar-Tile, markiert es trotzdem sein Gebaeude.
+        // Modell-Treffer vor Bodenkachel: ragt ein Dach ueber ein Nachbar-Tile, markiert es trotzdem sein Gebaeude.
         const sim::Building* b = hoverBuilding_.x >= 0 ? snap.world.buildingAt(hoverBuilding_.x, hoverBuilding_.y)
                                                       : (hover_.x >= 0 ? snap.world.buildingAt(hover_.x, hover_.y) : nullptr);
         if (!b) { // eigene Strasse/Bruecke (Devlog 029)
@@ -162,7 +160,7 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
             for (i32 dx = 0; dx < fp.x; ++dx) out.push_back({Kind::Cursor, t, b->origin + IVec2{dx, dy}});
         return;
     }
-    if (hover_.x < 0) return; // alles Weitere setzt eine Boden-Raute unter der Maus voraus
+    if (hover_.x < 0) return; // alles Weitere setzt eine Bodenkachel unter der Maus voraus
 
     if (mode_ == Mode::Found) {
         if (def_ >= defs.size()) return;
@@ -196,49 +194,6 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
     }
     const bool ok = sim::canPlace(snap.world, defs, def_, hover_, player, snap.hubActive, false, nullptr, rot_) == sim::PlaceError::None;
     out.push_back({Kind::Footprint, tone(ok), hover_});
-}
-
-void BuildMode::drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
-                          const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const {
-    if (mode_ == Mode::None || !sprites.buildings) return;
-    const f32 s = cam.scale();
-    const sim::BuildingDefs defs = sd.buildings;
-    // Footprint-Ghost in der gedrehten Ansicht: Blickvariante = Gebaeude-Drehung + Kartendrehung (M23.5, wie
-    // Game::prepareBuildings), Welt-Footprint erst gedreht, dann in View-Tiles, ggf. gespiegelt.
-    auto ghostFootprint = [&](IVec2 origin, IVec2 fp, u32 color) {
-        const gfx::RotatedSprite& set = (*sprites.buildings)[def_];
-        const int k = (rot_ + view.r) & 3;
-        const gfx::ViewRot::Rect2 v = view.toViewRect(origin, sim::rotFootprint(fp, rot_));
-        gfx::drawFootprint(batch, lib.get(set.id[k], s), cam, org, v.origin, v.fp, color, gfx::kGhostDepth, set.mirror[k]);
-        // Anbau (Muehlenfluegel) in Bild 0 mitzeichnen, sonst zeigt die Vorschau eine fluegellose Muehle. Der
-        // Ghost animiert nicht — er steht ja auch nicht.
-        if (!sprites.overlays || def_ >= sprites.overlays->size()) return;
-        const BuildingOverlay& ov = (*sprites.overlays)[def_];
-        if (!ov.valid()) return;
-        const Vec2 ap = gfx::footprintPointToView(v.origin, defs[def_].footprint, k, set.drawnView(k), set.mirror[k],
-                                                  {ov.anchor.fx, ov.anchor.fy});
-        gfx::drawAnchored(batch, lib.get(ov.clip.at(0).id[0], s), cam, org, ap, ov.anchor.z, color, gfx::kGhostDepth);
-    };
-
-    static thread_local std::vector<GhostItem> items; // je Frame neu gefuellt, ohne Allokation nach dem Aufwaermen
-    describeGhost(snap, sd, player, items);
-    for (const GhostItem& it : items) {
-        const u32 color = it.tone == GhostItem::Tone::Ok ? gfx::kGhostOk
-                          : it.tone == GhostItem::Tone::Bad ? gfx::kGhostBad : gfx::rgbaPremul(200, 200, 200, 120);
-        switch (it.kind) {
-        case GhostItem::Kind::Cursor:
-            if (sprites.cursor != gfx::kInvalidSprite)
-                gfx::drawTileSprite(batch, lib.get(sprites.cursor, s), cam, org, view.toView(it.tile), color, gfx::kGhostDepth);
-            break;
-        case GhostItem::Kind::Tile: // 1x1, richtungslos: Basis-Sprite reicht
-            if (def_ < sprites.buildings->size())
-                gfx::drawTileSprite(batch, lib.get((*sprites.buildings)[def_].base(), s), cam, org, view.toView(it.tile), color, gfx::kGhostDepth);
-            break;
-        case GhostItem::Kind::Footprint:
-            if (def_ < sprites.buildings->size()) ghostFootprint(it.tile, defs[def_].footprint, color);
-            break;
-        }
-    }
 }
 
 std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {

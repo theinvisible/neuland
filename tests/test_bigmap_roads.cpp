@@ -878,14 +878,13 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
 // --- M23.1: Tiefensortierung des SpriteBatch (gfx/sprite_sort.h, Devlog 049) ---------------------------------------
 
 TEST_CASE("m23: depthKey ist ordnungstreu ueber alle tiefenbaender") {
-    // Die echten Tiefen des Spiels, vom Wasser bis zum HUD-Tooltip — plus die Raender des Zahlenraums.
+    // Die Tiefen des Spiels — Status-Icons ueber der Szene (1e6, game_render3d.cpp), darueber die HUD-Schichten —
+    // plus die Raender des Zahlenraums und eng benachbarte Werte, wie sie der Sprite-Renderer bis Devlog 054
+    // erzeugte (Viertel- und Tausendstelschritte, grosse negative Baender).
     constexpr f32 kHud = 2e6f; // ui::kHudDepth (hud.h nicht einziehen: die Zahl ist die Vereinbarung)
-    std::vector<f32> depths = {gfx::kWaterDepth, gfx::kGroundDepth, gfx::kFoamDepth, gfx::kRoadDepth,
-                               gfx::overlayDepth({5, 5}), gfx::tileDepth({5, 5}), gfx::footprintStripDepth({5, 5}, {2, 2}, 0),
-                               gfx::footprintStripDepth({5, 5}, {2, 2}, 1), gfx::overlayAnchorDepth({5, 5}, {2, 2}),
-                               gfx::entityDepth({5.5f, 5.5f}), gfx::entityDepth({5.9f, 5.1f}), gfx::entityDepth({5.9f, 5.1f}) + 0.001f,
-                               gfx::kGhostDepth - 2.f, gfx::kGhostDepth - 1.f, gfx::kGhostDepth, 1e6f,
-                               -1.f, -0.f, 0.f, 1.f, 3.4e38f, -3.4e38f, 0.25f, -0.25f};
+    std::vector<f32> depths = {-1e5f - 0.5f, -1e5f,  -1e5f + 0.25f, -1e5f + 0.5f, 9.75f,  10.f,     10.5f,  11.5f, 10.5f + 0.001f,
+                               11.f,         11.25f, 11.251f,       1e6f - 3.f,   1e6f - 2.f, 1e6f - 1.f, 1e6f,
+                               -1.f,         -0.f,   0.f,           1.f,          3.4e38f, -3.4e38f, 0.25f,  -0.25f};
     for (u32 layer : {0u, 1u, 2u, 3u, 10u, 11u, 12u})
         for (u32 base : {0u, 10u, 20u}) depths.push_back(kHud + static_cast<f32>(layer + base));
     for (const f32 a : depths)
@@ -923,14 +922,14 @@ TEST_CASE("m23: radixSortStable == stable_sort (orakel), gleichstand bleibt einf
             const u32 r = rng.next() % 3;
             f32 d;
             if (r == 0) d = 2e6f + static_cast<f32>(rng.next() % 13);                         // HUD-Layer, exakte Gleichstaende
-            else if (r == 1) d = gfx::entityDepth({static_cast<f32>(rng.next() % 160), static_cast<f32>(rng.next() % 160) + 0.37f});
-            else d = (rng.next() % 2) ? gfx::kGroundDepth : gfx::kWaterDepth;                 // Bodenbaender: Massen-Gleichstand
+            else if (r == 1) d = static_cast<f32>(rng.next() % 320) + 0.25f * static_cast<f32>(rng.next() % 4) + 0.0925f; // eng gestaffelt
+            else d = (rng.next() % 2) ? -1e5f : -1e5f - 0.5f;                                 // zwei Baender: Massen-Gleichstand
             in.push_back({gfx::depthKey(d), i});
         }
         run(in);
     }
     // Alle gleich: Identitaet
-    { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 1000; ++i) in.push_back({gfx::depthKey(gfx::kGroundDepth), i}); run(in); }
+    { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 1000; ++i) in.push_back({gfx::depthKey(-1e5f), i}); run(in); }
     // Nur ein Byte variiert: drei der vier Passes werden uebersprungen, das Ergebnis muss trotzdem stimmen
     { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 3000; ++i) in.push_back({0xAABBCC00u | (rng.next() & 0xFFu), i}); run(in); }
     { std::vector<gfx::SortItem> in; for (u32 i = 0; i < 3000; ++i) in.push_back({0x00CC00AAu | ((rng.next() & 0xFFu) << 16), i}); run(in); }

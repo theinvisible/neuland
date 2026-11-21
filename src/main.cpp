@@ -24,15 +24,13 @@ int main(int argc, char** argv) {
     anno::GameOptions opts;
     bool sizeGiven = false, vsyncGiven = false, gpuGiven = false; // --size / --novsync / --lowpower haben Vorrang vor settings.json
 
-    // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
+    // Minimales Argument-Parsing fuer Dev/Test: --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
-    // --lowpower  --map <islands.json>  --render3d  --msaa N  --cam3d yaw,pitch,dist  --model-sheet
+    // --lowpower  --map <islands.json>  --msaa N  --cam3d yaw,pitch,dist  --model-sheet
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
-        if (std::strcmp(a, "--zoom") == 0 && i + 1 < argc) {
-            opts.zoomLevel = std::atoi(argv[++i]);
-        } else if (std::strcmp(a, "--map") == 0 && i + 1 < argc) {
+        if (std::strcmp(a, "--map") == 0 && i + 1 < argc) {
             opts.mapFile = argv[++i]; // andere Karte (Inseldefinition) statt assets/defs/islands.json (M18)
         } else if (std::strcmp(a, "--scenario") == 0 && i + 1 < argc) {
             opts.scenarioFile = argv[++i]; // Szenario fuer --demo statt assets/scenarios/demo.json (z. B. demo_512.json)
@@ -86,13 +84,13 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(a, "--no-rivers") == 0) {
             opts.noRivers = true; // keine Fluesse (Devlog 029: Kontrollkarte, Referenzhashes bis M21)
         } else if (std::strcmp(a, "--render3d") == 0) {
-            opts.render3d = true; // Welt als 3D-Szene: freier Zoom, freie Drehung (Spike, Devlog 052)
+            // Bis Devlog 054 der Schalter fuer die 3D-Szene; sie ist jetzt der einzige Renderer. Weiter angenommen,
+            // damit bestehende Aufrufe und Verknuepfungen nicht mit "unbekanntes Argument" quittiert werden.
         } else if (std::strcmp(a, "--cam3d") == 0 && i + 1 < argc) {
             // yaw,pitch,dist — Startansicht der 3D-Kamera in Grad, Grad, Tiles (Sichtpruefung ohne Maus)
             opts.cam3dGiven = std::sscanf(argv[++i], "%f,%f,%f", &opts.cam3dYaw, &opts.cam3dPitch, &opts.cam3dDist) == 3;
         } else if (std::strcmp(a, "--model-sheet") == 0) {
             opts.modelSheet = true; // alle Modelle aus models.json im Raster statt der Welt (Devlog 053)
-            opts.render3d = true;
         } else if (std::strcmp(a, "--msaa") == 0 && i + 1 < argc) {
             opts.msaa = std::atoi(argv[++i]); // Kantenglaettung der 3D-Szene: 1 = aus, 2/4/8
         } else if (std::strcmp(a, "--nosound") == 0) {

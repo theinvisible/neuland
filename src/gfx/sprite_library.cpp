@@ -58,22 +58,6 @@ SpriteId SpriteLibrary::find(std::string_view name) const {
     return it == byName_.end() ? kInvalidSprite : it->second;
 }
 
-RotatedSprite SpriteLibrary::findRotated(std::string_view name) const {
-    RotatedSprite out;
-    out.id[0] = find(name);
-    if (!out.valid()) return out;
-    for (int k = 1; k < 4; ++k) {
-        const SpriteId v = find(std::string(name) + "_r" + std::to_string(k));
-        if (v != kInvalidSprite) {
-            out.id[k] = v;
-        } else { // Rueckfall: 180 Grad = Basis, 90/270 Grad = Basis gespiegelt (iso.h, Konventionsblock)
-            out.id[k] = out.id[0];
-            out.mirror[k] = (k & 1) != 0;
-        }
-    }
-    return out;
-}
-
 SpriteLibrary::Level& SpriteLibrary::level(f32 scale) {
     const u32 key = static_cast<u32>(std::lround(scale * 256.f));
     // Merker auf die zuletzt getroffene Stufe: get() wird je Frame zehntausendfach mit demselben scale
@@ -230,12 +214,6 @@ void SpriteLibrary::warmBlocking(f32 scale) {
     integrate(scale, 0); // ohne Deckel: diese Stufe muss stehen, bevor der erste Frame gezeichnet wird
 }
 
-u8 SpriteLibrary::alphaAt(SpriteId id, f32 scale, u32 px, u32 py) {
-    if (id >= names_.size()) return 0;
-    Level& l = level(scale);
-    return l.atlas.alphaAt(l.regions[id], px, py);
-}
-
 u32 SpriteLibrary::atlasPageSize(f32 scale) { return level(scale).atlas.pageSize(); }
 
 u32 SpriteLibrary::pageCount(f32 scale) { return level(scale).atlas.pageCount(); }
@@ -244,12 +222,6 @@ u32 SpriteLibrary::pageCountTotal() const {
     u32 n = 0;
     for (const Level& l : levels_) n += l.atlas.pageCount();
     return n;
-}
-
-usize SpriteLibrary::atlasCpuBytes() const {
-    usize bytes = 0;
-    for (const Level& l : levels_) bytes += static_cast<usize>(l.atlas.pageCount()) * l.atlas.cpuBytesPerPage();
-    return bytes;
 }
 
 usize SpriteLibrary::atlasGpuBytes() const {

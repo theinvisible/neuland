@@ -1,7 +1,8 @@
 # anno-poc
 
-Anno-1602-artiger Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12),
-alle Sprites als SVG (Laufzeit-Rasterisierung in Atlanten), Windows + Linux, Single Binary.
+Anno-1602-artiger Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12), die Welt als
+3D-Szene mit frei dreh- und zoombarer Kamera (Modelle aus `assets/defs/models.json`), das HUD aus SVG-Sprites,
+Windows + Linux, Single Binary.
 
 ## Build
 
@@ -105,19 +106,19 @@ je Minute und die Bevölkerung je Stufe.
 | `src/sim` | Simulation — headless, kein SDL, deterministisch; `snapshot.*` = was die Leser sehen (M13), `ai.*` = Gegner-KI, `layout.*` = Bauplatz-/Strassensuche (M14) |
 | `src/data` | JSON-Defs → Structs |
 | `src/platform` | App-Loop (reines Rendering, seit M15 ohne Sim-Akkumulator), Fenster, Input, ImGui-Integration |
-| `src/gfx` | SDL_GPU-Device, Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer (`raster_worker.*`: eigener Thread, SDL-frei, getestet), TTF-Font (stb_truetype) |
+| `src/gfx` | SDL_GPU-Device mit Szene-Pass (Tiefe + MSAA); 3D: `math3d.h`, `camera3d.h`, `mesh_builder.h`, `model_mesh.*`, `mesh_renderer.*` (Netze, Instancing), `icon_atlas.*` (Vorschaubilder der Modelle); HUD: Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer (`raster_worker.*`: eigener Thread, SDL-frei, getestet), TTF-Font (stb_truetype) |
 | `src/audio` | Ton — SDL-Audio-Stimmen, OGG-Dekoder (stb_vorbis), Musik-Playlist, `soundscape.*` (SDL-frei, getestet) |
 | `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load); `sim_host.*` besitzt als **einziger** die lebende Welt und beantwortet, *was* ein Tick ist, `sim_runner.*` *wann* und *auf welchem Thread* (Sim-Thread, Puffer-Ring, KI-Planer-Threads, Command-Journal). Alle anderen lesen einen `sim::Snapshot` |
 | `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
 | `src/data` | JSON-Defs → Structs, `save.*` Spielstand (binärer Container + CBOR) |
 | `src/tools` | `sim_headless` (Balancing-CLI) |
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
-| `assets/svg` | Sprites (SVG) |
+| `assets/svg` | HUD-Sprites und Waren-Icons (SVG) — die Welt kommt aus `assets/defs/models.json` |
 | `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen, **3D-Modelle** (`models.json`) (JSON) |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
-| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs (`sprite`/`water`/`outline` für den Sprite-Pfad, `mesh`/`water3d` für `--render3d`) |
+| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs: `mesh`/`model`/`water3d` für die 3D-Szene, `sprite` fürs HUD |
 | `tests` | doctest Sim-Tests |
 
 ### Shader
@@ -135,123 +136,37 @@ ignoriert und die eingecheckten Blobs werden benutzt. **Neuer PC:** Release-Zip 
 "Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity-Event 3077). Fuer die
 Entwicklung muss SAC aus sein (Windows-Sicherheit → App- & Browsersteuerung → Smart App Control).
 
-### 3D-Modelle (`--render3d`)
+### 3D-Modelle
 
-Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume des 3D-Renderpfads stehen in **`assets/defs/models.json`**
+Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/defs/models.json`**
 ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)). Der Kopf der Datei erklärt das Format; kurz:
 
 - **Bausteine:** `box`, `gable`, `hip`, `cone`, `quad`, `decal` (Tür/Fenster an einer Wand), `blade`, `disc`.
   Einheiten: 1 = 1 Tile, y nach oben, Gebäude im ungedrehten Footprint.
 - **Farben:** `#rrggbb`, ein Name aus `palette`, oder `party` / `party_dark` (Parteifarbe).
-- **Rotoren** drehen ein Teilnetz um eine Achse, angetrieben wie die Sprite-Animationen (`work`, `distance`, `time`).
+- **Rotoren** drehen ein Teilnetz um eine Achse: `work` folgt dem Produktionsfortschritt (Mühle), `distance` der
+  gefahrenen Strecke (Karrenräder), `time` läuft frei. Kein Zustand — Pause und Tempo stimmen von selbst.
 - **Schlüssel:** Def-ID des Gebäudes, `tier:<stufe>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; Varianten als
-  `<id>#2`, `<id>#3`, …
+  `<id>#2`, `<id>#3`, … Die Straße ist Gelände; ihr Modell `road` ist nur das Bild im Bau-Menü.
+- **Bau-Menü:** die Kacheln zeigen das Modell selbst — Vorschaubilder werden beim Start und nach „Modelle neu laden"
+  aus den Modellen gezeichnet (`gfx/icon_atlas.h`).
 
 Ein neues Gebäude braucht dort einen Eintrag — sonst erscheint ein lila Ersatzquader, und `sim_tests` schlägt an.
 Zum Abstimmen: `anno --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart.
 
-### SVG-Sprites
+### Gelände
 
-Alle Sprites liegen als SVG unter `assets/svg/<kategorie>/<name>.svg` und werden zur Laufzeit mit plutosvg
-in der exakt benötigten Pixelgröße (Zoomstufe × Display-Skalierung) gerastert und in 4096²-Atlanten gepackt.
-Rasterisierte Sprites landen im Disk-Cache (`%APPDATA%\anno-poc\atlas\`, Key = Hash(SVG) + Scale).
-
-**Vorwärmen (Devlog 046):** Beim Start werden **alle acht Zoomstufen** vollständig gerastert — die aktive Stufe
-und die HUD-Skala blockierend vor dem ersten Frame, der Rest im Hintergrund auf einem Thread-Pool, von der
-Startstufe nach außen. Danach ist jeder Zoomwechsel frei, auch der Sprung über mehrere Stufen. Poolgröße:
-`--raster-threads N` (0 = automatisch, `min(Kerne − 1, 4)`); `--sync-raster` rastert wie gehabt inline im
-Main-Thread als A/B-Referenz. Gemessen auf 16 Kernen: kalter Cache ~0,53 s, warmer ~0,15 s.
-
-**Preis:** Jede Scale-Stufe hält einen eigenen 4096²-Atlas, und der kostet **64 MB CPU-Schattenkopie plus
-64 MB GPU-Textur**, unabhängig davon, wie voll er ist. Acht Stufen sind also ~512 + 512 MB; gemessen 631 MB
-Working Set / 1234 MB Private Bytes (Release, `--demo`, 160²). Stufen werden nie freigegeben — dieses Dach
-wurde vorher ebenso erreicht, nur erst nach einmaligem Durchzoomen. `F1` zeigt Seiten gesamt und MB.
-
-Konvention: Basis-Tile `viewBox="0 0 64 32"`, höhere Sprites erweitern nach oben (Anker = Rauten-Unterkante).
-Keine Filter, keine Masken, kein Text — Pfade, Formen, Gradienten, Clip-Paths, Opacity.
-
-Gebäude mit w×h-Footprint (`assets/svg/buildings/`): `viewBox="0 0 (w+h)*32 H"`, **H Vielfaches von 16**
-(Zoom×DPI ist ein Vielfaches von 1/16, sonst Rundungsnähte), Boden-Raute bündig unten mit der unteren Ecke bei
-`x = w*32`, Anti-Seam 0,75 über den Rand. Der Renderer verankert an der unteren Rauten-Ecke und zeichnet den
-Sprite in (w+h) Streifen à 32 Welt-Pixel mit eigener Tiefe (`gfx/iso.h: footprintStripDepth`), damit hohe
-Nachbar-Tiles an den Flanken korrekt sortieren. Straßen: `road_base` + Halbarme `road_px/nx/py/ny`
-(Nachbarschaft zur Render-Zeit aus `Tile::roadOwner` — Straßen sind seit M19 Boden in der Kachelschleife, keine
-Gebäude). Gebäude-Definitionen liegen in `assets/defs/buildings.json`
-(`sprite` = Sprite-Name; Anzeigenamen dürfen seit M8 Umlaute enthalten — das HUD rendert Inter, das ImGui-Debug-Panel
-faltet sie per `asciiFold`).
-
-**Kartendrehung (Devlog 034):** Die Ansicht dreht in 90°-Schritten (`Q`/`E`). Bei `r = 0` zeigt der Sprite die Welt-Flächen
-**+x** (rechte Wand, Bildschirm rechts-unten) und **+y** (linke Wand, links-unten); `r = 1` zeigt +y rechts und −x links,
-`r = 2` zeigt −x/−y, `r = 3` zeigt −y rechts und +x links. Ein Gebäude-Sprite darf dafür Varianten
-`<name>_r1.svg`, `_r2.svg`, `_r3.svg` neben sich haben (gleiche viewBox; bei ungerader Drehung ist der Footprint transponiert,
-die untere Rauten-Ecke liegt dann bei `x = h*32`). Fehlt eine Variante, springt der Rückfall ein: 180° zeichnet den Basis-Sprite,
-90°/270° zeichnen ihn **horizontal gespiegelt** — die gespiegelte Basis hat ihre untere Ecke genau bei `h*32`, passt also ohne
-Anker-Sonderfall (`gfx/footprint_draw.h`, `mirror`). Für Kontor, Fischer, Mühle, Werft und Anleger liegen alle vier Ansichten vor;
-sie kommen aus `tools/gen-sprites/gen_rot.py` (3D-Beschreibung in Footprint-Koordinaten, `py tools/gen-sprites/gen_rot.py`
-schreibt alle 20 Dateien). Richtungs-Sets ohne eigene Dateien werden nur umindiziert: Straßenarme und Küstenschaum
-(`px/nx/py/ny`), Schiffe (`_0.._7`), Karren und Läufer (`_0.._3`, s. u.); flache Kacheln, Wald und Berg sind
-drehungsinvariant.
-
-### Animationen (Devlog 045)
-
-Eine Bildfolge braucht keinen Code, nur Dateien — `gfx::SpriteLibrary` scannt `assets/svg` rekursiv, die
-Namenskonvention **ist** die Registrierung:
-
-```
-<name>[_<dir>][_a<frame>][_r<rot>].svg
-```
-
-| Achse | Bedeutung | Rückfall, wenn sie fehlt |
-|---|---|---|
-| `_<dir>` | Blickrichtung, Index = **View**-Richtung nach `gfx::ViewRot::heading4` (0..3, `0 = +x`, dann im Uhrzeigersinn) bzw. `heading8` (Schiffe) | richtungsloses Sprite |
-| `_a<frame>` | Animationsbild 1..N; **Bild 0 ist die Datei ohne Suffix**, gesucht wird bis zur ersten Lücke | Bildfolge der Länge 1 = statischer Sprite wie bisher |
-| `_r<rot>` | Kartendrehungs-Variante (s. o.) | 180° = Basis, 90°/270° = gespiegelt |
-
-Die drei Achsen sind orthogonal und komponieren: `units/cart_2_a3.svg`, `buildings/mill_a3_r1.svg`. **Achtung:**
-richtungsabhängige Sprites und Billboards bekommen den Spiegel-Rückfall der Kartendrehung *nicht* — sonst würden
-sie bei `r = 1/3` zusätzlich umgedreht, obwohl der Richtungsindex die Drehung schon abbildet (`gfx::findClip`,
-Parameter `rotated`).
-
-Zwei Platzierungen teilen sich diesen Kern:
-
-- **Frame-Swap** ersetzt das Basis-Sprite. Alle Bilder einer Folge müssen dieselbe viewBox haben, sonst driften
-  Streifenbreite, Culling, Icon-Position und Treffertest. Heute: Karren und Läufer
-  (`units/cart_0..3[_a1..a3]`, `walker_0..3[_a1..a3]`, aus `tools/gen-sprites/gen_units.py`).
-- **Overlay** zeichnet ein zusätzliches, **mittenverankertes** Sprite über einem Gebäude — anders als alle
-  anderen Sprites hängt es nicht an der Rauten-Unterkante. Kantenlänge Vielfaches von 16, keine Boden-Raute,
-  keine `_r`-Varianten (es steht in jeder Ansicht frontal). Heute: die Mühlenflügel
-  (`buildings/mill_sails[_a1..a7].svg`, 80×80, acht Bilder auf eine **Vierteldrehung**, weil das Kreuz
-  4-zählig symmetrisch ist).
-
-Ein Gebäude, dessen Bild ohne sein Overlay unvollständig aussähe, legt ein statisches `<sprite>_icon.svg` daneben
-— das zeigt die Bau-Menü-Kachel (`buildings/mill_icon.svg`).
-
-Tempo und Ankerpunkte stehen in `assets/defs/animations.json`, nicht im Code:
-
-```json
-{ "units":     { "cart": { "dirs": 4, "drive": "distance", "period": 0.5 } },
-  "buildings": [ { "id": "mill",
-                   "overlay": { "sprite": "buildings/mill_sails", "drive": "work",
-                                "cycles": 20, "anchor": [1.125, 1.125, 40] } } ] }
-```
-
-Drei Antriebe, alle **zustandslos** (die Phase ist eine Funktion des Snapshots, keine Variable — deshalb kann
-eine Animation den `worldHash` nicht erreichen):
-
-| `drive` | Phase aus | Tempo | Verhalten |
-|---|---|---|---|
-| `work` | `Building::progress` | `cycles` = Umläufe je Produktionszyklus (ganzzahlig ⇒ nahtloser Wrap) | steht still, wenn nicht gearbeitet wird; folgt Effizienz und Spieltempo |
-| `distance` | zurückgelegte Strecke der Einheit | `period` = Tiles je Umlauf | friert bei Pause ein, unabhängig von Bildrate und Geschwindigkeit |
-| `time` | `Game::realTime_` + Versatz je Objekt | `period` = Sekunden je Umlauf | läuft immer (für Deko wie Rauch und Flaggen) |
-
-`anchor` ist `[fx, fy, z]`: Footprint-Koordinaten plus Höhe in Welt-Pixeln — dieselbe Beschreibung, die
-`gen_rot.py` für sein `billboard()` benutzt. Dadurch wandert der Anker bei Karten- und Gebäudedrehung von
-selbst mit.
-
-Sprites erzeugen: `py tools/gen-sprites/gen_units.py` (Karren und Läufer, `--only cart`) bzw.
-`py tools/gen-sprites/gen_rot.py` (Gebäude, Overlays und Icons, `--only mill mill_sails mill_icon`).
+Die Sim kennt sieben Terrain-Typen und keine Höhen. Das Gelände der Szene ist daraus abgeleitet (`game/terrain3d.*`):
+Land liegt auf 0, Ecken an Wasser tauchen knapp unter die Wasserlinie, Wasserkacheln bilden den Meeresboden unter einer
+halbtransparenten Wasserebene; Flüsse sind Rinnen, Brücken ein Deck darüber, Berge ein Gipfel je Kachel. Gebaut wird in
+32×32-Chunks, sobald sie ins Bild kommen; ein Chunk entsteht neu, wenn sich sein Terrain oder seine Straßen ändern.
+Tiefenverlauf und Schaumsaum des Wassers rechnet `shaders/mesh.frag.hlsl` am Boden.
 
 ### HUD-Grafik & Font
+
+Das HUD ist eine Sprite-Schicht über der Szene. Seine Grafiken liegen als SVG unter `assets/svg/<kategorie>/<name>.svg`,
+werden zur Laufzeit mit plutosvg in der benötigten Pixelgröße (HUD-Skalierung) auf einem eigenen Thread gerastert und in
+einen 4096²-Atlas gepackt; das Ergebnis liegt im Disk-Cache (`%APPDATA%\anno-poc\atlas\`, Key = Hash(SVG) + Scale).
 
 `assets/svg/ui/`: 9-Slice-Rahmen `panel` (48×48, Rand 12), `panel_inset` (24×24, Rand 6), `button` (32×32, Rand 8),
 `pixel` (4×4 weiß, Füllungen per Tint), `slider_knob`, Icons 24×24 (`icon_coin`, `icon_people`, `icon_clock`,
@@ -293,7 +208,8 @@ Der Rohwert läuft durch `curve` (`min` = ab hier hörbar, `max` = ab hier voll,
 aufgehen) und wird mit `gain` skaliert — `gain` ist damit auch der Höchstpegel des Layers. Die Flächenbetten
 (`sea`, `coast`, `forest`, `grass`, `town`, `harbor`) liegen bewusst unter den Arbeitsgeräuschen und deutlich
 unter der Musik: sie sollen tragen, nicht auffallen. Punktquellen bekommen
-zusätzlich `radius` (Abstandsabfall in Kacheln) und werden entlang der Iso-Achse `(tx − ty)` geschwenkt.
+zusätzlich `radius` (Abstandsabfall in Kacheln) und werden quer zur Blickrichtung geschwenkt (in Vierteln: das
+Panorama folgt der nächsten Vierteldrehung der Kamera).
 `requireWorking: false` schaltet die Bedingung „das Gebäude produziert gerade" ab (nötig fürs Kontor, das keine
 Produktion hat).
 
@@ -304,8 +220,9 @@ Gebäude-Layer, die Terrain-Betten bleiben. Alle Pegel gleiten mit `slewPerSecon
 
 **Der Zoom bestimmt den Gesamtpegel des Ambientes** (`zoomVolume`): ganz herausgezoomt ist die Welt leise, beim
 Hineinzoomen wird sie voll. `minVolume` gilt bei `minZoom` und darunter, ab `maxZoom` ist voller Pegel; dazwischen
-läuft es über dieselbe Kurvenform wie die Layer (`exp`). Mit den Vorgaben (20 % bei 0,5×, voll ab 2×) ergibt das
-über die acht Zoomstufen 20 / 33 / 47 / 60 / 73 / 100 / 100 / 100 %. **Nur das Ambiente** ist betroffen — Musik und
+läuft es über dieselbe Kurvenform wie die Layer (`exp`). „Zoom" ist dabei Vorgabe-Abstand der Kamera geteilt durch
+den aktuellen (1 = Startansicht, größer = näher). Mit den Vorgaben (20 % bei 0,5×, voll ab 2×) ergibt das bei
+0,5 / 0,75 / 1 / 1,25 / 1,5 / 2× 20 / 33 / 47 / 60 / 73 / 100 %. **Nur das Ambiente** ist betroffen — Musik und
 die Rückmeldungs-Klänge unter `sfx` (Bauen, Abriss, Fehler, Aufstieg) bleiben immer gleich laut, sonst wäre die
 Rückmeldung ausgerechnet in der Übersicht nicht mehr zu hören. Da die Pegel ohnehin durch `slew()` laufen, blendet
 ein Zoomwechsel über, statt zu springen. Das Debug-Panel (`F1`) zeigt den aktuellen Faktor als „Zoom-Pegel".
@@ -358,7 +275,7 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 
 | Feld | Bedeutung |
 |---|---|
-| `footprint [w,h]`, `sprite`, `category`, `name` | Grundfläche, Sprite-Name, Baumenü-Kategorie, Anzeigename |
+| `footprint [w,h]`, `category`, `name` | Grundfläche, Baumenü-Kategorie, Anzeigename (das Aussehen steht unter der Def-ID in `models.json`) |
 | `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`; Namen `deep_water`, `water`, `beach`, `grass`, `forest`, `mountain`, `river`) · `coast: true` = braucht Wasser-Nachbar (Fluss zählt nicht). Wald zählt als Gras und wird beim Setzen gerodet (Devlog 027) |
 | `bridge { money, <ware>: n }` | nur an der Straße (`road`): die Straße darf auf `river` und kostet dort diese Brückenkosten statt `cost` (Devlog 029); Ufer-Regel `hasBank` |
 | `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
@@ -377,7 +294,7 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 |---|---|
 | `nav { coastPenalty }` | Kostenfaktor für Wasser-Tiles neben Land/Kartenrand in der Pfadsuche (3 = Schiff hält sich in offenem Wasser, enge Kanäle bleiben befahrbar) |
 | `nav { maxNodes, waterSearchRadius }` | M18: Knotengrenze je A\*-Suche (danach „kein Seeweg" statt Vollsuche über den Ozean; 160² braucht max. ~1 500, 512² ~7 300) und Ringe der Suche nach dem nächsten Wasser-Tile um ein Landziel |
-| `ships[] { id, name, sprite, speed, turnTicks, holdSlots, slotCapacity }` | Schiffstyp: Sprite-Präfix (`units/ship` → `ship_0..7` je Heading), Tempo in Tiles/s, Ticks je 45°-Drehschritt, Laderaum (ab M7) |
+| `ships[] { id, name, speed, turnTicks, holdSlots, slotCapacity }` | Schiffstyp (Modell `ship:<id>` in `models.json`): Tempo in Tiles/s, Ticks je 45°-Drehschritt, Laderaum (ab M7) |
 
 Das Startschiff (erster Typ) liegt am Anleger des Kontors (`Docked`). `MoveShip` plant per A\* (8 Richtungen, kein
 Eckenschneiden) einen Wegpunktpfad; Ziel auf Land ⇒ nächstes Wasser-Tile, eigenes Tile ⇒ Stopp. Position ist
@@ -447,7 +364,7 @@ Demo für `islands_512.json` (Zeitleiste auf die längere Überfahrt gestreckt).
 | Feld | Bedeutung |
 |---|---|
 | `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Startgeld; Zuzug/Abwanderung-Intervalle; Ticks bis Auf-/Abstieg; Hausvorrat je Bedarf; Nachbestellschwelle (0 = houseBuffer) und Stufenplan je Insel (0 = aus, siehe Logistik); Tempo/Kapazität der Einwohner; Steuer-Schwellen in % (Zuzug bis `growthMaxTax`, Abwanderung ab `stayMaxTax`+1) |
-| `tiers[] { id, name, sprite, maxResidents, taxPerResidentPerMinute, needs[] }` | Stufen (Pioniere → Siedler → Bürger), Sprite je Stufe, Steuer je Einwohner |
+| `tiers[] { id, name, maxResidents, taxPerResidentPerMinute, needs[] }` | Stufen (Pioniere → Siedler → Bürger; Modell `tier:<id>` in `models.json`), Steuer je Einwohner |
 | `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Bedarf: Alternativliste (Bürger: Alkohol **oder** Tabak), Verbrauch je Einwohner und Minute, in **Tausendstel-Schritten** geladen (0,008 ist darstellbar, 0,0004 wird zu 0); `forAdvance` zählt nur für den Aufstieg, nicht für die Grundzufriedenheit |
 
 Häuser (`residence: true` in `buildings.json`) haben einen **Einwohner-Karren**, der beim aktiven Kontor/Markthaus
@@ -455,7 +372,7 @@ im Radius (Straße nötig) Waren aus dem Insel-Lager holt (`walkerSpeed`, `walke
 (`inStock`, max `houseBuffer`) ablegt — er lädt nur, was dort noch hineinpasst, `houseBuffer` ist also Schwelle
 und Obergrenze zugleich (dasselbe gilt für `inputBuffer` der Verarbeiter). Verbrauch läuft pro Tick aus dem Vorrat. Grundbedürfnisse erfüllt und
 Steuer ≤ `growthMaxTax` ⇒ Zuzug; ein Grundbedürfnis fehlt oder Steuer > `stayMaxTax` ⇒ Abwanderung; volles Haus mit
-**allen** Bedürfnissen für `advanceTicks` ⇒ nächste Stufe (Sprite wechselt, Einwohner bleiben); Grundbedarf
+**allen** Bedürfnissen für `advanceTicks` ⇒ nächste Stufe (Modell wechselt, Einwohner bleiben); Grundbedarf
 `declineTicks` lang unerfüllt ⇒ eine Stufe zurück. Steuern: `residents × taxPerResidentPerMinute ×
 Island::taxRate[tier]` — der Satz gilt **je Stadt/Insel** (Command `SetTax{island, tier, percent}`, HUD-Slider je
 Stufe); Unterhalt: `upkeep` (Gold/min) je Gebäude in `buildings.json`; Baukosten beim Setzen (`cost.money` — Geld
@@ -533,13 +450,13 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | Eingabe | Aktion |
 |---|---|
 | `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
-| Mausrad / `+` `-` | Zoom (8 Stufen 0,5×–3×, Rad zoomt auf den Cursor) |
-| `Q` / `E` | Ansicht in 90°-Schritten links/rechts drehen (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich; der Punkt unter der Viewport-Mitte bleibt stehen, Devlog 034) |
-| Mittlere/rechte Maustaste + Ziehen | Kamera schwenken |
-| *nur `--render3d`* | Mausrad zoomt stufenlos, rechte Maustaste schiebt, **mittlere Maustaste (oder `Strg` + rechte) dreht und neigt frei**, `Q`/`E` drehen weich um 90°, Klick auf die Kompass-Rose dreht zurück auf Norden (Spike, Devlog 052) |
+| Mausrad / `+` `-` | stufenlos zoomen; das Rad hält den Bodenpunkt unter dem Cursor fest |
+| `Q` / `E` | Ansicht weich um 90° links/rechts drehen, um den Punkt unter der Viewport-Mitte (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich) |
+| Rechte Maustaste + Ziehen | Kamera schieben — der gegriffene Bodenpunkt bleibt unter der Maus |
+| Mittlere Maustaste + Ziehen (oder `Strg` + rechte) | Kamera **frei drehen und neigen** (Neigung 22°–85°) |
 | Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
 | Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf) |
-| `,` / `.` | Im Baumodus: **Gebäude** links/rechts drehen (Devlog 035). Gebäude mit gezeichneten Ansichten (Kontor, Fischer, Mühle, Werft, Anleger) haben vier Stufen, alle anderen zwei (Basis / gespiegelt); Straße und Feld sind richtungslos und drehen nicht. Bei der Werft (3×2) dreht der **Footprint** mit — die Ausrichtung steht in der Bauleiste, dort auch zwei Knöpfe |
+| `,` / `.` | Im Baumodus: **Gebäude** links/rechts drehen (Devlog 035) — vier Stufen, der Ghost zeigt sie sofort; nicht quadratische Gebäude (Werft 3×2) belegen gedreht eine andere Fläche. Straße und Feld sind richtungslos und drehen nicht. |
 | `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
@@ -550,18 +467,17 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
 | Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
-| Kompass-Leiste (über der Minimap) | Pfeil-Knöpfe drehen die Ansicht links/rechts, die Rose zeigt, wohin Welt-Nord im Bild zeigt (Tooltip nennt die Drehung); Klick auf die Rose springt zurück auf Norden |
+| Kompass-Leiste (über der Minimap) | Pfeil-Knöpfe drehen die Ansicht links/rechts, die Rose zeigt die nächste Vierteldrehung der freien Kamera (Tooltip nennt sie); Klick auf die Rose dreht zurück auf Norden |
 | Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags; abschaltbar in den Einstellungen |
 | `Esc` | Offenes Fenster schließen → sonst Baumodus abbrechen → sonst Auswahl aufheben → sonst **Hauptmenü** (Pause; beenden nur dort, M20) |
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --render3d --msaa N --cam3d yaw,pitch,abstand --model-sheet` —
+`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --cam3d yaw,pitch,abstand --model-sheet` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
-**`--render3d`** zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung statt mit Iso-Sprites (Spike,
-[Devlog 052](docs/devlog/052-render3d-spike.md)) — derselbe Snapshot, dieselbe Sim, das HUD liegt unverändert darüber;
-`--msaa 1|2|4|8` stellt die Kantenglättung der Szene (Vorgabe 4), `--cam3d 125,27,60` setzt die Startansicht (Yaw und
-Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus.
+**`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene (Vorgabe 4), **`--cam3d 125,27,60`** setzt die Startansicht
+(Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus. `--render3d` wird noch angenommen und tut
+nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) der einzige Renderer.
 **`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
@@ -658,11 +574,8 @@ Routen erscheinen als gepunkteter Rundkurs in der Minimap. Szenarien können ein
 `{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` setzen —
 `demo.json` nutzt das ab Tick 4500 statt einzelner Fahrten.
 
-**Wasser & Polish** (M9): Wasser-Tiles laufen über eine zweite Pipeline (`shaders/water.frag.hlsl`: weltfeste Wellen +
-Glanz aus `SV_Position`, Zeit/Kamera als Fragment-Uniform; fehlt der Shader, bleibt Wasser statisch), Küstenschaum als
-Richtungs-Sprites `tiles/foam_{px,nx,py,ny}` an Land-Kanten. Bauen/Abreißen quittiert ein kurzer Blitz auf dem
-Footprint, Fehlklicks einen Toast mit Grund; Status-Icons schweben leicht. Die Nachbar-Zoomstufen werden im Hintergrund
-vorgerastert (ein Sprite je Frame), Zoomwechsel ruckeln nicht.
+**Rückmeldung** (M9): Bauen/Abreißen quittiert ein kurzer Blitz auf dem Footprint, Fehlklicks einen Toast mit Grund;
+Status-Icons schweben leicht über den Gebäuden.
 
 Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
 Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser/Felder/Weiden) grün getönt. Im Baumodus wird der Bauradius aller
@@ -679,7 +592,8 @@ M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt,
 Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029) · KI-Tempo ✅ (Devlog 030) · Arbeitsradius ✅ (Devlog 031) ·
 M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034) ·
 Gebäude-Drehung ✅ (M23.5, Devlog 035) · Rasterizer-Thread ✅ (M23.2, Devlog 036) ·
-KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037).
+KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037) · 3D-Szene ✅ (Devlog 052) · 3D-Modelle ✅ (Devlog 053) ·
+Sprite-Renderer entfernt, 3D ist der Renderer ✅ (Devlog 054).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

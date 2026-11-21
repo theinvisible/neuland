@@ -5,7 +5,6 @@
 
 #include "game/terrain3d.h"
 #include "gfx/camera3d.h"
-#include "gfx/iso.h"
 #include "gfx/mesh_builder.h"
 
 #include <cmath>
@@ -75,26 +74,43 @@ TEST_CASE("render3d: die Bildmitte zeigt auf das Ziel") {
     CHECK(tile.y == doctest::Approx(cam.target.y).epsilon(0.0001));
 }
 
-// Die 3D-Ansicht bei yaw = r * 90 Grad zeigt die Karte so herum wie die 2D-Ansicht bei Kartendrehung r: die
-// Bildschirmrichtung jeder Tile-Achse hat dieselben Vorzeichen. Daran haengen Kompass, Ton-Panorama und der
-// Spielstand (Game::syncCam2dFrom3d / syncCam3dFrom2d).
-TEST_CASE("render3d: yaw in Vierteln entspricht der Kartendrehung") {
+// Bei yaw = r * 90 Grad steht die Karte so herum wie im frueheren Sprite-Renderer bei Kartendrehung r: dort lag
+// Tile +x bei Drehung 0 nach rechts-unten und +y nach links-unten, jede Vierteldrehung drehte beide Achsen weiter.
+// Daran haengen Kompass, Ton-Panorama und das Laden aelterer Spielstaende (gfx::legacyIsoCameraTarget).
+TEST_CASE("render3d: yaw in Vierteln entspricht der frueheren Kartendrehung") {
     for (int r = 0; r < 4; ++r) {
         const gfx::Camera3D cam = makeCam(90.f * static_cast<f32>(r));
         CHECK(cam.quarter() == r);
-        const gfx::ViewRot vr{r, {64, 64}};
         Vec2 o;
         REQUIRE(cam.project({cam.target.x, 0.f, cam.target.y}, kW, kH, o));
         for (const IVec2 axis : {IVec2{1, 0}, IVec2{0, 1}}) {
             Vec2 p;
             REQUIRE(cam.project({cam.target.x + static_cast<f32>(axis.x), 0.f, cam.target.y + static_cast<f32>(axis.y)}, kW, kH, p));
-            const IVec2 v = vr.rotDir(axis); // Richtung in View-Tiles
-            const Vec2 iso = gfx::tileToWorld(static_cast<f32>(v.x), static_cast<f32>(v.y));
+            const IVec2 v = rotQuarter(axis, r);                                  // Richtung im gedrehten Gitter
+            const Vec2 iso{static_cast<f32>(v.x - v.y), static_cast<f32>(v.x + v.y)}; // Iso-Projektion: x = vx - vy, y = vx + vy
             CAPTURE(r);
             CAPTURE(axis.x);
             CHECK((p.x - o.x > 0) == (iso.x > 0));
             CHECK((p.y - o.y > 0) == (iso.y > 0));
         }
+    }
+}
+
+// Ein Spielstand aus der Zeit des Sprite-Renderers nennt einen Punkt in Iso-Pixeln plus die Kartendrehung. Die
+// Umrechnung muss das Tile liefern, auf das die Kamera damals schaute — bei jeder Drehung.
+TEST_CASE("render3d: Iso-Kamera aelterer Spielstaende wird zum Ziel-Tile") {
+    const IVec2 size{160, 120};
+    // Drehung 0: Tile (tx, ty) lag bei x = (tx - ty) * 32, y = (tx + ty) * 16.
+    const Vec2 t0 = gfx::legacyIsoCameraTarget((40.f - 30.f) * 32.f, (40.f + 30.f) * 16.f, 0, size);
+    CHECK(t0.x == doctest::Approx(40.f));
+    CHECK(t0.y == doctest::Approx(30.f));
+    // Mit Drehung stand im Stand der Punkt im *gedrehten* Gitter: r = 1 bildete (x, y) auf (y, W - x) ab usw.
+    struct Case { int rot; Vec2 view; };
+    for (const Case c : {Case{1, {30.f, 160.f - 40.f}}, Case{2, {160.f - 40.f, 120.f - 30.f}}, Case{3, {120.f - 30.f, 40.f}}}) {
+        const Vec2 t = gfx::legacyIsoCameraTarget((c.view.x - c.view.y) * 32.f, (c.view.x + c.view.y) * 16.f, c.rot, size);
+        CAPTURE(c.rot);
+        CHECK(t.x == doctest::Approx(40.f));
+        CHECK(t.y == doctest::Approx(30.f));
     }
 }
 

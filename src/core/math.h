@@ -46,7 +46,7 @@ inline Vec2 normalize(Vec2 v) { const f32 l = length(v); return l > 0 ? v / l : 
 constexpr Vec2 toVec2(IVec2 v) { return {static_cast<f32>(v.x), static_cast<f32>(v.y)}; }
 
 // Vierteldrehung eines *Richtungs*vektors um r Viertel (r mod 4): 1 -> (dy, -dx), 2 -> (-dx, -dy), 3 -> (-dy, dx).
-// Das ist der lineare Teil der Kartendrehung (gfx::ViewRot); hier in core, damit der Ton (audio/soundscape.cpp)
+// Hier in core, damit der Ton (audio/soundscape.cpp)
 // das Panorama ohne gfx-Include mitdrehen kann.
 constexpr IVec2 rotQuarter(IVec2 d, int r) {
     switch (r & 3) {

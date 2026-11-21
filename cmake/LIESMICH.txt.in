@@ -41,9 +41,13 @@ STEUERUNG
   Im Spiel  H  oder  ?  druecken - das blendet die Tastenuebersicht ein.
   Das Wichtigste vorab:
     WASD / Pfeiltasten     Kamera schwenken
-    Mausrad                Zoom
+    Mausrad                Zoom (stufenlos)
+    Mittlere Maustaste     ziehen: Ansicht frei drehen und neigen
+                           (ohne Mausrad-Taste: Strg + rechte Maustaste)
+    Q / E                  Ansicht um 90 Grad drehen
     Linke Maustaste        bauen bzw. auswaehlen
-    Rechte Maustaste       abbrechen / Schiff dorthin schicken
+    Rechte Maustaste       ziehen: Karte schieben
+                           klicken: abbrechen / Schiff dorthin schicken
     X                      Abrissmodus
     Leertaste              Pause,  Komma / Punkt  Tempo
     O                      Einstellungen (auch Lautstaerke)

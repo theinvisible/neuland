@@ -14,7 +14,7 @@ struct Frame {
     SDL_GPURenderPass* pass = nullptr;
     u32 width = 0;
     u32 height = 0;
-    // 3D-Renderpfad (--render3d): der Szene-Pass hat die Swapchain schon gefuellt — der Haupt-Pass (HUD, ImGui)
+    // Der Szene-Pass (beginScenePass) hat die Swapchain schon gefuellt — der Haupt-Pass (HUD, ImGui)
     // laedt dann, statt zu loeschen.
     bool sceneDrawn = false;
 };
@@ -48,7 +48,7 @@ public:
     void endMainPass(Frame& f);
     void endFrame(Frame& f);
 
-    // --- 3D-Szene (--render3d, Devlog 052) ---------------------------------------------------------------------
+    // --- 3D-Szene (Devlog 052) -------------------------------------------------------------------------------
     // Eigener Render-Pass *vor* dem Haupt-Pass: Farbe + Tiefenpuffer, auf Wunsch mit MSAA, das am Ende in die
     // Swapchain aufgeloest wird. Getrennt statt "Tiefe an den Haupt-Pass", weil Sprite-Batch und ImGui ihre
     // Pipelines ohne Tiefenziel gebaut haben — die bleiben so unveraendert und zeichnen danach ueber das Bild.

@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-// 3D-Mathe fuer den 3D-Renderpfad (--render3d, Devlog 052). SDL-frei und header-only, damit Kamera und
+// 3D-Mathe der Szene (Devlog 052). SDL-frei und header-only, damit Kamera und
 // Gelaendenetz in sim_tests pruefbar bleiben.
 //
 // Konventionen — an genau dieser Stelle festgelegt, alle anderen Dateien folgen:
@@ -79,6 +79,18 @@ inline Mat4 perspective(f32 fovY, f32 aspect, f32 zNear, f32 zFar) {
     r.at(2, 3) = -1.f;
     r.at(3, 2) = -(zFar * zNear) / (zFar - zNear);
     r.at(3, 3) = 0.f;
+    return r;
+}
+
+// Parallelprojektion, rechtshaendig, Tiefe 0 (nah) .. 1 (fern). Fuer die Vorschaubilder der Modelle (gfx/icon_atlas.h).
+constexpr Mat4 orthographic(f32 left, f32 right, f32 bottom, f32 top, f32 zNear, f32 zFar) {
+    Mat4 r;
+    r.at(0, 0) = 2.f / (right - left);
+    r.at(1, 1) = 2.f / (top - bottom);
+    r.at(2, 2) = -1.f / (zFar - zNear);
+    r.at(3, 0) = -(right + left) / (right - left);
+    r.at(3, 1) = -(top + bottom) / (top - bottom);
+    r.at(3, 2) = -zNear / (zFar - zNear);
     return r;
 }
 

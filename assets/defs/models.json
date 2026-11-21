@@ -58,6 +58,15 @@
       ]
     },
 
+    "road": {
+      "_": "Strassen sind Gelaende und werden nie als Gebaeude gezeichnet — dieses Modell ist nur das Bild im Bau-Menue.",
+      "parts": [
+        {"box": [0.04, 0.04, 0.96, 0.96], "y": [-0.12, 0.02], "color": "#8fae5c"},
+        {"box": [0.26, 0.04, 0.74, 0.96], "y": [0.02, 0.05], "color": "#b09870"},
+        {"box": [0.04, 0.26, 0.96, 0.74], "y": [0.02, 0.05], "color": "#b09870"}
+      ]
+    },
+
     "tier:pioneer": {
       "_": "Wohnhaus, Stufe Pioniere: verputzt, Ziegeldach.",
       "parts": [

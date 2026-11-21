@@ -38,7 +38,6 @@ bool SpriteAtlas::newPage() {
         log::error("atlas: SDL_CreateGPUTexture failed: {}", SDL_GetError());
         return false;
     }
-    page.alpha.assign(static_cast<usize>(pageSize_) * pageSize_, 0);
     pages_.push_back(std::move(page));
     log::debug("atlas: new page #{} ({}x{})", pages_.size() - 1, pageSize_, pageSize_);
     return true;
@@ -74,8 +73,6 @@ void SpriteAtlas::stage(Page& page, IRect rect, const Bitmap& bmp, u32 x, u32 y)
     for (u32 row = 0; row < bmp.height; ++row) {
         const u8* src = bmp.pixels.data() + static_cast<usize>(row) * bmp.width * 4;
         std::memcpy(pd.rgba.data() + ((oy + row) * rw + ox) * 4, src, static_cast<usize>(bmp.width) * 4);
-        u8* a = page.alpha.data() + static_cast<usize>(y + row) * pageSize_ + x;
-        for (u32 col = 0; col < bmp.width; ++col) a[col] = src[col * 4 + 3];
     }
     page.pending.push_back(std::move(pd));
 }
@@ -186,14 +183,6 @@ void SpriteAtlas::flush(SDL_GPUCommandBuffer* cmd) {
     SDL_EndGPUCopyPass(copy);
     SDL_ReleaseGPUTransferBuffer(dev_, tbo); // wird erst nach Ausfuehrung freigegeben
     log::debug("atlas: upload {} Bloecke, {} Bytes", blocks, bytes);
-}
-
-// Alpha eines Region-Pixels aus der CPU-Kopie (Treffertest gegen die Sprite-Silhouette, Devlog 038).
-u8 SpriteAtlas::alphaAt(const SpriteRegion& r, u32 px, u32 py) const {
-    if (px >= r.w || py >= r.h || r.page >= pages_.size()) return 0;
-    const Page& p = pages_[r.page];
-    if (r.texture != p.tex) return 0; // Region aus einem fremden Atlas (Font, Minimap): nicht in unsere Pixel greifen
-    return p.alpha[(static_cast<usize>(r.y) + py) * pageSize_ + r.x + px];
 }
 
 // Debug-Dump (F2): die RGBA-Pixel liegen nur noch auf der GPU, also zuruecklesen. Wartet synchron auf die GPU —

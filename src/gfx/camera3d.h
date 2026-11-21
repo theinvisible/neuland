@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-// Orbit-Kamera des 3D-Renderpfads (--render3d, Devlog 052): schaut auf einen Punkt der Bodenebene, frei drehbar
+// Orbit-Kamera der 3D-Szene (Devlog 052): schaut auf einen Punkt der Bodenebene, frei drehbar
 // (yaw), frei neigbar (pitch, begrenzt) und stufenlos im Abstand. Reiner Ansichtszustand wie gfx::Camera — die Sim
 // kennt nichts davon. SDL-frei, in sim_tests geprueft.
 namespace anno::gfx {
@@ -26,12 +26,12 @@ struct Camera3D {
     static constexpr f32 kDefaultDist = 42.f;
 
     Vec2 target{};               // Welt-Tile (kontinuierlich) auf der Bodenebene, auf das die Kamera schaut
-    f32 yaw = 0.f;               // rad. 0 = Blick wie die 2D-Ansicht bei Kartendrehung 0, +90 Grad = Kartendrehung 1
+    f32 yaw = 0.f;               // rad. 0 = Blick aus Suedost wie der fruehere Iso-Renderer, +90 Grad = eine Vierteldrehung weiter
     f32 pitch = kDefaultPitch;   // rad ueber dem Horizont (90 Grad = senkrecht von oben)
     f32 dist = kDefaultDist;     // Abstand Auge -> Ziel in Tiles
 
     // Richtung Ziel -> Auge in der Bodenebene. yaw 0 legt das Auge nach (+x, +z): Tile +x zeigt dann nach
-    // rechts-unten, +y nach links-unten wie in gfx/iso.h.
+    // rechts-unten, +y nach links-unten — die Ausrichtung des frueheren Iso-Renderers bei Kartendrehung 0.
     Vec3 forward() const {
         const f32 a = yaw + radians(45.f);
         const f32 ch = std::cos(pitch);
@@ -100,8 +100,24 @@ struct Camera3D {
         clamp();
         if (hit) placeUnder(before, px, vw, vh);
     }
-    // Naechste Kartendrehung 0..3 zur aktuellen Blickrichtung — fuer alles, was nur Viertel kennt (Kompass, Ton).
+    // Naechste Vierteldrehung 0..3 zur aktuellen Blickrichtung — fuer alles, was nur Viertel kennt (Kompass, Ton).
     int quarter() const { return static_cast<int>(std::lround(yaw / (kPi * 0.5f))) & 3; }
 };
+
+// Spielstaende vor Devlog 054 tragen die Kamera des Sprite-Renderers: einen Punkt in "View-Welt-Pixeln" der
+// Iso-Projektion (Kachel 64x32 px, x = (vx - vy) * 32, y = (vx + vy) * 16) plus die Kartendrehung 0..3, die das
+// Tile-Gitter um die Kartenmitte drehte. Das hier ist der eine Rest dieser Projektion: es rechnet den Punkt zurueck
+// in das Welt-Tile, auf das die Kamera schaute. Der Yaw dazu ist rot * 90 Grad.
+constexpr Vec2 legacyIsoCameraTarget(f32 camX, f32 camY, int rot, IVec2 mapSize) {
+    const f32 a = camX / 32.f, b = camY / 16.f;
+    const Vec2 v{(a + b) * 0.5f, (b - a) * 0.5f}; // View-Tile
+    const f32 w = static_cast<f32>(mapSize.x), h = static_cast<f32>(mapSize.y);
+    switch (rot & 3) {
+    case 1: return {w - v.y, v.x};
+    case 2: return {w - v.x, h - v.y};
+    case 3: return {v.y, h - v.x};
+    default: return v;
+    }
+}
 
 } // namespace anno::gfx

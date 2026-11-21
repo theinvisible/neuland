@@ -103,6 +103,7 @@ add_executable(anno
     src/gfx/sprite_library.cpp
     src/gfx/sprite_batch.cpp
     src/gfx/mesh_renderer.cpp
+    src/gfx/icon_atlas.cpp
     src/gfx/model_mesh.cpp
     src/gfx/stb_impl.cpp
     src/gfx/font.cpp
@@ -121,8 +122,7 @@ add_executable(anno
     src/game/sim_host.cpp
     src/game/sim_runner.cpp
     src/game/build_mode.cpp
-    src/game/carts.cpp
-    src/game/ships.cpp
+    src/game/units.cpp
     src/game/game_hud.cpp
     src/game/game_input.cpp
     src/game/game_debug.cpp

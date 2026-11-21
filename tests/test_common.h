@@ -13,9 +13,6 @@
 
 #include "data/defs.h"
 #include "data/save.h"
-#include "gfx/anim.h"
-#include "gfx/footprint_draw.h"
-#include "gfx/iso.h"
 #include "gfx/sprite_library.h"
 #include "gfx/raster_worker.h"
 #include "gfx/sprite_sort.h"
@@ -95,18 +92,6 @@ sim::PlaceError canPlace1(const sim::World& w, sim::BuildingDefs d, u16 def, IVe
 }
 sim::BuildingHandle place1(sim::World& w, sim::BuildingDefs d, u16 def, IVec2 o, u8 island) {
     return sim::placeBuilding(w, d, def, o, island, kP1);
-}
-} // namespace
-
-// --- M23.3: exaktes Sichtband der Kachelschleife (gfx/iso.h, Devlog 050) ---------------------------------------
-
-namespace {
-// Der Kachel-Cull aus Game::prepare, mit dem groessten Terrain-Sprite (maxW x maxH, Anker Rauten-Unterkante).
-bool tileVisibleOracle(const gfx::Camera& cam, Vec2 org, f32 vw, f32 vh, f32 maxW, f32 maxH, i32 vx, i32 vy) {
-    const f32 A = static_cast<f32>(gfx::kTileH) * cam.scale();
-    const Vec2 top = cam.worldToScreen(gfx::tileToWorld(static_cast<f32>(vx), static_cast<f32>(vy)), org);
-    const f32 x = top.x - A, y = top.y + A - maxH;
-    return !(x + maxW < 0 || x > vw || y + maxH < 0 || y > vh);
 }
 } // namespace
 
@@ -255,7 +240,7 @@ namespace {
 
 std::vector<sim::ShipDef> makeTestShipDefs() {
     sim::ShipDef s;
-    s.id = "schooner"; s.name = "Schoner"; s.sprite = "units/ship";
+    s.id = "schooner"; s.name = "Schoner";
     s.speedQ = 300; s.turnTicks = 2; // 3 Tiles/s, 45 Grad je 2 Ticks
     return {s};
 }

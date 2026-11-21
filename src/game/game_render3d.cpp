@@ -1,16 +1,15 @@
-// Game: 3D-Renderpfad (--render3d, Devlog 052/053). Ein zweiter Renderer hinter demselben Snapshot wie game_render.cpp:
-// er liest `const sim::World&` und zeichnet Dreiecksnetze in einem eigenen Pass mit Tiefenpuffer. Sim, HUD, Ton und
-// Spielstand merken davon nichts — das HUD liegt weiter als Sprite-Schicht darueber.
+// Game: das Weltbild als 3D-Szene (Devlog 052-054). Liest `const sim::World&` aus dem Snapshot und zeichnet
+// Dreiecksnetze in einem eigenen Pass mit Tiefenpuffer; das HUD liegt als Sprite-Schicht darueber. Seit Devlog 054
+// ist das der einzige Renderer der Welt.
 //
-// Hier steht keine Form und keine Farbe eines Modells mehr: Gebaeude, Einheiten und Baeume kommen aus
+// Hier steht keine Form und keine Farbe eines Modells: Gebaeude, Einheiten und Baeume kommen aus
 // assets/defs/models.json (data/model_defs.h -> gfx/model_mesh.h), liegen als ein Netz auf der GPU und werden
-// instanziert gezeichnet. Diese Datei sammelt je Frame nur noch Instanzen (Lage, Toenung, Parteifarbe) und das
+// instanziert gezeichnet. Diese Datei sammelt je Frame nur Instanzen (Lage, Toenung, Parteifarbe) und das
 // Wenige, das wirklich je Frame neu entsteht: Wasser, Overlays, Auswahl- und Zielmarken.
 #include "game/game.h"
 
 #include "core/log.h"
 #include "game/terrain3d.h"
-#include "gfx/footprint_draw.h"
 #include "gfx/model_mesh.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
@@ -41,6 +40,8 @@ constexpr u32 kHashChecksPerFrame = 16; // sichtbare Chunks, deren Pruefsumme je
 constexpr f32 kSeaMargin = 3000.f;      // Wasser und Meeresboden reichen so weit ueber die Karte hinaus (Horizont)
 
 constexpr u32 kWaterColor = rgb3(70, 136, 176, 70); // duenn: den Tiefenverlauf macht der Boden darunter
+// Status-Icons ueber den Gebaeuden liegen im Sprite-Batch unter dem ganzen HUD (ui::kHudDepth = 2e6).
+constexpr f32 kWorldIconDepth = 1e6f;
 constexpr u32 kGhostOk3 = rgb3(90, 230, 90);
 constexpr u32 kGhostBad3 = rgb3(240, 70, 70);
 constexpr u32 kGhostBlocked3 = rgb3(200, 200, 200);
@@ -53,10 +54,6 @@ struct ScopeAdd { // geglaettete Messung wie ScopeMs in game_render.cpp
 
 // Parteifarbe einer Instanz: rgb aus ui/party_colors.h, Alpha = Deckkraft.
 u32 partyRgb(u8 owner, u32 alpha = 255) { return (ui::partyColor(owner) & 0x00FFFFFFu) | (alpha << 24); }
-
-AnimDrive driveOf(data::AnimDriveDef d) {
-    return d == data::AnimDriveDef::Work ? AnimDrive::Work : d == data::AnimDriveDef::Distance ? AnimDrive::Distance : AnimDrive::Time;
-}
 
 // Schnitt Strahl / achsparalleler Quader (Slab-Verfahren). tHit = Eintrittsparameter entlang r.dir.
 bool rayBox(const gfx::Ray3& r, Vec3 lo, Vec3 hi, f32& tHit) {
@@ -93,7 +90,7 @@ bool Game::init3d() {
         s3_.cam.dist = opts_.cam3dDist;
         s3_.cam.clamp();
     }
-    log::info("render3d: 3D-Renderpfad aktiv (Spike, Devlog 052)");
+    if (!s3_.icons.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples())) return false;
     return true;
 }
 
@@ -125,8 +122,9 @@ void Game::buildModels3d() {
 
     S.buildingModel.clear();
     for (const sim::BuildingDef& d : defs_.buildings()) {
-        // Strassen sind Gelaende, Wohnhaeuser nehmen das Modell ihrer Stufe: beide brauchen keins unter der Def-ID.
-        if (d.road || d.residence) {
+        // Wohnhaeuser nehmen das Modell ihrer Stufe und brauchen keins unter der Def-ID. Die Strasse ist Gelaende
+        // und wird nie als Gebaeude gezeichnet — ihr Modell ist nur das Bild im Bau-Menue.
+        if (d.residence) {
             S.buildingModel.push_back(gfx::kNoPart);
             continue;
         }
@@ -151,6 +149,7 @@ void Game::buildModels3d() {
 
     S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
     S.modelsDirty = false;
+    S.iconsDirty = true; // neue Modelle, neue Vorschaubilder
     resetChunks3d(); // die Chunks tragen die alten Baeume
     log::info("render3d: {} Modelle, {} Teilnetze, {} Dreiecke, {} Baumvarianten", S.modelSet.models.size(), S.modelSet.parts.size(),
               S.modelSet.mesh.indices.size() / 3, S.trees.size());
@@ -194,6 +193,7 @@ void Game::resetChunks3d() {
 void Game::shutdown3d() {
     if (!s3_.ready) return;
     resetChunks3d();
+    s3_.icons.shutdown();
     s3_.mesh.release(s3_.modelMesh);
     s3_.mesh.shutdown();
     s3_.ready = false;
@@ -202,25 +202,9 @@ void Game::shutdown3d() {
 // --- Kamera -----------------------------------------------------------------------------------------------------
 
 Vec2 Game::tileUnderPx(Vec2 px) const {
-    const u32 vw = app_->stats().pixelWidth, vh = app_->stats().pixelHeight;
-    if (opts_.render3d) {
-        Vec2 t = s3_.cam.target;
-        s3_.cam.groundHit(px, static_cast<f32>(vw), static_cast<f32>(vh), t);
-        return t;
-    }
-    return view().fromViewF(gfx::worldToTile(cam_.screenToWorld(px, cam_.origin(vw, vh))));
-}
-
-void Game::syncCam2dFrom3d() {
-    cam_.rot = s3_.cam.quarter();
-    const Vec2 v = view().toViewF(s3_.cam.target);
-    cam_.center = gfx::tileToWorld(v.x, v.y);
-}
-
-void Game::syncCam3dFrom2d() {
-    s3_.cam.yaw = static_cast<f32>(cam_.rot & 3) * (gfx::kPi * 0.5f);
-    s3_.cam.target = view().fromViewF(gfx::worldToTile(cam_.center));
-    s3_.turning = false;
+    Vec2 t = s3_.cam.target; // trifft der Strahl den Boden nicht (kann bei den Neigungsgrenzen nicht vorkommen): das Ziel
+    s3_.cam.groundHit(px, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), t);
+    return t;
 }
 
 // Einmal je Frame aus Game::frame. `panDir` ist die Bildschirmrichtung der gehaltenen Kameratasten und des
@@ -252,10 +236,11 @@ void Game::updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx) {
 }
 
 // --- Treffertest ------------------------------------------------------------------------------------------------
-// Beide liefern als "Tiefe" den negativen Strahlparameter: groesser = naeher an der Kamera, wie die Sortiertiefe
-// des Sprite-Pfads — der Aufrufer (Game::event) waegt Schiff gegen Gebaeude damit unveraendert ab.
+// Strahl gegen Quader: Gebaeude mit Footprint mal Modellhoehe, Schiffe mit einem grosszuegigen Kasten. Beide liefern
+// als "Tiefe" den negativen Strahlparameter: groesser = naeher an der Kamera. Treffer gegen die Modellform selbst
+// (ein Klick durch die Luecke neben einem Turm) ist noch offen.
 
-sim::BuildingHandle Game::pickBuilding3d(Vec2 screenPx, f32* outDepth) const {
+sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) const {
     const gfx::Ray3 ray = s3_.cam.ray(screenPx, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
     const sim::BuildingDefs bd = defs_.buildingDefs();
     sim::BuildingHandle best = 0;
@@ -282,12 +267,12 @@ f32 Game::modelTop3d(u16 def, u8 tier) const {
     return m < s3_.modelSet.models.size() ? std::max(0.15f, s3_.modelSet.models[m].hi.y) : 0.5f;
 }
 
-u16 Game::pickShip3d(Vec2 screenPx, f32* outDepth) const {
+u16 Game::pickShip(Vec2 screenPx, f32* outDepth) const {
     const gfx::Ray3 ray = s3_.cam.ray(screenPx, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
     u16 best = 0;
     f32 bestT = 1e30f;
     for (usize i = 0; i < world().ships.size(); ++i) {
-        const Vec2 p = ShipRenderer::position(world().ships[i], defs_.shipDefs(), tickAlpha_);
+        const Vec2 p = shipPosition(world().ships[i], defs_.shipDefs(), tickAlpha_);
         f32 t = 0.f;
         // Grosszuegiger Quader um Rumpf und Segel — ein Schiff ist klein, es soll sich trotzdem leicht greifen lassen.
         if (rayBox(ray, {p.x - 0.7f, terrain3d::kWaterY - 0.1f, p.y - 0.7f}, {p.x + 0.7f, 1.3f, p.y + 0.7f}, t) && t < bestT) {
@@ -329,6 +314,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
 
     S.mesh.beginUploads(f.cmd);
     if (S.modelsDirty) buildModels3d(); // erster Frame oder "Modelle neu laden": Netz bauen, Chunks verwerfen
+    S.instData.clear();
+    S.iconCells.clear();
 
     if (S.worldSize != w.size) { // neue Karte (oder erster Frame): Chunk-Raster anlegen
         resetChunks3d();
@@ -352,13 +339,13 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.water.clear();
     S.solid.clear();
     S.translucent.clear();
-    S.instData.clear();
 
     if (opts_.modelSheet) { // Musterbogen statt Welt (--model-sheet)
         prepareModelSheet3d(frustum);
         S.mesh.setDynamic(gfx::MeshRenderer::Opaque, op);
         flushInstances3d(S.solid, S.solidDraws);
         flushInstances3d(S.translucent, S.translucentDraws);
+        prepareIcons3d();
         S.mesh.setInstances(S.instData);
         S.mesh.endUploads();
         return {0, 0, std::min(w.size.x, 64), std::min(w.size.y, 64)};
@@ -415,9 +402,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         S.hashCursor = n ? (S.hashCursor + kHashChecksPerFrame) % n : 0;
     }
     S.chunksDrawn = static_cast<u32>(S.visible.size());
-    iteratedTiles_ = S.chunksDrawn * static_cast<u32>(terrain3d::kChunk * terrain3d::kChunk);
-    visibleTiles_ = iteratedTiles_;
-    visibleRoads_ = 0;
+    visibleTiles_ = S.chunksDrawn * static_cast<u32>(terrain3d::kChunk * terrain3d::kChunk);
 
     // Meeresboden und Wasserflaeche: je ein Rechteck weit ueber die Karte hinaus.
     {
@@ -448,7 +433,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
 
     // Gebaeude: je eines eine Instanz seines Modells, gedreht wie sein Footprint.
     const sim::Building* sel = selectedBuilding();
-    const f32 iconScale = cam_.scale();
+    const f32 iconScale = uiScale(); // die Skala, in der das HUD seine Sprites ohnehin gerastert hat
     visibleBuildings_ = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const sim::Building& b = w.buildings[i];
@@ -464,11 +449,10 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         const u32 tint = &b == sel ? rgb3(255, 255, 255, 76) : hit ? rgb3(120, 255, 120, 102) : 0u; // Auswahl hell, Treffer gruen
         const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
         emitModel3d(S.solid, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::CompiledRotor& r) {
-            const AnimBinding a{{}, driveOf(r.drive), r.cycles, r.period};
-            return buildingPhase(a, b, d, i, tickAlpha_, realTime_); // derselbe Antrieb wie die Sprite-Animation (game/anim.h)
+            return buildingPhase(r.drive, r.cycles, r.period, b, d, i, tickAlpha_, realTime_); // Antriebe: game/anim.h
         });
 
-        // Status-Icon: das Sprite des 2D-Pfads als Billboard ueber dem Dach, in der HUD-Schicht des Batches.
+        // Status-Icon: ein HUD-Sprite als Billboard ueber dem Dach, im Sprite-Batch unter dem HUD.
         gfx::SpriteId icon = gfx::kInvalidSprite;
         switch (b.status) {
         case sim::WorkStatus::NotConnected: case sim::WorkStatus::NoRoad: case sim::WorkStatus::NoResource: icon = iconError_; break;
@@ -480,7 +464,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             const gfx::SpriteRegion& ir = sprites_.get(icon, iconScale);
             if (ir.valid() && cam.project({origin.x + static_cast<f32>(fp.x) * 0.5f, top + 0.25f, origin.z + static_cast<f32>(fp.y) * 0.5f}, vw, vh, px)) {
                 const f32 bob = 2.f * iconScale * static_cast<f32>(std::sin(realTime_ * 3.0 + static_cast<f64>(i) * 1.3));
-                batch_.draw(ir, px.x - static_cast<f32>(ir.w) * 0.5f, px.y - static_cast<f32>(ir.h) + bob, gfx::kWhite, gfx::kGhostDepth - 1.f);
+                batch_.draw(ir, px.x - static_cast<f32>(ir.w) * 0.5f, px.y - static_cast<f32>(ir.h) + bob, gfx::kWhite, kWorldIconDepth);
             }
         }
     }
@@ -490,17 +474,19 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
                 static_cast<f32>(sel->origin.y + fp.y) + 0.1f, 0.055f, rgb3(255, 255, 255, 90));
     }
 
-    // Karren und Laeufer (Einwohner): Position und Richtung aus derselben Rechnung wie im Sprite-Pfad; Raeder drehen
-    // ueber die zurueckgelegte Strecke.
+    // Karren und Laeufer (Einwohner): Position und Richtung aus game/units.h; die Raeder drehen ueber die
+    // zurueckgelegte Strecke.
     for (usize ci = 0; ci < w.carts.size(); ++ci) {
         const sim::Cart& c = w.carts[ci];
         if (c.state == sim::CartState::Idle) continue;
         const sim::Building* home = w.building(c.home);
         if (!home || home->def >= bd.size()) continue;
-        const i32 pad = static_cast<i32>(c.path.size()) + 2; // grober Vorfilter wie CartRenderer::draw
+        // Grober Vorfilter vor der Bogenlaengen-Rechnung: die Wegkacheln sind 4-adjazent verkettet, kein Punkt des
+        // Wegs liegt weiter als path.size() + 2 Tiles vom Heimat-Ursprung.
+        const i32 pad = static_cast<i32>(c.path.size()) + 2;
         if (home->origin.x + pad < x0 || home->origin.x - pad > x1 || home->origin.y + pad < y0 || home->origin.y - pad > y1) continue;
-        CartRenderer::Pose pose;
-        if (!CartRenderer::position(w, bd, c, tickAlpha_, pose)) continue;
+        CartPose pose;
+        if (!cartPose(w, bd, c, tickAlpha_, pose)) continue;
         const Vec3 pos{pose.pos.x, terrain3d::groundHeight(w, pose.pos) + 0.03f, pose.pos.y};
         if (!frustum.intersectsBox({pos.x - 0.3f, pos.y, pos.z - 0.3f}, {pos.x + 0.3f, pos.y + 0.5f, pos.z + 0.3f})) continue;
         const std::vector<u32>& set = bd[home->def].residence ? S.walkerModels : S.cartModels;
@@ -514,7 +500,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     // Schiffe: auf der Wasserlinie, leicht schaukelnd; Auswahl als Scheibe in Parteifarbe, Fahrziel als Raute.
     for (usize i = 0; i < w.ships.size(); ++i) {
         const sim::Ship& ship = w.ships[i];
-        const Vec2 p = ShipRenderer::position(ship, defs_.shipDefs(), tickAlpha_);
+        const Vec2 p = shipPosition(ship, defs_.shipDefs(), tickAlpha_);
         const f32 bob = 0.012f * static_cast<f32>(std::sin(realTime_ * 1.7 + static_cast<f64>(i) * 2.1));
         const IVec2 d8 = sim::kDir8[ship.heading & 7];
         if (ship.def < S.shipModel.size())
@@ -537,8 +523,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         }
     }
 
-    // Ghost / Abriss-Markierung: dieselbe Beschreibung wie der Sprite-Ghost (BuildMode::describeGhost), gezeichnet
-    // als halbtransparente, eingefaerbte Instanz desselben Modells.
+    // Ghost / Abriss-Markierung: BuildMode::describeGhost sagt, was wo steht und ob es gueltig ist; gezeichnet wird
+    // es als halbtransparente, eingefaerbte Instanz desselben Modells.
     if (!mouseOnUi()) {
         buildMode_.describeGhost(snap(), defs_.simDefs(), localPlayer_, S.ghost);
         const u16 gdef = buildMode_.selectedDef();
@@ -580,6 +566,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.mesh.setDynamic(gfx::MeshRenderer::Alpha, al);
     flushInstances3d(S.solid, S.solidDraws);
     flushInstances3d(S.translucent, S.translucentDraws);
+    prepareIcons3d();
     S.mesh.setInstances(S.instData);
     S.mesh.endUploads();
     return visibleWorld;
@@ -611,6 +598,58 @@ void Game::prepareModelSheet3d(const gfx::Frustum& frustum) {
         S.cam.target = {kCell * kCols * 0.5f, kCell * static_cast<f32>(rows) * 0.5f};
         if (!opts_.cam3dGiven) S.cam.dist = 34.f;
     }
+}
+
+// Vorschaubilder der Modelle fuers HUD (Bau-Menue, Stufen-Icons): je Modell eine Instanz in Ruhelage und eine
+// Kamera, die es formatfuellend zeigt. Nur in dem Frame, in dem die Modelle neu gebaut wurden — die Instanzen
+// haengen hinten an denen der Szene, gezeichnet wird in drawIcons3d.
+void Game::prepareIcons3d() {
+    Scene3D& S = s3_;
+    if (!S.iconsDirty) return;
+    S.iconDraws.clear();
+    const u32 n = static_cast<u32>(S.modelSet.models.size());
+    if (n == 0 || !S.icons.resize(n)) {
+        S.iconsDirty = false;
+        return;
+    }
+    std::vector<Scene3D::Inst> one;
+    for (u32 i = 0; i < n; ++i) {
+        const gfx::CompiledModel& cm = S.modelSet.models[i];
+        one.clear();
+        emitModel3d(one, i, Affine{}, 0u, partyRgb(localPlayer_), [](const gfx::CompiledRotor&) { return 0.f; });
+        Scene3D::IconDraw cell;
+        cell.cell = i;
+        cell.viewProj = gfx::iconViewProj(cm.lo, cm.hi, cell.eye);
+        cell.firstDraw = static_cast<u32>(S.iconDraws.size());
+        for (const Scene3D::Inst& inst : one) {
+            const gfx::ModelRange& r = S.modelSet.parts[inst.part];
+            S.iconDraws.push_back({r.firstIndex, r.indexCount, static_cast<u32>(S.instData.size()), 1});
+            S.instData.push_back(inst.data);
+        }
+        cell.drawCount = static_cast<u32>(S.iconDraws.size()) - cell.firstDraw;
+        S.iconCells.push_back(cell);
+    }
+}
+
+void Game::drawIcons3d(gfx::Frame& f) {
+    Scene3D& S = s3_;
+    if (!S.iconsDirty) return;
+    S.iconsDirty = false;
+    SDL_GPURenderPass* pass = S.icons.begin(f.cmd);
+    if (!pass) return;
+    gfx::SceneParams p;
+    p.fogStart = 1e9f; // kein Dunst, kein Wasser: ein Modell auf durchsichtigem Grund
+    p.fogEnd = 2e9f;
+    p.waterY = -1e3f;
+    for (const Scene3D::IconDraw& cell : S.iconCells) {
+        p.viewProj = cell.viewProj;
+        p.camPos = cell.eye;
+        S.icons.setCell(pass, cell.cell);
+        S.mesh.begin(f.cmd, pass, p);
+        S.mesh.drawModels(S.modelMesh, std::span<const gfx::ModelDraw>(S.iconDraws).subspan(cell.firstDraw, cell.drawCount), false);
+    }
+    S.mesh.end();
+    S.icons.end(f.cmd, pass);
 }
 
 void Game::drawScene3d(gfx::Frame& f) {

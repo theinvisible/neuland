@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-// CPU-seitiger Aufbau von Dreiecksnetzen fuer den 3D-Renderpfad (--render3d, Devlog 052). SDL-frei: das
+// CPU-seitiger Aufbau von Dreiecksnetzen fuer die 3D-Szene (Devlog 052). SDL-frei: das
 // Gelaendenetz (game/terrain3d) wird damit headless gebaut und geprueft, gfx::MeshRenderer laedt es nur hoch.
 //
 // Ein Vertex ist Position + Farbe — keine Normale: der Fragment-Shader leitet sie aus den Ableitungen der
@@ -48,8 +48,8 @@ struct Xform {
     constexpr Vec3 apply(Vec3 l) const { return {o.x + ax.x * l.x + az.x * l.z, o.y + l.y, o.z + ax.y * l.x + az.y * l.z}; }
 
     // Gebaeude mit Footprint w x h (ungedreht), Ursprung des *gedrehten* Footprints bei `origin`. Die Abbildung ist
-    // die der Kartendrehung (gfx::ViewRot::toViewF): r = 1 -> (x, y) -> (y, w - x) usw. — ein um r gedrehtes Gebaeude
-    // sieht aus wie das ungedrehte bei Kartendrehung r.
+    // eine Vierteldrehung des Rechtecks in sich: r = 1 -> (x, y) -> (y, w - x) usw. — ein um r gedrehtes Gebaeude
+    // sieht aus wie das ungedrehte, wenn die Kamera r Viertel weitergewandert ist.
     static constexpr Xform footprint(Vec3 origin, f32 w, f32 h, int r) {
         switch (r & 3) {
         case 1: return {{origin.x, origin.y, origin.z + w}, {0.f, -1.f}, {1.f, 0.f}};

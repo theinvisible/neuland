@@ -330,7 +330,6 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.tiers[0].needs[1].forAdvance);
     REQUIRE(p.tiers[1].needs.size() == 3);
     CHECK(p.tiers[1].needs[2].goods == std::vector<i32>{defs.goodIndex("alcohol"), defs.goodIndex("tobacco")});
-    CHECK(p.tiers[2].sprite == "buildings/house_citizen");
     const sim::BuildingDef& house = defs.buildings()[static_cast<usize>(defs.buildingIndex("house"))];
     CHECK(house.residence);
     CHECK(house.carts == 1);

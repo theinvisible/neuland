@@ -93,11 +93,7 @@ public:
     // und das Spiel laeuft stumm weiter - Ton ist nie eine Startbedingung.
     const AudioDefs& audio() const { return audio_; }
 
-    // Animationen (animations.json, Devlog 045): Tempo und Ankerpunkte der Bildfolgen. Reine Ansichtsdaten —
-    // die Sim liest sie nie, sie stehen nur hier, damit sie ohne Rebuild aenderbar sind. Fehlt die Datei, ist
-    // animations().buildings leer bebildert und es wird schlicht nichts animiert.
-    const AnimDefs& animations() const { return anim_; }
-    // Modelle des 3D-Renderpfads (models.json, Devlog 053). Fehlt die Datei oder ein Eintrag, zeichnet der Renderer
+    // Modelle der 3D-Szene (models.json, Devlog 053). Fehlt die Datei oder ein Eintrag, zeichnet der Renderer
     // einen Ersatzquader. Oeffentlich, weil das F1-Panel die Datei im Betrieb neu laedt — reine Ansichtsdaten,
     // die Sim sieht sie nie.
     const ModelDefs& models() const { return models_; }
@@ -124,7 +120,6 @@ private:
     bool loadShips(const std::string& file);
     void loadAi(const std::string& file);
     void loadAudio(const std::string& file);
-    void loadAnimations(const std::string& file);
     void loadTrade(const std::string& file);
     void resolveDefs(); // Werft -> Schiffstyp, Insel -> Dorf-Def (nach loadShips/loadTrade)
 
@@ -140,7 +135,6 @@ private:
     sim::TradeDef trade_;
     std::vector<std::pair<usize, std::string>> pendingShipyards_; // Werft-Def -> Schiffs-ID, aufgeloest in resolveDefs
     AudioDefs audio_;
-    AnimDefs anim_;
     ModelDefs models_;
 };
 

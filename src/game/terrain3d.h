@@ -6,7 +6,7 @@
 
 #include <span>
 
-// Gelaendenetz des 3D-Renderpfads (--render3d, Devlog 052): aus dem Tile-Gitter der Sim wird ein Hoehenfeld.
+// Gelaendenetz der 3D-Szene (Devlog 052): aus dem Tile-Gitter der Sim wird ein Hoehenfeld.
 // Die Sim kennt keine Hoehen — alles hier ist reine Darstellung, abgeleitet aus Terrain-Typ und Nachbarschaft,
 // und deshalb eine Funktion der Welt allein (kein Zustand, kein Zufall ausser einem Hash der Tile-Koordinate).
 // SDL-frei und in sim_tests geprueft.

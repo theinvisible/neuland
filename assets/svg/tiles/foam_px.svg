@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">
-  <!-- Schaum an der +x-Kante (rechts-unten): Kante von (32,32) nach (64,16), Mitte (48,24) -->
-  <path d="M33 30 Q40 24 47 22 Q54 19 62 17" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
-  <path d="M36 28 Q42 25 48 23 Q53 21 59 19" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
-</svg>

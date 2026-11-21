@@ -1,10 +1,6 @@
 #pragma once
 #include "core/math.h"
-#include "game/anim.h"
 #include "core/types.h"
-#include "gfx/iso.h"
-#include "gfx/sprite_batch.h"
-#include "gfx/sprite_library.h"
 #include "sim/buildings.h"
 #include "sim/commands.h"
 #include "sim/snapshot.h"
@@ -18,12 +14,13 @@ namespace anno {
 namespace data { class Defs; }
 
 // Sichtbare Drehstufen eines Gebaeude-Defs (M23.5). 1 = richtungslos (Strasse, Feld) — drehen waere ein
-// Nullbild. 4 = es gibt gezeichnete Ansichten (`_r1.._r3.svg`, gfx::RotatedSprite::drawnViews) **oder** der
-// Footprint ist nicht quadratisch, weil die Drehung dann die belegte Flaeche aendert (Werft 3x2 <-> 2x3).
-// Sonst 2: ohne gezeichnete Ansichten liefert der Rueckfall bei 180 Grad wieder das Basis-Sprite, ein
-// 4er-Zyklus zeigte also zweimal "nichts passiert". Zwei Stufen sind Basis und Spiegelung — beide sichtbar.
-constexpr u8 buildRotSteps(bool drawnViews, IVec2 fp, bool directionless) {
-    return directionless ? u8{1} : ((drawnViews || fp.x != fp.y) ? u8{4} : u8{2});
+// Nullbild. 4 = jede Vierteldrehung sieht anders aus (`distinctViews`) **oder** der Footprint ist nicht
+// quadratisch, weil die Drehung dann die belegte Flaeche aendert (Werft 3x2 <-> 2x3). Sonst 2.
+// Seit Devlog 054 ist `distinctViews` immer wahr: ein 3D-Modell zeigt aus jeder Richtung eine andere Seite. Der
+// Fall 2 stammt aus der Zeit der Sprites (ohne gezeichnete Drehvarianten gab es nur Basis und Spiegelung) und
+// bleibt als Regel stehen, falls es je wieder ein drehsymmetrisches Modell gibt.
+constexpr u8 buildRotSteps(bool distinctViews, IVec2 fp, bool directionless) {
+    return directionless ? u8{1} : ((distinctViews || fp.x != fp.y) ? u8{4} : u8{2});
 }
 
 // Bau-Interaktion: Auswahl im Baumenue, Ghost unter der Maus (gruen/rot), Strassen-Drag (L-Linie), Felder/Wald
@@ -32,16 +29,10 @@ class BuildMode {
 public:
     enum class Mode { None, Place, Demolish, Plant, Clear, Found }; // Plant = Wald pflanzen · Clear = Roden · Found = Kontor gruenden (Schiff)
 
-    struct Sprites {
-        const std::vector<gfx::RotatedSprite>* buildings = nullptr; // Index = Def-Index, vier Blickvarianten (Kartendrehung)
-        const std::vector<BuildingOverlay>* overlays = nullptr;     // Index = Def-Index, animierte Anbauten (Devlog 045)
-        gfx::SpriteId cursor = gfx::kInvalidSprite;                 // ui/tile_cursor
-    };
-
     void select(u16 def);
-    // Gebaeude drehen (M23.5). `steps` aus buildRotSteps — bei 2 pendelt es zwischen 0 und 1, nicht 0 und 2:
-    // rot 2 waere ohne gezeichnete Ansichten wieder das Basis-Sprite. Reine Arithmetik und deshalb hier im
-    // Header — so prueft sim_tests den Zyklus, ohne den Renderpfad dazuzulinken.
+    // Gebaeude drehen (M23.5). `steps` aus buildRotSteps — bei 2 pendelt es zwischen 0 und 1, nicht 0 und 2.
+    // Reine Arithmetik und deshalb hier im Header — so prueft sim_tests den Zyklus, ohne den Renderpfad
+    // dazuzulinken.
     void rotate(int delta, u8 steps) {
         if (steps <= 1) return;
         const int n = steps;
@@ -64,15 +55,15 @@ public:
     bool active() const { return mode_ != Mode::None; }
     u16 selectedDef() const { return def_; }
 
-    // `tile` = Boden-Raute unter der Maus, (-1,-1) = ausserhalb der Karte. `building` = Ursprungs-Tile des
-    // Gebaeudes, dessen *Sprite* unter der Maus liegt (Devlog 038), (-1,-1) = keins — nur der Abriss nutzt es:
+    // `tile` = Bodenkachel unter der Maus, (-1,-1) = ausserhalb der Karte. `building` = Ursprungs-Tile des
+    // Gebaeudes, dessen *Modell* unter der Maus liegt (Devlog 038), (-1,-1) = keins — nur der Abriss nutzt es:
     // gebaut wird auf den Boden, abgerissen wird, was man sieht.
     void hover(IVec2 tile, IVec2 building = {-1, -1});
     void leftDown(IVec2 tile, sim::BuildingDefs defs);
     void leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, sim::BuildingDefs defs, std::vector<sim::Command>& out);
 
-    // Was der Ghost gerade zeigt, unabhaengig davon, *wie* es gezeichnet wird — die eine Quelle fuer den Sprite-Ghost
-    // (drawGhost) und den 3D-Pfad (Devlog 052). Tiles sind Welt-Tiles; Def und Drehung stehen in selectedDef()/rot().
+    // Was der Ghost gerade zeigt, unabhaengig davon, *wie* es gezeichnet wird (Game::prepareWorld3d macht daraus
+    // eingefaerbte Modelle und Kachelflaechen). Tiles sind Welt-Tiles; Def und Drehung stehen in selectedDef()/rot().
     struct GhostItem {
         enum class Kind : u8 {
             Cursor,    // Markierung auf einem Tile (Abriss, Pflanzen, Roden)
@@ -85,12 +76,6 @@ public:
         IVec2 tile{};
     };
     void describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd, u8 player, std::vector<GhostItem>& out) const;
-
-    // Ghost / Abriss-Markierung in den Batch zeichnen (nach Terrain und Gebaeuden). `sd` fuer Mode::Found (Schiffe/Nav).
-    // `view` = Kartendrehung: hover_/Drag-Tiles sind Welt-Tiles, gezeichnet wird in View-Tiles (Devlog 034).
-    void drawGhost(gfx::SpriteBatch& batch, gfx::SpriteLibrary& lib, const gfx::Camera& cam, Vec2 org, gfx::ViewRot view,
-                   const sim::Snapshot& snap, const sim::SimDefs& sd, const Sprites& sprites, u8 player) const;
-
 
     // Reihenfolge der baubaren Defs im Menue (Kategorie, dann Def-Index) — fuer Hotkeys 1..9.
     static std::vector<u16> menuOrder(const data::Defs& defs);
@@ -105,7 +90,7 @@ private:
     u8 rot_ = 0; // Drehung des Ghosts 0..3; bleibt ueber select() hinweg stehen (Haeuserzeile in einer Ausrichtung)
     u16 ship_ = 0; // Mode::Found: Schiff, das das Kontor gruendet
     IVec2 hover_{-1, -1};
-    IVec2 hoverBuilding_{-1, -1}; // Sprite-Treffer unter der Maus (Abriss-Markierung)
+    IVec2 hoverBuilding_{-1, -1}; // Gebaeude unter der Maus (Abriss-Markierung)
     std::optional<IVec2> dragStart_; // Strassen (L-Linie), Felder/Wald (Malen)
     std::vector<IVec2> dragTiles_;
     bool paint_ = false;             // aktueller Drag ist Malen (Felder/Wald) statt L-Linie

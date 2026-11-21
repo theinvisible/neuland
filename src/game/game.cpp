@@ -1,7 +1,6 @@
 #include "game/game.h"
 
 #include "core/log.h"
-#include "gfx/footprint_draw.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
@@ -23,35 +22,6 @@
 #include <cstdio>
 
 namespace anno {
-
-namespace {
-// data::AnimDriveDef und anno::AnimDrive sind bewusst zwei Enums (data darf game/ nicht kennen) — hier die
-// eine Stelle, die sie aufeinander abbildet.
-AnimDrive animDrive(data::AnimDriveDef d) {
-    switch (d) {
-    case data::AnimDriveDef::Distance: return AnimDrive::Distance;
-    case data::AnimDriveDef::Time: return AnimDrive::Time;
-    case data::AnimDriveDef::Work: break;
-    }
-    return AnimDrive::Work;
-}
-} // namespace
-
-// Bildfolgen einer Einheit: je Blickrichtung eine, Tempo aus animations.json. Fehlt der Eintrag, wird die
-// Einheit richtungslos aus <sprite>.svg gezeichnet — der Stand vor Devlog 045.
-bool Game::loadUnitClips(const char* id, CartRenderer::Clips& out) {
-    const data::AnimUnitDef* def = defs_.animations().unit(id);
-    const std::string sprite = def ? def->sprite : std::string("units/") + id;
-    const int dirs = def ? def->dirs : 1;
-    out.tilesPerCycle = def ? def->period : 1.f;
-    for (int d = 0; d < 4; ++d) {
-        // Bei dirs == 1 zeigen alle vier Richtungen auf dieselbe Bildfolge; bei 4 bekommt jede ihre eigene.
-        const std::string name = dirs > 1 ? sprite + "_" + std::to_string(d % dirs) : sprite;
-        out.dir[d] = gfx::findClip(sprites_, name, false);
-        if (!out.dir[d].valid()) return false;
-    }
-    return true;
-}
 
 bool Game::init(App& app) {
     app_ = &app;
@@ -80,106 +50,15 @@ bool Game::init(App& app) {
     raster_.start();
     if (!sprites_.init(app.gpu().handle(), &raster_, paths::asset("svg"))) return false;
     if (!batch_.init(app.gpu().handle(), app.gpu().swapchainFormat())) return false;
-    // 3D-Renderpfad (Devlog 052): scheitert der Aufbau, laeuft das Spiel mit Sprites weiter statt gar nicht.
-    if (opts_.render3d && !init3d()) {
-        log::warn("--render3d: 3D-Pfad nicht verfuegbar — weiter mit dem Sprite-Renderer");
-        opts_.render3d = false;
-    }
-
-    const char* names[sim::kTerrainCount] = {"tiles/deep_water", "tiles/water",  "tiles/beach",   "tiles/grass",
-                                             "tiles/forest",     "tiles/mountain", "tiles/river"};
-    for (int i = 0; i < sim::kTerrainCount; ++i) {
-        tileSprite_[i] = sprites_.find(names[i]);
-        if (tileSprite_[i] == gfx::kInvalidSprite) {
-            log::error("sprite fehlt: {}", names[i]);
-            return false;
-        }
-    }
-    cursorSprite_ = sprites_.find("ui/tile_cursor");
-
-    // Gebaeude-Sprites: jede Def muss ihr Sprite haben (Defs kennt die SpriteLibrary nicht -> hier pruefen)
-    buildingSprite_.clear();
-    for (const sim::BuildingDef& d : defs_.buildings()) {
-        const gfx::RotatedSprite rs = sprites_.findRotated(d.sprite); // Drehvarianten _r1.._r3 optional (Devlog 034)
-        if (!rs.valid()) {
-            log::error("sprite fehlt: {} (Gebaeude '{}')", d.sprite, d.id);
-            return false;
-        }
-        buildingSprite_.push_back(rs);
-    }
-    const char* armNames[4] = {"buildings/road_px", "buildings/road_nx", "buildings/road_py", "buildings/road_ny"};
-    for (int i = 0; i < 4; ++i) {
-        roadArm_[i] = sprites_.find(armNames[i]);
-        if (roadArm_[i] == gfx::kInvalidSprite) {
-            log::error("sprite fehlt: {}", armNames[i]);
-            return false;
-        }
-    }
-    bridgeBase_ = sprites_.find("buildings/bridge_base"); // Devlog 029; fehlt es, zeichnet die Bruecke wie eine Strasse
-    if (bridgeBase_ == gfx::kInvalidSprite) log::warn("sprite fehlt: buildings/bridge_base");
-    const char* foamNames[4] = {"tiles/foam_px", "tiles/foam_nx", "tiles/foam_py", "tiles/foam_ny"};
-    for (int i = 0; i < 4; ++i) {
-        foamSprite_[i] = sprites_.find(foamNames[i]);
-        if (foamSprite_[i] == gfx::kInvalidSprite) log::warn("sprite fehlt: {} — kein Kuestenschaum", foamNames[i]);
+    // Die Welt wird als 3D-Szene gezeichnet (Devlog 052-054); ohne Tiefenformat oder Mesh-Shader gibt es kein Bild.
+    if (!init3d()) {
+        log::error("3D-Szene nicht verfuegbar (Tiefenformat oder Shader mesh/model/water3d fehlen)");
+        return false;
     }
     iconWarn_ = sprites_.find("ui/status_warn");
     iconError_ = sprites_.find("ui/status_error");
     if (iconWarn_ == gfx::kInvalidSprite || iconError_ == gfx::kInvalidSprite)
         log::warn("sprites ui/status_warn oder ui/status_error fehlen — Status-Icons aus");
-    overlaySprite_ = sprites_.find("ui/tile_overlay");
-    if (overlaySprite_ == gfx::kInvalidSprite) log::warn("sprite ui/tile_overlay fehlt — Radius-Anzeige aus");
-    // Einheiten-Bildfolgen (Devlog 045): units/<id>_<dir>[_a<k>].svg. Richtungsabhaengige Sprites duerfen *nicht*
-    // ueber findRotated laufen — dessen Spiegel-Rueckfall wuerde sie bei Kartendrehung 1 und 3 umdrehen, obwohl
-    // der Richtungsindex die Drehung schon abbildet (gfx::findClip, Parameter `rotated`).
-    if (!loadUnitClips("cart", cartSprites_.cart)) log::warn("sprites units/cart_0..3 fehlen — keine Karren sichtbar");
-    if (!loadUnitClips("walker", cartSprites_.walker)) log::warn("sprites units/walker_0..3 fehlen — Einwohner werden als Karren gezeichnet");
-    for (int h = 0; h < 8; ++h) {
-        char name[64];
-        std::snprintf(name, sizeof name, "%s_%d", defs_.ships().empty() ? "units/ship" : defs_.ships()[0].sprite.c_str(), h);
-        shipSprites_.heading[static_cast<usize>(h)] = sprites_.find(name);
-        if (shipSprites_.heading[static_cast<usize>(h)] == gfx::kInvalidSprite) log::warn("sprite fehlt: {} — Schiff unsichtbar", name);
-    }
-    shipSprites_.marker = sprites_.find("ui/move_marker");
-    shipSprites_.select = overlaySprite_;
-    shipSprites_.pennant = sprites_.find("ui/pennant"); // M20: Parteifarbe am Mast
-    if (shipSprites_.pennant == gfx::kInvalidSprite) log::warn("sprite ui/pennant fehlt — Schiffe ohne Parteiwimpel");
-    tierSprite_.clear();
-    for (const sim::PopulationDef::Tier& t : defs_.population().tiers) {
-        const gfx::RotatedSprite rs = sprites_.findRotated(t.sprite);
-        if (!rs.valid()) {
-            log::error("sprite fehlt: {} (Stufe '{}')", t.sprite, t.id);
-            return false;
-        }
-        tierSprite_.push_back(rs);
-    }
-    // Gebaeude-Animationen (Devlog 045): Bildfolge statt Basis-Sprite und/oder ein Overlay darueber. Die Zahlen
-    // stehen in animations.json, die Bilder in den Dateinamen — hier trifft beides zusammen, weil nur Game sowohl
-    // die Defs als auch die SpriteLibrary kennt.
-    buildingClip_.assign(defs_.buildings().size(), {});
-    buildingOverlay_.assign(defs_.buildings().size(), {});
-    buildingIcon_.clear();
-    for (usize i = 0; i < defs_.buildings().size(); ++i) {
-        const sim::BuildingDef& d = defs_.buildings()[i];
-        // Bau-Menue-Bild: <sprite>_icon.svg, falls vorhanden — sonst das Basis-Sprite. Die Muehle braucht das,
-        // weil ihre Fluegel seit dem Overlay nicht mehr im Gebaeude-Sprite stecken.
-        const gfx::SpriteId icon = sprites_.find(d.sprite + "_icon");
-        buildingIcon_.push_back(icon != gfx::kInvalidSprite ? icon : buildingSprite_[i].base());
-        if (i >= defs_.animations().buildings.size()) continue;
-        const data::AnimBuildingDef& a = defs_.animations().buildings[i];
-        if (a.clip.active()) {
-            // Gebaeude-Basisbilder *mit* Drehvarianten: hier ist findRotated richtig.
-            buildingClip_[i] = {gfx::findClip(sprites_, a.clip.sprite, true), animDrive(a.clip.drive), a.clip.cycles, a.clip.period};
-            if (!buildingClip_[i].valid()) log::warn("sprite {} fehlt — Gebaeude '{}' ohne Bildfolge", a.clip.sprite, d.id);
-        }
-        if (a.overlay.active()) {
-            // Overlays sind Billboards und richtungslos: keine Drehvarianten (rotated = false).
-            BuildingOverlay& ov = buildingOverlay_[i];
-            static_cast<AnimBinding&>(ov) = {gfx::findClip(sprites_, a.overlay.sprite, false), animDrive(a.overlay.drive),
-                                            a.overlay.cycles, a.overlay.period};
-            ov.anchor = {a.overlay.ax, a.overlay.ay, a.overlay.az};
-            if (!ov.valid()) log::warn("sprite {} fehlt — Gebaeude '{}' ohne Anbau", a.overlay.sprite, d.id);
-        }
-    }
 
     // Waren-Icons (assets/svg/goods/<id>.svg) — fehlende werden im HUD als Text gezeigt
     goodIcon_.clear();
@@ -247,8 +126,6 @@ bool Game::init(App& app) {
     scanScenarios(); // Liste fuer das Debug-Panel (F1)
 
     // Start ueber dem Kontor / der ersten Insel (oder Kartenmitte bei --overview), zentriert im freien Viewport
-    cam_.zoomLevel = std::clamp(opts_.zoomLevel, 0, gfx::kZoomLevels - 1);
-    cam_.dpiScale = app.stats().displayScale;
     if (opts_.overview || world().islands.empty()) {
         centerOnTile({static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f});
     } else if (const sim::Building* k = world().building(world().city(homeIsland(), localPlayer_).kontor)) {
@@ -281,22 +158,9 @@ bool Game::init(App& app) {
         sim_.setTimeScale(0.f);
         centerOnTile({static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f});
     }
-    // Start-Aufwaermen (M23.2): die Sprites der Startstufe und der HUD-Skala synchron abwarten — bisher rasterte
-    // der erste Frame sie ohnehin synchron, so ploppen Menue und erster Frame nicht. Danach rastert nur noch
-    // der Worker im Hintergrund.
-    sprites_.warmBlocking(cam_.scale());
+    // Start-Aufwaermen (M23.2): die HUD-Sprites synchron abwarten, damit Menue und erster Frame nicht ploppen.
+    // Danach rastert nur noch der Worker im Hintergrund (eine andere HUD-Groesse in den Einstellungen).
     sprites_.warmBlocking(uiScale());
-    // Danach *alle* uebrigen Zoomstufen als Hintergrund-Jobs, von der Startstufe nach aussen: wer gleich
-    // zoomt, trifft die Nachbarstufen zuerst fertig an. Bewusst hier und nicht ueber die Frames verteilt —
-    // eine neue Stufe kostet ~18 ms auf dem Main-Thread (SpriteAtlas::newPage: 16 MB Alpha-Kopie nullen
-    // plus 4096er-Textur), und hier laeuft noch kein Frame, den das ruckeln koennte. Preis dafuer ist der
-    // Speicher: acht Stufen sind acht Atlas-Seiten, also 128 MB CPU (nur Alpha) und 512 MB GPU (F1 zeigt es). Dieses
-    // Dach erreichte man vorher auch schon, nur eben erst, wenn man einmal durch alle Stufen gezoomt hatte —
-    // Stufen werden nie freigegeben (M18.7 waere der Hebel dagegen).
-    // Im 3D-Pfad gibt es keine Zoomstufen der Welt-Sprites: dort bleibt es bei der Startstufe (Status-Icons).
-    for (int d = 1; d < gfx::kZoomLevels && !opts_.render3d; ++d)
-        for (const int lvl : {cam_.zoomLevel - d, cam_.zoomLevel + d})
-            if (lvl >= 0 && lvl < gfx::kZoomLevels) sprites_.prewarm(gfx::kZoomScales[lvl] * cam_.dpiScale);
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }
@@ -335,18 +199,10 @@ Vec2 Game::mouseToPixels(f32 x, f32 y) const {
     return {x * d, y * d};
 }
 
-IVec2 Game::hoveredTile() const {
-    if (opts_.render3d) { // Strahl durch den Mauspixel, geschnitten mit der Bodenebene
-        Vec2 g;
-        if (!s3_.cam.groundHit(mousePx_, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), g)) return {-1, -1};
-        const IVec2 t{static_cast<i32>(std::floor(g.x)), static_cast<i32>(std::floor(g.y))};
-        return world().inBounds(t.x, t.y) ? t : IVec2{-1, -1};
-    }
-    const Vec2 org = cam_.origin(app_->stats().pixelWidth, app_->stats().pixelHeight);
-    const Vec2 v = gfx::worldToTile(cam_.screenToWorld(mousePx_, org)); // View-Tile (kontinuierlich)
-    // Erst floor im View-Gitter, dann zurueck in die Welt: toView/fromView sind eine Bijektion auf ganz Z^2, der
-    // Bounds-Check in Weltkoordinaten reicht.
-    const IVec2 t = view().fromView({static_cast<i32>(std::floor(v.x)), static_cast<i32>(std::floor(v.y))});
+IVec2 Game::hoveredTile() const { // Strahl durch den Mauspixel, geschnitten mit der Bodenebene
+    Vec2 g;
+    if (!s3_.cam.groundHit(mousePx_, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), g)) return {-1, -1};
+    const IVec2 t{static_cast<i32>(std::floor(g.x)), static_cast<i32>(std::floor(g.y))};
     return world().inBounds(t.x, t.y) ? t : IVec2{-1, -1};
 }
 
@@ -383,7 +239,6 @@ void Game::frame(f64 dt) {
         settings::save(settings_);
         settingsDirty_ = false;
     }
-    cam_.dpiScale = app_->stats().displayScale;
     // Interpolation: seit M15 aus dem Alter des gehaltenen Snapshots statt aus einem Akkumulator im
     // Render-Loop. Bei Pause liefert der Runner -1 und wir halten den letzten Wert — sonst springen
     // Karren und Schiffe im Moment des Pausierens zurueck.
@@ -391,8 +246,8 @@ void Game::frame(f64 dt) {
     frameDt_ = dt;
     realTime_ += dt;
     hud_.setViewport(app_->stats().pixelWidth, app_->stats().pixelHeight, uiScale());
-    // Im Abriss-Modus zeigt die Markierung auf das Gebaeude, das der Klick auch trifft — also auf den Sprite,
-    // nicht auf die Boden-Raute. Nur dort: die Platzier-Modi bauen auf den Boden und bleiben tile-basiert.
+    // Im Abriss-Modus zeigt die Markierung auf das Gebaeude, das der Klick auch trifft — also auf das Modell,
+    // nicht auf die Bodenkachel dahinter. Nur dort: die Platzier-Modi bauen auf den Boden und bleiben tile-basiert.
     const bool pickForDemolish = buildMode_.mode() == BuildMode::Mode::Demolish && !mouseOnUi();
     buildMode_.hover(mouseOnUi() ? IVec2{-1, -1} : hoveredTile(), pickForDemolish ? pickedOrigin(pickBuilding(mousePx_)) : IVec2{-1, -1});
     if (const IVec2 h = hoveredTile(); h.x >= 0 && !mouseOnUi()) { // Insel unter der Maus merken (Info-Tab, sticky)
@@ -402,8 +257,8 @@ void Game::frame(f64 dt) {
 
     // Solange ein HUD-Widget den Fokus hat (M22), gehoeren die Pfeiltasten dem Regler, nicht der Kamera —
     // sonst wuerde beides gleichzeitig laufen (die Kamera pollt den Tastenzustand, das HUD sieht Events).
-    Vec2 pan3;          // 3D-Pfad: Scrollrichtung und -tempo dieses Frames, angewandt in updateCamera3d unten
-    f32 panSpeed3 = 0.f;
+    Vec2 pan;          // Scrollrichtung und -tempo dieses Frames, angewandt in updateCamera3d unten
+    f32 panSpeed = 0.f;
     if (!(showDebug_ && ImGui::GetIO().WantCaptureKeyboard) && !hud_.wantsKeyboard()) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         // Die Keymap speichert Keycodes (auf QWERTZ liegt "+" anders als auf QWERTY); der gehaltene
@@ -437,17 +292,12 @@ void Game::frame(f64 dt) {
         }
         if (dir.x != 0 || dir.y != 0) {
             const f32 base = static_cast<f32>(settings_.gameplay.scrollSpeed);
-            const f32 speedPx = (held(keymap::Action::CameraFast) ? base * 2.f : base) * cam_.dpiScale;
-            if (opts_.render3d) {
-                pan3 = dir;
-                panSpeed3 = speedPx;
-            } else {
-                cam_.center += normalize(dir) * (speedPx * static_cast<f32>(dt) / cam_.scale());
-            }
+            pan = dir;
+            panSpeed = (held(keymap::Action::CameraFast) ? base * 2.f : base) * app_->stats().displayScale;
         }
     }
     // Auch ohne Tastendruck: das weiche Drehen (Q/E, Kompass) laeuft hier weiter und das Ziel bleibt auf der Karte.
-    if (opts_.render3d) updateCamera3d(dt, pan3, panSpeed3);
+    updateCamera3d(dt, pan, panSpeed);
     // Systemtastatur nur einschalten, wenn ein HUD-Textfeld den Fokus hat (M22) — sonst liefert Windows
     // keine SDL_EVENT_TEXT_INPUT, und mit IME stuende sonst dauerhaft ein Kandidatenfenster bereit.
     if (const bool wantText = hud_.wantsTextInput(); wantText != textInputOn_) {
@@ -486,19 +336,8 @@ void Game::selectTile(IVec2 t) {
     selectBuilding(world().at(t.x, t.y).building);
 }
 
-void Game::render(gfx::Frame& f) {
-    const Vec2 org = cam_.origin(f.width, f.height); // wie in prepare(): Wellen sind weltfest
-    gfx::WaterParams water;
-    water.origin[0] = org.x;
-    water.origin[1] = org.y;
-    water.time = static_cast<f32>(std::fmod(realTime_, 16.0)); // Shader-Frequenzen sind Vielfache von 2*pi/16
-    water.scale = cam_.scale();
-    gfx::OutlineParams outline;
-    const f32 texel = 1.f / static_cast<f32>(std::max(1u, sprites_.atlasPageSize(cam_.scale())));
-    outline.texel[0] = texel;
-    outline.texel[1] = texel;
-    batch_.render(f.cmd, f.pass, f.width, f.height, water, outline);
-}
+// Haupt-Pass: nur noch das HUD (und die Status-Icons) — die Szene steht seit prepare() schon im Bild.
+void Game::render(gfx::Frame& f) { batch_.render(f.cmd, f.pass, f.width, f.height); }
 
 // Rechtsklick-Ziel: Anleger -> dorthin; Kontor/Gebaeude einer besiedelten Insel -> deren Anleger; sonst das Tile selbst
 // (Land -> naechstes Wasser, eigenes Tile = Stopp; sim/ship.h orderMove).

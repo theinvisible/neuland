@@ -41,18 +41,14 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         ImGui::Text("Sim-Tick %llu (%.1f s)  Tempo x%.0f%s", static_cast<unsigned long long>(info.tick), static_cast<double>(info.tick) * sim::kTickSeconds,
                     info.timeScale, info.timeScale == 0.f ? " (Pause)" : "");
         ImGui::Text("worldHash %016llx", static_cast<unsigned long long>(info.worldHash)); // Abgleich mit sim_headless
-        ImGui::Text("Zoom %d/%d (x%.2f)  Scale %.4f  Kamera %.0f / %.0f  Rot %d", info.zoomLevel, info.zoomLevels - 1, info.zoom, info.scale,
-                    info.camCenter.x, info.camCenter.y, info.viewRot);
-        if (info.render3d) { // die Zeile darueber gilt dann nur noch fuer Status-Icons und den Spielstand
-            ImGui::Text("3D: Ziel %.1f / %.1f  Yaw %.0f  Pitch %.0f  Abstand %.0f  |  %u Chunks (%.1f MB)  |  dynamisch %u Vertices, %u Dreiecke",
-                        info.cam3dTarget.x, info.cam3dTarget.y, info.cam3dYaw, info.cam3dPitch, info.cam3dDist, info.chunks3d, info.meshStaticMb,
-                        info.meshVerts3d, info.meshTris3d);
-            ImGui::Text("3D: %u Modelle, %u Instanzen, %u Draw-Calls", info.models3d, info.instances3d, info.drawCalls3d);
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Modelle neu laden")) act.reloadModels = true; // models.json geaendert: ohne Neustart ansehen
-        }
-        ImGui::Text("Sichtbar: %u Tiles (%u durchlaufen, %u Strassen), %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles,
-                    info.iteratedTiles, info.visibleRoads, info.visibleBuildings, info.carts, info.ships);
+        ImGui::Text("Kamera: Ziel %.1f / %.1f  Yaw %.0f  Pitch %.0f  Abstand %.0f  |  %u Chunks (%.1f MB)  |  dynamisch %u Vertices, %u Dreiecke",
+                    info.cam3dTarget.x, info.cam3dTarget.y, info.cam3dYaw, info.cam3dPitch, info.cam3dDist, info.chunks3d, info.meshStaticMb,
+                    info.meshVerts3d, info.meshTris3d);
+        ImGui::Text("Szene: %u Modelle, %u Instanzen, %u Draw-Calls", info.models3d, info.instances3d, info.drawCalls3d);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Modelle neu laden")) act.reloadModels = true; // models.json geaendert: ohne Neustart ansehen
+        ImGui::Text("Sichtbar: %u Tiles in Chunks, %u Gebaeude  |  Karren %u  Schiffe %u", info.visibleTiles, info.visibleBuildings, info.carts,
+                    info.ships);
         ImGui::Text("Batch: %u Sprites, %u Draw-Calls, %u dropped  |  HUD-Widgets %u  |  Prepare %.2f ms", info.batchSprites, info.drawCalls, info.dropped,
                     info.hudWidgets, info.prepareMs);
         ImGui::Text("CPU ms: Tick %.2f (Publish %.2f)  Overlay %.2f  Tiles %.2f  HUD %.2f  Ton %.2f  Sort %.2f  Upload %.2f", info.tickMs,
@@ -82,11 +78,10 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
         }
         ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits  |  Font: %u Glyphen, %u Seiten", info.libSprites,
                     info.libLevels, info.libRasterized, info.libCacheHits, info.fontGlyphs, info.fontPages);
-        // Der teuerste Posten des Projekts: je 4096er-Seite 64 MB GPU-Textur (und 16 MB Alpha-Kopie auf der CPU),
-        // und Stufen werden nie freigegeben. Seit Devlog 046 stehen beim Start alle acht Zoomstufen.
-        ImGui::Text("Atlas: %u Seiten gesamt (%u davon in dieser Stufe)  |  %u MB CPU + %u MB GPU  |  Vorwaermen %s",
-                    info.atlasPagesTotal, info.atlasPages, info.atlasMb, info.atlasGpuMb, info.prewarmDone ? "fertig" : "laeuft");
-        ImGui::Text("Pipelines: Wasser %s, Kontur %s", info.waterPipeline ? "ja" : "NEIN", info.outlinePipeline ? "ja" : "NEIN");
+        // Je 4096er-Seite 64 MB GPU-Textur. Seit Devlog 054 gibt es nur noch die Stufe des HUD — die acht Zoomstufen
+        // der Welt-Sprites und die Alpha-Kopien auf der CPU sind mit dem Sprite-Renderer entfallen.
+        ImGui::Text("Atlas: %u Seiten gesamt (%u davon in dieser Stufe)  |  %u MB GPU  |  Vorwaermen %s", info.atlasPagesTotal,
+                    info.atlasPages, info.atlasGpuMb, info.prewarmDone ? "fertig" : "laeuft");
         // M23.2: SVGs rastert ein eigener Worker-Thread; der Main-Thread packt nur noch fertige Bitmaps in den Atlas.
         char rasterMode[64];
         if (info.rasterThreaded) std::snprintf(rasterMode, sizeof rasterMode, "%u Threads", info.rasterThreads);

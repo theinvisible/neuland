@@ -1,7 +1,6 @@
 #include "game/game.h"
 
 #include "core/log.h"
-#include "gfx/iso.h"
 #include "sim/match.h"
 #include "ui/party_colors.h"
 #include "ui/ui_layout.h"

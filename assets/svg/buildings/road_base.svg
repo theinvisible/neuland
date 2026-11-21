@@ -1,4 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">
-  <!-- Strassen-Kreuzungsflaeche; Arme (road_px/nx/py/ny) docken an den Ecken (24|40, 12|20) an -->
-  <polygon points="24,12 40,12 40,20 24,20" fill="#b08d5b"/>
-</svg>

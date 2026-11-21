@@ -765,6 +765,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Review 2026-09** | Querschnitt ([Devlog 051](docs/devlog/051-review.md)): Stop-Reihenfolge SimRunner, verlorenes Aufwecken, Inbox beim Weltwechsel, `validateLoaded` + BereichsprÃ¼fung beim Laden, Typfehler in Defs/Settings ohne Absturz, atomares Speichern, Zeitleiste im Spielstand (`meta.scenario`), Atlas-CPU-Kopie nur Alpha (128 statt 512 MB), `AiRound` statt 900-Zeilen-`aiCommands`, `game_hud`/`game`/`sim_tests` aufgeteilt, CI + `ANNO_WERROR` + `-ffp-contract=off`. | nein | **unverÃ¤ndert** (Referenz-Hashes bitgleich) | **unverÃ¤ndert** (v9; `meta.scenario` optional) |
 | ✅ **3D-Spike** | Zwischenschritt nach dem Review ([Devlog 052](docs/devlog/052-render3d-spike.md)): `--render3d` zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung — zweiter Renderer hinter demselben Snapshot, Sprite-Pfad bleibt Standard. Gelände als Höhenfeld aus dem Tile-Gitter (`game/terrain3d`, 32er-Chunks), Gebäude/Einheiten als Platzhalter-Körper, eigener Szene-Pass mit Tiefenpuffer + MSAA (`GpuDevice::beginScenePass`), Orbit-Kamera (`gfx/camera3d.h`), Treffertest per Strahl. Nähte: `prepareWorld2d`/`prepareWorld3d`, `Game::tileUnderPx`, `BuildMode::describeGhost`. D3D12 und Maus-Bedienung noch ungeprüft | nein | **unverändert** (`--demo --skip 6000` mit und ohne: `c48f74944c382ee2`) | **unverändert** (v9; im Stand steht weiter die 2D-Kamera) |
 | ✅ **3D-Modelle** | Erster Schritt zum 3D-Hauptpfad ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): **entschieden ist, dass 3D der Hauptpfad wird und der Sprite-Pfad entfällt.** Gebäude, Wohnstufen, Schiff, Karren, Läufer und Bäume kommen aus `assets/defs/models.json` (acht Bausteine, Palette, Parteifarbe `party`, Rotoren mit den Antrieben aus `game/anim.h`), liegen als ein Netz auf der GPU und werden instanziert gezeichnet (`gfx/model_mesh`, `model.vert`); in `game_render3d.cpp` steht keine Form und keine Modellfarbe mehr. `Tiles` 1,47 → 0,50 ms. Werkzeuge: F1 „Modelle neu laden", `--model-sheet` | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9) |
+| ✅ **Sprite-Renderer entfernt** | [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md): die 3D-Szene ist der einzige Renderer der Welt, `--render3d` entfällt als Schalter. Weg sind Iso-Kamera und `ViewRot` (`gfx/iso.h`), Streifen-Sprites und Silhouetten-Treffertest (`footprint_draw.h`), Sprite-Bildfolgen (`gfx/anim.h`, `animations.json`), Wasser- und Kontur-Pipeline des Sprite-Batch, die acht Zoomstufen samt Vorwärmen, 107 Welt-SVGs, `tools/gen-sprites` und die `sprite`-Felder der Defs. Das Bau-Menü zeigt Vorschaubilder der Modelle (`gfx/icon_atlas`). Sprites gibt es nur noch fürs HUD | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9; 3D-Kamera optional unter `meta.camera.view3d`, ältere Stände werden umgerechnet) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1864,16 +1865,40 @@ assets/defs/models.json deckt alle …" schlägt an, wenn er fehlt; im Spiel ers
 **Gemessen** (Debug, 2560×1600, MSAA ×4): `Prepare` 2,19 → 1,51 ms, `Tiles` 1,47 → 0,50 ms auf der Standardkarte;
 512² im Überblick 2,29 → 1,60 ms. Gelände 2,9 → 7,7 MB (Bäume mit Stamm und Kronen).
 
-**Als Nächstes:**
+**Danach:** Sprite-Renderer entfernt (nächster Abschnitt).
 
-1. **Sprite-Pfad entfernen, 3D zum Standard.** Voraussetzungen: Vorschaubilder fürs Bau-Menü aus den Modellen
-   (`buildingIcon_`/`tierSprite_` in `game_hud.cpp` zeigen heute die Gebäude-SVGs) und ein Lauf unter D3D12. Danach
-   fallen weg: `prepareWorld2d`, `CartRenderer::draw`/`ShipRenderer::draw`, `BuildMode::drawGhost`,
-   `gfx/footprint_draw.h`, die Iso-Kamera und `ViewRot` samt Zoomstufen-Vorwärmen, die Welt-SVGs unter
-   `assets/svg/{buildings,tiles,units}`, `tools/gen-sprites`, `animations.json`, `sprite`-Wasser- und Kontur-Shader.
-   Es bleiben Sprite-Batch, Atlas und Font für HUD und Icons.
-2. Interaktion fertig: Auswahl-Kontur, Treffertest gegen die Modellform und das Höhenfeld.
-3. Licht: Schatten, eventuell Gelände-Texturen.
+### ✅ Sprite-Renderer entfernt — die 3D-Szene ist der Renderer (fertig)
+
+**Sichtbar:** `anno` startet ohne Schalter in der 3D-Szene. Das Bau-Menü zeigt die Modelle selbst statt eigener
+Bilder; in der Top-Bar stehen die Wohnstufen als kleine Modellbilder. Alte Spielstände laden und schauen auf dieselbe
+Stelle wie beim Speichern.
+
+**Ist-Stand** ([Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md)): Es gibt **einen** Renderer der Welt
+(`game/game_render3d.cpp`) und darüber das HUD als Sprite-Schicht. Entfernt: `gfx/iso.h` (Iso-Projektion, `Camera`,
+`ViewRot`, Sichtband, Zoomstufen), `gfx/footprint_draw.h`, `gfx/anim.h`, `game/carts.*` und `game/ships.*` (die
+Positionsrechnung lebt in `game/units.*` weiter), `BuildMode::drawGhost`, die Wasser- und Kontur-Pipeline des
+`SpriteBatch` samt Shadern, `RotatedSprite`, die Alpha-Kopie des Atlas (16 MB je Seite, nur für den
+Silhouetten-Treffertest), `animations.json` mit Lader, die `sprite`-Felder in `buildings.json`/`population.json`/
+`ships.json`, alle Welt-SVGs und `tools/gen-sprites`. Dazu 26 Testfälle, die diesen Code prüften.
+
+Neu: `gfx/icon_atlas.*` zeichnet je Modell ein Vorschaubild in eine Textur (beim Start und nach „Modelle neu laden");
+`Hud::gridCell`/`Hud::icon` nehmen dafür einen Ausschnitt statt einer Sprite-ID. Der Spielstand trägt die 3D-Kamera
+optional unter `meta.camera.view3d`; Stände davor werden über `gfx::legacyIsoCameraTarget` umgerechnet — der eine
+Rest der Iso-Projektion, mit Test. `kSaveVersion` bleibt 9.
+
+**Was sich für die Arbeit ändert:** Regel 5 in CLAUDE.md (Zoomstufen in 0,25-Schritten) gibt es nicht mehr; an ihrer
+Stelle steht, dass Aussehen in `models.json` gehört. Aus M23 ist Punkt 3 (Kachelschleife, Devlog 050) mit dem Code
+entfallen. Sprites — SVG, zur Laufzeit gerastert, ein Atlas — gibt es nur noch für HUD, Waren-Icons und die
+Status-Icons über den Gebäuden.
+
+**Gemessen:** GPU-Speicher für Sprites 512 MB (acht Zoomstufen) → 64 MB (eine Atlas-Seite), 38 statt 145 SVGs,
+Start ohne Vorwärmen der Zoomstufen. `worldHash` unverändert.
+
+**Offen:** D3D12 ist weiterhin nicht gelaufen — und es gibt jetzt keinen Sprite-Pfad mehr als Rückfall. Maus-Bedienung
+(Ziehen, Ghost, Auswahl, Abriss) ist nur am Code geprüft.
+
+**Als Nächstes:** Interaktion fertig (Auswahl-Kontur, Treffertest gegen die Modellform und das Höhenfeld), dann Licht
+(Schatten, eventuell Gelände-Texturen).
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 
@@ -1903,7 +1928,8 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    anlegen) auf dem Main-Thread, der nächste Hebel liegt also bei **M18.7** (Atlas-Speicher), nicht im
    Renderpfad. Eine ganze Stufe (106 Sprites) ist ~75 ms nach dem Wechsel komplett (0,4 ms je Sprite bei
    Skala 0,94). `worldHash` nach `--demo --skip 600` in allen Läufen `7eb2aee0d9153b1f`.
-3. ✅ **Kachelschleife exakt statt AABB** — fertig, [Devlog 050](docs/devlog/050-kachelschleife.md). Die Schleife lief
+3. ✅ **Kachelschleife exakt statt AABB** — fertig, [Devlog 050](docs/devlog/050-kachelschleife.md); **mit dem
+   Sprite-Renderer entfallen** (Devlog 054). Die Schleife lief
    über die achsenparallele Box um das gedrehte Sichtfeld (±2 Zuschlag) und verwarf per Cull **13 871 → 7857** Kacheln
    (Zoom 0) bzw. 2862 → 1239 (Zoom 4). Jetzt rechnet `gfx::visibleBand`/`bandRows`/`rowSpan` (iso.h, SDL-frei) das
    Sichtband in (u = vx−vy, v = vx+vy) geschlossen aus — mit dem größten Terrain-Sprite (64×48) als Rand — und die

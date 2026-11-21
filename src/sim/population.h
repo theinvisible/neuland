@@ -27,7 +27,7 @@ struct PopulationDef {
         bool forAdvance = false; // zaehlt nicht zur Grundzufriedenheit, aber zum Aufstieg
     };
     struct Tier {
-        std::string id, name, sprite;
+        std::string id, name;
         i32 maxResidents = 8;
         i32 taxH = 100;          // Steuer in Hundertstel Gold pro Einwohner und Minute bei 100 %
         std::vector<Need> needs; // Slot-Reihenfolge ueber die Stufen stabil halten (Vorrat bleibt beim Aufstieg)
