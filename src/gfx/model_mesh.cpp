@@ -1,0 +1,148 @@
+#include "gfx/model_mesh.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace anno::gfx {
+
+namespace {
+
+using data::ModelAxis;
+using data::ModelPart;
+using data::ModelPartKind;
+using data::ModelWall;
+
+constexpr f32 kDecalLift = 0.012f; // so weit steht eine Tuer/ein Fenster vor der Wand: genug gegen Flimmern, unsichtbar als Stufe
+
+u32 colorOf(const data::ModelColor& c) { return (c.rgba & 0x00FFFFFFu) | (c.party ? 0u : 0xFF000000u); }
+
+Vec3 unit(ModelAxis a) { return a == ModelAxis::X ? Vec3{1, 0, 0} : a == ModelAxis::Y ? Vec3{0, 1, 0} : Vec3{0, 0, 1}; }
+// Zwei Achsen senkrecht zu `a`, zusammen mit ihr rechtshaendig.
+void basis(ModelAxis a, Vec3& e1, Vec3& e2) {
+    switch (a) {
+    case ModelAxis::X: e1 = {0, 1, 0}; e2 = {0, 0, 1}; break;
+    case ModelAxis::Y: e1 = {0, 0, 1}; e2 = {1, 0, 0}; break;
+    case ModelAxis::Z: e1 = {1, 0, 0}; e2 = {0, 1, 0}; break;
+    }
+}
+
+} // namespace
+
+Affine rotateAbout(Vec3 pivot, ModelAxis axis, f32 angle) {
+    const f32 c = std::cos(angle), s = std::sin(angle);
+    Affine r;
+    switch (axis) {
+    case ModelAxis::X: r = {{1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0}}; break;
+    case ModelAxis::Y: r = {{c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0}}; break;
+    case ModelAxis::Z: r = {{c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0}}; break;
+    }
+    const Vec3 moved = r.apply(pivot); // T(p) * R * T(-p): der Drehpunkt bleibt liegen
+    r.m[3] = pivot.x - moved.x;
+    r.m[7] = pivot.y - moved.y;
+    r.m[11] = pivot.z - moved.z;
+    return r;
+}
+
+void buildParts(std::span<const ModelPart> parts, const data::ModelRotor* rotor, MeshBuilder& out) {
+    const Xform id{};
+    for (const ModelPart& p : parts) {
+        const u32 col = colorOf(p.color), col2 = colorOf(p.color2);
+        switch (p.kind) {
+        case ModelPartKind::Box:
+            out.taperedBox(id, p.rect[0], p.rect[1], p.rect[2], p.rect[3], p.y0, p.y1, p.taper, col, col2);
+            break;
+        case ModelPartKind::Gable:
+            out.gableRoof(id, p.rect[0], p.rect[1], p.rect[2], p.rect[3], p.y0, p.y1, p.alongX, col, col2);
+            break;
+        case ModelPartKind::Hip:
+            out.pyramid(id, p.rect[0], p.rect[1], p.rect[2], p.rect[3], p.y0, p.y1, col);
+            break;
+        case ModelPartKind::Cone:
+            out.cone({p.at[0], p.y0, p.at[2]}, p.r0, p.r1, p.y1 - p.y0, p.sides, col, col2);
+            break;
+        case ModelPartKind::Quad:
+            out.quad({p.pts[0][0], p.pts[0][1], p.pts[0][2]}, {p.pts[1][0], p.pts[1][1], p.pts[1][2]}, {p.pts[2][0], p.pts[2][1], p.pts[2][2]},
+                     {p.pts[3][0], p.pts[3][1], p.pts[3][2]}, col);
+            break;
+        case ModelPartKind::Decal: {
+            if (p.of < 0 || static_cast<usize>(p.of) >= parts.size()) break; // der Parser stellt das sicher
+            const ModelPart& b = parts[static_cast<usize>(p.of)];
+            // Verjuengte Waende sind geneigt: die Flaeche folgt der Wand, sonst steckte sie oben in der Luft.
+            auto inset = [&](f32 y) { return b.taper * std::clamp((y - b.y0) / (b.y1 - b.y0), 0.f, 1.f) - kDecalLift; };
+            auto pt = [&](f32 u, f32 y) -> Vec3 {
+                switch (p.wall) {
+                case ModelWall::PosX: return {b.rect[2] - inset(y), y, u};
+                case ModelWall::NegX: return {b.rect[0] + inset(y), y, u};
+                case ModelWall::PosZ: return {u, y, b.rect[3] - inset(y)};
+                default: return {u, y, b.rect[1] + inset(y)};
+                }
+            };
+            out.quad(pt(p.u0, p.y0), pt(p.u1, p.y0), pt(p.u1, p.y1), pt(p.u0, p.y1), col);
+            break;
+        }
+        case ModelPartKind::Blade:
+        case ModelPartKind::Disc: {
+            const ModelAxis axis = p.axisGiven || !rotor ? p.axis : rotor->axis;
+            const Vec3 c = p.atGiven || !rotor ? Vec3{p.at[0], p.at[1], p.at[2]} : Vec3{rotor->pivot[0], rotor->pivot[1], rotor->pivot[2]};
+            Vec3 e1, e2;
+            basis(axis, e1, e2);
+            if (p.kind == ModelPartKind::Blade) out.blades(c, e1, e2, p.sides, p.r0, p.r1, p.width, col);
+            else out.disc(c, unit(axis), e1, e2, p.r0, p.width, p.sides, col);
+            break;
+        }
+        }
+    }
+}
+
+u32 ModelSet::add(const data::ModelDef& def) {
+    CompiledModel cm;
+    bool any = false;
+    auto grow = [&](Vec3 lo, Vec3 hi) {
+        if (!any) {
+            cm.lo = lo;
+            cm.hi = hi;
+            any = true;
+            return;
+        }
+        cm.lo = {std::min(cm.lo.x, lo.x), std::min(cm.lo.y, lo.y), std::min(cm.lo.z, lo.z)};
+        cm.hi = {std::max(cm.hi.x, hi.x), std::max(cm.hi.y, hi.y), std::max(cm.hi.z, hi.z)};
+    };
+    // Baut einen Bereich und liefert seinen Part-Index (kNoPart, wenn nichts entstand).
+    auto range = [&](std::span<const data::ModelPart> ps, const data::ModelRotor* rotor) -> u32 {
+        const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
+        buildParts(ps, rotor, mesh);
+        if (mesh.indices.size() == i0) return kNoPart;
+        if (rotor) {
+            // Dreht sich: quer zur Achse der groesste Abstand von ihr (ein Zylinder), laengs die echte Ausdehnung.
+            // Eine Kugel um den Drehpunkt waere bequemer, liesse das Fluegelkreuz der Muehle aber aus dem Footprint ragen.
+            const Vec3 c{rotor->pivot[0], rotor->pivot[1], rotor->pivot[2]}, n = unit(rotor->axis);
+            f32 r = 0.f, a0 = 0.f, a1 = 0.f;
+            for (usize i = v0; i < mesh.verts.size(); ++i) {
+                const Vec3 d = Vec3{mesh.verts[i].x, mesh.verts[i].y, mesh.verts[i].z} - c;
+                const f32 along = dot(d, n);
+                r = std::max(r, length(d - n * along));
+                a0 = std::min(a0, along);
+                a1 = std::max(a1, along);
+            }
+            const Vec3 q{rotor->axis == ModelAxis::X ? 0.f : r, rotor->axis == ModelAxis::Y ? 0.f : r, rotor->axis == ModelAxis::Z ? 0.f : r};
+            grow(c + n * a0 - q, c + n * a1 + q);
+        } else {
+            for (usize i = v0; i < mesh.verts.size(); ++i) {
+                const Vec3 p{mesh.verts[i].x, mesh.verts[i].y, mesh.verts[i].z};
+                grow(p, p);
+            }
+        }
+        parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});
+        return static_cast<u32>(parts.size() - 1);
+    };
+    cm.body = range(def.parts, nullptr);
+    for (const data::ModelRotor& r : def.rotors) {
+        const u32 part = range(r.parts, &r);
+        if (part == kNoPart) continue;
+        cm.rotors.push_back({part, {r.pivot[0], r.pivot[1], r.pivot[2]}, r.axis, r.reverse ? -1.f : 1.f, r.drive, r.cycles, r.period});
+    }
+    models.push_back(std::move(cm));
+    return static_cast<u32>(models.size() - 1);
+}
+
+} // namespace anno::gfx

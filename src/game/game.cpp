@@ -269,7 +269,8 @@ bool Game::init(App& app) {
     if (!opts_.loadFile.empty() && !loadFrom(opts_.loadFile)) log::warn("--load {} fehlgeschlagen, Spiel startet neu", opts_.loadFile);
     // Hauptmenue (M20): beim Start offen, solange nichts anderes den Start bestimmt (--demo/--load/--map/--skip/--opponent).
     // Die Welt der Standardkarte steht dahinter schon und ist pausiert; "Neues Spiel" ersetzt sie.
-    const bool direct = opts_.demo || !opts_.loadFile.empty() || !opts_.mapFile.empty() || opts_.skipTicks > 0 || opts_.matchGiven();
+    const bool direct = opts_.demo || !opts_.loadFile.empty() || !opts_.mapFile.empty() || opts_.skipTicks > 0 || opts_.matchGiven() ||
+                        opts_.modelSheet; // der Musterbogen ist zum Ansehen da, nicht hinter dem Menue
     if (direct) {
         screen_ = Screen::Game;
         inGame_ = true;

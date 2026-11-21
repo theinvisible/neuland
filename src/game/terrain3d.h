@@ -4,6 +4,8 @@
 #include "gfx/mesh_builder.h"
 #include "sim/world.h"
 
+#include <span>
+
 // Gelaendenetz des 3D-Renderpfads (--render3d, Devlog 052): aus dem Tile-Gitter der Sim wird ein Hoehenfeld.
 // Die Sim kennt keine Hoehen — alles hier ist reine Darstellung, abgeleitet aus Terrain-Typ und Nachbarschaft,
 // und deshalb eine Funktion der Welt allein (kein Zustand, kein Zufall ausser einem Hash der Tile-Koordinate).
@@ -45,6 +47,8 @@ f32 groundHeight(const sim::World& w, Vec2 tile);
 u64 chunkHash(const sim::World& w, i32 cx, i32 cy);
 // Haengt das Netz des Chunks an `out` an: Boden, Waldbaeume, Berge, Strassen und Bruecken. Reine Tiefsee laesst
 // es aus (die Bodenebene deckt sie) — ein Chunk mitten im Meer liefert ein leeres Netz.
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out);
+// `trees`: Baumvarianten (Netze um den Ursprung, Fuss auf y = 0, aus models.json), die je Waldkachel gedreht,
+// skaliert und leicht umgefaerbt eingebacken werden. Leer = ein schlichter Kegel je Baum.
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {});
 
 } // namespace anno::terrain3d

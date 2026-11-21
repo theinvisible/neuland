@@ -113,7 +113,7 @@ je Minute und die Bevölkerung je Stufe.
 | `src/tools` | `sim_headless` (Balancing-CLI) |
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | Sprites (SVG) |
-| `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen (JSON) |
+| `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen, **3D-Modelle** (`models.json`) (JSON) |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
@@ -134,6 +134,21 @@ ignoriert und die eingecheckten Blobs werden benutzt. **Neuer PC:** Release-Zip 
 **Windows 11 Smart App Control** blockiert frisch gebaute, unsignierte EXEs (`anno.exe`, `sim_tests.exe`:
 "Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity-Event 3077). Fuer die
 Entwicklung muss SAC aus sein (Windows-Sicherheit → App- & Browsersteuerung → Smart App Control).
+
+### 3D-Modelle (`--render3d`)
+
+Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume des 3D-Renderpfads stehen in **`assets/defs/models.json`**
+([Devlog 053](docs/devlog/053-modelle-und-instancing.md)). Der Kopf der Datei erklärt das Format; kurz:
+
+- **Bausteine:** `box`, `gable`, `hip`, `cone`, `quad`, `decal` (Tür/Fenster an einer Wand), `blade`, `disc`.
+  Einheiten: 1 = 1 Tile, y nach oben, Gebäude im ungedrehten Footprint.
+- **Farben:** `#rrggbb`, ein Name aus `palette`, oder `party` / `party_dark` (Parteifarbe).
+- **Rotoren** drehen ein Teilnetz um eine Achse, angetrieben wie die Sprite-Animationen (`work`, `distance`, `time`).
+- **Schlüssel:** Def-ID des Gebäudes, `tier:<stufe>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; Varianten als
+  `<id>#2`, `<id>#3`, …
+
+Ein neues Gebäude braucht dort einen Eintrag — sonst erscheint ein lila Ersatzquader, und `sim_tests` schlägt an.
+Zum Abstimmen: `anno --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart.
 
 ### SVG-Sprites
 
@@ -541,12 +556,13 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --render3d --msaa N --cam3d yaw,pitch,abstand` —
+`anno.exe --zoom 0..7 --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --render3d --msaa N --cam3d yaw,pitch,abstand --model-sheet` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 **`--render3d`** zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung statt mit Iso-Sprites (Spike,
 [Devlog 052](docs/devlog/052-render3d-spike.md)) — derselbe Snapshot, dieselbe Sim, das HUD liegt unverändert darüber;
 `--msaa 1|2|4|8` stellt die Kantenglättung der Szene (Vorgabe 4), `--cam3d 125,27,60` setzt die Startansicht (Yaw und
 Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus.
+**`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf

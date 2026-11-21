@@ -1,0 +1,496 @@
+{
+  "_": "Modelle des 3D-Renderpfads (Devlog 053). Reine Ansichtsdaten: die Sim liest diese Datei nie, Aenderungen beruehren weder worldHash noch Spielstand — im Spiel mit F1 -> \"Modelle neu laden\" ohne Neustart ansehen, alle auf einmal mit --model-sheet.",
+  "_einheiten": "1 = 1 Tile, y nach oben. Gebaeude: x in [0, w], z in [0, h] des ungedrehten Footprints (die Tuer zeigt ueblicherweise nach +z). Einheiten, Schiffe, Baeume: um den Ursprung, +x = Fahrtrichtung.",
+  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · Baum = tree. Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
+  "_teile": "box [x0,z0,x1,z1] + y [unten,oben] (+ top, taper) · gable [..] + y [Traufe,First] + end (+ axis x|z) · hip [..] + y · cone [x,z] + r (Zahl oder [unten,oben]) + y (+ sides, top) · quad [[x,y,z] x4] · decal \"+x|-x|+z|-z\" + u [von,bis] + y (+ of: Index des Quaders, sonst der letzte davor) · blade <Anzahl> + r [innen,aussen] + width (+ at, axis) · disc [x,y,z] + axis + r + width.",
+  "_farben": "#rrggbb, ein Name aus palette, oder \"party\" / \"party_dark\" = Parteifarbe der Instanz.",
+  "_rotoren": "rotors: [{ pivot [x,y,z], axis x|y|z (mit \"-\" davor: andersherum), drive work|distance|time, cycles (work: Umdrehungen je Produktionszyklus), period (distance: Tiles, time: Sekunden je Umdrehung), parts }]. blade/disc ohne at/axis nehmen pivot/axis des Rotors.",
+
+  "palette": {
+    "glass": "#6f8fb0",
+    "door": "#5a3b25",
+    "door_dark": "#3e2a1a",
+    "timber": "#4a3a2a",
+    "wood": "#a07f52",
+    "wood_dark": "#6b4a2b",
+    "sail": "#f0ead8",
+    "wool": "#f4f1e8"
+  },
+
+  "models": {
+    "kontor": {
+      "_": "3x3. Tor zur +z-Seite, Dach und Fahne in Parteifarbe (wem gehoert die Insel?).",
+      "parts": [
+        {"box": [0.05, 0.05, 2.95, 2.95], "y": [-0.25, 0.02], "color": "#c9b48a"},
+        {"box": [0.19, 0.19, 2.81, 2.81], "y": [0.02, 0.05], "color": "#d3c09a"},
+        {"box": [0.375, 0.375, 2.625, 2.625], "y": [0, 1.43], "color": "#d8c7a6"},
+        {"decal": "+z", "u": [1.25, 1.69], "y": [0, 0.62], "color": "door"},
+        {"decal": "+z", "u": [0.69, 0.94], "y": [0.64, 0.95], "color": "glass"},
+        {"decal": "+z", "u": [2.0, 2.25], "y": [0.64, 0.95], "color": "glass"},
+        {"decal": "+x", "u": [0.69, 0.94], "y": [0.62, 0.92], "color": "glass"},
+        {"decal": "+x", "u": [1.19, 1.44], "y": [0.62, 0.92], "color": "glass"},
+        {"decal": "+x", "u": [1.875, 2.125], "y": [0.62, 0.92], "color": "glass"},
+        {"decal": "-z", "u": [0.9, 1.15], "y": [0.64, 0.95], "color": "glass"},
+        {"decal": "-z", "u": [1.85, 2.1], "y": [0.64, 0.95], "color": "glass"},
+        {"decal": "-x", "u": [0.9, 1.15], "y": [0.62, 0.92], "color": "glass"},
+        {"decal": "-x", "u": [1.85, 2.1], "y": [0.62, 0.92], "color": "glass"},
+        {"hip": [0.27, 0.27, 2.73, 2.73], "y": [1.41, 2.1], "color": "party_dark"},
+        {"box": [1.48, 1.48, 1.52, 1.52], "y": [2.05, 2.66], "color": "timber"},
+        {"quad": [[1.52, 2.64, 1.5], [1.95, 2.54, 1.5], [1.95, 2.52, 1.5], [1.52, 2.42, 1.5]], "color": "party"}
+      ]
+    },
+
+    "markthaus": {
+      "_": "2x2. Halle mit blauem Dach, Wimpel in Parteifarbe.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#b9a67a"},
+        {"box": [0.25, 0.3, 1.75, 1.7], "y": [0, 0.74], "color": "#dccaa4"},
+        {"decal": "+z", "u": [0.86, 1.14], "y": [0, 0.46], "color": "#5a4a3a"},
+        {"decal": "+z", "u": [0.42, 0.66], "y": [0.24, 0.5], "color": "glass"},
+        {"decal": "+z", "u": [1.34, 1.58], "y": [0.24, 0.5], "color": "glass"},
+        {"decal": "+x", "u": [0.8, 1.2], "y": [0.24, 0.5], "color": "glass"},
+        {"decal": "-x", "u": [0.8, 1.2], "y": [0.24, 0.5], "color": "glass"},
+        {"decal": "-z", "u": [0.6, 0.85], "y": [0.24, 0.5], "color": "glass"},
+        {"decal": "-z", "u": [1.15, 1.4], "y": [0.24, 0.5], "color": "glass"},
+        {"gable": [0.17, 0.22, 1.83, 1.78], "y": [0.72, 1.28], "color": "#4f6d8f", "end": "#dccaa4", "axis": "x"},
+        {"box": [0.98, 0.98, 1.02, 1.02], "y": [1.25, 1.8], "color": "timber"},
+        {"quad": [[1.02, 1.78, 1.0], [1.45, 1.6800000000000002, 1.0], [1.45, 1.6600000000000001, 1.0], [1.02, 1.56, 1.0]], "color": "party"}
+      ]
+    },
+
+    "tier:pioneer": {
+      "_": "Wohnhaus, Stufe Pioniere: verputzt, Ziegeldach.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8fae5c"},
+        {"box": [0.32, 0.36, 1.68, 1.64], "y": [0, 0.56], "color": "#e3d6bb"},
+        {"decal": "+z", "u": [0.9, 1.1], "y": [0, 0.38], "color": "door"},
+        {"decal": "+z", "u": [0.48, 0.7], "y": [0.2, 0.42], "color": "glass"},
+        {"decal": "+z", "u": [1.3, 1.52], "y": [0.2, 0.42], "color": "glass"},
+        {"decal": "+x", "u": [0.85, 1.15], "y": [0.2, 0.42], "color": "glass"},
+        {"decal": "-x", "u": [0.85, 1.15], "y": [0.2, 0.42], "color": "glass"},
+        {"decal": "-z", "u": [0.5, 0.72], "y": [0.2, 0.42], "color": "glass"},
+        {"decal": "-z", "u": [1.28, 1.5], "y": [0.2, 0.42], "color": "glass"},
+        {"gable": [0.24, 0.28, 1.76, 1.72], "y": [0.54, 1.02], "color": "#b0603a", "end": "#e3d6bb", "axis": "x"},
+        {"box": [1.28, 0.72, 1.42, 0.86], "y": [0.7, 1.14], "color": "#7a6a5a"}
+      ]
+    },
+
+    "tier:settler": {
+      "_": "Wohnhaus, Stufe Siedler: Steinsockel, Fachwerk-Obergeschoss.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8fae5c"},
+        {"box": [0.3, 0.34, 1.7, 1.66], "y": [0, 0.36], "color": "#c9c2b4"},
+        {"decal": "+z", "u": [0.9, 1.12], "y": [0, 0.34], "color": "#4a3020"},
+        {"box": [0.26, 0.3, 1.74, 1.7], "y": [0.36, 0.86], "color": "#efe4c8"},
+        {"decal": "+z", "u": [0.26, 0.31], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+z", "u": [0.72, 0.77], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+z", "u": [1.23, 1.28], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+z", "u": [1.69, 1.74], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-z", "u": [0.26, 0.31], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-z", "u": [0.72, 0.77], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-z", "u": [1.23, 1.28], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-z", "u": [1.69, 1.74], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+x", "u": [0.3, 0.35], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+x", "u": [0.975, 1.025], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+x", "u": [1.65, 1.7], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-x", "u": [0.3, 0.35], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-x", "u": [0.975, 1.025], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "-x", "u": [1.65, 1.7], "y": [0.36, 0.86], "color": "#4a3020"},
+        {"decal": "+z", "u": [0.42, 0.62], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "+z", "u": [1.38, 1.58], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "-z", "u": [0.42, 0.62], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "-z", "u": [1.38, 1.58], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "+x", "u": [0.52, 0.74], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "+x", "u": [1.26, 1.48], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "-x", "u": [0.52, 0.74], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"decal": "-x", "u": [1.26, 1.48], "y": [0.5, 0.72], "color": "#7fa3c4"},
+        {"gable": [0.2, 0.24, 1.8, 1.76], "y": [0.84, 1.36], "color": "#9a4b32", "end": "#efe4c8", "axis": "x"},
+        {"box": [1.3, 0.74, 1.44, 0.88], "y": [1.0, 1.46], "color": "#6e6258"}
+      ]
+    },
+
+    "tier:citizen": {
+      "_": "Wohnhaus, Stufe Buerger: zwei Geschosse Backstein, Schieferdach.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8fae5c"},
+        {"box": [0.28, 0.32, 1.72, 1.68], "y": [0, 1.08], "color": "#b8664a"},
+        {"decal": "+z", "u": [0.9, 1.1], "y": [0, 0.42], "color": "#3a2418"},
+        {"decal": "+z", "u": [0.42, 0.62], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "+z", "u": [1.38, 1.58], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "+z", "u": [0.42, 0.62], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "+z", "u": [0.9, 1.1], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "+z", "u": [1.38, 1.58], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "-z", "u": [0.42, 0.62], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "-z", "u": [0.9, 1.1], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "-z", "u": [1.38, 1.58], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "-z", "u": [0.42, 0.62], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "-z", "u": [0.9, 1.1], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "-z", "u": [1.38, 1.58], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "+x", "u": [0.52, 0.74], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "+x", "u": [1.26, 1.48], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "+x", "u": [0.52, 0.74], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "+x", "u": [1.26, 1.48], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "-x", "u": [0.52, 0.74], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "-x", "u": [1.26, 1.48], "y": [0.16, 0.42], "color": "#8ab0d0"},
+        {"decal": "-x", "u": [0.52, 0.74], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"decal": "-x", "u": [1.26, 1.48], "y": [0.64, 0.92], "color": "#8ab0d0"},
+        {"box": [0.25, 0.29, 1.75, 1.71], "y": [0.5, 0.56], "color": "#d9c9b0"},
+        {"gable": [0.2, 0.24, 1.8, 1.76], "y": [1.06, 1.56], "color": "#4d5566", "end": "#b8664a", "axis": "x"},
+        {"box": [0.5, 0.9, 0.64, 1.04], "y": [1.2, 1.7], "color": "#5e5248"},
+        {"box": [1.36, 0.9, 1.5, 1.04], "y": [1.2, 1.7], "color": "#5e5248"}
+      ]
+    },
+
+    "woodcutter": {
+      "_": "2x2. Blockhuette, Holzstapel, Hackklotz.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#7f9a4e"},
+        {"box": [0.3, 0.4, 1.25, 1.35], "y": [0, 0.52], "color": "#b0855a"},
+        {"decal": "+z", "u": [0.65, 0.9], "y": [0, 0.38], "color": "door_dark"},
+        {"decal": "+x", "u": [0.7, 1.0], "y": [0.2, 0.4], "color": "glass"},
+        {"gable": [0.22, 0.32, 1.33, 1.43], "y": [0.5, 0.95], "color": "#5b4636", "end": "#8a6540", "axis": "x"},
+        {"box": [1.42, 0.45, 1.82, 0.6], "y": [0.02, 0.16], "color": "#a3763f", "top": "#c9a06a"},
+        {"box": [1.42, 0.62, 1.82, 0.77], "y": [0.02, 0.16], "color": "#8f6636", "top": "#c9a06a"},
+        {"box": [1.42, 0.535, 1.82, 0.685], "y": [0.16, 0.29], "color": "#a3763f", "top": "#c9a06a"},
+        {"cone": [1.6, 1.3], "r": [0.11, 0.11], "y": [0.02, 0.2], "color": "#7a5a3a", "top": "#c9a06a"}
+      ]
+    },
+
+    "fisher": {
+      "_": "2x2. Huette hinten, Netz zum Trocknen zur +x-Seite, Boot an der vorderen Ecke (nach gen_rot.py).",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#d9c58c"},
+        {"box": [0.19, 0.81, 1.19, 1.81], "y": [0, 0.82], "color": "#d4dde0"},
+        {"decal": "+z", "u": [0.5, 0.75], "y": [0, 0.41], "color": "timber"},
+        {"decal": "+x", "u": [1.1, 1.3], "y": [0.36, 0.62], "color": "glass"},
+        {"decal": "-z", "u": [0.35, 0.55], "y": [0.36, 0.62], "color": "glass"},
+        {"decal": "-x", "u": [1.2, 1.4], "y": [0.36, 0.62], "color": "glass"},
+        {"gable": [0.11, 0.73, 1.27, 1.89], "y": [0.8, 1.2], "color": "#3f6f8f", "end": "#d4dde0", "axis": "x"},
+        {"box": [1.43, 0.93, 1.47, 0.97], "y": [0, 0.77], "color": "door"},
+        {"box": [1.88, 0.43, 1.92, 0.47], "y": [0, 0.77], "color": "door"},
+        {"quad": [[1.45, 0.2, 0.95], [1.9, 0.2, 0.45], [1.9, 0.67, 0.45], [1.45, 0.67, 0.95]], "color": "#8fa8b8"},
+        {"quad": [[1.35, 0.07, 1.95], [1.95, 0.07, 1.35], [1.85, 0.07, 1.2], [1.2, 0.07, 1.85]], "color": "#7a4e2a"},
+        {"box": [1.58, 1.58, 1.62, 1.62], "y": [0.07, 0.32], "color": "timber"}
+      ]
+    },
+
+    "farm_grain": {
+      "_": "2x2. Rote Scheune, Strohballen, Silo.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#c9b35a"},
+        {"box": [0.28, 0.34, 1.5, 1.42], "y": [0, 0.62], "color": "#c0503a"},
+        {"decal": "+z", "u": [0.68, 1.1], "y": [0, 0.48], "color": "door"},
+        {"decal": "+x", "u": [0.7, 1.05], "y": [0.25, 0.45], "color": "door_dark"},
+        {"gable": [0.2, 0.26, 1.58, 1.5], "y": [0.6, 1.1], "color": "#6b4a2b", "end": "#963c2c", "axis": "x"},
+        {"box": [1.6, 0.5, 1.85, 0.75], "y": [0.02, 0.22], "color": "#e2cc66", "top": "#f0dc80"},
+        {"box": [1.6, 0.85, 1.85, 1.1], "y": [0.02, 0.22], "color": "#e2cc66", "top": "#f0dc80"},
+        {"cone": [1.72, 1.52], "r": [0.14, 0.14], "y": [0.02, 0.5], "color": "#a68c3a"},
+        {"cone": [1.72, 1.52], "r": 0.18, "y": [0.5, 0.7], "color": "#6b4a2b"}
+      ]
+    },
+
+    "farm_sheep": {
+      "_": "2x2. Stall, Pferch mit zwei Schafen.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#86b25a"},
+        {"box": [0.28, 0.3, 1.4, 1.2], "y": [0, 0.5], "color": "#a97c50"},
+        {"decal": "+z", "u": [0.7, 1.0], "y": [0, 0.36], "color": "#463427"},
+        {"gable": [0.2, 0.22, 1.48, 1.28], "y": [0.48, 0.92], "color": "#5b4636", "end": "#815c3a", "axis": "x"},
+        {"box": [0.3, 1.38, 1.9, 1.42], "y": [0.02, 0.2], "color": "#7a5a3a"},
+        {"box": [0.3, 1.82, 1.9, 1.86], "y": [0.02, 0.2], "color": "#7a5a3a"},
+        {"box": [0.3, 1.42, 0.34, 1.82], "y": [0.02, 0.2], "color": "#7a5a3a"},
+        {"box": [1.86, 1.42, 1.9, 1.82], "y": [0.02, 0.2], "color": "#7a5a3a"},
+        {"box": [0.6, 1.52, 0.82, 1.66], "y": [0.06, 0.2], "color": "wool"},
+        {"box": [0.82, 1.55, 0.89, 1.63], "y": [0.11, 0.2], "color": "#3a3a3a"},
+        {"box": [1.3, 1.58, 1.52, 1.72], "y": [0.06, 0.2], "color": "wool"},
+        {"box": [1.23, 1.61, 1.3, 1.69], "y": [0.11, 0.2], "color": "#3a3a3a"}
+      ]
+    },
+
+    "farm_tobacco": {
+      "_": "2x2. Trockenschuppen mit Lattenwand, Pflanzreihen, Trockengestell.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#7a5a34"},
+        {"box": [0.28, 0.34, 1.5, 1.36], "y": [0, 0.64], "color": "#8a6a3a"},
+        {"decal": "+z", "u": [0.7, 1.08], "y": [0, 0.46], "color": "#3e2c20"},
+        {"decal": "+x", "u": [0.5, 0.56], "y": [0.1, 0.56], "color": "#6b4f2c"},
+        {"decal": "+x", "u": [0.8, 0.86], "y": [0.1, 0.56], "color": "#6b4f2c"},
+        {"decal": "+x", "u": [1.1, 1.16], "y": [0.1, 0.56], "color": "#6b4f2c"},
+        {"gable": [0.2, 0.26, 1.58, 1.44], "y": [0.62, 1.1], "color": "#5a4030", "end": "#6b4f2c", "axis": "x"},
+        {"box": [1.62, 0.4, 1.86, 0.56], "y": [0.02, 0.2], "color": "#5f8a3a", "top": "#3f6b28"},
+        {"box": [1.62, 0.7, 1.86, 0.86], "y": [0.02, 0.2], "color": "#5f8a3a", "top": "#3f6b28"},
+        {"box": [1.62, 1.0, 1.86, 1.16], "y": [0.02, 0.2], "color": "#5f8a3a", "top": "#3f6b28"},
+        {"box": [0.4, 1.56, 0.44, 1.6], "y": [0.02, 0.34], "color": "timber"},
+        {"box": [1.46, 1.56, 1.5, 1.6], "y": [0.02, 0.34], "color": "timber"},
+        {"box": [0.4, 1.555, 1.5, 1.605], "y": [0.3, 0.34], "color": "#a86b3a"}
+      ]
+    },
+
+    "farm_sugar": {
+      "_": "2x2. Helles Haus mit Strohdach, Zuckerrohr, Presse.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#9a8a4a"},
+        {"box": [0.28, 0.34, 1.45, 1.36], "y": [0, 0.58], "color": "#e0cfa0"},
+        {"decal": "+z", "u": [0.72, 0.98], "y": [0, 0.4], "color": "#5a4a2a"},
+        {"decal": "+z", "u": [1.08, 1.28], "y": [0.22, 0.42], "color": "glass"},
+        {"decal": "+x", "u": [0.7, 1.0], "y": [0.22, 0.42], "color": "glass"},
+        {"gable": [0.2, 0.26, 1.53, 1.44], "y": [0.56, 1.08], "color": "#a08a3a", "end": "#c4b184", "axis": "x"},
+        {"box": [1.6, 0.4, 1.6700000000000002, 0.47000000000000003], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [1.74, 0.5, 1.81, 0.5700000000000001], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [1.62, 0.7, 1.6900000000000002, 0.77], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [1.78, 0.8, 1.85, 0.8700000000000001], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [1.64, 1.0, 1.71, 1.07], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [1.76, 1.12, 1.83, 1.1900000000000002], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"cone": [1.7, 1.55], "r": [0.13, 0.13], "y": [0.02, 0.26], "color": "#7d6a2a", "top": "#e8e0a0"}
+      ]
+    },
+
+    "mill": {
+      "_": "2x2. Turm mit Haube; die Fluegel drehen mit dem Produktionsfortschritt (5 Umdrehungen je Zyklus = eine in 3 s).",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#9db35c"},
+        {"box": [0.75, 0.75, 1.5, 1.5], "y": [0, 1.18], "color": "#d8cdb4", "top": "#7a5a3a", "taper": 0.0625},
+        {"decal": "+z", "u": [0.99, 1.26], "y": [0, 0.36], "color": "door_dark"},
+        {"decal": "+x", "u": [0.99, 1.26], "y": [0.51, 0.77], "color": "glass"},
+        {"hip": [0.76, 0.76, 1.49, 1.49], "y": [1.18, 1.62], "color": "#5a4636"}
+      ],
+      "rotors": [
+        { "pivot": [1.125, 1.03, 1.52], "axis": "z", "drive": "work", "cycles": 5, "parts": [
+          {"blade": 4, "r": [0.08, 0.8], "width": 0.17, "color": "#e8e2d0"},
+          {"disc": null, "r": 0.07, "width": 0.08, "color": "#3a2a1a"}
+        ] }
+      ]
+    },
+
+    "bakery": {
+      "_": "2x2. Verputztes Haus mit grossem Ofenschornstein und Ladenschild.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#b9a67a"},
+        {"box": [0.3, 0.34, 1.7, 1.6], "y": [0, 0.64], "color": "#e8ceaa"},
+        {"decal": "+z", "u": [0.62, 0.86], "y": [0, 0.42], "color": "door"},
+        {"decal": "+z", "u": [1.05, 1.45], "y": [0.2, 0.46], "color": "glass"},
+        {"decal": "+z", "u": [0.6, 0.88], "y": [0.46, 0.56], "color": "#d9a441"},
+        {"decal": "+x", "u": [0.7, 1.0], "y": [0.24, 0.46], "color": "glass"},
+        {"decal": "-x", "u": [0.7, 1.0], "y": [0.24, 0.46], "color": "glass"},
+        {"gable": [0.22, 0.26, 1.78, 1.68], "y": [0.62, 1.12], "color": "#8c5a3c", "end": "#c4a682", "axis": "x"},
+        {"box": [1.22, 0.5, 1.5, 0.78], "y": [0.6, 1.36], "color": "#6a5a4a", "top": "#3a3028", "taper": 0.03}
+      ]
+    },
+
+    "weaver": {
+      "_": "2x2. Fliederfarbenes Haus mit Zeltdach, Tuchbahnen an der Seite.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#a3b06a"},
+        {"box": [0.3, 0.3, 1.7, 1.7], "y": [0, 0.78], "color": "#dccbe2"},
+        {"decal": "+z", "u": [0.88, 1.12], "y": [0, 0.44], "color": "timber"},
+        {"decal": "+z", "u": [0.45, 0.7], "y": [0.3, 0.56], "color": "#3f6f8f"},
+        {"decal": "+z", "u": [1.3, 1.55], "y": [0.3, 0.56], "color": "#3f6f8f"},
+        {"decal": "+x", "u": [0.6, 0.85], "y": [0.3, 0.56], "color": "#3f6f8f"},
+        {"decal": "+x", "u": [1.15, 1.4], "y": [0.3, 0.56], "color": "#3f6f8f"},
+        {"decal": "-x", "u": [0.7, 0.9], "y": [0.2, 0.62], "color": "#c8362e"},
+        {"decal": "-x", "u": [1.1, 1.3], "y": [0.2, 0.62], "color": "#d9a441"},
+        {"decal": "-z", "u": [0.45, 0.7], "y": [0.3, 0.56], "color": "#3f6f8f"},
+        {"decal": "-z", "u": [1.3, 1.55], "y": [0.3, 0.56], "color": "#3f6f8f"},
+        {"hip": [0.22, 0.22, 1.78, 1.78], "y": [0.76, 1.3], "color": "#5a4a6a"}
+      ]
+    },
+
+    "distillery": {
+      "_": "2x2. Steinhaus mit hohem Schornstein, Kupferblase und Faessern.",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8c8474"},
+        {"box": [0.28, 0.34, 1.55, 1.56], "y": [0, 0.72], "color": "#b8b0a0"},
+        {"decal": "+z", "u": [0.75, 1.05], "y": [0, 0.46], "color": "door_dark"},
+        {"decal": "+z", "u": [1.15, 1.38], "y": [0.3, 0.52], "color": "#2a1c18"},
+        {"decal": "+x", "u": [0.8, 1.1], "y": [0.3, 0.52], "color": "#2a1c18"},
+        {"gable": [0.2, 0.26, 1.63, 1.64], "y": [0.7, 1.2], "color": "#5a3a30", "end": "#8d8474", "axis": "x"},
+        {"box": [1.2, 0.5, 1.42, 0.72], "y": [0.9, 1.62], "color": "#3a2a24", "top": "#2a1c18", "taper": 0.03},
+        {"cone": [1.76, 0.7], "r": [0.14, 0.1], "y": [0.02, 0.42], "color": "#c8783a"},
+        {"cone": [1.76, 0.7], "r": 0.1, "y": [0.42, 0.58], "color": "#c8783a"},
+        {"cone": [1.72, 1.25], "r": [0.11, 0.11], "y": [0.02, 0.26], "color": "#8a5a32", "top": "#a6743f"},
+        {"cone": [1.76, 1.6], "r": [0.11, 0.11], "y": [0.02, 0.26], "color": "#8a5a32", "top": "#a6743f"}
+      ]
+    },
+
+    "village": {
+      "_": "3x3. Eingeborenendorf (alle Dorf-Profile): drei Rundhuetten, Feuerstelle, Pfahl.",
+      "parts": [
+        {"box": [0.05, 0.05, 2.95, 2.95], "y": [-0.25, 0.02], "color": "#c9b27a"},
+        {"cone": [0.85, 0.9], "r": [0.42, 0.42], "y": [0, 0.5], "color": "#a9843f"},
+        {"cone": [0.85, 0.9], "r": 0.56, "y": [0.46, 1.2], "color": "#c39a4a"},
+        {"cone": [2.1, 1.1], "r": [0.38, 0.38], "y": [0, 0.46], "color": "#a9843f"},
+        {"cone": [2.1, 1.1], "r": 0.5, "y": [0.42, 1.08], "color": "#c39a4a"},
+        {"cone": [1.25, 2.15], "r": [0.36, 0.36], "y": [0, 0.44], "color": "#a9843f"},
+        {"cone": [1.25, 2.15], "r": 0.48, "y": [0.4, 1.02], "color": "#b89f66"},
+        {"cone": [1.55, 1.55], "r": [0.14, 0.1], "y": [0.02, 0.08], "color": "#5a4a3a"},
+        {"cone": [1.55, 1.55], "r": 0.08, "y": [0.08, 0.3], "color": "#e0742a", "sides": 5},
+        {"box": [2.3, 2.3, 2.42, 2.42], "y": [0, 0.9], "color": "#6a4a2a", "top": "#8a2a2a"}
+      ]
+    },
+
+    "field_grain": {
+      "_": "1x1. Vier Saatreihen.",
+      "parts": [
+        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#a8863c"},
+        {"box": [0.08, 0.1, 0.92, 0.23], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070"},
+        {"box": [0.08, 0.315, 0.92, 0.445], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070"},
+        {"box": [0.08, 0.53, 0.92, 0.66], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070"},
+        {"box": [0.08, 0.745, 0.92, 0.875], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070"}
+      ]
+    },
+
+    "field_tobacco": {
+      "parts": [
+        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#7a5a34"},
+        {"box": [0.08, 0.1, 0.92, 0.23], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a"},
+        {"box": [0.08, 0.315, 0.92, 0.445], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a"},
+        {"box": [0.08, 0.53, 0.92, 0.66], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a"},
+        {"box": [0.08, 0.745, 0.92, 0.875], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a"}
+      ]
+    },
+
+    "field_sugar": {
+      "parts": [
+        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#9a8a4a"},
+        {"box": [0.08, 0.1, 0.92, 0.23], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [0.08, 0.315, 0.92, 0.445], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [0.08, 0.53, 0.92, 0.66], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0"},
+        {"box": [0.08, 0.745, 0.92, 0.875], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0"}
+      ]
+    },
+
+    "pasture": {
+      "_": "1x1. Weide mit Zaun und zwei Schafen.",
+      "parts": [
+        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#7bb85a"},
+        {"box": [0.04, 0.04, 0.96, 0.08], "y": [0.03, 0.15], "color": "#8b6b3e"},
+        {"box": [0.04, 0.92, 0.96, 0.96], "y": [0.03, 0.15], "color": "#8b6b3e"},
+        {"box": [0.04, 0.08, 0.08, 0.92], "y": [0.03, 0.15], "color": "#8b6b3e"},
+        {"box": [0.92, 0.08, 0.96, 0.92], "y": [0.03, 0.15], "color": "#8b6b3e"},
+        {"box": [0.28, 0.34, 0.46, 0.46], "y": [0.05, 0.18], "color": "wool"},
+        {"box": [0.46, 0.37, 0.52, 0.43], "y": [0.1, 0.18], "color": "#333333"},
+        {"box": [0.58, 0.62, 0.76, 0.74], "y": [0.05, 0.18], "color": "wool"},
+        {"box": [0.52, 0.65, 0.58, 0.71], "y": [0.1, 0.18], "color": "#333333"}
+      ]
+    },
+
+    "shipyard": {
+      "_": "3x2. Halle mit Tor zur +x-Seite, Helling mit Rumpf im Bau, Kran (nach gen_rot.py).",
+      "parts": [
+        {"box": [0.05, 0.05, 2.95, 1.95], "y": [-0.25, 0.02], "color": "#c9b27a"},
+        {"box": [0.2, 0.3, 1.7, 1.7], "y": [0, 0.92], "color": "#a08050"},
+        {"decal": "+x", "u": [0.75, 1.25], "y": [0, 0.56], "color": "#3a2a1a"},
+        {"decal": "+z", "u": [0.5, 0.75], "y": [0.36, 0.67], "color": "glass"},
+        {"decal": "-z", "u": [0.5, 0.75], "y": [0.36, 0.67], "color": "glass"},
+        {"decal": "-x", "u": [0.75, 1.0], "y": [0.36, 0.67], "color": "glass"},
+        {"gable": [0.12, 0.22, 1.78, 1.78], "y": [0.9, 1.33], "color": "#5c4630", "end": "#6a5238", "axis": "x"},
+        {"box": [1.8, 0.7, 2.95, 0.85], "y": [0.02, 0.1], "color": "#8a7050"},
+        {"box": [1.8, 1.15, 2.95, 1.3], "y": [0.02, 0.1], "color": "#7a6040"},
+        {"box": [1.95, 0.9, 2.85, 1.1], "y": [0.1, 0.28], "color": "#9a6a3a", "taper": 0.03},
+        {"box": [2.43, 0.98, 2.47, 1.02], "y": [0.28, 0.7], "color": "timber"},
+        {"box": [1.82, 1.42, 1.88, 1.48], "y": [0, 0.87], "color": "door"},
+        {"quad": [[1.85, 0.87, 1.45], [2.5, 0.77, 1.1], [2.5, 0.72, 1.1], [1.85, 0.82, 1.45]], "color": "door"}
+      ]
+    },
+
+    "pier": {
+      "_": "1x1 auf Wasser: Steg auf vier Pfaehlen, Poller.",
+      "parts": [
+        {"box": [0.09, 0.09, 0.16, 0.16], "y": [-0.42, 0.1], "color": "wood_dark"},
+        {"box": [0.84, 0.09, 0.9099999999999999, 0.16], "y": [-0.42, 0.1], "color": "wood_dark"},
+        {"box": [0.84, 0.84, 0.9099999999999999, 0.9099999999999999], "y": [-0.42, 0.1], "color": "wood_dark"},
+        {"box": [0.09, 0.84, 0.16, 0.9099999999999999], "y": [-0.42, 0.1], "color": "wood_dark"},
+        {"box": [0.08, 0.08, 0.92, 0.92], "y": [0.04, 0.1], "color": "wood"},
+        {"box": [0.46, 0.14, 0.54, 0.22], "y": [0.1, 0.27], "color": "timber"}
+      ]
+    },
+
+    "ship:schooner": {
+      "_": "Um den Ursprung, +x = Bug, y = 0 ist die Wasserlinie. Freibord hoeher als ein Steg (Devlog 052).",
+      "parts": [
+        {"box": [-0.62, -0.21, 0.3, 0.21], "y": [-0.12, 0.3], "color": "#7a5438", "top": "#b08c60"},
+        {"quad": [[0.3, -0.12, -0.21], [0.78, -0.12, 0], [0.78, 0.34, 0], [0.3, 0.3, -0.21]], "color": "#7a5438"},
+        {"quad": [[0.78, -0.12, 0], [0.3, -0.12, 0.21], [0.3, 0.3, 0.21], [0.78, 0.34, 0]], "color": "#7a5438"},
+        {"quad": [[0.3, 0.3, -0.21], [0.78, 0.34, 0], [0.78, 0.34, 0], [0.3, 0.3, 0.21]], "color": "#b08c60"},
+        {"box": [-0.58, -0.14, -0.3, 0.14], "y": [0.3, 0.44], "color": "#96704a", "top": "#5c4630"},
+        {"box": [0.0, -0.025, 0.05, 0.025], "y": [0.3, 1.5], "color": "#5c4230"},
+        {"box": [0.05, -0.42, 0.08, 0.42], "y": [0.55, 1.3], "color": "sail"},
+        {"box": [-0.36, -0.02, -0.32, 0.02], "y": [0.44, 1.1], "color": "#5c4230"},
+        {"box": [-0.32, -0.3, -0.3, 0.3], "y": [0.6, 1.0], "color": "sail"},
+        {"quad": [[0.0, 1.5, 0], [-0.3, 1.45, 0], [-0.3, 1.4, 0], [0.0, 1.36, 0]], "color": "party"}
+      ]
+    },
+
+    "unit:cart": {
+      "_": "Um den Ursprung, +x = Fahrtrichtung. Die Raeder rollen ueber die Strecke: period = Radumfang in Tiles.",
+      "parts": [
+        {"box": [-0.26, -0.13, 0.1, 0.13], "y": [0.09, 0.26], "color": "#96704a", "top": "#c8b078"},
+        {"box": [0.15, -0.065, 0.41, 0.065], "y": [0.06, 0.25], "color": "#7e6048"},
+        {"box": [0.41, -0.045, 0.49, 0.045], "y": [0.13, 0.26], "color": "#6a5040"}
+      ],
+      "rotors": [
+        { "pivot": [-0.08, 0.09, 0], "axis": "-z", "drive": "distance", "period": 0.57, "parts": [
+          {"disc": [-0.08, 0.09, -0.15], "axis": "z", "r": 0.09, "width": 0.04, "color": "#46362a"},
+          {"disc": [-0.08, 0.09, 0.15], "axis": "z", "r": 0.09, "width": 0.04, "color": "#46362a"},
+          {"blade": 4, "at": [-0.08, 0.09, -0.174], "axis": "z", "r": [0, 0.078], "width": 0.026, "color": "#8a6a48"},
+          {"blade": 4, "at": [-0.08, 0.09, 0.174], "axis": "z", "r": [0, 0.078], "width": 0.026, "color": "#8a6a48"}
+        ] }
+      ]
+    },
+
+    "unit:walker": {
+      "_": "Einwohner. Varianten #2.. unterscheiden sich nur im Kittel.",
+      "parts": [
+        {"box": [-0.06, -0.06, 0.06, 0.06], "y": [0, 0.26], "color": "#c45446"},
+        {"box": [-0.05, -0.05, 0.05, 0.05], "y": [0.26, 0.37], "color": "#e8c4a0"}
+      ]
+    },
+
+    "unit:walker#2": {
+      "parts": [
+        {"box": [-0.06, -0.06, 0.06, 0.06], "y": [0, 0.26], "color": "#486eaa"},
+        {"box": [-0.05, -0.05, 0.05, 0.05], "y": [0.26, 0.37], "color": "#e8c4a0"}
+      ]
+    },
+
+    "unit:walker#3": {
+      "parts": [
+        {"box": [-0.06, -0.06, 0.06, 0.06], "y": [0, 0.26], "color": "#d2b45a"},
+        {"box": [-0.05, -0.05, 0.05, 0.05], "y": [0.26, 0.37], "color": "#e8c4a0"}
+      ]
+    },
+
+    "unit:walker#4": {
+      "parts": [
+        {"box": [-0.06, -0.06, 0.06, 0.06], "y": [0, 0.26], "color": "#609660"},
+        {"box": [-0.05, -0.05, 0.05, 0.05], "y": [0.26, 0.37], "color": "#e8c4a0"}
+      ]
+    },
+
+    "tree": {
+      "_": "Baeume stehen um den Ursprung und werden in das Gelaende gebacken (gedreht, skaliert, leicht umgefaerbt).",
+      "parts": [
+        {"cone": [0, 0], "r": [0.04, 0.035], "y": [0, 0.22], "color": "#5a4030", "sides": 5},
+        {"cone": [0, 0], "r": 0.25, "y": [0.14, 0.6], "color": "#2e6834", "sides": 6},
+        {"cone": [0, 0], "r": 0.17, "y": [0.44, 0.92], "color": "#357a3c", "sides": 6}
+      ]
+    },
+
+    "tree#2": {
+      "parts": [
+        {"cone": [0, 0], "r": [0.04, 0.035], "y": [0, 0.24], "color": "#5a4030", "sides": 5},
+        {"cone": [0, 0], "r": 0.2, "y": [0.16, 0.7], "color": "#2a6030", "sides": 6},
+        {"cone": [0, 0], "r": 0.14, "y": [0.5, 0.98], "color": "#33733a", "sides": 6},
+        {"cone": [0, 0], "r": 0.09, "y": [0.8, 1.15], "color": "#3d8444", "sides": 6}
+      ]
+    },
+
+    "tree#3": {
+      "parts": [
+        {"cone": [0, 0], "r": [0.05, 0.04], "y": [0, 0.3], "color": "#5a4030", "sides": 5},
+        {"cone": [0, 0], "r": [0.2, 0.25], "y": [0.26, 0.5], "color": "#3f7f38", "sides": 6},
+        {"cone": [0, 0], "r": 0.25, "y": [0.5, 0.8], "color": "#4a8f40", "sides": 6}
+      ]
+    }
+  }
+}

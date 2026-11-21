@@ -30,32 +30,45 @@ bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUT
     depth_ = depth;
     samples_ = samples;
     SDL_GPUShader* vs = loadShader(dev, "mesh.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    SDL_GPUShader* mvs = loadShader(dev, "model.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     SDL_GPUShader* fs = loadShader(dev, "mesh.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
     SDL_GPUShader* wfs = loadShader(dev, "water3d.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
-    if (vs && fs && wfs) {
-        pipelines_[Opaque] = makePipeline(vs, fs, false, true);
-        pipelines_[Water] = makePipeline(vs, wfs, true, false);
-        pipelines_[Alpha] = makePipeline(vs, fs, true, false);
+    if (vs && mvs && fs && wfs) {
+        pipelines_[Opaque] = makePipeline(vs, fs, false, true, false);
+        pipelines_[Water] = makePipeline(vs, wfs, true, false, false);
+        pipelines_[Alpha] = makePipeline(vs, fs, true, false, false);
+        modelPipelines_[0] = makePipeline(mvs, fs, false, true, true);
+        modelPipelines_[1] = makePipeline(mvs, fs, true, false, true);
     }
     if (vs) SDL_ReleaseGPUShader(dev, vs);
+    if (mvs) SDL_ReleaseGPUShader(dev, mvs);
     if (fs) SDL_ReleaseGPUShader(dev, fs);
     if (wfs) SDL_ReleaseGPUShader(dev, wfs);
-    if (!pipelines_[Opaque] || !pipelines_[Water] || !pipelines_[Alpha]) {
+    if (!pipelines_[Opaque] || !pipelines_[Water] || !pipelines_[Alpha] || !modelPipelines_[0] || !modelPipelines_[1]) {
         log::error("mesh pipelines failed: {}", SDL_GetError());
         return false;
     }
+    if (!growInstances(64u * 1024u)) return false;
     return growDynamic(256u * 1024u, 256u * 1024u);
 }
 
-SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite) {
-    SDL_GPUVertexBufferDescription vbDesc{};
-    vbDesc.slot = 0;
-    vbDesc.pitch = sizeof(MeshVertex);
-    vbDesc.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced) {
+    SDL_GPUVertexBufferDescription vbDesc[2]{};
+    vbDesc[0].slot = 0;
+    vbDesc[0].pitch = sizeof(MeshVertex);
+    vbDesc[0].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+    vbDesc[1].slot = 1; // nur instanziert: gfx::ModelInstance
+    vbDesc[1].pitch = sizeof(ModelInstance);
+    vbDesc[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
 
-    SDL_GPUVertexAttribute attrs[2]{};
+    SDL_GPUVertexAttribute attrs[7]{};
     attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(MeshVertex, x)};
     attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(MeshVertex, color)};
+    attrs[2] = {2, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(ModelInstance, m)};
+    attrs[3] = {3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(ModelInstance, m) + 16};
+    attrs[4] = {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(ModelInstance, m) + 32};
+    attrs[5] = {5, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(ModelInstance, tint)};
+    attrs[6] = {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(ModelInstance, party)};
 
     SDL_GPUColorTargetDescription colorTarget{};
     colorTarget.format = color_;
@@ -72,10 +85,10 @@ SDL_GPUGraphicsPipeline* MeshRenderer::makePipeline(SDL_GPUShader* vs, SDL_GPUSh
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vs;
     info.fragment_shader = fs;
-    info.vertex_input_state.vertex_buffer_descriptions = &vbDesc;
-    info.vertex_input_state.num_vertex_buffers = 1;
+    info.vertex_input_state.vertex_buffer_descriptions = vbDesc;
+    info.vertex_input_state.num_vertex_buffers = instanced ? 2 : 1;
     info.vertex_input_state.vertex_attributes = attrs;
-    info.vertex_input_state.num_vertex_attributes = 2;
+    info.vertex_input_state.num_vertex_attributes = instanced ? 7 : 2;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
     // Kein Culling: der Shader dreht die Normale zum Betrachter, die Umlaufrichtung ist damit frei (mesh_builder.h).
@@ -96,7 +109,16 @@ void MeshRenderer::shutdown() {
     if (dynTbo_) SDL_ReleaseGPUTransferBuffer(dev_, dynTbo_);
     if (dynVbo_) SDL_ReleaseGPUBuffer(dev_, dynVbo_);
     if (dynIbo_) SDL_ReleaseGPUBuffer(dev_, dynIbo_);
+    if (instTbo_) SDL_ReleaseGPUTransferBuffer(dev_, instTbo_);
+    if (instVbo_) SDL_ReleaseGPUBuffer(dev_, instVbo_);
+    instTbo_ = nullptr;
+    instVbo_ = nullptr;
+    instCap_ = 0;
     for (SDL_GPUGraphicsPipeline*& p : pipelines_) {
+        if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
+        p = nullptr;
+    }
+    for (SDL_GPUGraphicsPipeline*& p : modelPipelines_) {
         if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
         p = nullptr;
     }
@@ -138,9 +160,46 @@ bool MeshRenderer::growDynamic(u32 vertBytes, u32 indexBytes) {
     return true;
 }
 
+bool MeshRenderer::growInstances(u32 bytes) {
+    if (bytes <= instCap_ && instVbo_) return true;
+    u32 cap = std::max(instCap_, 16u * 1024u);
+    while (cap < bytes) cap *= 2;
+    if (instTbo_) SDL_ReleaseGPUTransferBuffer(dev_, instTbo_);
+    if (instVbo_) SDL_ReleaseGPUBuffer(dev_, instVbo_);
+    SDL_GPUBufferCreateInfo vinfo{};
+    vinfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    vinfo.size = cap;
+    instVbo_ = SDL_CreateGPUBuffer(dev_, &vinfo);
+    SDL_GPUTransferBufferCreateInfo tinfo{};
+    tinfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tinfo.size = cap;
+    instTbo_ = SDL_CreateGPUTransferBuffer(dev_, &tinfo);
+    if (!instVbo_ || !instTbo_) {
+        log::error("instance buffer ({} KB) failed: {}", cap / 1024, SDL_GetError());
+        instCap_ = 0;
+        return false;
+    }
+    instCap_ = cap;
+    return true;
+}
+
+void MeshRenderer::setInstances(std::span<const ModelInstance> instances) {
+    instCount_ = 0;
+    const u32 bytes = static_cast<u32>(instances.size_bytes());
+    if (bytes == 0 || !copy_ || !growInstances(bytes)) return;
+    void* dst = SDL_MapGPUTransferBuffer(dev_, instTbo_, true);
+    std::memcpy(dst, instances.data(), bytes);
+    SDL_UnmapGPUTransferBuffer(dev_, instTbo_);
+    const SDL_GPUTransferBufferLocation src{instTbo_, 0};
+    const SDL_GPUBufferRegion region{instVbo_, 0, bytes};
+    SDL_UploadToGPUBuffer(copy_, &src, &region, true);
+    instCount_ = static_cast<u32>(instances.size());
+}
+
 void MeshRenderer::beginUploads(SDL_GPUCommandBuffer* cmd) {
     cmd_ = cmd;
     copy_ = SDL_BeginGPUCopyPass(cmd);
+    instCount_ = 0;
     for (const MeshBuilder*& p : pending_) p = nullptr;
 }
 
@@ -250,31 +309,55 @@ void MeshRenderer::begin(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, con
     // Uniform-Slots gelten ueber Pipeline-Wechsel hinweg fuer den ganzen Command-Buffer: einmal reicht.
     SDL_PushGPUVertexUniformData(cmd, 0, p.viewProj.m, sizeof p.viewProj.m);
     SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof fu);
-    SDL_BindGPUGraphicsPipeline(pass, pipelines_[Opaque]);
+    bound_ = nullptr;
+    drawCalls_ = 0;
+}
+
+void MeshRenderer::bind(SDL_GPUGraphicsPipeline* p) {
+    if (p == bound_) return;
+    SDL_BindGPUGraphicsPipeline(pass_, p);
+    bound_ = p;
 }
 
 void MeshRenderer::draw(const Mesh& m) {
     if (!m.valid()) return;
+    bind(pipelines_[Opaque]);
     const SDL_GPUBufferBinding vb{m.vbo, 0}, ib{m.ibo, 0};
     SDL_BindGPUVertexBuffers(pass_, 0, &vb, 1);
     SDL_BindGPUIndexBuffer(pass_, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     SDL_DrawGPUIndexedPrimitives(pass_, m.indexCount, 1, 0, 0, 0);
+    ++drawCalls_;
 }
 
-void MeshRenderer::drawDynamic() {
-    if (dynIndices_ > 0 && dynVbo_) {
-        const SDL_GPUBufferBinding vb{dynVbo_, 0}, ib{dynIbo_, 0};
-        SDL_BindGPUVertexBuffers(pass_, 0, &vb, 1);
-        SDL_BindGPUIndexBuffer(pass_, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-        for (int l = 0; l < LayerCount; ++l) {
-            const Range& r = ranges_[l];
-            if (r.indexCount == 0) continue;
-            if (l != Opaque) SDL_BindGPUGraphicsPipeline(pass_, pipelines_[l]); // Opaque ist seit begin() gebunden
-            SDL_DrawGPUIndexedPrimitives(pass_, r.indexCount, 1, r.firstIndex, r.vertexOffset, 0);
-        }
+void MeshRenderer::drawDynamic(Layer layer) {
+    const Range& r = ranges_[layer];
+    if (r.indexCount == 0 || !dynVbo_) return;
+    bind(pipelines_[layer]);
+    const SDL_GPUBufferBinding vb{dynVbo_, 0}, ib{dynIbo_, 0};
+    SDL_BindGPUVertexBuffers(pass_, 0, &vb, 1);
+    SDL_BindGPUIndexBuffer(pass_, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    SDL_DrawGPUIndexedPrimitives(pass_, r.indexCount, 1, r.firstIndex, r.vertexOffset, 0);
+    ++drawCalls_;
+}
+
+void MeshRenderer::drawModels(const Mesh& models, std::span<const ModelDraw> draws, bool translucent) {
+    if (!models.valid() || draws.empty() || instCount_ == 0 || !instVbo_) return;
+    bind(modelPipelines_[translucent ? 1 : 0]);
+    const SDL_GPUBufferBinding vbs[2] = {{models.vbo, 0}, {instVbo_, 0}};
+    const SDL_GPUBufferBinding ib{models.ibo, 0};
+    SDL_BindGPUVertexBuffers(pass_, 0, vbs, 2);
+    SDL_BindGPUIndexBuffer(pass_, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    for (const ModelDraw& d : draws) {
+        if (d.indexCount == 0 || d.instanceCount == 0 || d.firstInstance + d.instanceCount > instCount_) continue;
+        SDL_DrawGPUIndexedPrimitives(pass_, d.indexCount, d.instanceCount, d.firstIndex, 0, d.firstInstance);
+        ++drawCalls_;
     }
+}
+
+void MeshRenderer::end() {
     pass_ = nullptr;
     cmd_ = nullptr;
+    bound_ = nullptr;
 }
 
 } // namespace anno::gfx

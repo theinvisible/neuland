@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 using nlohmann::json;
 
@@ -87,7 +88,23 @@ bool Defs::load(const std::string& defsDir) {
     // gerufen zeigten die Overlays nach dem ersten --map auf die falschen Defs.
     // Ohne Datei laeuft das Spiel unanimiert weiter; die Liste bleibt so lang wie buildings() (Renderer indiziert direkt).
     optional(&Defs::loadAnimations, "animations.json", [&] { anim_ = {}; anim_.buildings.assign(buildings_.size(), {}); });
+    loadModels(defsDir + "/models.json"); // faengt alles selbst ab: ein kaputtes Modell kostet nur dieses Modell
     return true;
+}
+
+// models.json (Devlog 053): Text lesen, data::parseModels macht den Rest und meldet je uebersprungenem Teil eine Zeile.
+void Defs::loadModels(const std::string& file) {
+    models_ = {};
+    std::ifstream f(file, std::ios::binary);
+    if (!f) {
+        log::warn("defs: {} fehlt — 3D-Modelle fallen auf Ersatzquader zurueck", file);
+        return;
+    }
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    std::vector<std::string> warnings;
+    parseModels(text, models_, warnings);
+    for (const std::string& w : warnings) log::warn("defs: {}", w);
+    log::info("defs: {} Modelle aus {}", models_.models.size(), file);
 }
 
 bool Defs::loadIslands(const std::string& file) {

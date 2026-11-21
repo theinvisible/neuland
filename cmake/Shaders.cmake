@@ -71,6 +71,7 @@ anno_add_shader(outline.frag ps)
 anno_add_shader(mesh.vert vs)      # 3D-Renderpfad (--render3d, Devlog 052)
 anno_add_shader(mesh.frag ps)
 anno_add_shader(water3d.frag ps)
+anno_add_shader(model.vert vs)     # instanzierte Modelle (Devlog 053)
 
 if(ANNO_DXC)
     message(STATUS "dxc: ${ANNO_DXC} — shaders werden bei Aenderung neu kompiliert")

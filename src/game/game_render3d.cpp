@@ -1,15 +1,18 @@
-// Game: 3D-Renderpfad (--render3d, Devlog 052). Ein zweiter Renderer hinter demselben Snapshot wie game_render.cpp:
-// er liest `const sim::World&`, baut Dreiecksnetze statt Sprites und zeichnet sie in einem eigenen Pass mit
-// Tiefenpuffer. Sim, HUD, Ton und Spielstand merken davon nichts — das HUD liegt weiter als Sprite-Schicht darueber.
+// Game: 3D-Renderpfad (--render3d, Devlog 052/053). Ein zweiter Renderer hinter demselben Snapshot wie game_render.cpp:
+// er liest `const sim::World&` und zeichnet Dreiecksnetze in einem eigenen Pass mit Tiefenpuffer. Sim, HUD, Ton und
+// Spielstand merken davon nichts — das HUD liegt weiter als Sprite-Schicht darueber.
 //
-// Stand: Spike. Gelaende als Hoehenfeld (game/terrain3d), Gebaeude und Einheiten als einfache Koerper aus dem
-// Footprint, direkt hier im Code beschrieben. Das ist die Stelle, an der spaeter echte Modelle und eine
-// Beschreibung in assets/ stehen muessen — die Farben und Masse unten sind Platzhalter, keine Balancing-Werte.
+// Hier steht keine Form und keine Farbe eines Modells mehr: Gebaeude, Einheiten und Baeume kommen aus
+// assets/defs/models.json (data/model_defs.h -> gfx/model_mesh.h), liegen als ein Netz auf der GPU und werden
+// instanziert gezeichnet. Diese Datei sammelt je Frame nur noch Instanzen (Lage, Toenung, Parteifarbe) und das
+// Wenige, das wirklich je Frame neu entsteht: Wasser, Overlays, Auswahl- und Zielmarken.
 #include "game/game.h"
 
 #include "core/log.h"
 #include "game/terrain3d.h"
 #include "gfx/footprint_draw.h"
+#include "gfx/model_mesh.h"
+#include "platform/paths.h"
 #include "sim/buildings.h"
 #include "ui/party_colors.h"
 
@@ -18,12 +21,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <string_view>
+#include <string>
 
 namespace anno {
 
 namespace {
 
+using gfx::Affine;
 using gfx::MeshBuilder;
 using gfx::Vec3;
 using gfx::Xform;
@@ -37,7 +41,6 @@ constexpr u32 kHashChecksPerFrame = 16; // sichtbare Chunks, deren Pruefsumme je
 constexpr f32 kSeaMargin = 3000.f;      // Wasser und Meeresboden reichen so weit ueber die Karte hinaus (Horizont)
 
 constexpr u32 kWaterColor = rgb3(70, 136, 176, 70); // duenn: den Tiefenverlauf macht der Boden darunter
-constexpr f32 kPlinthY = -0.25f; // Unterkante der Gebaeudesockel: unter dem tiefsten Punkt einer Landkachel (kShoreY)
 constexpr u32 kGhostOk3 = rgb3(90, 230, 90);
 constexpr u32 kGhostBad3 = rgb3(240, 70, 70);
 constexpr u32 kGhostBlocked3 = rgb3(200, 200, 200);
@@ -48,152 +51,11 @@ struct ScopeAdd { // geglaettete Messung wie ScopeMs in game_render.cpp
     ~ScopeAdd() { out = out * 0.9 + std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count() * 0.1; }
 };
 
-u32 partyRgb(u8 owner) { return ui::partyColor(owner) | 0xFF000000u; }
+// Parteifarbe einer Instanz: rgb aus ui/party_colors.h, Alpha = Deckkraft.
+u32 partyRgb(u8 owner, u32 alpha = 255) { return (ui::partyColor(owner) & 0x00FFFFFFu) | (alpha << 24); }
 
-// --- Modelle ----------------------------------------------------------------------------------------------------
-// Alle Gebaeude entstehen aus dem (ungedrehten) Footprint w x h der Def: lokal x in [0, w], z in [0, h], y nach oben.
-
-bool idHas(const sim::BuildingDef& d, std::string_view part) { return d.id.find(part) != std::string::npos; }
-
-// Oberkante des Modells — fuer den Treffertest, das Status-Icon und die Culling-Box.
-f32 modelHeight(const sim::BuildingDef& d, u8 tier) {
-    if (d.field) return 0.25f;
-    if (d.pier) return 0.3f;
-    if (d.kontor) return 2.3f;
-    if (d.residence) return 1.05f + 0.22f * static_cast<f32>(tier);
-    if (idHas(d, "mill")) return 1.9f;
-    if (d.hub) return 1.5f;
-    return 1.25f;
-}
-
-void fieldModel(MeshBuilder& mb, const Xform& xf, const sim::BuildingDef& d) {
-    if (idHas(d, "pasture")) { // Weide: helles Gras, ein Zaunrand, zwei Schafe
-        mb.box(xf, 0.04f, 0.04f, 0.96f, 0.96f, kPlinthY, 0.03f, rgb3(132, 184, 88));
-        const u32 fence = rgb3(120, 92, 62);
-        mb.box(xf, 0.04f, 0.04f, 0.96f, 0.08f, 0.f, 0.14f, fence);
-        mb.box(xf, 0.04f, 0.92f, 0.96f, 0.96f, 0.f, 0.14f, fence);
-        mb.box(xf, 0.04f, 0.04f, 0.08f, 0.96f, 0.f, 0.14f, fence);
-        mb.box(xf, 0.92f, 0.04f, 0.96f, 0.96f, 0.f, 0.14f, fence);
-        mb.box(xf, 0.28f, 0.34f, 0.46f, 0.46f, 0.05f, 0.19f, rgb3(240, 238, 228));
-        mb.box(xf, 0.58f, 0.62f, 0.76f, 0.74f, 0.05f, 0.19f, rgb3(236, 232, 220));
-        return;
-    }
-    u32 soil = rgb3(150, 118, 78), crop = rgb3(224, 190, 84);
-    f32 h = 0.13f;
-    if (idHas(d, "tobacco")) { crop = rgb3(92, 142, 66); h = 0.19f; }
-    else if (idHas(d, "sugar")) { crop = rgb3(156, 200, 96); h = 0.24f; }
-    mb.box(xf, 0.03f, 0.03f, 0.97f, 0.97f, kPlinthY, 0.03f, soil);
-    for (int k = 0; k < 4; ++k) { // vier Saatreihen
-        const f32 z0 = 0.10f + 0.215f * static_cast<f32>(k);
-        mb.box(xf, 0.08f, z0, 0.92f, z0 + 0.13f, 0.03f, h, crop);
-    }
-}
-
-// Haus: Wandquader mit Satteldach, First entlang der laengeren Seite.
-void houseModel(MeshBuilder& mb, const Xform& xf, f32 x0, f32 z0, f32 x1, f32 z1, f32 wallH, f32 roofH, u32 wall, u32 roof) {
-    mb.box(xf, x0, z0, x1, z1, 0.f, wallH, wall);
-    const f32 o = 0.06f; // Dachueberstand
-    mb.gableRoof(xf, x0 - o, z0 - o, x1 + o, z1 + o, wallH - 0.02f, wallH + roofH, (x1 - x0) >= (z1 - z0), roof, wall);
-}
-
-void buildingModel(MeshBuilder& mb, const sim::BuildingDef& d, Vec3 origin, u8 rot, u8 tier, u8 owner, f64 time, bool working) {
-    const f32 w = static_cast<f32>(d.footprint.x), h = static_cast<f32>(d.footprint.y);
-    const Xform xf = Xform::footprint(origin, w, h, rot);
-    if (d.field) return fieldModel(mb, xf, d);
-
-    if (d.pier) { // Steg auf Pfaehlen ueber dem Wasser
-        const u32 wood = rgb3(150, 112, 74), post = rgb3(96, 72, 50);
-        mb.box(xf, 0.08f, 0.08f, 0.92f, 0.92f, 0.f, 0.07f, wood);
-        for (const Vec2 p : {Vec2{0.12f, 0.12f}, Vec2{0.82f, 0.12f}, Vec2{0.82f, 0.82f}, Vec2{0.12f, 0.82f}})
-            mb.box(xf, p.x, p.y, p.x + 0.07f, p.y + 0.07f, terrain3d::kShallowY, 0.2f, post);
-        return;
-    }
-
-    // Sockel unter allem, was ein Haus ist: festgetretener Boden, der an abfallenden Uferkacheln bis unter das
-    // Gelaende reicht — sonst schwebt der Koerper dort ueber dem Hang.
-    mb.box(xf, 0.04f, 0.04f, w - 0.04f, h - 0.04f, kPlinthY, 0.02f, rgb3(150, 134, 100));
-    const u32 party = partyRgb(owner);
-
-    if (d.kontor) { // Steinbau mit Zeltdach in Parteifarbe und einem Turm an der Ecke
-        const u32 stone = rgb3(216, 206, 186), roof = gfx::mixRgb(party, rgb3(60, 60, 70), 0.25f);
-        mb.box(xf, 0.3f, 0.3f, w - 0.3f, h - 0.3f, 0.f, 1.0f, stone);
-        mb.pyramid(xf, 0.2f, 0.2f, w - 0.2f, h - 0.2f, 0.98f, 1.75f, roof);
-        mb.box(xf, 0.15f, 0.15f, 0.85f, 0.85f, 0.f, 1.55f, gfx::scaleRgb(stone, 0.93f));
-        mb.pyramid(xf, 0.08f, 0.08f, 0.92f, 0.92f, 1.53f, 2.25f, roof);
-        return;
-    }
-    if (d.village.active) { // Eingeborenendorf: Rundhuetten mit Strohdach
-        const u32 wall = rgb3(178, 148, 106), straw = rgb3(206, 176, 100);
-        const f32 r = std::min(w, h) * 0.2f;
-        for (const Vec2 p : {Vec2{0.3f, 0.32f}, Vec2{0.7f, 0.42f}, Vec2{0.42f, 0.74f}}) {
-            const Vec3 c = xf.apply({p.x * w, 0.f, p.y * h});
-            mb.cone(c, r, r, 0.42f, 8, wall);
-            mb.cone({c.x, c.y + 0.4f, c.z}, r * 1.25f, 0.f, 0.6f, 8, straw);
-        }
-        return;
-    }
-    if (d.residence) { // Wohnhaus: mit der Bevoelkerungsstufe hoeher, heller verputzt, anderes Dach
-        constexpr u32 kWall[4] = {rgb3(188, 158, 118), rgb3(222, 206, 174), rgb3(236, 230, 214), rgb3(240, 236, 228)};
-        constexpr u32 kRoof[4] = {rgb3(146, 104, 66), rgb3(178, 78, 58), rgb3(122, 86, 96), rgb3(74, 88, 110)};
-        const usize t = std::min<usize>(tier, 3);
-        houseModel(mb, xf, 0.24f, 0.24f, w - 0.24f, h - 0.24f, 0.5f + 0.2f * static_cast<f32>(t), 0.45f, kWall[t], kRoof[t]);
-        return;
-    }
-    if (idHas(d, "mill")) { // Windmuehle: Turm, Haube, vier Fluegel, die sich drehen, solange gemahlen wird
-        const Vec3 base = xf.apply({w * 0.5f, 0.f, h * 0.5f});
-        mb.cone(base, 0.46f, 0.32f, 1.15f, 8, rgb3(214, 204, 186));
-        mb.cone({base.x, base.y + 1.13f, base.z}, 0.4f, 0.f, 0.42f, 8, rgb3(112, 78, 60));
-        // Fluegelkreuz in der Ebene quer zur lokalen x-Achse, vor der Turmwand.
-        const f32 hx = w * 0.5f + 0.44f, hy = 1.05f, hz = h * 0.5f;
-        const f32 phase = working ? static_cast<f32>(std::fmod(time * 1.1, 2.0 * gfx::kPi)) : 0.35f;
-        const u32 sail = rgb3(236, 228, 206);
-        for (int k = 0; k < 4; ++k) {
-            const f32 a = phase + static_cast<f32>(k) * (gfx::kPi * 0.5f);
-            const f32 cy = std::cos(a), cz = std::sin(a); // Richtung des Fluegels in (y, z)
-            const f32 py = -cz * 0.07f, pz = cy * 0.07f;  // halbe Breite, senkrecht dazu
-            auto p = [&](f32 r, f32 side) { return xf.apply({hx, hy + cy * r + py * side, hz + cz * r + pz * side}); };
-            mb.quad(p(0.08f, -1.f), p(0.08f, 1.f), p(0.92f, 1.f), p(0.92f, -1.f), sail);
-        }
-        return;
-    }
-    if (d.hub) { // Markthaus: breite Halle, Dach in Parteifarbe
-        houseModel(mb, xf, 0.2f, 0.2f, w - 0.2f, h - 0.2f, 0.72f, 0.6f, rgb3(206, 178, 138), gfx::mixRgb(party, rgb3(70, 60, 60), 0.35f));
-        return;
-    }
-    if (d.production.ship >= 0) { // Werft: flache Halle am einen Ende, Helling zum Wasser am anderen
-        houseModel(mb, xf, 0.2f, 0.2f, w * 0.55f, h - 0.2f, 0.62f, 0.45f, rgb3(176, 144, 104), rgb3(104, 86, 74));
-        const u32 wood = rgb3(150, 112, 74);
-        mb.quad(xf.apply({w * 0.6f, 0.3f, 0.35f}), xf.apply({w * 0.6f, 0.3f, h - 0.35f}), xf.apply({w - 0.05f, 0.03f, h - 0.35f}),
-                xf.apply({w - 0.05f, 0.03f, 0.35f}), wood);
-        return;
-    }
-    // Alle uebrigen Betriebe: Haus mit Schornstein; die Dachfarbe wechselt mit der Def, damit sie unterscheidbar bleiben.
-    constexpr u32 kRoofs[5] = {rgb3(126, 88, 62), rgb3(152, 86, 64), rgb3(104, 98, 86), rgb3(142, 112, 70), rgb3(96, 110, 84)};
-    u32 pick = 0;
-    for (const char c : d.id) pick = pick * 31u + static_cast<u8>(c);
-    const u32 wall = d.production.processor() ? rgb3(196, 176, 150) : rgb3(184, 150, 108);
-    houseModel(mb, xf, 0.22f, 0.22f, w - 0.22f, h - 0.22f, 0.6f, 0.48f, wall, kRoofs[pick % 5]);
-    mb.box(xf, w - 0.62f, 0.45f, w - 0.44f, 0.63f, 0.6f, 1.2f, rgb3(120, 112, 106));
-}
-
-// Schiff: Rumpf mit spitzem Bug, Mast, Rahsegel, Wimpel in Parteifarbe. Lokal +x ist die Fahrtrichtung, y = 0 die
-// Wasserlinie. Der Freibord ist hoeher als ein Steg: ein angelegtes Schiff haelt auf der Kachel des Anlegers und
-// verschwaende sonst unter dessen Deck.
-void shipModel(MeshBuilder& mb, Vec3 pos, int heading, u8 owner) {
-    const IVec2 d8 = sim::kDir8[heading & 7];
-    const Xform xf = Xform::heading(pos, {static_cast<f32>(d8.x), static_cast<f32>(d8.y)});
-    const u32 hull = rgb3(122, 84, 56), deck = rgb3(176, 140, 96);
-    constexpr f32 kKeel = -0.12f, kDeck = 0.3f, kBeam = 0.21f, kStern = -0.62f, kShoulder = 0.3f, kBow = 0.78f;
-    mb.box(xf, kStern, -kBeam, kShoulder, kBeam, kKeel, kDeck, hull, deck);
-    const Vec3 tip0 = xf.apply({kBow, kKeel, 0.f}), tip1 = xf.apply({kBow, kDeck + 0.04f, 0.f});
-    const Vec3 a0 = xf.apply({kShoulder, kKeel, -kBeam}), a1 = xf.apply({kShoulder, kDeck, -kBeam});
-    const Vec3 b0 = xf.apply({kShoulder, kKeel, kBeam}), b1 = xf.apply({kShoulder, kDeck, kBeam});
-    mb.quad(a0, tip0, tip1, a1, hull);
-    mb.quad(tip0, b0, b1, tip1, hull);
-    mb.tri(a1, tip1, b1, deck);
-    mb.box(xf, -0.03f, -0.025f, 0.03f, 0.025f, kDeck, 1.45f, rgb3(92, 66, 46));
-    mb.box(xf, 0.03f, -0.4f, 0.07f, 0.4f, 0.55f, 1.25f, rgb3(240, 234, 216));
-    mb.box(xf, -0.32f, -0.015f, -0.03f, 0.015f, 1.31f, 1.45f, partyRgb(owner));
+AnimDrive driveOf(data::AnimDriveDef d) {
+    return d == data::AnimDriveDef::Work ? AnimDrive::Work : d == data::AnimDriveDef::Distance ? AnimDrive::Distance : AnimDrive::Time;
 }
 
 // Schnitt Strahl / achsparalleler Quader (Slab-Verfahren). tHit = Eintrittsparameter entlang r.dir.
@@ -235,6 +97,91 @@ bool Game::init3d() {
     return true;
 }
 
+// Alle Modelle aus defs_.models() zu einem Netz bauen und die Tabellen "wer zeichnet womit" fuellen. Laeuft beim
+// ersten Frame und nach "Modelle neu laden" (F1) — innerhalb des Upload-Passes, weil das Netz gleich hochgeht.
+// Fehlt ein Modell, bekommt die Def einen auffaelligen Ersatzquader und eine Zeile im Log.
+void Game::buildModels3d() {
+    Scene3D& S = s3_;
+    const data::ModelDefs& md = defs_.models();
+    S.mesh.release(S.modelMesh);
+    S.modelSet.clear();
+    std::vector<std::pair<std::string, u32>> built; // dasselbe Modell nur einmal ins Netz (Dorf-Profile teilen sich eins)
+    auto modelFor = [&](const std::string& id, const std::string& alt, f32 w, f32 h, const char* what) -> u32 {
+        const data::ModelDef* def = md.find(id);
+        if (!def && !alt.empty()) def = md.find(alt);
+        const std::string key = def ? def->id : "?" + std::to_string(static_cast<int>(w)) + "x" + std::to_string(static_cast<int>(h));
+        for (const auto& [k, idx] : built)
+            if (k == key) return idx;
+        if (!def) log::warn("render3d: kein Modell fuer {} '{}' in models.json — Ersatzquader", what, id);
+        const u32 idx = S.modelSet.add(def ? *def : data::fallbackModel(key, w, h));
+        built.emplace_back(key, idx);
+        return idx;
+    };
+    // Varianten: "<id>", "<id>#2", "<id>#3", ... bis zur ersten Luecke.
+    auto variants = [&](const std::string& id, f32 w, f32 h, const char* what, std::vector<u32>& out) {
+        out.assign(1, modelFor(id, {}, w, h, what));
+        for (int k = 2; md.find(id + "#" + std::to_string(k)); ++k) out.push_back(modelFor(id + "#" + std::to_string(k), {}, w, h, what));
+    };
+
+    S.buildingModel.clear();
+    for (const sim::BuildingDef& d : defs_.buildings()) {
+        // Strassen sind Gelaende, Wohnhaeuser nehmen das Modell ihrer Stufe: beide brauchen keins unter der Def-ID.
+        if (d.road || d.residence) {
+            S.buildingModel.push_back(gfx::kNoPart);
+            continue;
+        }
+        S.buildingModel.push_back(modelFor(d.id, d.village.active ? "village" : "", static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), "Gebaeude"));
+    }
+    S.tierModel.clear();
+    for (const sim::PopulationDef::Tier& t : defs_.population().tiers) S.tierModel.push_back(modelFor("tier:" + t.id, {}, 2.f, 2.f, "Wohnstufe"));
+    S.shipModel.clear();
+    for (const sim::ShipDef& d : defs_.ships()) S.shipModel.push_back(modelFor("ship:" + d.id, {}, 1.f, 0.5f, "Schiff"));
+    variants("unit:cart", 0.4f, 0.3f, "Einheit", S.cartModels);
+    variants("unit:walker", 0.3f, 0.3f, "Einheit", S.walkerModels);
+
+    // Baeume werden nicht instanziert, sondern in die Gelaende-Chunks gebacken (terrain3d::buildChunk): je Variante
+    // ein eigenes kleines Netz. Ohne Baum-Modell bleibt es beim Kegel des Gelaendenetzes.
+    S.trees.clear();
+    for (int k = 1;; ++k) {
+        const data::ModelDef* def = md.find(k == 1 ? std::string("tree") : "tree#" + std::to_string(k));
+        if (!def) break;
+        gfx::buildParts(def->parts, nullptr, S.trees.emplace_back());
+        if (opts_.modelSheet) S.modelSet.add(*def); // nur fuer den Musterbogen auch als eigenes Modell
+    }
+
+    S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
+    S.modelsDirty = false;
+    resetChunks3d(); // die Chunks tragen die alten Baeume
+    log::info("render3d: {} Modelle, {} Teilnetze, {} Dreiecke, {} Baumvarianten", S.modelSet.models.size(), S.modelSet.parts.size(),
+              S.modelSet.mesh.indices.size() / 3, S.trees.size());
+}
+
+// Modell eines Gebaeudes: Wohnhaeuser nach Stufe, alles andere nach Def. kNoPart = keins (Strasse).
+u32 Game::modelOf3d(u16 def, u8 tier) const {
+    const sim::BuildingDefs bd = defs_.buildingDefs();
+    if (def >= bd.size() || def >= s3_.buildingModel.size()) return gfx::kNoPart;
+    if (bd[def].residence && !s3_.tierModel.empty()) return s3_.tierModel[std::min<usize>(tier, s3_.tierModel.size() - 1)];
+    return s3_.buildingModel[def];
+}
+
+// Eine Instanz des Modells in die Liste: der Rumpf und jeder Rotor mit seiner Drehung. `phase` liefert zu einem
+// Rotor die Phase 0..1 (eine Umdrehung) — fuer Gebaeude aus dem Produktionsfortschritt, fuer Einheiten aus der Strecke.
+template <class Phase>
+void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const {
+    if (model >= s3_.modelSet.models.size()) return;
+    const gfx::CompiledModel& cm = s3_.modelSet.models[model];
+    auto put = [&](u32 part, const Affine& a) {
+        Scene3D::Inst inst;
+        inst.part = part;
+        for (int i = 0; i < 12; ++i) inst.data.m[i] = a.m[i];
+        inst.data.tint = tint;
+        inst.data.party = party;
+        list.push_back(inst);
+    };
+    if (cm.body != gfx::kNoPart) put(cm.body, m);
+    for (const gfx::CompiledRotor& r : cm.rotors) put(r.part, gfx::mul(m, gfx::rotateAbout(r.pivot, r.axis, r.dir * phase(r) * (2.f * gfx::kPi))));
+}
+
 void Game::resetChunks3d() {
     for (Scene3D::Chunk& c : s3_.chunks) s3_.mesh.release(c.mesh);
     s3_.chunks.clear();
@@ -247,6 +194,7 @@ void Game::resetChunks3d() {
 void Game::shutdown3d() {
     if (!s3_.ready) return;
     resetChunks3d();
+    s3_.mesh.release(s3_.modelMesh);
     s3_.mesh.shutdown();
     s3_.ready = false;
 }
@@ -317,7 +265,7 @@ sim::BuildingHandle Game::pickBuilding3d(Vec2 screenPx, f32* outDepth) const {
         if (!b.alive || b.def >= bd.size()) continue;
         const IVec2 fp = sim::footprintOf(bd, b);
         const Vec3 lo{static_cast<f32>(b.origin.x), -0.1f, static_cast<f32>(b.origin.y)};
-        const Vec3 hi{static_cast<f32>(b.origin.x + fp.x), modelHeight(bd[b.def], b.tier), static_cast<f32>(b.origin.y + fp.y)};
+        const Vec3 hi{static_cast<f32>(b.origin.x + fp.x), modelTop3d(b.def, b.tier), static_cast<f32>(b.origin.y + fp.y)};
         f32 t = 0.f;
         if (rayBox(ray, lo, hi, t) && t < bestT) {
             bestT = t;
@@ -326,6 +274,12 @@ sim::BuildingHandle Game::pickBuilding3d(Vec2 screenPx, f32* outDepth) const {
     }
     if (outDepth) *outDepth = best ? -bestT : 0.f;
     return best;
+}
+
+// Oberkante des Modells (Huellbox) — Treffertest, Culling-Box, Lage des Status-Icons. Ohne Modell eine halbe Kachel.
+f32 Game::modelTop3d(u16 def, u8 tier) const {
+    const u32 m = modelOf3d(def, tier);
+    return m < s3_.modelSet.models.size() ? std::max(0.15f, s3_.modelSet.models[m].hi.y) : 0.5f;
 }
 
 u16 Game::pickShip3d(Vec2 screenPx, f32* outDepth) const {
@@ -347,6 +301,23 @@ u16 Game::pickShip3d(Vec2 screenPx, f32* outDepth) const {
 
 // --- Frame ------------------------------------------------------------------------------------------------------
 
+// Instanzen nach Teilnetz ordnen und je Teilnetz einen Draw-Call bilden. `data` nimmt beide Listen hintereinander auf.
+void Game::flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws) {
+    Scene3D& S = s3_;
+    draws.clear();
+    std::stable_sort(list.begin(), list.end(), [](const Scene3D::Inst& a, const Scene3D::Inst& b) { return a.part < b.part; });
+    for (const Scene3D::Inst& inst : list) {
+        const u32 at = static_cast<u32>(S.instData.size());
+        S.instData.push_back(inst.data);
+        if (!draws.empty() && draws.back().firstIndex == S.modelSet.parts[inst.part].firstIndex) {
+            ++draws.back().instanceCount;
+            continue;
+        }
+        const gfx::ModelRange& r = S.modelSet.parts[inst.part];
+        draws.push_back({r.firstIndex, r.indexCount, at, 1});
+    }
+}
+
 IRect Game::prepareWorld3d(gfx::Frame& f) {
     const ScopeAdd tmr{timings_.tiles};
     Scene3D& S = s3_;
@@ -355,6 +326,9 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     const f32 vw = static_cast<f32>(f.width), vh = static_cast<f32>(std::max(1u, f.height));
     gfx::Camera3D& cam = S.cam;
     cam.clamp();
+
+    S.mesh.beginUploads(f.cmd);
+    if (S.modelsDirty) buildModels3d(); // erster Frame oder "Modelle neu laden": Netz bauen, Chunks verwerfen
 
     if (S.worldSize != w.size) { // neue Karte (oder erster Frame): Chunk-Raster anlegen
         resetChunks3d();
@@ -371,6 +345,25 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.params.waterY = terrain3d::kWaterY;
     const gfx::Frustum frustum = gfx::Frustum::from(S.params.viewProj);
 
+    MeshBuilder& op = S.opaque;
+    MeshBuilder& al = S.alpha;
+    op.clear();
+    al.clear();
+    S.water.clear();
+    S.solid.clear();
+    S.translucent.clear();
+    S.instData.clear();
+
+    if (opts_.modelSheet) { // Musterbogen statt Welt (--model-sheet)
+        prepareModelSheet3d(frustum);
+        S.mesh.setDynamic(gfx::MeshRenderer::Opaque, op);
+        flushInstances3d(S.solid, S.solidDraws);
+        flushInstances3d(S.translucent, S.translucentDraws);
+        S.mesh.setInstances(S.instData);
+        S.mesh.endUploads();
+        return {0, 0, std::min(w.size.x, 64), std::min(w.size.y, 64)};
+    }
+
     // Sichtbarer Kachelbereich: Huelle der vier Bodenpunkte unter den Bildschirmecken.
     f32 tx0 = 1e9f, ty0 = 1e9f, tx1 = -1e9f, ty1 = -1e9f;
     for (const Vec2 c : {Vec2{0, 0}, Vec2{vw, 0}, Vec2{0, vh}, Vec2{vw, vh}}) {
@@ -385,8 +378,6 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     const i32 y1 = std::clamp(static_cast<i32>(std::ceil(ty1)) + 2, 0, std::max(0, w.size.y - 1));
     const IRect visibleWorld{x0, y0, x1 - x0 + 1, y1 - y0 + 1};
 
-    S.mesh.beginUploads(f.cmd);
-
     // Gelaende: sichtbare Chunks sammeln, fehlende bauen, einige auf Aenderungen pruefen.
     S.visible.clear();
     if (S.grid.x > 0 && S.grid.y > 0) {
@@ -395,7 +386,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         auto rebuild = [&](Scene3D::Chunk& c, i32 cx, i32 cy, u64 hash) {
             S.mesh.release(c.mesh);
             S.scratch.clear();
-            terrain3d::buildChunk(w, cx, cy, S.scratch);
+            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees);
             c.mesh = S.mesh.createMesh(S.scratch); // reine Tiefsee: leeres, ungueltiges Netz — gebaut ist es trotzdem
             c.hash = hash;
             c.built = true;
@@ -428,12 +419,6 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     visibleTiles_ = iteratedTiles_;
     visibleRoads_ = 0;
 
-    MeshBuilder& op = S.opaque;
-    MeshBuilder& al = S.alpha;
-    op.clear();
-    al.clear();
-    S.water.clear();
-
     // Meeresboden und Wasserflaeche: je ein Rechteck weit ueber die Karte hinaus.
     {
         const f32 ax = -kSeaMargin, az = -kSeaMargin, bx = static_cast<f32>(w.size.x) + kSeaMargin, bz = static_cast<f32>(w.size.y) + kSeaMargin;
@@ -461,7 +446,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             }
     }
 
-    // Gebaeude
+    // Gebaeude: je eines eine Instanz seines Modells, gedreht wie sein Footprint.
     const sim::Building* sel = selectedBuilding();
     const f32 iconScale = cam_.scale();
     visibleBuildings_ = 0;
@@ -470,16 +455,18 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         if (!b.alive || b.def >= bd.size()) continue;
         const sim::BuildingDef& d = bd[b.def];
         const IVec2 fp = sim::footprintOf(bd, b);
-        const f32 top = modelHeight(d, b.tier);
+        const f32 top = modelTop3d(b.def, b.tier);
         const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
         if (!frustum.intersectsBox({origin.x, terrain3d::kShallowY, origin.z}, {origin.x + static_cast<f32>(fp.x), top + 0.4f, origin.z + static_cast<f32>(fp.y)}))
             continue;
         ++visibleBuildings_;
         const bool hit = overlayActive_ && d.field && (overlay_[static_cast<usize>(b.origin.y) * w.size.x + b.origin.x] & kOvHit);
-        if (&b == sel) op.setTint(rgb3(255, 255, 255), 0.3f);
-        else if (hit) op.setTint(rgb3(120, 255, 120), 0.4f);
-        buildingModel(op, d, origin, b.rot, b.tier, b.owner, realTime_, b.status == sim::WorkStatus::Working);
-        op.resetTint();
+        const u32 tint = &b == sel ? rgb3(255, 255, 255, 76) : hit ? rgb3(120, 255, 120, 102) : 0u; // Auswahl hell, Treffer gruen
+        const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
+        emitModel3d(S.solid, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::CompiledRotor& r) {
+            const AnimBinding a{{}, driveOf(r.drive), r.cycles, r.period};
+            return buildingPhase(a, b, d, i, tickAlpha_, realTime_); // derselbe Antrieb wie die Sprite-Animation (game/anim.h)
+        });
 
         // Status-Icon: das Sprite des 2D-Pfads als Billboard ueber dem Dach, in der HUD-Schicht des Batches.
         gfx::SpriteId icon = gfx::kInvalidSprite;
@@ -503,8 +490,10 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
                 static_cast<f32>(sel->origin.y + fp.y) + 0.1f, 0.055f, rgb3(255, 255, 255, 90));
     }
 
-    // Karren und Laeufer (Einwohner): Position und Richtung aus derselben Rechnung wie im Sprite-Pfad.
-    for (const sim::Cart& c : w.carts) {
+    // Karren und Laeufer (Einwohner): Position und Richtung aus derselben Rechnung wie im Sprite-Pfad; Raeder drehen
+    // ueber die zurueckgelegte Strecke.
+    for (usize ci = 0; ci < w.carts.size(); ++ci) {
+        const sim::Cart& c = w.carts[ci];
         if (c.state == sim::CartState::Idle) continue;
         const sim::Building* home = w.building(c.home);
         if (!home || home->def >= bd.size()) continue;
@@ -514,18 +503,12 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         if (!CartRenderer::position(w, bd, c, tickAlpha_, pose)) continue;
         const Vec3 pos{pose.pos.x, terrain3d::groundHeight(w, pose.pos) + 0.03f, pose.pos.y};
         if (!frustum.intersectsBox({pos.x - 0.3f, pos.y, pos.z - 0.3f}, {pos.x + 0.3f, pos.y + 0.5f, pos.z + 0.3f})) continue;
-        const Xform xf = Xform::heading(pos, pose.dir);
-        if (bd[home->def].residence) { // Laeufer: schmale Figur, Kittel in einer von vier Farben
-            constexpr u32 kCoat[4] = {rgb3(196, 84, 70), rgb3(72, 110, 170), rgb3(210, 180, 90), rgb3(96, 150, 96)};
-            const usize k = (static_cast<usize>(c.home) * 7u + static_cast<usize>(&c - w.carts.data())) & 3u;
-            op.box(xf, -0.05f, -0.05f, 0.05f, 0.05f, 0.f, 0.2f, kCoat[k]);
-            op.box(xf, -0.04f, -0.04f, 0.04f, 0.04f, 0.2f, 0.29f, rgb3(232, 196, 160));
-        } else { // Karren: Kasten auf zwei Raedern, Zugtier davor
-            op.box(xf, -0.2f, -0.1f, 0.08f, 0.1f, 0.06f, 0.2f, rgb3(150, 110, 70), c.amount > 0 ? rgb3(214, 190, 120) : rgb3(120, 88, 58));
-            op.box(xf, -0.12f, -0.13f, 0.f, -0.1f, 0.f, 0.12f, rgb3(70, 54, 42));
-            op.box(xf, -0.12f, 0.1f, 0.f, 0.13f, 0.f, 0.12f, rgb3(70, 54, 42));
-            op.box(xf, 0.12f, -0.05f, 0.32f, 0.05f, 0.04f, 0.19f, rgb3(126, 96, 72));
-        }
+        const std::vector<u32>& set = bd[home->def].residence ? S.walkerModels : S.cartModels;
+        if (set.empty()) continue;
+        const u32 model = set[(static_cast<usize>(c.home) * 7u + ci) % set.size()]; // Variante je Einheit, stabil ueber die Fahrt
+        emitModel3d(S.solid, model, Affine::from(Xform::heading(pos, pose.dir)), 0u, partyRgb(home->owner), [&](const gfx::CompiledRotor& r) {
+            return r.drive == data::AnimDriveDef::Distance ? distancePhase(pose.travelled, r.period) : timePhase(realTime_, r.period, ci);
+        });
     }
 
     // Schiffe: auf der Wasserlinie, leicht schaukelnd; Auswahl als Scheibe in Parteifarbe, Fahrziel als Raute.
@@ -533,9 +516,13 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         const sim::Ship& ship = w.ships[i];
         const Vec2 p = ShipRenderer::position(ship, defs_.shipDefs(), tickAlpha_);
         const f32 bob = 0.012f * static_cast<f32>(std::sin(realTime_ * 1.7 + static_cast<f64>(i) * 2.1));
-        shipModel(op, {p.x, terrain3d::kWaterY + bob, p.y}, ship.heading, ship.owner);
+        const IVec2 d8 = sim::kDir8[ship.heading & 7];
+        if (ship.def < S.shipModel.size())
+            emitModel3d(S.solid, S.shipModel[ship.def], Affine::from(Xform::heading({p.x, terrain3d::kWaterY + bob, p.y}, {static_cast<f32>(d8.x), static_cast<f32>(d8.y)})),
+                        selectedShip_ == i + 1 ? rgb3(255, 255, 255, 60) : 0u, partyRgb(ship.owner),
+                        [&](const gfx::CompiledRotor& r) { return timePhase(realTime_, r.period, i); });
         if (selectedShip_ == i + 1) {
-            const u32 ring = (ui::partyColor(ship.owner) & 0x00FFFFFFu) | (150u << 24);
+            const u32 ring = partyRgb(ship.owner, 150);
             const u32 first = al.v({p.x, terrain3d::kWaterY + 0.03f, p.y}, ring);
             constexpr int kSides = 20;
             for (int k = 0; k < kSides; ++k) {
@@ -550,7 +537,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         }
     }
 
-    // Ghost / Abriss-Markierung: dieselbe Beschreibung wie der Sprite-Ghost (BuildMode::describeGhost).
+    // Ghost / Abriss-Markierung: dieselbe Beschreibung wie der Sprite-Ghost (BuildMode::describeGhost), gezeichnet
+    // als halbtransparente, eingefaerbte Instanz desselben Modells.
     if (!mouseOnUi()) {
         buildMode_.describeGhost(snap(), defs_.simDefs(), localPlayer_, S.ghost);
         const u16 gdef = buildMode_.selectedDef();
@@ -568,11 +556,10 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             }
             const u8 rot = it.kind == BuildMode::GhostItem::Kind::Footprint ? buildMode_.rot() : u8{0};
             const IVec2 fp = sim::rotFootprint(d.footprint, rot);
-            al.flat(Xform{}, static_cast<f32>(it.tile.x), static_cast<f32>(it.tile.y), static_cast<f32>(it.tile.x + fp.x), static_cast<f32>(it.tile.y + fp.y), 0.06f,
-                    (tone & 0x00FFFFFFu) | (70u << 24));
-            al.setTint(tone, 0.6f, 175);
-            buildingModel(al, d, {static_cast<f32>(it.tile.x), 0.f, static_cast<f32>(it.tile.y)}, rot, 0, localPlayer_, 0.0, false);
-            al.resetTint();
+            const Vec3 origin{static_cast<f32>(it.tile.x), 0.f, static_cast<f32>(it.tile.y)};
+            al.flat(Xform{}, origin.x, origin.z, origin.x + static_cast<f32>(fp.x), origin.z + static_cast<f32>(fp.y), 0.06f, (tone & 0x00FFFFFFu) | (70u << 24));
+            emitModel3d(S.translucent, modelOf3d(gdef, 0), Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), rot)),
+                        (tone & 0x00FFFFFFu) | (153u << 24), partyRgb(localPlayer_, 175), [](const gfx::CompiledRotor&) { return 0.f; });
         }
     }
 
@@ -591,17 +578,55 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.mesh.setDynamic(gfx::MeshRenderer::Opaque, op);
     S.mesh.setDynamic(gfx::MeshRenderer::Water, S.water);
     S.mesh.setDynamic(gfx::MeshRenderer::Alpha, al);
+    flushInstances3d(S.solid, S.solidDraws);
+    flushInstances3d(S.translucent, S.translucentDraws);
+    S.mesh.setInstances(S.instData);
     S.mesh.endUploads();
     return visibleWorld;
 }
 
+// Musterbogen (--model-sheet): alle Modelle in einem Raster auf einer ebenen Flaeche statt der Welt — zum Ansehen
+// und Abstimmen jedes Modells, auch derer, die in keiner Demo stehen. Rotoren laufen frei, Partei ist die eigene.
+void Game::prepareModelSheet3d(const gfx::Frustum& frustum) {
+    (void)frustum;
+    Scene3D& S = s3_;
+    S.visible.clear();
+    S.chunksDrawn = 0;
+    constexpr f32 kCell = 4.f; // Rasterweite: das groesste Gebaeude ist 3x3
+    constexpr int kCols = 7;
+    const usize n = S.modelSet.models.size();
+    const int rows = static_cast<int>((n + kCols - 1) / kCols);
+    S.opaque.flat(Xform{}, -200.f, -200.f, 200.f + kCell * kCols, 200.f + kCell * static_cast<f32>(rows), -0.02f, rgb3(118, 150, 96));
+    for (usize i = 0; i < n; ++i) {
+        const gfx::CompiledModel& cm = S.modelSet.models[i];
+        // Gebaeude beginnen bei (0,0), Einheiten und Baeume stehen um den Ursprung: beide mittig in ihre Zelle.
+        const Vec3 mid{(cm.lo.x + cm.hi.x) * 0.5f, 0.f, (cm.lo.z + cm.hi.z) * 0.5f};
+        const Vec3 cell{kCell * (static_cast<f32>(i % kCols) + 0.5f), 0.f, kCell * (static_cast<f32>(i / kCols) + 0.5f)};
+        const Xform xf{{cell.x - mid.x, 0.f, cell.z - mid.z}, {1.f, 0.f}, {0.f, 1.f}};
+        emitModel3d(S.solid, static_cast<u32>(i), Affine::from(xf), 0u, partyRgb(localPlayer_),
+                    [&](const gfx::CompiledRotor& r) { return timePhase(realTime_, r.drive == data::AnimDriveDef::Work ? 3.f : std::max(0.5f, r.period * 2.f), i); });
+    }
+    if (!S.sheetCentered) { // einmal auf die Mitte des Bogens schauen; danach gehoert die Kamera dem Betrachter
+        S.sheetCentered = true;
+        S.cam.target = {kCell * kCols * 0.5f, kCell * static_cast<f32>(rows) * 0.5f};
+        if (!opts_.cam3dGiven) S.cam.dist = 34.f;
+    }
+}
+
 void Game::drawScene3d(gfx::Frame& f) {
     gfx::GpuDevice& gpu = app_->gpu();
-    const Vec3 fog = s3_.params.fogColor;
+    Scene3D& S = s3_;
+    const Vec3 fog = S.params.fogColor;
     if (!gpu.beginScenePass(f, SDL_FColor{fog.x, fog.y, fog.z, 1.f})) return;
-    s3_.mesh.begin(f.cmd, f.pass, s3_.params);
-    for (const u32 idx : s3_.visible) s3_.mesh.draw(s3_.chunks[idx].mesh);
-    s3_.mesh.drawDynamic();
+    S.mesh.begin(f.cmd, f.pass, S.params);
+    // Opak zuerst (schreibt Tiefe), dann Wasser, dann alles Halbtransparente darueber.
+    for (const u32 idx : S.visible) S.mesh.draw(S.chunks[idx].mesh);
+    S.mesh.drawDynamic(gfx::MeshRenderer::Opaque);
+    S.mesh.drawModels(S.modelMesh, S.solidDraws, false);
+    S.mesh.drawDynamic(gfx::MeshRenderer::Water);
+    S.mesh.drawDynamic(gfx::MeshRenderer::Alpha);
+    S.mesh.drawModels(S.modelMesh, S.translucentDraws, true);
+    S.mesh.end();
     gpu.endScenePass(f);
 }
 

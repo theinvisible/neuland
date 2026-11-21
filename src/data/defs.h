@@ -2,6 +2,7 @@
 #include "core/types.h"
 #include "data/anim_defs.h"
 #include "data/audio_defs.h"
+#include "data/model_defs.h"
 #include "sim/buildings.h"
 #include "sim/mapgen.h"
 #include "sim/population.h"
@@ -96,6 +97,11 @@ public:
     // die Sim liest sie nie, sie stehen nur hier, damit sie ohne Rebuild aenderbar sind. Fehlt die Datei, ist
     // animations().buildings leer bebildert und es wird schlicht nichts animiert.
     const AnimDefs& animations() const { return anim_; }
+    // Modelle des 3D-Renderpfads (models.json, Devlog 053). Fehlt die Datei oder ein Eintrag, zeichnet der Renderer
+    // einen Ersatzquader. Oeffentlich, weil das F1-Panel die Datei im Betrieb neu laedt — reine Ansichtsdaten,
+    // die Sim sieht sie nie.
+    const ModelDefs& models() const { return models_; }
+    void loadModels(const std::string& file);
 
     // Szenario (assets/scenarios/*.json) mit aufgeloesten Def-Indizes. false bei Datei-/Parse-Fehler.
     bool loadScenario(const std::string& file, sim::Scenario& out) const;
@@ -135,6 +141,7 @@ private:
     std::vector<std::pair<usize, std::string>> pendingShipyards_; // Werft-Def -> Schiffs-ID, aufgeloest in resolveDefs
     AudioDefs audio_;
     AnimDefs anim_;
+    ModelDefs models_;
 };
 
 } // namespace anno::data

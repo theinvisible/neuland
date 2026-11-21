@@ -128,6 +128,46 @@ struct MeshBuilder {
         quad(e, f, g, h, top);
     }
     void box(const Xform& xf, f32 x0, f32 z0, f32 x1, f32 z1, f32 y0, f32 y1, u32 color) { box(xf, x0, z0, x1, z1, y0, y1, color, color); }
+    // Quader, dessen Oberkante sich je Seite um `taper` nach innen zieht (Turm, Schornstein).
+    void taperedBox(const Xform& xf, f32 x0, f32 z0, f32 x1, f32 z1, f32 y0, f32 y1, f32 taper, u32 side, u32 top) {
+        const Vec3 a = xf.apply({x0, y0, z0}), b = xf.apply({x1, y0, z0}), c = xf.apply({x1, y0, z1}), d = xf.apply({x0, y0, z1});
+        const Vec3 e = xf.apply({x0 + taper, y1, z0 + taper}), f = xf.apply({x1 - taper, y1, z0 + taper});
+        const Vec3 g = xf.apply({x1 - taper, y1, z1 - taper}), h = xf.apply({x0 + taper, y1, z1 - taper});
+        quad(a, b, f, e, side);
+        quad(b, c, g, f, side);
+        quad(c, d, h, g, side);
+        quad(d, a, e, h, side);
+        quad(e, f, g, h, top);
+    }
+    // Fluegelkreuz: `count` flache Fluegel in der Ebene durch `c`, aufgespannt von e1/e2 (orthonormal), jeder von
+    // Radius r0 bis r1 und `width` breit.
+    void blades(Vec3 c, Vec3 e1, Vec3 e2, int count, f32 r0, f32 r1, f32 width, u32 color) {
+        for (int k = 0; k < count; ++k) {
+            const f32 a = static_cast<f32>(k) * (2.f * kPi / static_cast<f32>(count));
+            const Vec3 d = e1 * std::cos(a) + e2 * std::sin(a);
+            const Vec3 p = (e2 * std::cos(a) - e1 * std::sin(a)) * (width * 0.5f);
+            quad(c + d * r0 - p, c + d * r0 + p, c + d * r1 + p, c + d * r1 - p, color);
+        }
+    }
+    // Scheibe (Rad): Prisma mit `sides` Seiten um die Achse `n` durch `c`, Radius r, Dicke `width`.
+    void disc(Vec3 c, Vec3 n, Vec3 e1, Vec3 e2, f32 r, f32 width, int sides, u32 color) {
+        const u32 first = static_cast<u32>(verts.size());
+        const Vec3 h = n * (width * 0.5f);
+        for (int i = 0; i < sides; ++i) {
+            const f32 a = static_cast<f32>(i) * (2.f * kPi / static_cast<f32>(sides));
+            const Vec3 d = (e1 * std::cos(a) + e2 * std::sin(a)) * r;
+            v(c + d - h, color);
+            v(c + d + h, color);
+        }
+        const u32 c0 = v(c - h, color), c1 = v(c + h, color);
+        for (int i = 0; i < sides; ++i) {
+            const u32 a0 = first + static_cast<u32>(i) * 2, a1 = first + static_cast<u32>((i + 1) % sides) * 2;
+            tri(a0, a1, a1 + 1);
+            tri(a0, a1 + 1, a0 + 1);
+            tri(a0, a1, c0);
+            tri(a0 + 1, a1 + 1, c1);
+        }
+    }
     // Satteldach ueber dem Rechteck: First entlang der lokalen x-Achse (alongX) oder z-Achse, Traufe auf yEave,
     // First auf yRidge. Die Giebeldreiecke bekommen die Wandfarbe.
     void gableRoof(const Xform& xf, f32 x0, f32 z0, f32 x1, f32 z1, f32 yEave, f32 yRidge, bool alongX, u32 roof, u32 gable) {

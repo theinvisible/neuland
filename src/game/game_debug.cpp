@@ -55,6 +55,9 @@ void Game::gui() {
         d.meshVerts3d = s3_.mesh.dynamicVertices();
         d.meshTris3d = s3_.mesh.dynamicIndices() / 3;
         d.meshStaticMb = static_cast<f32>(s3_.mesh.staticBytes()) / (1024.f * 1024.f);
+        d.models3d = static_cast<u32>(s3_.modelSet.models.size());
+        d.instances3d = s3_.mesh.instances();
+        d.drawCalls3d = s3_.mesh.drawCalls();
     }
     d.visibleTiles = visibleTiles_;
     d.iteratedTiles = iteratedTiles_;
@@ -167,6 +170,12 @@ void Game::gui() {
     if (act.scenario >= 0 && static_cast<usize>(act.scenario) < scenarioPaths_.size())
         startScenario(scenarioPaths_[static_cast<usize>(act.scenario)],
                       act.skipMinutes * static_cast<int>(sim::kTicksPerMinute));
+    if (act.reloadModels) {
+        // Nur Ansichtsdaten: die Sim liest models_ nie, der Sim-Thread sieht von diesem Schreibzugriff nichts.
+        defs_.loadModels(paths::asset("defs") + "/models.json");
+        s3_.modelsDirty = true; // gebaut wird im naechsten prepare(), dort steht der Upload-Pass offen
+        toast("Modelle neu geladen: " + std::to_string(defs_.models().models.size()));
+    }
     if (act.verifyReplay) {
         u64 live = 0, replay = 0, tick = 0;
         if (!sim_.verifyReplay(live, replay, tick)) replayText_ = "Journal nicht auswertbar";

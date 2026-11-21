@@ -1,0 +1,77 @@
+#pragma once
+#include "data/model_defs.h"
+#include "gfx/mesh_builder.h"
+
+#include <span>
+#include <vector>
+
+// Vom Modell aus models.json zum Dreiecksnetz (Devlog 053). SDL-frei: gebaut und geprueft wird headless, der
+// MeshRenderer laedt das fertige Netz nur hoch und zeichnet es instanziert.
+namespace anno::gfx {
+
+// Affine Abbildung als 3x4-Matrix, zeilenweise: welt = M * (x, y, z, 1). Genau so liest sie model.vert.hlsl.
+struct Affine {
+    f32 m[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    constexpr Vec3 apply(Vec3 p) const {
+        return {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7], m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]};
+    }
+    // Aus dem Koordinatensystem auf der Bodenebene (gedrehter Footprint, Fahrtrichtung); `scale` streckt gleichmaessig.
+    static constexpr Affine from(const Xform& xf, f32 scale = 1.f) {
+        return {{xf.ax.x * scale, 0.f, xf.az.x * scale, xf.o.x, 0.f, scale, 0.f, xf.o.y, xf.ax.y * scale, 0.f, xf.az.y * scale, xf.o.z}};
+    }
+};
+// a * b: erst b, dann a.
+constexpr Affine mul(const Affine& a, const Affine& b) {
+    Affine r;
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 4; ++col) {
+            f32 s = col == 3 ? a.m[row * 4 + 3] : 0.f;
+            for (int k = 0; k < 3; ++k) s += a.m[row * 4 + k] * b.m[k * 4 + col];
+            r.m[row * 4 + col] = s;
+        }
+    return r;
+}
+// Drehung um `angle` (Bogenmass) um die Koordinatenachse `axis` durch den Punkt `pivot`.
+Affine rotateAbout(Vec3 pivot, data::ModelAxis axis, f32 angle);
+
+// Ein zusammenhaengender Indexbereich im gemeinsamen Netz — das, was ein Draw-Call zeichnet.
+struct ModelRange {
+    u32 firstIndex = 0, indexCount = 0;
+};
+constexpr u32 kNoPart = ~0u;
+
+struct CompiledRotor {
+    u32 part = kNoPart; // Index in ModelSet::parts
+    Vec3 pivot{};
+    data::ModelAxis axis = data::ModelAxis::X;
+    f32 dir = 1.f; // -1: dreht andersherum (ModelRotor::reverse)
+    data::AnimDriveDef drive = data::AnimDriveDef::Time;
+    f32 cycles = 1.f, period = 1.f;
+};
+
+struct CompiledModel {
+    u32 body = kNoPart; // Index in ModelSet::parts; kNoPart, wenn das Modell nur aus Rotoren besteht
+    std::vector<CompiledRotor> rotors;
+    Vec3 lo{}, hi{}; // Huellbox in Modellkoordinaten; Rotoren zaehlen mit ihrem ganzen Schwenkbereich
+};
+
+// Alle Modelle in einem Netz. Die Indizes sind absolut, die Bereiche in `parts` zeigen hinein.
+struct ModelSet {
+    MeshBuilder mesh;
+    std::vector<ModelRange> parts;
+    std::vector<CompiledModel> models;
+
+    void clear() {
+        mesh.clear();
+        parts.clear();
+        models.clear();
+    }
+    // Haengt das Modell an und liefert seinen Index in `models`.
+    u32 add(const data::ModelDef& def);
+};
+
+// Baut die Teile in `out` (Modellkoordinaten). `rotor` liefert Achse und Mittelpunkt fuer Blade/Disc, die keine
+// eigenen nennen. Vertexfarbe: Alpha 255 = eigene Farbe, Alpha 0 = Parteifarbe der Instanz (model.vert.hlsl).
+void buildParts(std::span<const data::ModelPart> parts, const data::ModelRotor* rotor, MeshBuilder& out);
+
+} // namespace anno::gfx

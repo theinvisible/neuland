@@ -764,6 +764,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Kachelschleife exakt** | M23 Punkt 3 ([Devlog 050](docs/devlog/050-kachelschleife.md)): `gfx::visibleBand`/`rowSpan` (iso.h) rechnen das Sichtband in (vx−vy, vx+vy) geschlossen aus; die Schleife besucht 7907 statt 13 871 Kacheln für 7857 sichtbare, Sprite-Zahl bitgleich, `Tiles` 0,18 → 0,15 ms; Orakel-Test „genau dann, wenn" über Drehung × Zoom × DPI × Viewport. `drawRect` inline im Header (kein messbarer Effekt auf GCC). F1-Panel zeigt „durchlaufen". | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Review 2026-09** | Querschnitt ([Devlog 051](docs/devlog/051-review.md)): Stop-Reihenfolge SimRunner, verlorenes Aufwecken, Inbox beim Weltwechsel, `validateLoaded` + BereichsprÃ¼fung beim Laden, Typfehler in Defs/Settings ohne Absturz, atomares Speichern, Zeitleiste im Spielstand (`meta.scenario`), Atlas-CPU-Kopie nur Alpha (128 statt 512 MB), `AiRound` statt 900-Zeilen-`aiCommands`, `game_hud`/`game`/`sim_tests` aufgeteilt, CI + `ANNO_WERROR` + `-ffp-contract=off`. | nein | **unverÃ¤ndert** (Referenz-Hashes bitgleich) | **unverÃ¤ndert** (v9; `meta.scenario` optional) |
 | ✅ **3D-Spike** | Zwischenschritt nach dem Review ([Devlog 052](docs/devlog/052-render3d-spike.md)): `--render3d` zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung — zweiter Renderer hinter demselben Snapshot, Sprite-Pfad bleibt Standard. Gelände als Höhenfeld aus dem Tile-Gitter (`game/terrain3d`, 32er-Chunks), Gebäude/Einheiten als Platzhalter-Körper, eigener Szene-Pass mit Tiefenpuffer + MSAA (`GpuDevice::beginScenePass`), Orbit-Kamera (`gfx/camera3d.h`), Treffertest per Strahl. Nähte: `prepareWorld2d`/`prepareWorld3d`, `Game::tileUnderPx`, `BuildMode::describeGhost`. D3D12 und Maus-Bedienung noch ungeprüft | nein | **unverändert** (`--demo --skip 6000` mit und ohne: `c48f74944c382ee2`) | **unverändert** (v9; im Stand steht weiter die 2D-Kamera) |
+| ✅ **3D-Modelle** | Erster Schritt zum 3D-Hauptpfad ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): **entschieden ist, dass 3D der Hauptpfad wird und der Sprite-Pfad entfällt.** Gebäude, Wohnstufen, Schiff, Karren, Läufer und Bäume kommen aus `assets/defs/models.json` (acht Bausteine, Palette, Parteifarbe `party`, Rotoren mit den Antrieben aus `game/anim.h`), liegen als ein Netz auf der GPU und werden instanziert gezeichnet (`gfx/model_mesh`, `model.vert`); in `game_render3d.cpp` steht keine Form und keine Modellfarbe mehr. `Tiles` 1,47 → 0,50 ms. Werkzeuge: F1 „Modelle neu laden", `--model-sheet` | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1840,6 +1841,39 @@ ohne `--render3d` gleich.
 `tools/gen-sprites/gen_rot.py`), Instancing statt Neuaufbau je Frame, Schatten, Auswahl-Kontur, Treffertest gegen
 Silhouette und Höhenfeld. **Ungeprüft:** D3D12 (Blobs sind gebaut; MSAA-Auflösen in die Swapchain ansehen, `--msaa 1`
 umgeht es) und die Maus-Bedienung im 3D-Pfad (Ziehen, Ghost, Auswahl, Abriss).
+
+### ✅ 3D-Modelle und Instancing — erster Schritt zum 3D-Hauptpfad (fertig)
+
+**Entscheidung (2026-11-21):** 3D wird der Hauptpfad, **der Sprite-Pfad fliegt raus.** Am Sprite-Pfad wird nichts mehr
+gebaut; was von M23 noch offen ist und ihn betrifft, entfällt mit ihm.
+
+**Sichtbar:** mit `--render3d` hat jedes Gebäude ein eigenes Modell mit Türen und Fenstern, die Wohnhäuser sehen je
+Stufe anders aus, die Mühle dreht ihre Flügel mit der Produktion, Karren rollen auf drehenden Rädern, der Wald ist
+gemischt. `--model-sheet` zeigt alle Modelle nebeneinander.
+
+**Ist-Stand** ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): `assets/defs/models.json` (31 Modelle) →
+`data/model_defs` (Parser, in `anno_core`, die Sim liest nichts davon) → `gfx/model_mesh` (ein Netz für alle,
+Teilbereiche, Hüllboxen) → `gfx::MeshRenderer` (Instanzpuffer, `shaders/model.vert.hlsl`). `game_render3d.cpp` sammelt
+je Frame Instanzen `{Teilnetz, Matrix, Tönung, Parteifarbe}`; Auswahl, Rohstoff-Treffer und Ghost sind Tönungen.
+Rotoren nutzen `workPhase`/`distancePhase`/`timePhase` aus `game/anim.h` — kein neuer Zustand. Bäume werden in die
+Gelände-Chunks gebacken (`terrain3d::buildChunk`, Varianten aus dem Koordinaten-Hash).
+
+**Ein neues Gebäude braucht jetzt einen Eintrag in `models.json`** (Schlüssel = Def-ID). Der Test „models:
+assets/defs/models.json deckt alle …" schlägt an, wenn er fehlt; im Spiel erschiene ein lila Ersatzquader.
+
+**Gemessen** (Debug, 2560×1600, MSAA ×4): `Prepare` 2,19 → 1,51 ms, `Tiles` 1,47 → 0,50 ms auf der Standardkarte;
+512² im Überblick 2,29 → 1,60 ms. Gelände 2,9 → 7,7 MB (Bäume mit Stamm und Kronen).
+
+**Als Nächstes:**
+
+1. **Sprite-Pfad entfernen, 3D zum Standard.** Voraussetzungen: Vorschaubilder fürs Bau-Menü aus den Modellen
+   (`buildingIcon_`/`tierSprite_` in `game_hud.cpp` zeigen heute die Gebäude-SVGs) und ein Lauf unter D3D12. Danach
+   fallen weg: `prepareWorld2d`, `CartRenderer::draw`/`ShipRenderer::draw`, `BuildMode::drawGhost`,
+   `gfx/footprint_draw.h`, die Iso-Kamera und `ViewRot` samt Zoomstufen-Vorwärmen, die Welt-SVGs unter
+   `assets/svg/{buildings,tiles,units}`, `tools/gen-sprites`, `animations.json`, `sprite`-Wasser- und Kontur-Shader.
+   Es bleiben Sprite-Batch, Atlas und Font für HUD und Icons.
+2. Interaktion fertig: Auswahl-Kontur, Treffertest gegen die Modellform und das Höhenfeld.
+3. Licht: Schatten, eventuell Gelände-Texturen.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

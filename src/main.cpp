@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
 
     // Minimales Argument-Parsing fuer Dev/Test: --zoom N  --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
-    // --lowpower  --map <islands.json>  --render3d  --msaa N  --cam3d yaw,pitch,dist
+    // --lowpower  --map <islands.json>  --render3d  --msaa N  --cam3d yaw,pitch,dist  --model-sheet
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -90,6 +90,9 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(a, "--cam3d") == 0 && i + 1 < argc) {
             // yaw,pitch,dist — Startansicht der 3D-Kamera in Grad, Grad, Tiles (Sichtpruefung ohne Maus)
             opts.cam3dGiven = std::sscanf(argv[++i], "%f,%f,%f", &opts.cam3dYaw, &opts.cam3dPitch, &opts.cam3dDist) == 3;
+        } else if (std::strcmp(a, "--model-sheet") == 0) {
+            opts.modelSheet = true; // alle Modelle aus models.json im Raster statt der Welt (Devlog 053)
+            opts.render3d = true;
         } else if (std::strcmp(a, "--msaa") == 0 && i + 1 < argc) {
             opts.msaa = std::atoi(argv[++i]); // Kantenglaettung der 3D-Szene: 1 = aus, 2/4/8
         } else if (std::strcmp(a, "--nosound") == 0) {

@@ -142,7 +142,7 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy) {
     return h;
 }
 
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out) {
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees) {
     const i32 x0 = cx * kChunk, y0 = cy * kChunk;
     const i32 x1 = std::min(x0 + kChunk, w.size.x), y1 = std::min(y0 + kChunk, w.size.y);
     if (x0 >= x1 || y0 >= y1 || x0 < 0 || y0 < 0) return;
@@ -185,11 +185,23 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out) {
                 // Zwei bis drei Tannen je Kachel; Stellung, Groesse und Gruenton aus dem Koordinaten-Hash.
                 const int n = 2 + (hash01(tx, ty, 10) > 0.5f ? 1 : 0);
                 for (int k = 0; k < n; ++k) {
-                    const u32 salt = 20u + static_cast<u32>(k) * 4u;
+                    const u32 salt = 20u + static_cast<u32>(k) * 8u;
                     const f32 lx = 0.18f + 0.64f * hash01(tx, ty, salt), lz = 0.18f + 0.64f * hash01(tx, ty, salt + 1);
                     const f32 r = hash01(tx, ty, salt + 2);
-                    const u32 green = gfx::scaleRgb(gfx::rgb3(46, 104, 52), 0.85f + 0.35f * hash01(tx, ty, salt + 3));
-                    out.cone({fx + lx, heightAt(s, lx, lz) - 0.02f, fz + lz}, 0.19f + 0.07f * r, 0.f, 0.55f + 0.4f * r, 6, green);
+                    const f32 shade = 0.85f + 0.35f * hash01(tx, ty, salt + 3);
+                    const gfx::Vec3 foot{fx + lx, heightAt(s, lx, lz) - 0.02f, fz + lz};
+                    if (trees.empty()) {
+                        out.cone(foot, 0.19f + 0.07f * r, 0.f, 0.55f + 0.4f * r, 6, gfx::scaleRgb(gfx::rgb3(46, 104, 52), shade));
+                        continue;
+                    }
+                    // Variante, Drehung und Groesse aus dem Hash: derselbe Wald sieht bei jedem Neubau gleich aus.
+                    const gfx::MeshBuilder& tree = trees[static_cast<usize>(hash01(tx, ty, salt + 4) * static_cast<f32>(trees.size())) % trees.size()];
+                    const f32 ang = hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), scale = 0.8f + 0.45f * r;
+                    const f32 ca = std::cos(ang) * scale, sa = std::sin(ang) * scale;
+                    const u32 base = static_cast<u32>(out.verts.size());
+                    for (const gfx::MeshVertex& v : tree.verts)
+                        out.verts.push_back({foot.x + v.x * ca - v.z * sa, foot.y + v.y * scale, foot.z + v.x * sa + v.z * ca, gfx::scaleRgb(v.color | 0xFF000000u, shade)});
+                    for (const u32 idx : tree.indices) out.indices.push_back(base + idx);
                 }
             }
 

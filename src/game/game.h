@@ -12,6 +12,7 @@
 #include "gfx/font.h"
 #include "gfx/iso.h"
 #include "gfx/mesh_renderer.h"
+#include "gfx/model_mesh.h"
 #include "gfx/sprite_batch.h"
 #include "gfx/sprite_library.h"
 #include "gfx/svg_raster.h"
@@ -61,6 +62,7 @@ struct GameOptions {
     int msaa = 4;                                               // --msaa N: Kantenglaettung der 3D-Szene (1 = aus)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
+    bool modelSheet = false;                                    // --model-sheet: alle Modelle im Raster statt der Welt (Devlog 053)
     bool matchGiven() const { return humanIsland > 0 || !opponents.empty() || !villages.empty(); }
 };
 
@@ -124,11 +126,35 @@ private:
         gfx::SceneParams params;
         u32 chunksDrawn = 0;
         bool ready = false;
+        // Modelle (Devlog 053): alle Koerper aus models.json als ein Netz, gezeichnet instanziert.
+        gfx::ModelSet modelSet;            // CPU: Netz, Teilbereiche, Huellboxen
+        gfx::MeshRenderer::Mesh modelMesh; // dasselbe Netz auf der GPU
+        bool modelsDirty = true;           // neu bauen: erster Frame, "Modelle neu laden" (F1)
+        std::vector<u32> buildingModel;    // Def-Index -> Modell (kNoPart: Strasse, Wohnhaus)
+        std::vector<u32> tierModel;        // Bevoelkerungsstufe -> Modell
+        std::vector<u32> shipModel;        // ShipDef-Index -> Modell
+        std::vector<u32> cartModels, walkerModels; // Varianten, je Einheit eine
+        std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
+        struct Inst {
+            u32 part = 0; // Index in modelSet.parts
+            gfx::ModelInstance data{};
+        };
+        std::vector<Inst> solid, translucent;            // Instanzen dieses Frames (Ghosts sind halbtransparent)
+        std::vector<gfx::ModelInstance> instData;        // beide Listen nach Teilnetz geordnet hintereinander
+        std::vector<gfx::ModelDraw> solidDraws, translucentDraws;
+        bool sheetCentered = false;                      // --model-sheet: Kamera steht schon ueber dem Bogen
     };
     Scene3D s3_;
     bool init3d();
     void shutdown3d();
     void resetChunks3d();                 // Weltwechsel: alle Gelaendenetze verwerfen
+    void buildModels3d();                 // models.json -> ein Netz + Tabellen; verwirft die Chunks (Baeume)
+    u32 modelOf3d(u16 def, u8 tier) const;
+    f32 modelTop3d(u16 def, u8 tier) const;
+    template <class Phase>
+    void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const;
+    void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);
+    void prepareModelSheet3d(const gfx::Frustum& frustum); // --model-sheet
     IRect prepareWorld3d(gfx::Frame& f);  // Gegenstueck zu prepareWorld2d: Netze bauen und hochladen
     void drawScene3d(gfx::Frame& f);      // Szene-Pass (Farbe + Tiefe), am Ende von prepare()
     void updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx); // gehaltene Kameratasten, Rand-Scrollen, weiches Drehen

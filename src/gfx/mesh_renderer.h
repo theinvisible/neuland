@@ -5,6 +5,8 @@
 
 #include <SDL3/SDL_gpu.h>
 
+#include <span>
+
 namespace anno::gfx {
 
 // Was die 3D-Shader je Frame brauchen (mesh.vert / mesh.frag / water3d.frag).
@@ -19,10 +21,26 @@ struct SceneParams {
     f32 waterY = 0.f;                    // Hoehe der Wasserebene (game/terrain3d.h kWaterY)
 };
 
+// Eine Instanz eines Modells (model.vert.hlsl): 3x4-Matrix zeilenweise wie gfx::Affine, Toenung und Parteifarbe.
+struct ModelInstance {
+    f32 m[12];
+    u32 tint;  // rgb = Zielfarbe, a = Staerke der Mischung (0 = unveraendert)
+    u32 party; // rgb = Parteifarbe, a = Deckkraft (255 = deckend; darunter nur in der halbtransparenten Liste sinnvoll)
+};
+static_assert(sizeof(ModelInstance) == 56);
+
+// Ein Draw-Call: ein Indexbereich des Modellnetzes mal ein zusammenhaengender Bereich des Instanzpuffers.
+struct ModelDraw {
+    u32 firstIndex = 0, indexCount = 0;
+    u32 firstInstance = 0, instanceCount = 0;
+};
+
 // GPU-Seite des 3D-Renderpfads (--render3d, Devlog 052): drei Pipelines (opak, Wasser, halbtransparent) ueber
-// demselben Vertexformat (gfx::MeshVertex), statische Netze (Gelaende-Chunks) und ein dynamischer Puffer, der je
-// Frame aus drei Schichten neu gefuellt wird. Reihenfolge im Szene-Pass: statisch opak, dynamisch opak, Wasser,
-// halbtransparent — die beiden letzten testen die Tiefe, schreiben sie aber nicht.
+// demselben Vertexformat (gfx::MeshVertex), statische Netze (Gelaende-Chunks, das Modellnetz) und ein dynamischer
+// Puffer, der je Frame aus drei Schichten neu gefuellt wird. Seit Devlog 053 dazu instanzierte Modelle: ein Netz,
+// ein Instanzpuffer je Frame, ein Draw-Call je Modellteil.
+// Reihenfolge im Szene-Pass (der Aufrufer bestimmt sie): opak (Gelaende, dynamisch, Modelle), dann Wasser, dann
+// halbtransparent (dynamisch, Modelle) — die letzten beiden Gruppen testen die Tiefe, schreiben sie aber nicht.
 class MeshRenderer {
 public:
     struct Mesh {
@@ -41,26 +59,36 @@ public:
     void beginUploads(SDL_GPUCommandBuffer* cmd);
     Mesh createMesh(const MeshBuilder& b);              // leeres Netz -> ungueltiges Mesh
     void setDynamic(Layer layer, const MeshBuilder& b); // je Frame; nicht gesetzte Schichten sind leer
+    void setInstances(std::span<const ModelInstance> instances); // je Frame; laedt sofort in den Instanzpuffer
     void endUploads();
     void release(Mesh& m);
 
-    // Zeichnen, innerhalb des Szene-Passes: begin, beliebig viele statische Netze, dann die dynamischen Schichten.
+    // Zeichnen, innerhalb des Szene-Passes, zwischen begin und end. Jeder Aufruf bindet seine Pipeline selbst.
     void begin(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const SceneParams& p);
-    void draw(const Mesh& m);
-    void drawDynamic();
+    void draw(const Mesh& m);     // statisches Netz, opak
+    void drawDynamic(Layer layer); // eine Schicht des dynamischen Puffers
+    // Instanzierte Modelle aus `models` (dem Netz eines gfx::ModelSet) mit den Instanzen aus setInstances.
+    void drawModels(const Mesh& models, std::span<const ModelDraw> draws, bool translucent);
+    void end();
 
     u32 dynamicVertices() const { return dynVerts_; }
     u32 dynamicIndices() const { return dynIndices_; }
+    u32 instances() const { return instCount_; }
+    u32 drawCalls() const { return drawCalls_; } // des letzten Szene-Passes
     u64 staticBytes() const { return staticBytes_; } // lebende statische Netze (VRAM)
 
 private:
-    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite);
+    SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced);
     bool growDynamic(u32 vertBytes, u32 indexBytes);
+    bool growInstances(u32 bytes);
+    void bind(SDL_GPUGraphicsPipeline* p);
 
     SDL_GPUDevice* dev_ = nullptr;
     SDL_GPUTextureFormat color_ = SDL_GPU_TEXTUREFORMAT_INVALID, depth_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUSampleCount samples_ = SDL_GPU_SAMPLECOUNT_1;
     SDL_GPUGraphicsPipeline* pipelines_[LayerCount] = {nullptr, nullptr, nullptr};
+    SDL_GPUGraphicsPipeline* modelPipelines_[2] = {nullptr, nullptr}; // [0] opak, [1] halbtransparent
+    SDL_GPUGraphicsPipeline* bound_ = nullptr;                        // im laufenden Pass gebunden
 
     SDL_GPUCommandBuffer* cmd_ = nullptr; // nur zwischen beginUploads/endUploads bzw. begin/drawDynamic
     SDL_GPUCopyPass* copy_ = nullptr;
@@ -78,6 +106,12 @@ private:
     };
     Range ranges_[LayerCount];
     u32 dynVerts_ = 0, dynIndices_ = 0;
+    // Instanzpuffer (Vertex-Slot 1 der Modell-Pipelines)
+    SDL_GPUBuffer* instVbo_ = nullptr;
+    SDL_GPUTransferBuffer* instTbo_ = nullptr;
+    u32 instCap_ = 0; // Bytes
+    u32 instCount_ = 0;
+    u32 drawCalls_ = 0;
     u64 staticBytes_ = 0;
 };
 
