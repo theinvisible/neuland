@@ -52,8 +52,11 @@ public:
     // Eigener Render-Pass *vor* dem Haupt-Pass: Farbe + Tiefenpuffer, auf Wunsch mit MSAA, das am Ende in die
     // Swapchain aufgeloest wird. Getrennt statt "Tiefe an den Haupt-Pass", weil Sprite-Batch und ImGui ihre
     // Pipelines ohne Tiefenziel gebaut haben — die bleiben so unveraendert und zeichnen danach ueber das Bild.
-    // initScene waehlt Tiefenformat und Sample-Zahl (msaa 1 = aus; was der Treiber nicht kann, faellt auf 1).
+    // initScene waehlt Tiefenformat und Sample-Zahl (msaa 1 = aus; was der Treiber nicht kann, faellt auf die
+    // naechstkleinere Stufe). Darf im Betrieb erneut gerufen werden (Devlog 057, ausserhalb eines Frames): die Ziele
+    // des Szene-Passes entstehen dann neu — wer Pipelines fuer die alte Sample-Zahl hat, muss sie selbst neu bauen.
     bool initScene(int msaa);
+    bool supportsSceneMsaa(int msaa) const; // kann die Grafikkarte diese Stufe fuer Farb- und Tiefenziel?
     SDL_GPUTextureFormat depthFormat() const { return depthFormat_; }
     SDL_GPUSampleCount sceneSamples() const { return samples_; }
     // Ausserhalb jedes anderen Passes aufrufen (Game::prepare, nach den Uploads). false = Ziele nicht anlegbar.

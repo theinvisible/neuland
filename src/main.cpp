@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
 
     // Minimales Argument-Parsing fuer Dev/Test: --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
-    // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist  --model-sheet
+    // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist  --model-sheet  --settings <gruppe>  --gfx-cycle
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -97,8 +97,14 @@ int main(int argc, char** argv) {
             opts.modelSheet = true; // alle Modelle aus models.json im Raster statt der Welt (Devlog 053)
         } else if (std::strcmp(a, "--shadows") == 0 && i + 1 < argc) {
             opts.shadowSize = std::max(0, std::atoi(argv[++i])); // Kantenlaenge der Schattenkarte, 0 = keine Schatten (Devlog 056)
+            opts.shadowsGiven = true;                            // Vorrang vor settings.json (Devlog 057)
         } else if (std::strcmp(a, "--msaa") == 0 && i + 1 < argc) {
             opts.msaa = std::atoi(argv[++i]); // Kantenglaettung der 3D-Szene: 1 = aus, 2/4/8
+            opts.msaaGiven = true;
+        } else if (std::strcmp(a, "--settings") == 0 && i + 1 < argc) {
+            opts.openSettings = argv[++i]; // allgemein|anzeige|grafik|tasten|sound: Fenster beim Start offen (Sichtpruefung)
+        } else if (std::strcmp(a, "--gfx-cycle") == 0) {
+            opts.gfxCycle = true; // schaltet alle 2 s Schatten/Kantenglaettung/Texturen durch (Devlog 057)
         } else if (std::strcmp(a, "--nosound") == 0) {
             opts.noSound = true; // Ton gar nicht erst starten (Tests, stille Sichtpruefung)
         } else if (std::strcmp(a, "--novsync") == 0) {

@@ -181,14 +181,23 @@ bool GpuDevice::initScene(int msaa) {
         log::error("kein Tiefenformat verfuegbar — 3D-Pfad nicht moeglich");
         return false;
     }
+    const SDL_GPUSampleCount before = samples_;
     samples_ = SDL_GPU_SAMPLECOUNT_1;
     for (const auto& [n, sc] : {std::pair{8, SDL_GPU_SAMPLECOUNT_8}, std::pair{4, SDL_GPU_SAMPLECOUNT_4}, std::pair{2, SDL_GPU_SAMPLECOUNT_2}})
-        if (msaa >= n && SDL_GPUTextureSupportsSampleCount(dev_, swapchainFormat(), sc) && SDL_GPUTextureSupportsSampleCount(dev_, depthFormat_, sc)) {
+        if (msaa >= n && supportsSceneMsaa(n)) {
             samples_ = sc;
             break;
         }
+    if (samples_ != before) releaseSceneTargets(); // entstehen beim naechsten Szene-Pass in der neuen Sample-Zahl
     log::info("3D-Szene: Tiefenformat {}, MSAA x{}", static_cast<int>(depthFormat_), 1 << static_cast<int>(samples_));
     return true;
+}
+
+bool GpuDevice::supportsSceneMsaa(int msaa) const {
+    if (msaa <= 1) return true;
+    if (!dev_ || depthFormat_ == SDL_GPU_TEXTUREFORMAT_INVALID) return false;
+    const SDL_GPUSampleCount sc = msaa >= 8 ? SDL_GPU_SAMPLECOUNT_8 : msaa >= 4 ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_2;
+    return SDL_GPUTextureSupportsSampleCount(dev_, swapchainFormat(), sc) && SDL_GPUTextureSupportsSampleCount(dev_, depthFormat_, sc);
 }
 
 void GpuDevice::releaseSceneTargets() {

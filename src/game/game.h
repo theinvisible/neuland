@@ -54,8 +54,14 @@ struct GameOptions {
     std::vector<std::pair<int, std::string>> villages;          // M21: --village N[:profil] ersetzt die Doerfer der Karte
     bool noVillages = false;                                    // M21: --no-villages
     bool noRivers = false;                                      // Devlog 029: --no-rivers (Kontrollkarte ohne Fluesse)
-    int msaa = 4;                                               // --msaa N: Kantenglaettung der 3D-Szene (1 = aus)
-    int shadowSize = 4096;                                      // --shadows N: Kantenlaenge der Schattenkarte (0 = keine Schatten)
+    // --msaa N / --shadows N: Kantenglaettung (1 = aus) und Kantenlaenge der Schattenkarte (0 = keine Schatten) fuer
+    // diesen Start. Ohne Schalter gelten die Einstellungen (settings::Graphics, Devlog 057).
+    bool msaaGiven = false, shadowsGiven = false;
+    int msaa = 4;
+    int shadowSize = 4096;
+    int texturesOverride = -1;                                  // 0/1: Texturen fuer diesen Lauf erzwingen (--gfx-cycle), -1 = Einstellung
+    std::string openSettings;                                   // --settings <gruppe>: Einstellungen-Fenster beim Start offen (Sichtpruefung ohne Maus)
+    bool gfxCycle = false;                                      // --gfx-cycle: alle 2 s die naechste Grafik-Kombination anwenden (dito)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
     IVec2 selectTile{-1, -1};                                   // --select x,y: Gebaeude auf diesem Tile beim Start auswaehlen (Sichtpruefung ohne Maus)
@@ -85,7 +91,7 @@ private:
     // Seitenleisten-Tabs (ui::Hud). Info zeigt Auswahl (Gebaeude/Schiff) oder die Insel unter der Maus.
     enum class Tab : int { Build = 0, Stock = 1, City = 2, Info = 3 };
     // Gruppen im Einstellungen-Fenster (linke Spalte). Reihenfolge = Anzeigereihenfolge.
-    enum class SettingsGroup : int { General = 0, Display = 1, Keys = 2, Sound = 3, Count = 4 };
+    enum class SettingsGroup : int { General = 0, Display = 1, Graphics = 2, Keys = 3, Sound = 4, Count = 5 };
 
     Vec2 mouseToPixels(f32 x, f32 y) const;
     IVec2 hoveredTile() const; // (-1,-1) wenn ausserhalb der Karte
@@ -134,7 +140,7 @@ private:
         u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
         // Schatten (Devlog 056): die Sonne zeichnet vor dem Szene-Pass eine Tiefenkarte des sichtbaren Ausschnitts.
         // Hinein gehen auch Chunks und Gebaeude knapp ausserhalb des Bildes, deren Schatten hineinfaellt.
-        bool shadowsOn = true, texturesOn = true;  // F1-Schalter zum Vergleichen
+        bool texturesOn = true;                    // angewandter Stand der Einstellung "Texturen"
         bool shadowPass = false;                   // dieses Frame gibt es eine Schattenkarte
         gfx::Mat4 lightViewProj;
         f32 shadowTexel = 0.f;                     // Tiles je Texel der Karte (F1-Anzeige)
@@ -175,6 +181,12 @@ private:
     Scene3D s3_;
     bool init3d();
     void shutdown3d();
+    // Grafik-Einstellungen (Devlog 057): was gilt — der Startschalter, sonst settings.json — und das Anwenden im
+    // Betrieb. applyGraphics3d laeuft aus frame() vor dem GPU-Frame (graphicsPending_), nie aus dem HUD heraus.
+    int gfxMsaa() const { return opts_.msaaGiven ? opts_.msaa : settings_.graphics.msaa; }
+    int gfxShadowSize() const { return opts_.shadowsGiven ? opts_.shadowSize : settings_.graphics.shadowSize; }
+    bool gfxTextures() const { return opts_.texturesOverride >= 0 ? opts_.texturesOverride != 0 : settings_.graphics.textures; }
+    void applyGraphics3d();
     void resetChunks3d();                 // Weltwechsel: alle Gelaendenetze verwerfen
     void buildModels3d();                 // models.json -> ein Netz + Tabellen; verwirft die Chunks (Baeume)
     u32 modelOf3d(u16 def, u8 tier) const;
@@ -324,6 +336,7 @@ private:
     void hudSettingsPanel();
     void hudSettingsGeneral(); // Gruppe "Allgemein" — Autosave, Rand-Scrollen, Tempo, HUD-Groesse
     void hudSettingsDisplay(); // Gruppe "Anzeige" (M22) — Fenstergroesse, Vollbild, VSync
+    void hudSettingsGraphics(); // Gruppe "Grafik" (Devlog 057) — Schatten, Kantenglaettung, Texturen
     void hudSettingsKeys();    // Gruppe "Tasten" (M22) — Aktion -> zwei Belegungen, Erfassung, Konflikte
     void applyDisplaySettings(); // Fenstergroesse/Vollbild sofort anwenden; VSync nur vormerken (vsyncPending_)
     void hudAudioPanel();      // Gruppe "Sound" — Lautstaerkeregler
@@ -465,6 +478,9 @@ private:
     settings::Settings settings_;
     bool settingsDirty_ = false; // Regler bewegt: beim naechsten frame() schreiben
     bool vsyncPending_ = false;  // VSync-Haken geaendert: in frame() vor dem GPU-Frame umschalten (Devlog 048)
+    bool graphicsPending_ = false; // Grafik-Einstellung geaendert: ebenso (Devlog 057)
+    f64 gfxCycleNext_ = 0.0;       // --gfx-cycle: Zeitpunkt des naechsten Wechsels
+    int gfxCycleStep_ = 0;
     bool textInputOn_ = false;   // SDL_StartTextInput ist aktiv (nur solange ein HUD-Textfeld den Fokus hat, M22)
     f64 frameDt_ = 0.0;            // Echtzeit-dt aus frame(), in prepare() fuer den Ton gebraucht
     f64 levelUpMute_ = 0.0;                      // vor dieser Echtzeit kein weiterer Aufstiegs-Jingle

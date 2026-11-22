@@ -768,6 +768,8 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Sprite-Renderer entfernt** | [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md): die 3D-Szene ist der einzige Renderer der Welt, `--render3d` entfällt als Schalter. Weg sind Iso-Kamera und `ViewRot` (`gfx/iso.h`), Streifen-Sprites und Silhouetten-Treffertest (`footprint_draw.h`), Sprite-Bildfolgen (`gfx/anim.h`, `animations.json`), Wasser- und Kontur-Pipeline des Sprite-Batch, die acht Zoomstufen samt Vorwärmen, 107 Welt-SVGs, `tools/gen-sprites` und die `sprite`-Felder der Defs. Das Bau-Menü zeigt Vorschaubilder der Modelle (`gfx/icon_atlas`). Sprites gibt es nur noch fürs HUD | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9; 3D-Kamera optional unter `meta.camera.view3d`, ältere Stände werden umgerechnet) |
 | ✅ **Interaktion 3D** | [Devlog 055](docs/devlog/055-interaktion.md): Auswahl-Kontur im Bildraum (Maske der markierten Instanzen + Ring, `gfx/outline_pass`; weiß für die Auswahl, rot im Abriss-Modus), Treffertest gegen die Dreiecke des Modells samt Rotoren (`gfx::rayRange`, der Quader ist nur Vorfilter), Bodentreffer gegen Gelände und Wasserfläche statt gegen die Ebene (`terrain3d::rayHit`). `buildingInstances3d`/`shipInstances3d` sind die eine Quelle für Zeichnen, Kontur und Treffer. Schalter `--select`, `--demolish-at` für die Sichtprüfung ohne Maus | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Licht, Schatten, Texturen** | [Devlog 056](docs/devlog/056-licht-schatten-texturen.md): Schattenkarte der Sonne (eigener Tiefen-Pass, 4096², weich gefiltert; Ausschnitt exakt aus Sichtpyramide × Geländeschicht, rastet in Texelschritten ein — `gfx/shadow_fit.h`), Licht aus `models.json` (`light`), Texturen ohne Bilddateien: Materialien als Zahlen in `models.json` → nahtlose Graustufenkacheln (`gfx/texture_gen`, sechs Muster), die die Farbe der Fläche modulieren; Lage aus Punkt und Normale statt aus Texturkoordinaten, Boden mit vier überblendeten Schichten. `MeshVertex` 16 → 20 Byte (Material). Schalter `--shadows N`, F1: „Schatten"/„Texturen" | nein | **unverändert** | **unverändert** (v9) |
+| ✅ **Grafik-Einstellungen** | [Devlog 057](docs/devlog/057-grafik-einstellungen.md): Gruppe „Grafik" im Einstellungen-Fenster — Schatten (Aus/Mittel/Hoch), Kantenglättung (nur verfügbare Stufen), Texturen; wirkt sofort (`Game::applyGraphics3d`, vorgemerkt wie VSync) und steht in `settings.json` (`graphics`). `--shadows`/`--msaa` haben Vorrang. Die F1-Haken aus Devlog 056 entfallen. Schalter `--settings <gruppe>`, `--gfx-cycle` für die Sichtprüfung ohne Maus | nein | **unverändert** | **unverändert** (v9) |
+| ✅ **Wasser und Küste** | [Devlog 058](docs/devlog/058-wasser-und-kueste.md): die Uferlinie ist die 0,5-Linie eines Felds „Landanteil" (bilinear zwischen den Kachelmitten) statt der Kachelkante — Ecken rund, Treppen schräg, flach → tief als Verlauf. Küstenkacheln fein vernetzt (4×4), alle Punkte sind Knoten eines weltweiten Rasters (bitgleiche Nähte, kein T-Stoß). `terrain3d::tileSurface` ist die eine Quelle für Netz, Fahrhöhe und Mausstrahl. Wasser: gebogene, in der Ferne ausblendende Wellen (keine Streifen), Brandung, nasser Sand. Karren fahren auf dem Brückendeck | nein | **unverändert** | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1955,6 +1957,48 @@ Straßen Pflaster; Gras, Sand, Fels und Waldboden haben Struktur und gehen inein
 MSVC-Build; Schatten in Bewegung (nur Standbilder gesehen); integrierte Grafik; Maus-Bedienung wie bisher.
 
 **Als Nächstes (Vorschlag):** ein Lauf unter Windows/D3D12, bevor mehr darauf aufbaut.
+
+### ✅ Grafik-Einstellungen im Menü (fertig)
+
+**Sichtbar:** Einstellungen (`O`) → „Grafik": Schatten Aus/Mittel/Hoch, Kantenglättung Aus/2/4/8-fach (nur was die
+Grafikkarte kann), Texturen an/aus. Wirkt sofort, wird gespeichert.
+
+**Ist-Stand** ([Devlog 057](docs/devlog/057-grafik-einstellungen.md)): `settings::Graphics` (`platform/settings.h`,
+feste Stufen mit Rundung). `Game::hudSettingsGraphics` merkt Änderungen nur vor (`graphicsPending_`);
+`Game::applyGraphics3d` wendet sie in `frame()` vor dem GPU-Frame an: `MeshRenderer::setShadowSize` (nur die
+Tiefentextur), `GpuDevice::initScene` + `MeshRenderer::setSamples` + neuer Icon-Atlas (Kantenglättung). Chunks,
+Modellnetz und Texturschichten bleiben. Was gilt, sagen `Game::gfxMsaa/gfxShadowSize/gfxTextures`: der Startschalter,
+sonst die Einstellung.
+
+**Regel für die Zukunft:** Grafik-Einstellungen nie aus dem HUD heraus anwenden — dort ist der Render-Pass offen.
+Vormerken, in `frame()` anwenden.
+
+**Offen:** echte Klicks im Fenster; Speichern/Wiederlesen über einen Neustart; D3D12.
+
+### ✅ Wasser und Küste (fertig)
+
+**Sichtbar:** Die Küste läuft rund statt in Treppenstufen, Flüsse haben runde Biegungen, der Übergang ins tiefe
+Wasser ist ein weicher Verlauf. Im Flachen läuft Brandung aufs Ufer zu, der Sand an der Wasserlinie ist nass. Das
+Meer zeigt auch bei flacher Kamera und in der Totalen keine Streifen mehr.
+
+**Ist-Stand** ([Devlog 058](docs/devlog/058-wasser-und-kueste.md)): `game/terrain3d.*` liest „Land oder Wasser" als
+Feld (1/0 in der Kachelmitte, bilinear dazwischen); die Uferlinie ist dessen 0,5-Linie, die Höhe
+`Profil(Landanteil) + Relief`. Kacheln mit gemischter 3×3-Umgebung sind fein vernetzt (`kFine` = 4), der Rest bleibt
+Fächer. `tileSurface` liefert die Fläche einer Kachel für `buildChunk`, `groundHeight`/`walkHeight` und `rayHit`.
+Wellen, Brandung und nasser Sand stehen in `water3d.frag` und `mesh.frag`.
+
+**Regeln für die Zukunft:**
+
+- Jeder Punkt des Geländenetzes ist ein **Knoten** des weltweiten Rasters und hängt nur an ihm (`nodeHeight`,
+  `nodeLook`). Wer eine Höhe aus der Kachel heraus rechnet statt aus dem Knoten, bekommt Risse.
+- Grenzt ein Fächer an eine feine Kachel, braucht seine Kante deren Zwischenknoten (kein T-Stoß). Der Test „das Netz
+  ist dicht" fängt das.
+- Die Küste der Szene ist **Darstellung**. Was die Sim über eine Kachel sagt (Land, bebaubar), gilt für die ganze
+  Kachel, auch wo ihre Ecke im Bild unter Wasser liegt.
+- Regelmäßige Muster im Wasser (gerade Sinuszüge, Produkte zweier Sinus) erscheinen aus der Ferne als Streifen.
+
+**Offen:** Brücke aus der Nähe; Flächen auf Kacheln (Radius, Ghost) sind an runden Ecken weiter quadratisch; die
+Minimap zeigt das Kachelraster; D3D12, MSVC, Maus.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

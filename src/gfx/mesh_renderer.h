@@ -73,6 +73,11 @@ public:
               u32 shadowSize);
     void shutdown();
     u32 shadowSize() const { return shadowOn_ ? shadowSize_ : 0; }
+    // Im Betrieb umstellen (Devlog 057), ausserhalb eines Frames. setShadowSize legt nur die Tiefentextur neu an (das
+    // Format bleibt, die Pipelines also auch); setSamples baut die Pipelines des Szene-Passes fuer eine andere
+    // Kantenglaettung neu. Netze, Instanzen und Texturschichten bleiben, wie sie sind.
+    bool setShadowSize(u32 size);
+    bool setSamples(SDL_GPUSampleCount samples);
 
     // Uploads: alles zwischen beginUploads und endUploads laeuft in *einem* Copy-Pass. Ausserhalb eines Render-Pass.
     void beginUploads(SDL_GPUCommandBuffer* cmd);
@@ -118,6 +123,7 @@ private:
         bool depthBias = false; // Schattenkarte: Tiefe mit der Neigung der Flaeche nach hinten schieben
     };
     bool initShadowMap(u32 size);
+    bool createScenePipelines(); // die fuenf Pipelines des Szene-Passes fuer color_/depth_/samples_; ersetzt vorhandene
     SDL_GPUGraphicsPipeline* makePipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, bool blend, bool depthWrite, bool instanced, Target target);
     void drawModelsWith(SDL_GPUGraphicsPipeline* p, const Mesh& models, std::span<const ModelDraw> draws);
     bool growDynamic(u32 vertBytes, u32 indexBytes);

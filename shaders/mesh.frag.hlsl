@@ -92,12 +92,18 @@ float4 main(PSInput input) : SV_Target
         tone = layerAt(floor(input.mat.r * 255.0 + 0.5), uv, ddx(uv), ddy(uv));
     }
     float3 albedo = input.color.rgb * max(1.0 + tone * detailOn, 0.0);
+    float terrain = (kind > 1.5 && kind < 2.5) ? 1.0 : 0.0; // der Boden selbst (nicht Strassen, Baeume, Modelle)
 
     // --- Licht ----------------------------------------------------------------------------------------------------
     // Unter Wasser zaehlt die Facette nicht mehr: der Meeresboden soll als ruhiger Verlauf durchscheinen,
     // nicht als Dreiecksmuster. Die Normale kippt mit der Tiefe nach oben.
     float depth = waterY - input.wpos.y; // > 0: unter der Wasserlinie
-    n = normalize(lerp(n, float3(0.0, 1.0, 0.0), saturate(depth * 14.0)));
+    // Der Strand (Boden unter Null, Devlog 058) ist fein vernetzt, damit die Uferlinie rund laeuft — seine kleinen
+    // Facetten sollen aber nicht einzeln aufleuchten: auch dort kippt die Normale weitgehend nach oben.
+    float beach = terrain * saturate(-input.wpos.y * 50.0);
+    n = normalize(lerp(n, float3(0.0, 1.0, 0.0), max(saturate(depth * 14.0), beach * 0.85)));
+    // Nasser Sand: ein dunklerer Saum knapp ueber der Wasserlinie.
+    albedo *= 1.0 - 0.20 * terrain * (1.0 - smoothstep(0.0, 0.045, -depth)) * step(depth, 0.0);
 
     // Sonne (nur, wo kein Schatten liegt) + Himmelslicht von oben + Gegenlicht vom Boden.
     float dist = length(toEye);
@@ -115,7 +121,14 @@ float4 main(PSInput input) : SV_Target
         c = lerp(c, waterDeep, 1.0 - exp(-depth * 4.5));
         // Schaumsaum direkt an der Wasserlinie, leicht atmend (Frequenz 1.9 laeuft in 20*pi rund).
         float edge = 0.030 + 0.012 * sin(time * 1.9 + (input.wpos.x + input.wpos.z) * 3.1);
-        c = lerp(c, float3(0.93, 0.96, 1.0), (1.0 - smoothstep(0.0, edge, depth)) * 0.85);
+        float foam = (1.0 - smoothstep(0.0, edge, depth)) * 0.85;
+        // Brandung: Schaumbaender, die im Flachen auf das Ufer zulaufen. Die Phase waechst mit Tiefe und Zeit — ein
+        // Kamm wandert also zu kleinerer Tiefe. Entlang der Kueste versetzt, damit keine geschlossenen Ringe entstehen.
+        // (Frequenzen 1.3 und 0.4 laufen in 20*pi rund.)
+        float along = sin(input.wpos.x * 1.7 + input.wpos.z * 1.3) + sin(input.wpos.x * 0.6 - input.wpos.z * 0.9 + time * 0.4);
+        float surf = smoothstep(0.55, 1.0, sin(depth * 52.0 + time * 1.3 + along * 1.4));
+        surf *= smoothstep(0.02, 0.05, depth) * (1.0 - smoothstep(0.10, 0.20, depth));
+        c = lerp(c, float3(0.93, 0.96, 1.0), max(foam, surf * 0.38));
     }
 
     float fog = saturate((dist - fogStart) / max(fogEnd - fogStart, 1e-3)) * 0.55;

@@ -29,6 +29,17 @@ bool Game::init(App& app) {
     log::info("Game init");
     videoDriverAtStart_ = settings_.display.videoDriver; // Vergleichswert fuer die Neustart-Warnung
     showDebug_ = opts_.debugPanel; // --debug: F1-Panel sofort auf
+    if (!opts_.openSettings.empty()) { // --settings <gruppe>: Fenster beim Start offen (Sichtpruefung ohne Maus)
+        static constexpr std::pair<const char*, SettingsGroup> kNames[] = {{"allgemein", SettingsGroup::General}, {"anzeige", SettingsGroup::Display},
+                                                                            {"grafik", SettingsGroup::Graphics}, {"tasten", SettingsGroup::Keys},
+                                                                            {"sound", SettingsGroup::Sound}};
+        for (const auto& [name, group] : kNames)
+            if (opts_.openSettings == name) {
+                showSettings_ = true;
+                settingsGroup_ = group;
+            }
+        if (!showSettings_) log::warn("--settings: unbekannte Gruppe '{}' (allgemein, anzeige, grafik, tasten, sound)", opts_.openSettings);
+    }
     // Der Haken zeigt den Ist-Stand des Geraets: nach --novsync (Laufzeit-Override, main.cpp) oder wenn der
     // Treiber keinen Tearing-Modus kennt, weicht settings.json ab — ohne Angleichung wuerde frame() auf Vulkan
     // sofort "zurueckschalten". Nicht als dirty markieren: geschrieben wird erst, wenn der Nutzer klickt.
@@ -249,6 +260,26 @@ void Game::frame(f64 dt) {
             settings_.display.vsync = gpu.vsync(); // Treiber ohne Tearing-Modus: der Haken darf nicht luegen
             settingsDirty_ = true;
         }
+    }
+    if (opts_.gfxCycle && realTime_ >= gfxCycleNext_) {
+        // --gfx-cycle: alle zwei Sekunden die naechste Kombination, ueber denselben Weg wie ein Klick im Fenster.
+        // Geschrieben wird in die Startschalter dieses Laufs, nicht in die Einstellungen — settings.json bleibt, wie sie ist.
+        static constexpr struct {
+            int shadow, msaa, textures;
+        } kSteps[] = {{4096, 4, 1}, {2048, 4, 1}, {0, 4, 1}, {4096, 1, 1}, {4096, 2, 1}, {4096, 8, 1}, {4096, 4, 0}, {0, 1, 0}};
+        const auto& st = kSteps[static_cast<usize>(gfxCycleStep_) % std::size(kSteps)];
+        ++gfxCycleStep_;
+        gfxCycleNext_ = realTime_ + 2.0;
+        opts_.shadowsGiven = opts_.msaaGiven = true;
+        opts_.shadowSize = st.shadow;
+        opts_.msaa = st.msaa;
+        opts_.texturesOverride = st.textures;
+        graphicsPending_ = true;
+        log::info("gfx-cycle: Schatten {}, MSAA x{}, Texturen {}", st.shadow, st.msaa, st.textures ? "an" : "aus");
+    }
+    if (graphicsPending_) { // wie VSync: hier, wo kein Pass offen ist
+        graphicsPending_ = false;
+        applyGraphics3d();
     }
     if (settingsDirty_) { // Regler losgelassen: einmal schreiben, nicht jeden Frame
         settings::save(settings_);

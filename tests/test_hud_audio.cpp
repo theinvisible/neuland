@@ -673,6 +673,34 @@ TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe ste
     CHECK(differs);
 }
 
+TEST_CASE("settings: grafik-stufen runden und klemmen") {
+    using namespace anno::settings;
+    // Aufsteigend, die erste Stufe ist jeweils "aus"
+    CHECK(kShadowSizes[0] == 0);
+    CHECK(kMsaaSteps[0] == 1);
+    for (int i = 1; i < kShadowSizeCount; ++i) CHECK(kShadowSizes[i] > kShadowSizes[i - 1]);
+    for (int i = 1; i < kMsaaStepCount; ++i) CHECK(kMsaaSteps[i] > kMsaaSteps[i - 1]);
+    // Round-Trip: jede Stufe findet ihren eigenen Index
+    for (int i = 0; i < kShadowSizeCount; ++i) CHECK(shadowIndex(shadowSizeAt(i)) == i);
+    for (int i = 0; i < kMsaaStepCount; ++i) CHECK(msaaIndex(msaaAt(i)) == i);
+    // Von Hand eingetragene Zwischenwerte landen auf der naechsten Stufe, Unsinn wird geklemmt
+    CHECK(shadowSizeAt(shadowIndex(1500)) == 2048);
+    CHECK(shadowSizeAt(shadowIndex(900)) == 0);
+    CHECK(shadowSizeAt(shadowIndex(8192)) == 4096);
+    CHECK(shadowSizeAt(shadowIndex(-7)) == 0);
+    CHECK(msaaAt(msaaIndex(3)) == 2); // gleich weit von 2 und 4: die kleinere Stufe (die billigere)
+    CHECK(msaaAt(msaaIndex(6)) == 4);
+    CHECK(msaaAt(msaaIndex(0)) == 1);
+    CHECK(msaaAt(msaaIndex(64)) == 8);
+    CHECK(shadowSizeAt(99) == kShadowSizes[kShadowSizeCount - 1]);
+    CHECK(msaaAt(-1) == kMsaaSteps[0]);
+    // Die Vorgaben sind selbst Stufen
+    const Graphics def;
+    CHECK(shadowSizeAt(shadowIndex(def.shadowSize)) == def.shadowSize);
+    CHECK(msaaAt(msaaIndex(def.msaa)) == def.msaa);
+    CHECK(def.textures);
+}
+
 TEST_CASE("settings: autosave-stufen runden und klemmen") {
     using namespace anno::settings;
     // Die Stufen sind aufsteigend und beginnen mit "aus"

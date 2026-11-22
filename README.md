@@ -165,10 +165,18 @@ auch an Materialien und Licht.
 ### Gelände
 
 Die Sim kennt sieben Terrain-Typen und keine Höhen. Das Gelände der Szene ist daraus abgeleitet (`game/terrain3d.*`):
-Land liegt auf 0, Ecken an Wasser tauchen knapp unter die Wasserlinie, Wasserkacheln bilden den Meeresboden unter einer
-halbtransparenten Wasserebene; Flüsse sind Rinnen, Brücken ein Deck darüber, Berge ein Gipfel je Kachel. Gebaut wird in
-32×32-Chunks, sobald sie ins Bild kommen; ein Chunk entsteht neu, wenn sich sein Terrain oder seine Straßen ändern.
-Tiefenverlauf und Schaumsaum des Wassers rechnet `shaders/mesh.frag.hlsl` am Boden.
+Land liegt auf 0, Wasserkacheln bilden den Meeresboden unter einer halbtransparenten Wasserebene; Flüsse sind Rinnen,
+Brücken ein Deck darüber, Berge ein Gipfel je Kachel. Gebaut wird in 32×32-Chunks, sobald sie ins Bild kommen; ein
+Chunk entsteht neu, wenn sich sein Terrain oder seine Straßen ändern.
+
+**Die Küste folgt nicht den Kachelkanten** ([Devlog 058](docs/devlog/058-wasser-und-kueste.md)). „Land oder Wasser"
+wird als Feld gelesen — 1 bzw. 0 in jeder Kachelmitte, dazwischen interpoliert —, die Uferlinie ist dessen
+0,5-Linie: gerade Küsten liegen auf der Kante, Ecken werden rund, Treppen zu Schrägen. Das ist reine Darstellung; für
+die Sim bleibt eine Kachel ganz Land oder ganz Wasser. Küstenkacheln sind dafür feiner vernetzt, und
+`terrain3d::tileSurface` ist die eine Quelle für Netz, Fahrhöhe und Mausstrahl.
+
+Tiefenverlauf, Schaumsaum und Brandung rechnet `shaders/mesh.frag.hlsl` am Meeresboden, die Wellen
+`shaders/water3d.frag.hlsl` — gebogen und in der Ferne ausgeblendet, damit sie nicht als Streifen erscheinen.
 
 Der Boden trägt vier Texturen — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` aus `models.json` —,
 je Ecke gewichtet aus den vier Kacheln, die sie teilen: sie gehen ineinander über wie die Farben. Straßen nehmen
@@ -178,8 +186,9 @@ je Ecke gewichtet aus den vier Kacheln, die sie teilen: sie gehen ineinander üb
 
 Die Sonne wirft Schatten über eine Tiefenkarte, die jedes Bild neu aus ihrer Sicht gezeichnet wird
 ([Devlog 056](docs/devlog/056-licht-schatten-texturen.md)). Sie deckt genau den sichtbaren Ausschnitt
-(`gfx/shadow_fit.h`) und blendet in der Ferne aus. `--shadows N` setzt ihre Kantenlänge (Vorgabe 4096, `0` = keine
-Schatten); im F1-Panel lassen sich Schatten und Texturen zum Vergleich abschalten.
+(`gfx/shadow_fit.h`) und blendet in der Ferne aus. Schatten, Kantenglättung und Texturen stellt man im Spiel unter
+**Einstellungen → Grafik** ([Devlog 057](docs/devlog/057-grafik-einstellungen.md)); `--shadows N` und `--msaa N`
+überschreiben das für einen Start.
 
 ### HUD-Grafik & Font
 
@@ -481,7 +490,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
 | `Space` / `Bild ↓` `Bild ↑` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste). Das Tempo lag bis Devlog 035 auf `,`/`.`; eine ältere `settings.json` wird beim Laden einmalig mit umgezogen |
 | `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
-| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte, unter Linux auch Videotreiber), „Tasten" (Belegung ändern) und „Sound" |
+| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte, unter Linux auch Videotreiber), „Grafik" (Schatten, Kantenglättung, Texturen — wirkt sofort), „Tasten" (Belegung ändern) und „Sound" |
 | `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
 | `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
 | Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
@@ -492,10 +501,12 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand --model-sheet --select x,y --demolish-at x,y` —
+`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand --model-sheet --select x,y --demolish-at x,y --settings <gruppe> --gfx-cycle` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
-**`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene (Vorgabe 4), **`--shadows 0|2048|4096|…`** die Kantenlänge
-der Schattenkarte (Vorgabe 4096, 0 = keine Schatten; Devlog 056), **`--cam3d 125,27,60`** setzt die Startansicht
+**`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene, **`--shadows 0|2048|4096|…`** die Kantenlänge
+der Schattenkarte (0 = keine Schatten) — beide für diesen Start, statt der Werte aus Einstellungen → Grafik;
+**`--settings grafik`** öffnet das Einstellungen-Fenster beim Start in einer Gruppe, **`--gfx-cycle`** schaltet alle
+zwei Sekunden die nächste Grafik-Kombination durch (beides für Sichtprüfungen ohne Maus, Devlog 057); **`--cam3d 125,27,60`** setzt die Startansicht
 (Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus. `--render3d` wird noch angenommen und tut
 nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) der einzige Renderer.
 **`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).

@@ -58,7 +58,7 @@ void Game::hudSettingsPanel() {
     const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(150), hud_.s(12));
 
     // Links: Gruppenliste
-    static const char* const kGroups[] = {"Allgemein", "Anzeige", "Tasten", "Sound"};
+    static const char* const kGroups[] = {"Allgemein", "Anzeige", "Grafik", "Tasten", "Sound"};
     static_assert(std::size(kGroups) == static_cast<usize>(SettingsGroup::Count), "kGroups und SettingsGroup auseinander");
     hud_.inset(p.left);
     // Scrollbereich um die Gruppen (M22): bei zwei Gruppen war er unnoetig, ab "Anzeige"/"Tasten" nicht mehr.
@@ -77,6 +77,7 @@ void Game::hudSettingsPanel() {
     switch (settingsGroup_) {
     case SettingsGroup::General: hudSettingsGeneral(); break;
     case SettingsGroup::Display: hudSettingsDisplay(); break;
+    case SettingsGroup::Graphics: hudSettingsGraphics(); break;
     case SettingsGroup::Keys: hudSettingsKeys(); break;
     case SettingsGroup::Sound: hudAudioPanel(); break;
     default: break;
@@ -256,6 +257,58 @@ void Game::hudSettingsDisplay() {
 
     if (changed) {
         applyDisplaySettings();
+        settingsDirty_ = true;
+    }
+}
+
+// Gruppe "Grafik" (Devlog 057): Schatten, Kantenglättung, Texturen. Alles wirkt sofort — vorgemerkt wie VSync
+// (graphicsPending_) und in frame() vor dem GPU-Frame angewandt, weil diese Funktion mit offenem Render-Pass läuft.
+void Game::hudSettingsGraphics() {
+    settings::Graphics& g = settings_.graphics;
+    const u32 small = hud_.smallPx();
+    const gfx::GpuDevice& gpu = app_->gpu();
+    bool changed = false;
+    // Kein beginScroll hier: die aufgeklappten Listen würden an dessen Schere abgeschnitten (wie in "Anzeige").
+
+    hud_.labelRow("Schatten", ui::col::textDim, small);
+    static const std::vector<std::string> shadowNames = {"Aus", "Mittel", "Hoch"};
+    static_assert(settings::kShadowSizeCount == 3, "shadowNames und kShadowSizes auseinander");
+    int si = settings::shadowIndex(g.shadowSize);
+    if (hud_.combo("set-shadow", hud_.row(26), shadowNames, si, {}, !opts_.shadowsGiven)) {
+        g.shadowSize = settings::shadowSizeAt(si);
+        changed = true;
+    }
+    if (opts_.shadowsGiven) hud_.labelRow("(--shadows gesetzt, überschreibt dies)", ui::col::textWarn, small);
+    else hud_.labelRow("Mittel = weichere Kanten, ein Viertel des Speichers — für schwächere Grafikkarten", ui::col::textDim, small);
+    hud_.spacing(6);
+
+    // Kantenglättung: nur die Stufen, die diese Grafikkarte für Farb- und Tiefenziel kann.
+    hud_.labelRow("Kantenglättung", ui::col::textDim, small);
+    static std::vector<std::string> msaaNames; // hängt an der Grafikkarte, und die wechselt im Lauf nicht
+    static std::vector<int> msaaValues;
+    if (msaaNames.empty())
+        for (const int n : settings::kMsaaSteps) {
+            if (!gpu.supportsSceneMsaa(n)) continue;
+            msaaNames.push_back(n == 1 ? std::string("Aus") : fmt("%d-fach", n));
+            msaaValues.push_back(n);
+        }
+    // Gezeigt wird die größte verfügbare Stufe, die nicht über der gewählten liegt — genau die wendet initScene an.
+    int mi = 0;
+    for (usize i = 0; i < msaaValues.size(); ++i)
+        if (msaaValues[i] <= g.msaa) mi = static_cast<int>(i);
+    if (hud_.combo("set-msaa", hud_.row(26), msaaNames, mi, {}, !opts_.msaaGiven)) {
+        g.msaa = msaaValues[static_cast<usize>(mi)];
+        changed = true;
+    }
+    if (opts_.msaaGiven) hud_.labelRow("(--msaa gesetzt, überschreibt dies)", ui::col::textWarn, small);
+    else hud_.labelRow("glättet die Kanten der Gebäude und des Geländes; höhere Stufen kosten Bildrate", ui::col::textDim, small);
+    hud_.spacing(6);
+
+    if (hud_.checkbox("set-tex", hud_.row(26), "Texturen", g.textures)) changed = true;
+    hud_.labelRow("Mauerwerk, Schindeln, Pflaster, Struktur im Boden — aus: nur die Farben", ui::col::textDim, small);
+
+    if (changed) {
+        graphicsPending_ = true;
         settingsDirty_ = true;
     }
 }

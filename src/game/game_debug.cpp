@@ -56,8 +56,8 @@ void Game::gui() {
         d.shadowChunks = static_cast<u32>(s3_.shadowChunks.size());
         d.shadowCasters = static_cast<u32>(s3_.casters.size());
         d.texLayers = s3_.texLayers;
-        d.shadowsOn = s3_.shadowsOn;
         d.texturesOn = s3_.texturesOn;
+        d.msaa = 1u << static_cast<u32>(app_->gpu().sceneSamples());
     }
     d.visibleTiles = visibleTiles_;
     d.visibleBuildings = visibleBuildings_;
@@ -165,11 +165,6 @@ void Game::gui() {
     if (act.scenario >= 0 && static_cast<usize>(act.scenario) < scenarioPaths_.size())
         startScenario(scenarioPaths_[static_cast<usize>(act.scenario)],
                       act.skipMinutes * static_cast<int>(sim::kTicksPerMinute));
-    if (act.toggleShadows) s3_.shadowsOn = !s3_.shadowsOn;
-    if (act.toggleTextures) {
-        s3_.texturesOn = !s3_.texturesOn;
-        s3_.iconsDirty = true; // die Vorschaubilder im Bau-Menue zeigen dieselben Flaechen
-    }
     if (act.reloadModels) {
         // Nur Ansichtsdaten: die Sim liest models_ nie, der Sim-Thread sieht von diesem Schreibzugriff nichts.
         defs_.loadModels(paths::asset("defs") + "/models.json");

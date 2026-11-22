@@ -48,29 +48,22 @@ bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUT
     depth_ = depth;
     samples_ = samples;
     if (!initShadowMap(shadowSize)) return false; // vor den Pipelines: sie brauchen das Format der Karte
+    if (!createScenePipelines()) return false;
+    // Kontur-Maske und Schattenkarte: eigene Ziele, von der Kantenglaettung der Szene unabhaengig.
     SDL_GPUShader* vs = loadShader(dev, "mesh.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     SDL_GPUShader* mvs = loadShader(dev, "model.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    SDL_GPUShader* fs = loadShader(dev, "mesh.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);    // Schattenkarte + Texturschichten
-    SDL_GPUShader* wfs = loadShader(dev, "water3d.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1); // nur die Schattenkarte
     SDL_GPUShader* kfs = loadShader(dev, "mask.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1);
     SDL_GPUShader* dfs = loadShader(dev, "depth.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
-    if (vs && mvs && fs && wfs && kfs && dfs) {
+    if (vs && mvs && kfs && dfs) {
         const SDL_GPUTextureFormat none = SDL_GPU_TEXTUREFORMAT_INVALID;
-        const Target scene{color_, samples_, depth_};
-        pipelines_[Opaque] = makePipeline(vs, fs, false, true, false, scene);
-        pipelines_[Water] = makePipeline(vs, wfs, true, false, false, scene);
-        pipelines_[Alpha] = makePipeline(vs, fs, true, false, false, scene);
-        modelPipelines_[0] = makePipeline(mvs, fs, false, true, true, scene);
-        modelPipelines_[1] = makePipeline(mvs, fs, true, false, true, scene);
         maskPipeline_ = makePipeline(mvs, kfs, false, false, true, Target{mask, SDL_GPU_SAMPLECOUNT_1, none});
         const Target shadow{none, SDL_GPU_SAMPLECOUNT_1, shadowFormat_, true};
         shadowPipelines_[0] = makePipeline(vs, dfs, false, true, false, shadow);
         shadowPipelines_[1] = makePipeline(mvs, dfs, false, true, true, shadow);
     }
-    for (SDL_GPUShader* sh : {vs, mvs, fs, wfs, kfs, dfs})
+    for (SDL_GPUShader* sh : {vs, mvs, kfs, dfs})
         if (sh) SDL_ReleaseGPUShader(dev, sh);
-    if (!pipelines_[Opaque] || !pipelines_[Water] || !pipelines_[Alpha] || !modelPipelines_[0] || !modelPipelines_[1] || !maskPipeline_ ||
-        !shadowPipelines_[0] || !shadowPipelines_[1]) {
+    if (!maskPipeline_ || !shadowPipelines_[0] || !shadowPipelines_[1]) {
         log::error("mesh pipelines failed: {}", SDL_GetError());
         return false;
     }
@@ -101,9 +94,60 @@ bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUT
     return matTex_ != nullptr;
 }
 
+// Die fuenf Pipelines des Szene-Passes. Sie haengen an der Sample-Zahl — wechselt die Kantenglaettung, entstehen
+// sie hier neu (setSamples); alles andere am Renderer bleibt.
+bool MeshRenderer::createScenePipelines() {
+    for (SDL_GPUGraphicsPipeline*& p : pipelines_) {
+        if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p); // Freigabe ist verzoegert: laufende Frames behalten sie
+        p = nullptr;
+    }
+    for (SDL_GPUGraphicsPipeline*& p : modelPipelines_) {
+        if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
+        p = nullptr;
+    }
+    SDL_GPUShader* vs = loadShader(dev_, "mesh.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    SDL_GPUShader* mvs = loadShader(dev_, "model.vert", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    SDL_GPUShader* fs = loadShader(dev_, "mesh.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);    // Schattenkarte + Texturschichten
+    SDL_GPUShader* wfs = loadShader(dev_, "water3d.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1); // nur die Schattenkarte
+    if (vs && mvs && fs && wfs) {
+        const Target scene{color_, samples_, depth_};
+        pipelines_[Opaque] = makePipeline(vs, fs, false, true, false, scene);
+        pipelines_[Water] = makePipeline(vs, wfs, true, false, false, scene);
+        pipelines_[Alpha] = makePipeline(vs, fs, true, false, false, scene);
+        modelPipelines_[0] = makePipeline(mvs, fs, false, true, true, scene);
+        modelPipelines_[1] = makePipeline(mvs, fs, true, false, true, scene);
+    }
+    for (SDL_GPUShader* sh : {vs, mvs, fs, wfs})
+        if (sh) SDL_ReleaseGPUShader(dev_, sh);
+    if (!pipelines_[Opaque] || !pipelines_[Water] || !pipelines_[Alpha] || !modelPipelines_[0] || !modelPipelines_[1]) {
+        log::error("mesh pipelines failed: {}", SDL_GetError());
+        return false;
+    }
+    return true;
+}
+
+bool MeshRenderer::setSamples(SDL_GPUSampleCount samples) {
+    if (!dev_) return false;
+    if (samples == samples_) return true;
+    samples_ = samples;
+    bound_ = nullptr;
+    return createScenePipelines();
+}
+
+bool MeshRenderer::setShadowSize(u32 size) {
+    if (!dev_) return false;
+    const u32 want = size > 0 ? std::clamp(size, 256u, 8192u) : 0u;
+    if (want == shadowSize()) return true;
+    return initShadowMap(size); // gleiches Format wie zuvor: die Tiefen-Pipelines bleiben gueltig
+}
+
 // Schattenkarte: eine Tiefentextur, die sich auch lesen laesst, und ein Sampler, der beim Lesen gleich vergleicht
 // (und dabei vier Texel mittelt). Ohne Schatten bleibt sie winzig — gebunden sein muss sie trotzdem.
 bool MeshRenderer::initShadowMap(u32 size) {
+    if (shadowTex_) SDL_ReleaseGPUTexture(dev_, shadowTex_); // erneuter Aufruf (setShadowSize): Freigabe ist verzoegert
+    if (shadowSampler_) SDL_ReleaseGPUSampler(dev_, shadowSampler_);
+    shadowTex_ = nullptr;
+    shadowSampler_ = nullptr;
     shadowOn_ = size > 0;
     shadowSize_ = shadowOn_ ? std::clamp(size, 256u, 8192u) : 16u;
     shadowFormat_ = SDL_GPU_TEXTUREFORMAT_INVALID;

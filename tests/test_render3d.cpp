@@ -7,7 +7,11 @@
 #include "gfx/camera3d.h"
 #include "gfx/mesh_builder.h"
 
+#include <algorithm>
 #include <cmath>
+#include <span>
+#include <utility>
+#include <vector>
 
 using namespace anno;
 
@@ -174,64 +178,285 @@ TEST_CASE("render3d: Footprint-Drehung bildet auf den gedrehten Footprint ab") {
     }
 }
 
-TEST_CASE("terrain3d: Land liegt auf Null, Wasser darunter, Ufer knapp unter der Wasserlinie") {
+// --- Devlog 058: die Uferlinie ist die 0.5-Linie des Landanteils, nicht die Kachelkante ---------------------------
+
+TEST_CASE("terrain3d: Land liegt auf Null, die Uferlinie auf der Kante einer geraden Kueste, Ecken sind rund") {
     const sim::World w = makeWorld({
-        "~~~~~~~~",
-        "~------~",
-        "~-sggs-~",
-        "~-gggg-~",
-        "~-gggg-~",
-        "~-sggs-~",
-        "~------~",
-        "~~~~~~~~",
+        "~~~~~~~~~~",
+        "~--------~",
+        "~-sggggs-~",
+        "~-gggggg-~",
+        "~-gggggg-~",
+        "~-gggggg-~",
+        "~-sggggs-~",
+        "~--------~",
+        "~~~~~~~~~~",
     });
     using namespace terrain3d;
-    CHECK(groundHeight(w, {3.5f, 3.5f}) == doctest::Approx(0.f)); // Gras, Kachelmitte
-    CHECK(groundHeight(w, {4.0f, 4.0f}) == doctest::Approx(0.f)); // Ecke zwischen vier Landkacheln
-    CHECK(groundHeight(w, {2.5f, 2.5f}) > kWaterY);               // Strand an der Inselecke: die Mitte bleibt trocken
-    CHECK(groundHeight(w, {2.0f, 2.0f}) == doctest::Approx(kShoreY)); // seine Aussenecke taucht ein
-    CHECK(kShoreY < kWaterY);
-    CHECK(kDryY > kWaterY);
-    // Kachel an gerader Kueste: eben, von 0 an der Landseite bis kShoreY an der Wasserkante — die Uferlinie laeuft gerade
-    CHECK(groundHeight(w, {5.0f, 3.5f}) == doctest::Approx(0.f));
-    CHECK(groundHeight(w, {5.5f, 3.5f}) == doctest::Approx(kShoreY * 0.5f));
-    CHECK(groundHeight(w, {5.5f, 3.2f}) == doctest::Approx(kShoreY * 0.5f));
-    CHECK(groundHeight(w, {6.0f, 3.5f}) == doctest::Approx(kShoreY));
-    // flaches Wasser: faellt vom Ufer zur Tiefsee hin ab
-    CHECK(groundHeight(w, {1.5f, 3.5f}) < kShoreY);
-    CHECK(groundHeight(w, {1.5f, 3.5f}) > kDeepY);
-    CHECK(groundHeight(w, {0.5f, 0.5f}) == doctest::Approx(kDeepY));
+    CHECK(groundHeight(w, {4.5f, 4.5f}) == 0.f); // Gras, Kachelmitte
+    CHECK(groundHeight(w, {4.0f, 4.0f}) == 0.f); // Ecke zwischen vier Landkacheln
+    CHECK_FALSE(tileSurface(w, 4, 4).fine);      // mitten im Land: der alte Faecher
+    CHECK(tileSurface(w, 7, 4).fine);            // an der Kueste: feines Raster
+    // Gerade Kueste (Land x <= 7, Wasser ab x = 8): die Uferlinie liegt genau auf der Kachelkante, die Landkachel
+    // ist in ihrer Mitte trocken und eben und faellt erst zum Rand hin als Strand ab.
+    CHECK(groundHeight(w, {8.0f, 4.5f}) == doctest::Approx(kWaterY));
+    CHECK(groundHeight(w, {8.0f, 4.2f}) == doctest::Approx(kWaterY));
+    CHECK(groundHeight(w, {7.5f, 4.5f}) == 0.f);
+    CHECK(groundHeight(w, {7.75f, 4.5f}) < 0.f);             // der Strand beginnt in der aeusseren Haelfte der Kachel ...
+    CHECK(groundHeight(w, {7.75f, 4.5f}) > kWaterY * 0.25f); // ... und ist oben flach (weicher Uebergang ins ebene Land)
+    CHECK(groundHeight(w, {8.25f, 4.5f}) < kWaterY);
+    // Aussenecke der Insel: die Spitze der Eckkachel liegt unter Wasser, ihre Mitte bleibt trocken — die Uferlinie
+    // schneidet die Ecke rund ab, statt ihr zu folgen.
+    CHECK(groundHeight(w, {2.0f, 2.0f}) < kWaterY - 0.05f);
+    CHECK(groundHeight(w, {2.25f, 2.25f}) > kWaterY);
+    CHECK(groundHeight(w, {2.5f, 2.5f}) == 0.f);
+    // Wasser: in der Kachelmitte genau die Tiefe ihrer Art, dazwischen ein Verlauf (flach -> tief ohne Stufe).
+    CHECK(groundHeight(w, {1.5f, 4.5f}) == doctest::Approx(kShallowY));
+    CHECK(groundHeight(w, {0.5f, 4.5f}) == doctest::Approx(kDeepY));
+    CHECK(groundHeight(w, {1.0f, 4.5f}) == doctest::Approx((kShallowY + kDeepY) * 0.5f));
     CHECK(groundHeight(w, {-5.f, 3.f}) == doctest::Approx(kDeepY)); // ausserhalb der Karte
+
+    // Innenecke: eine Bucht in einer Landflaeche. Die Ecke der Wasserkachel wird aufgefuellt (trocken), ihre Mitte bleibt nass.
+    const sim::World bay = makeWorld({
+        "gggggg",
+        "gggggg",
+        "gggggg",
+        "ggg---",
+        "ggg---",
+        "ggg---",
+    });
+    CHECK(groundHeight(bay, {3.0f, 3.0f}) > kWaterY);
+    CHECK(groundHeight(bay, {3.5f, 3.5f}) == doctest::Approx(kShallowY));
+    CHECK(groundHeight(bay, {3.25f, 3.25f}) < kWaterY);
 }
 
-TEST_CASE("terrain3d: Nachbarkacheln schliessen an gemeinsamen Kanten lueckenlos an") {
-    const sim::World w = makeWorld({
-        "~~~~~~~~~",
-        "~-sgfmm-~",
-        "~-grfmm-~",
-        "~-srggs-~",
-        "~-------~",
+TEST_CASE("terrain3d: Fluss bleibt eine Kachel breit, Strassen und Bruecken liegen ueber dem Wasser") {
+    sim::World w = makeWorld({
+        "gggggggg",
+        "gggggggg",
+        "gggrgggg",
+        "gggrgggg",
+        "gggrgggg",
+        "gggggggg",
+        "gggggggg",
     });
-    // Entlang jeder inneren Kante muss die Hoehe von beiden Seiten gleich sein — sonst klaffen Loecher im Netz.
+    using namespace terrain3d;
+    // Beide Ufer liegen auf den Kachelkanten x = 3 und x = 4, das Bett in der Mitte.
+    CHECK(groundHeight(w, {3.0f, 3.5f}) == doctest::Approx(kWaterY));
+    CHECK(groundHeight(w, {4.0f, 3.5f}) == doctest::Approx(kWaterY));
+    CHECK(groundHeight(w, {3.5f, 3.5f}) == doctest::Approx(kRiverY));
+    CHECK(groundHeight(w, {2.5f, 3.5f}) == 0.f);
+    // Eine Strasse quer ueber den Fluss: am Ufer faellt der Boden zur Wasserlinie, die Strasse bleibt oben, und auf
+    // der Flusskachel faehrt man auf dem Deck — nicht im Bett darunter.
+    for (i32 x = 1; x <= 6; ++x) w.at(x, 3).roadOwner = 1;
+    CHECK(walkHeight(w, {2.5f, 3.5f}) == doctest::Approx(kRoadLift));
+    CHECK(groundHeight(w, {2.95f, 3.5f}) < -0.05f); // Strand kurz vor dem Ufer
+    CHECK(walkHeight(w, {2.95f, 3.5f}) == doctest::Approx(kRoadLift));
+    CHECK(walkHeight(w, {3.5f, 3.5f}) == doctest::Approx(kBridgeY + kRoadLift));
+    CHECK(walkHeight(w, {2.5f, 1.5f}) == doctest::Approx(kRoadLift)); // ohne Strasse: knapp ueber dem Boden
+    gfx::MeshBuilder mb;
+    buildChunk(w, 0, 0, mb, {}, {7, 8});
+    for (const gfx::MeshVertex& v : mb.verts)
+        if ((v.mat >> 24) == gfx::kMatPlanar) CHECK(v.y >= kRoadLift - 1e-5f); // kein Strassenstueck unter Null
+}
+
+namespace {
+
+// Eine Welt mit allem, was die Form bestimmt: flaches Wasser ringsum (keine Tiefsee, damit jede Kachel ein Netz
+// hat), eine Landflaeche mit Bergen, Wald, einem Fluss und einer Bucht — und in der Mitte Kacheln ohne Kueste in
+// der Naehe, die beim einfachen Faecher bleiben.
+sim::World mixedWorld() {
+    return makeWorld({
+        "--------------",
+        "-sgggggfmmmm--",
+        "-ggggggfmmmm--",
+        "-ggrgggfmmmm--",
+        "-ggrgggggggs--",
+        "-ggrggggggg---",
+        "-ggrggggg-----",
+        "-sgrggggg--gg-",
+        "--------------",
+    });
+}
+
+} // namespace
+
+TEST_CASE("terrain3d: Nachbarkacheln schliessen an gemeinsamen Kanten lueckenlos an") {
+    const sim::World w = mixedWorld();
+    int fine = 0, plain = 0;
     for (i32 y = 0; y < w.size.y; ++y)
-        for (i32 x = 0; x + 1 < w.size.x; ++x)
-            for (const f32 t : {0.f, 0.25f, 0.5f, 0.9f, 1.f}) {
-                const f32 a = terrain3d::heightAt(terrain3d::tileShape(w, x, y), 1.f, t);
-                const f32 b = terrain3d::heightAt(terrain3d::tileShape(w, x + 1, y), 0.f, t);
-                CAPTURE(x);
-                CAPTURE(y);
-                CHECK(a == doctest::Approx(b));
-            }
+        for (i32 x = 0; x < w.size.x; ++x) (terrain3d::tileSurface(w, x, y).fine ? fine : plain) += 1;
+    REQUIRE(fine > 20);
+    REQUIRE(plain > 4); // beide Sorten kommen vor, also auch Kanten zwischen ihnen
+    // Entlang jeder inneren Kante muss die Hoehe von beiden Seiten gleich sein — sonst klaffen Loecher im Netz.
+    // An den Ecken bitgleich (beide Kacheln fragen denselben Knoten); sind beide fein vernetzt, auch an den
+    // Zwischenknoten. Sonst rechnet die einfache Seite die Gerade zwischen ihren Ecken: gleich bis auf Rundung.
+    // (Im Netz selbst stehen auch dort die Knoten — das prueft der naechste Fall.)
+    auto same = [](const terrain3d::TileSurface& a, f32 ax, f32 az, const terrain3d::TileSurface& b, f32 bx, f32 bz, f32 t) {
+        const f32 ha = terrain3d::heightAt(a, ax, az), hb = terrain3d::heightAt(b, bx, bz);
+        const bool node = t == 0.f || t == 1.f || (a.fine && b.fine && (t == 0.25f || t == 0.5f || t == 0.75f));
+        if (node) CHECK(ha == hb);
+        else CHECK(ha == doctest::Approx(hb).epsilon(1e-5));
+    };
+    for (i32 y = 0; y < w.size.y; ++y)
+        for (i32 x = 0; x + 1 < w.size.x; ++x) {
+            const terrain3d::TileSurface a = terrain3d::tileSurface(w, x, y), b = terrain3d::tileSurface(w, x + 1, y);
+            CAPTURE(x);
+            CAPTURE(y);
+            for (const f32 t : {0.f, 0.1f, 0.25f, 0.4f, 0.5f, 0.75f, 0.9f, 1.f}) same(a, 1.f, t, b, 0.f, t, t);
+        }
     for (i32 y = 0; y + 1 < w.size.y; ++y)
-        for (i32 x = 0; x < w.size.x; ++x)
-            for (const f32 t : {0.f, 0.3f, 0.5f, 1.f}) {
-                const f32 a = terrain3d::heightAt(terrain3d::tileShape(w, x, y), t, 1.f);
-                const f32 b = terrain3d::heightAt(terrain3d::tileShape(w, x, y + 1), t, 0.f);
-                CHECK(a == doctest::Approx(b));
-            }
+        for (i32 x = 0; x < w.size.x; ++x) {
+            const terrain3d::TileSurface a = terrain3d::tileSurface(w, x, y), b = terrain3d::tileSurface(w, x, y + 1);
+            CAPTURE(x);
+            CAPTURE(y);
+            for (const f32 t : {0.f, 0.25f, 0.3f, 0.5f, 0.6f, 0.75f, 1.f}) same(a, t, 1.f, b, t, 0.f, t);
+        }
     // Berge ragen auf, der Fluss ist eine Rinne unter der Wasserlinie
-    CHECK(terrain3d::groundHeight(w, {5.5f, 1.5f}) > 0.4f);
-    CHECK(terrain3d::groundHeight(w, {3.5f, 2.5f}) < terrain3d::kWaterY);
+    CHECK(terrain3d::groundHeight(w, {9.5f, 2.5f}) > 0.4f);
+    CHECK(terrain3d::groundHeight(w, {3.5f, 4.5f}) < terrain3d::kWaterY);
+}
+
+TEST_CASE("terrain3d: das Netz ist dicht — jede Kante gehoert zu genau zwei Dreiecken, auch zwischen feinen und einfachen Kacheln") {
+    const sim::World w = mixedWorld();
+    gfx::MeshBuilder mb;
+    terrain3d::buildChunk(w, 0, 0, mb);
+    REQUIRE_FALSE(mb.empty());
+    // Kante = ihre beiden Endpunkte, bitgenau. Trifft eine lange Kante auf mehrere kurze (T-Stoss), findet sie
+    // keinen Partner und bleibt hier allein uebrig.
+    struct P {
+        f32 x, y, z;
+        bool operator<(const P& o) const { return x != o.x ? x < o.x : (z != o.z ? z < o.z : y < o.y); }
+        bool operator==(const P& o) const { return x == o.x && y == o.y && z == o.z; }
+    };
+    std::vector<std::pair<P, P>> edges;
+    for (usize i = 0; i + 2 < mb.indices.size(); i += 3) {
+        if ((mb.verts[mb.indices[i]].mat >> 24) != gfx::kMatSplat) continue; // nur der Boden; die Baeume darauf sind unten offen
+        for (int e = 0; e < 3; ++e) {
+            const gfx::MeshVertex& a = mb.verts[mb.indices[i + static_cast<usize>(e)]];
+            const gfx::MeshVertex& b = mb.verts[mb.indices[i + static_cast<usize>((e + 1) % 3)]];
+            P p{a.x, a.y, a.z}, q{b.x, b.y, b.z};
+            if (q < p) std::swap(p, q);
+            edges.emplace_back(p, q);
+        }
+    }
+    REQUIRE(edges.size() > 1000);
+    std::sort(edges.begin(), edges.end());
+    const f32 W = static_cast<f32>(w.size.x), H = static_cast<f32>(w.size.y);
+    usize lonely = 0, border = 0;
+    for (usize i = 0; i < edges.size();) {
+        usize n = 1;
+        while (i + n < edges.size() && edges[i + n] == edges[i]) ++n;
+        const P& p = edges[i].first;
+        const P& q = edges[i].second;
+        const bool onBorder = (p.x == 0.f && q.x == 0.f) || (p.x == W && q.x == W) || (p.z == 0.f && q.z == 0.f) || (p.z == H && q.z == H);
+        if (onBorder) {
+            CHECK(n == 1);
+            ++border;
+        } else if (n != 2) {
+            ++lonely;
+            MESSAGE("Kante (" << p.x << ", " << p.z << ") - (" << q.x << ", " << q.z << ") kommt " << n << "-mal vor");
+        }
+        i += n;
+    }
+    CHECK(lonely == 0);
+    CHECK(border > 0);
+}
+
+TEST_CASE("terrain3d: Fahrhoehe und Mausstrahl liegen auf den Dreiecken des Netzes") {
+    const sim::World w = mixedWorld();
+    gfx::MeshBuilder mb;
+    terrain3d::buildChunk(w, 0, 0, mb);
+    // Hoehe des Netzes ueber (x, z): das Dreieck suchen, in dessen Grundriss der Punkt liegt.
+    auto meshHeight = [&](f32 x, f32 z, f32& out) {
+        for (usize i = 0; i + 2 < mb.indices.size(); i += 3) {
+            const gfx::MeshVertex& a = mb.verts[mb.indices[i]];
+            const gfx::MeshVertex& b = mb.verts[mb.indices[i + 1]];
+            const gfx::MeshVertex& c = mb.verts[mb.indices[i + 2]];
+            const f32 det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+            if (std::abs(det) < 1e-9f) continue;
+            const f32 l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / det;
+            const f32 l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / det;
+            const f32 l3 = 1.f - l1 - l2;
+            if (l1 < -1e-4f || l2 < -1e-4f || l3 < -1e-4f) continue;
+            out = l1 * a.y + l2 * b.y + l3 * c.y;
+            return true;
+        }
+        return false;
+    };
+    int checked = 0, onLand = 0;
+    for (f32 z = 0.13f; z < 9.f; z += 0.37f)
+        for (f32 x = 0.11f; x < 14.f; x += 0.41f) {
+            f32 h = 0.f;
+            REQUIRE(meshHeight(x, z, h));
+            CAPTURE(x);
+            CAPTURE(z);
+            CHECK(terrain3d::groundHeight(w, {x, z}) == doctest::Approx(h).epsilon(1e-4));
+            ++checked;
+            // Senkrecht von oben: der Strahl trifft dieselbe Stelle; liegt das Netz dort unter Wasser, die Wasserflaeche.
+            Vec2 hit;
+            REQUIRE(terrain3d::rayHit(w, {x, 20.f, z}, {0, -1, 0}, hit));
+            CHECK(hit.x == doctest::Approx(x));
+            CHECK(hit.y == doctest::Approx(z));
+            onLand += h > terrain3d::kWaterY;
+        }
+    CHECK(checked > 500);
+    CHECK(onLand > 150);
+    // Schraeg auf den Strand: der Treffer liegt auf dem Strahl und auf dem Netz. Kachel (1,2) ist Land an gerader
+    // Kueste (Wasser ab x < 1); der Strahl kommt von der Landseite und trifft den Strand bei x zwischen 1 und 1.5.
+    const gfx::Vec3 o{5.f, 4.f, 2.5f}, d{-1.f, -1.08f, 0.f};
+    Vec2 hit;
+    REQUIRE(terrain3d::rayHit(w, o, d, hit));
+    const f32 t = o.x - hit.x;
+    CHECK(hit.x > 1.f);
+    CHECK(hit.x < 1.5f);
+    CHECK(o.y + d.y * t == doctest::Approx(terrain3d::groundHeight(w, hit)).epsilon(0.01));
+}
+
+TEST_CASE("terrain3d: die Pruefsumme eines Chunks reicht zwei Kacheln ueber seinen Rand") {
+    sim::World w;
+    w.size = {40, 6};
+    w.tiles.assign(240, {});
+    for (sim::Tile& t : w.tiles) t.terrain = sim::Terrain::Grass;
+    const u64 h0 = terrain3d::chunkHash(w, 0, 0); // Chunk 0 deckt x = 0..31
+    gfx::MeshBuilder before, after;
+    terrain3d::buildChunk(w, 0, 0, before);
+    // Wasser zwei Kacheln jenseits der Grenze: Kachel 32 wird dadurch fein vernetzt, und Kachel 31 — im Chunk —
+    // bekommt an der gemeinsamen Kante deren Knoten. Das Netz aendert sich, also muss es die Pruefsumme auch.
+    w.at(33, 3).terrain = sim::Terrain::Water;
+    CHECK(terrain3d::chunkHash(w, 0, 0) != h0);
+    terrain3d::buildChunk(w, 0, 0, after);
+    CHECK(after.verts.size() > before.verts.size());
+    // Drei Kacheln jenseits: ohne Wirkung auf diesen Chunk.
+    w.at(33, 3).terrain = sim::Terrain::Grass;
+    w.at(34, 3).terrain = sim::Terrain::Water;
+    CHECK(terrain3d::chunkHash(w, 0, 0) == h0);
+    gfx::MeshBuilder same;
+    terrain3d::buildChunk(w, 0, 0, same);
+    CHECK(same.verts.size() == before.verts.size());
+}
+
+TEST_CASE("terrain3d: Baeume stehen auch auf einer abgerundeten Kuestenkachel im Trockenen") {
+    // Eine einzelne Waldkachel im Wasser: die Uferlinie laeuft durch ihre Kantenmitten, nur die Mitte ist Land.
+    const sim::World w = makeWorld({
+        "-----",
+        "-----",
+        "--f--",
+        "-----",
+        "-----",
+    });
+    gfx::MeshBuilder tree;
+    tree.setMaterial(gfx::matLayer(9));
+    tree.cone({0, 0, 0}, 0.01f, 0.f, 0.5f, 4, gfx::rgb3(40, 100, 50)); // schlank: der Fuss zeigt, wo der Baum steht
+    gfx::MeshBuilder mb;
+    terrain3d::buildChunk(w, 0, 0, mb, std::span<const gfx::MeshBuilder>(&tree, 1));
+    usize treeVerts = 0;
+    for (const gfx::MeshVertex& v : mb.verts)
+        if ((v.mat >> 24) == gfx::kMatBox) {
+            ++treeVerts;
+            CHECK(v.y > terrain3d::kWaterY); // auch der Fuss (0.02 unter dem Boden) ist ueber der Wasserlinie
+        }
+    CHECK(treeVerts >= 10);
 }
 
 TEST_CASE("terrain3d: Chunk-Netz ist deterministisch, gueltig und folgt der Pruefsumme") {

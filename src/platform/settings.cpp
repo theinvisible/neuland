@@ -79,6 +79,14 @@ void read(const json& j, Settings& s) {
             if (drv == o.value) p.videoDriver = drv;
         if (!drv.empty() && p.videoDriver.empty()) log::warn("settings: unbekannter videoDriver \"{}\" — Automatik", drv);
     }
+    // Devlog 057: Grafik. Zwischenwerte landen auf der naechsten Stufe.
+    if (j.contains("graphics") && j["graphics"].is_object()) {
+        const json& g = j["graphics"];
+        Graphics& p = s.graphics;
+        p.shadowSize = shadowSizeAt(shadowIndex(g.value("shadowSize", p.shadowSize)));
+        p.msaa = msaaAt(msaaIndex(g.value("msaa", p.msaa)));
+        p.textures = g.value("textures", p.textures);
+    }
     // M22: Tastenbelegung. Unbekannte Namen lassen die Vorgabe stehen — eine von Hand verdrehte
     // settings.json darf das Spiel nie unbedienbar machen.
     if (j.contains("keys")) keymap::fromJson(j["keys"], s.keys);
@@ -128,6 +136,7 @@ void save(const Settings& s) {
                       {"vsync", s.display.vsync},
                       {"preferLowPowerGpu", s.display.preferLowPowerGpu},
                       {"videoDriver", s.display.videoDriver}}},
+                    {"graphics", {{"shadowSize", s.graphics.shadowSize}, {"msaa", s.graphics.msaa}, {"textures", s.graphics.textures}}},
                     {"keys", keymap::toJson(s.keys)},
                     {"newGame", {{"map", s.newGame.map}, {"humanIsland", s.newGame.humanIsland}, {"opponents", opponents}, {"villages", s.newGame.villages}}}};
     const std::string path = paths::cache(kFile);

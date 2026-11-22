@@ -90,10 +90,11 @@ bool rayBox(const gfx::Ray3& r, Vec3 lo, Vec3 hi, f32& tHit) {
 
 bool Game::init3d() {
     gfx::GpuDevice& gpu = app_->gpu();
-    if (!gpu.initScene(opts_.msaa)) return false;
+    if (!gpu.initScene(gfxMsaa())) return false;
     if (!s3_.mesh.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples(), gfx::OutlinePass::kMaskFormat,
-                       static_cast<u32>(std::max(0, opts_.shadowSize))))
+                       static_cast<u32>(std::max(0, gfxShadowSize()))))
         return false;
+    s3_.texturesOn = gfxTextures();
     // Ohne Kontur-Pass laeuft das Spiel weiter, die Auswahl zeigt dann nur die helle Flaeche unter dem Gebaeude.
     if (!s3_.outline.init(gpu.handle(), gpu.swapchainFormat())) log::warn("Auswahl-Kontur nicht verfuegbar (Shader fullscreen/outline fehlen)");
     s3_.ready = true;
@@ -202,6 +203,29 @@ void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::A
     };
     if (cm.body != gfx::kNoPart) put(cm.body, m);
     for (const gfx::CompiledRotor& r : cm.rotors) put(r.part, gfx::mul(m, gfx::rotateAbout(r.pivot, r.axis, r.dir * phase(r) * (2.f * gfx::kPi))));
+}
+
+// Grafik-Einstellungen im Betrieb anwenden (Devlog 057): was sich gegenueber dem laufenden Stand geaendert hat, und
+// nur das. Laeuft aus Game::frame vor dem GPU-Frame — Pipelines und Ziele duerfen nicht unter einem offenen Pass
+// wechseln. Chunks, Modellnetz und Texturschichten bleiben; nichts laedt im Bild nach.
+void Game::applyGraphics3d() {
+    Scene3D& S = s3_;
+    if (!S.ready) return;
+    gfx::GpuDevice& gpu = app_->gpu();
+    if (S.texturesOn != gfxTextures()) {
+        S.texturesOn = gfxTextures();
+        S.iconsDirty = true; // die Vorschaubilder im Bau-Menue zeigen dieselben Flaechen
+    }
+    if (!S.mesh.setShadowSize(static_cast<u32>(std::max(0, gfxShadowSize())))) log::error("Schattenkarte liess sich nicht umstellen");
+    const SDL_GPUSampleCount before = gpu.sceneSamples();
+    gpu.initScene(gfxMsaa());
+    if (gpu.sceneSamples() != before) {
+        // Die Sample-Zahl steckt in den Pipelines des Szene-Passes und in den Zielen des Icon-Atlas.
+        if (!S.mesh.setSamples(gpu.sceneSamples())) log::error("Kantenglaettung liess sich nicht umstellen");
+        S.icons.shutdown();
+        if (!S.icons.init(gpu.handle(), gpu.swapchainFormat(), gpu.depthFormat(), gpu.sceneSamples())) log::error("Icon-Atlas liess sich nicht neu anlegen");
+        S.iconsDirty = true;
+    }
 }
 
 void Game::resetChunks3d() {
@@ -423,7 +447,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     S.params.shadowStrength = 0.f;
     gfx::Frustum sunFrustum{};
     const f32 shadowAmount = defs_.models().light.shadow;
-    if (S.shadowsOn && S.mesh.shadowSize() > 0 && shadowAmount > 0.f) {
+    if (S.mesh.shadowSize() > 0 && shadowAmount > 0.f) {
         const f32 range = cam.dist * kShadowRange;
         gfx::shadowReceivers(cam, vw, vh, range, terrain3d::kSeaFloorY, terrain3d::kMaxY, S.receivers);
         const gfx::ShadowFit fit = gfx::fitShadow(S.params.sunDir, S.receivers, terrain3d::kMaxY - terrain3d::kSeaFloorY, S.mesh.shadowSize());
@@ -660,7 +684,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         if (home->origin.x + pad < x0 || home->origin.x - pad > x1 || home->origin.y + pad < y0 || home->origin.y - pad > y1) continue;
         CartPose pose;
         if (!cartPose(w, bd, c, tickAlpha_, pose)) continue;
-        const Vec3 pos{pose.pos.x, terrain3d::groundHeight(w, pose.pos) + 0.03f, pose.pos.y};
+        const Vec3 pos{pose.pos.x, terrain3d::walkHeight(w, pose.pos), pose.pos.y}; // auf Strasse bzw. Brueckendeck
         if (!frustum.intersectsBox({pos.x - 0.3f, pos.y, pos.z - 0.3f}, {pos.x + 0.3f, pos.y + 0.5f, pos.z + 0.3f})) continue;
         const std::vector<u32>& set = bd[home->def].residence ? S.walkerModels : S.cartModels;
         if (set.empty()) continue;

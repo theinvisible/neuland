@@ -86,6 +86,34 @@ struct Display {
     std::string videoDriver;
 };
 
+// Gruppe "Grafik" im Einstellungen-Fenster (Devlog 057). Alles wirkt sofort (Game::applyGraphics3d). Feste Stufen
+// wie beim Autosave: ein von Hand eingetragener Wert landet auf der naechsten. --shadows / --msaa haben Vorrang.
+inline constexpr int kShadowSizes[] = {0, 2048, 4096}; // Kantenlaenge der Schattenkarte; 0 = keine Schatten
+inline constexpr int kShadowSizeCount = static_cast<int>(std::size(kShadowSizes));
+inline constexpr int kMsaaSteps[] = {1, 2, 4, 8};      // Abtastungen je Pixel; 1 = keine Kantenglaettung
+inline constexpr int kMsaaStepCount = static_cast<int>(std::size(kMsaaSteps));
+
+inline int shadowIndex(int size) {
+    int best = 0;
+    for (int i = 1; i < kShadowSizeCount; ++i)
+        if (std::abs(kShadowSizes[i] - size) < std::abs(kShadowSizes[best] - size)) best = i;
+    return best;
+}
+inline int shadowSizeAt(int index) { return kShadowSizes[std::clamp(index, 0, kShadowSizeCount - 1)]; }
+inline int msaaIndex(int samples) {
+    int best = 0;
+    for (int i = 1; i < kMsaaStepCount; ++i)
+        if (std::abs(kMsaaSteps[i] - samples) < std::abs(kMsaaSteps[best] - samples)) best = i;
+    return best;
+}
+inline int msaaAt(int index) { return kMsaaSteps[std::clamp(index, 0, kMsaaStepCount - 1)]; }
+
+struct Graphics {
+    int shadowSize = 4096; // eine Stufe aus kShadowSizes
+    int msaa = 4;          // eine Stufe aus kMsaaSteps; was die Grafikkarte nicht kann, faellt beim Anwenden zurueck
+    bool textures = true;  // false: nur die Farben der Flaechen
+};
+
 struct Settings {
     // true, sobald settings.json einen "volumes"-Block hatte. Sonst gelten die Vorgaben aus audio.json —
     // die kennt erst Game::init (die Defs sind beim Lesen der Einstellungen noch nicht geladen, M22).
@@ -93,6 +121,7 @@ struct Settings {
     audio::Volumes volumes;
     Gameplay gameplay;
     Display display;
+    Graphics graphics;
     keymap::Keymap keys = keymap::defaults();
     NewGame newGame;
 };
