@@ -287,10 +287,14 @@ struct AiRound {
     // bevor sie findSpot ruft; solange `weight > 0` ist, zaehlt fuer einen Hub neben dem Landgewinn auch,
     // wie viele gestaute eigene Betriebe er aus dem Transportstau holt. `cap` ist die Lagerkapazitaet je
     // Ware (einmal je Phase statt je Kandidat).
+    // `minLoad` > 0 (Devlog 059): auf der Insel ist ein eigener Hub ueberlastet — dann wiegt bei der Platzwahl auch
+    // jeder Betrieb, den der neue Hub ihm abnimmt (hubLoadRelief), mit demselben Gewicht.
     struct Relief {
         i32 weight = 0;
         i32 cap = 0;
+        HubLoadRule load; // minLoad 0 = aus
     } relief;
+    bool holdGrowth = false; // diese Runde: Phase 2c spart auf einen Entlastungs-Hub, die Wachstumsphase setzt aus (Devlog 059)
     bool spotDirect = false;
     IVec2 lastPlaced{-1, -1}; // Ursprung des zuletzt von place() gesetzten Gebaeudes (Devlog 041)
     u32 fieldsLeft = 0;       // Feldbudget der Runde: gesetzt in Phase 2, auch Phase 3 zehrt davon (Devlog 041)
@@ -420,6 +424,9 @@ struct AiRound {
                 if (relief.weight > 0)
                     worth += static_cast<i64>(relief.weight) *
                              hubRelief(s.sandbox, defs, def, cand, island, player, s.layout.roads.reach, relief.cap);
+                if (relief.weight > 0 && relief.load.minLoad > 0)
+                    worth += static_cast<i64>(relief.weight) * hubLoadRelief(s.sandbox, defs, def, cand, island, player, s.layout.roads.reach,
+                                                                              s.layout.roads.hubActive, relief.load);
                 score = static_cast<i64>(s.route.size()) * 20 - worth;
             } else {
             i64 primary = static_cast<i64>(s.route.size());
@@ -1003,6 +1010,39 @@ struct AiRound {
         }
     }
 
+    // Gaebe es fuer einen Hub der Regel `r` einen Platz, der einem ueberlasteten Hub genug Betriebe abnimmt — wenn
+    // er bezahlbar waere? Die Platzsuche lehnt mangels Material jeden Kandidaten ab (canPlace prueft die Kosten),
+    // deshalb bekommt der Sandkasten fuer die Dauer der Suche geliehen, was fehlt, und danach genau das wieder
+    // abgezogen. Der Sandkasten ist die private Kopie dieser Planungsrunde; nach aussen geht davon nichts.
+    bool reliefSpotExists(const AiRule& r, u8 island, const HubLoadRule& load) {
+        IslandCity& city = s.sandbox.city(island, player);
+        Player& pl = s.sandbox.player(player);
+        const BuildingDef::Cost& cost = defs[r.def].cost;
+        const std::array<i32, kMaxGoods> stockBefore = city.stock;
+        const i64 moneyBefore = pl.money;
+        for (const GoodAmount& m : cost.materials)
+            if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods) city.stock[static_cast<usize>(m.first)] += m.second;
+        pl.money += cost.money + eco.reserveMoney;
+        hubWindows(island, true);
+        relief.weight = r.reliefWeight;
+        relief.load = load;
+        relief.cap = load.islandCap;
+        const u32 tries = std::max(32u, windowTries() / 4);
+        bool found = false;
+        IVec2 origin{};
+        for (const AiScratch::HubWin& hw : s.hubWins) {
+            if (!findSpot(r.def, island, hw.rect, true, origin, tries)) continue;
+            if (hubLoadRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach, s.layout.roads.hubActive, load) < r.minLoadRelief) continue;
+            found = true;
+            break;
+        }
+        relief.weight = 0;
+        relief.load = {};
+        city.stock = stockBefore;
+        pl.money = moneyBefore;
+        return found;
+    }
+
     // --- 2c. Baugebiet erweitern (Devlog 033): Markthaeuser --------------------------------------------------
     // Vor der Wachstumsphase, damit der Platz da ist, bevor er gebraucht wird. Regeln mit `expand` laufen
     // *nur* hier. Die Zielzahl kommt wie ueberall aus atLeast/perHouses (ein Markthaus je N Haeusern), die
@@ -1041,13 +1081,48 @@ struct AiRound {
                 }
                 i32 target = r.atLeast + (r.perHouses > 0 ? houses / r.perHouses : 0);
                 if (r.atMost > 0) target = std::min(target, r.atMost);
-                if (have >= target) continue;
-                if (!affordable(s.sandbox, defs[r.def], island, player, eco.reserveMoney)) continue;
+                // Ueberlasteter Hub (Devlog 059): die Zielzahl zaehlt Wohnhaeuser, die Karren fahren aber fuer Betriebe.
+                // Kommt ein eigener Hub mit dem Abholen nicht nach, darf ein weiterer entstehen, auch wenn die Haeuser
+                // noch keinen rechtfertigen — angenommen wird er unten nur, wenn er dem Hub wirklich Betriebe abnimmt.
+                HubLoadRule load;
+                if (r.maxHubLoad > 0 && r.minLoadRelief > 0) {
+                    load.minLoad = cartLoadFromPercent(r.maxHubLoad);
+                    load.minJam = r.minHubJam;
+                    load.islandCap = islandCapacity(s.sandbox, defs, island, player, s.layout.roads.hubActive);
+                }
+                const bool loaded = load.minLoad > 0 && hubOverloaded(s.sandbox, defs, island, player, s.layout.roads.reach, s.layout.roads.hubActive, load);
+                if (have >= target && !(loaded && (r.atMost <= 0 || have < r.atMost))) continue;
+                // Sparen (Devlog 059): ein Hub ist ueberlastet, und fuer die Entlastung fehlt nur Geld oder Holz. Dann
+                // baut die Wachstumsphase nichts — sie wuerde genau das Holz verbauen, auf das hier gewartet wird, und
+                // dem Hub noch mehr Betriebe aufladen. Der Zustand "es wird gespart" steht in den Feldern, in denen
+                // die Wachstumsphase ihre Ziele fuehrt (goal/goalDef/fails): einmal festgestellt, dass es einen Platz
+                // gaebe, bleibt es dabei, bis gebaut ist — die Platzsuche wuerfelt ihren Startpunkt, und wer jede Runde
+                // neu fragt, spart mal und verbaut mal.
+                // **Begrenzt**, und zwar ohne eigenes Gedaechtnis: gespart wird nur in den ersten `holdRounds` Runden
+                // jedes Zyklus von `holdCycle` Runden (abgelesen am Tick). Kommt das Holz nie oder findet sich doch
+                // kein Platz, steht das Wachstum also hoechstens diesen Anteil der Zeit — ohne die Grenze setzte eine
+                // dauerhaft ueberlastete Insel fast jede Runde aus (gemessen: die normale KI erreichte in 90 Minuten
+                // keine Buerger mehr).
+                const u64 round = w.tick / std::max<u64>(1, eco.thinkTicks);
+                const u64 cycle = static_cast<u64>(std::max(r.holdCycle, r.holdRounds));
+                const bool mayHold = loaded && r.holdRounds > 0 && cycle > 0 && round % cycle < static_cast<u64>(r.holdRounds);
+                const bool saving = mayHold && st.goal == AiGoal::Expand && st.goalDef == r.def && st.fails >= 1;
+                auto keepSaving = [&] {
+                    st.fails = saving ? static_cast<u16>(std::min<u32>(st.fails + 1u, 0xFFFFu)) : u16{1};
+                    st.goal = AiGoal::Expand;
+                    st.goalDef = r.def;
+                    holdGrowth = true;
+                };
+                if (!affordable(s.sandbox, defs[r.def], island, player, eco.reserveMoney)) {
+                    if (saving || (mayHold && reliefSpotExists(r, island, load))) keepSaving();
+                    continue;
+                }
                 // Neueste Hubs zuerst: dort liegt die Grenze, und dort findet hubGain die groessten Zugewinne.
                 hubWindows(island, true);
                 // Gewicht und Lagerkapazitaet fuer die Platzbewertung in findSpot bereitstellen (Muster wie `chain`).
                 // Ausserhalb dieser Phase bleibt relief.weight 0, und die Platzwahl ist bitgleich zu Devlog 043.
                 relief.weight = r.reliefWeight;
+                relief.load = loaded ? load : HubLoadRule{};
                 relief.cap = (r.minRelief > 0 || r.reliefWeight > 0)
                                  ? islandCapacity(s.sandbox, defs, island, player, s.layout.roads.hubActive)
                                  : 0;
@@ -1063,9 +1138,12 @@ struct AiRound {
                     const i32 rel = r.minRelief > 0
                                         ? hubRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach, relief.cap)
                                         : 0;
-                    const bool byGain = gain >= r.minGain;
-                    const bool byRelief = r.minRelief > 0 && rel >= r.minRelief;
-                    if (!byGain && !byRelief) continue;
+                    // Die Zielzahl aus den Haeusern gilt fuer Landgewinn und Stau; ueber sie hinaus traegt nur die Entlastung.
+                    const bool byGain = have < target && gain >= r.minGain;
+                    const bool byRelief = have < target && r.minRelief > 0 && rel >= r.minRelief;
+                    const bool byLoad = loaded && hubLoadRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach,
+                                                                 s.layout.roads.hubActive, load) >= r.minLoadRelief;
+                    if (!byGain && !byRelief && !byLoad) continue;
                     const usize needed = 1 + s.route.size();
                     if (emitted + needed > eco.maxCommands) break;
                     if (!packageAffordable(r.def, origin, island, true)) continue; // Bruecke im Weg? dann lieber gar nicht
@@ -1086,6 +1164,10 @@ struct AiRound {
                     break;
                 }
                 relief.weight = 0; // nur fuer die Platzsuche dieser Regel
+                relief.load = {};
+                // Bezahlbar, aber in dieser Runde kein passender Platz unter den gewuerfelten Kandidaten: weiter sparen,
+                // die naechste Runde sucht woanders.
+                if (!built && saving) keepSaving();
             }
             if (built) break;
         }
@@ -1095,6 +1177,7 @@ struct AiRound {
     // Die erste Insel, die baut oder an einer Regel haengen bleibt, beendet die Phase (wie M14 mit einer Insel);
     // eine Insel, deren Regeln alle erfuellt oder aufgegeben sind, gibt an die naechste weiter.
     void phaseGrowth() {
+        if (holdGrowth) return; // gespart wird auf ein Markthaus, das einen ueberlasteten Hub entlastet (Phase 2c)
         for (const u8 island : s.islands) {
             if (emitted >= eco.maxCommands) break;
             const Building* kontor = w.building(w.city(island, player).kontor);

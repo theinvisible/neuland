@@ -184,6 +184,11 @@ void Defs::loadAi(const std::string& file) {
         rule.minGain = std::max(0, r.value("minGain", rule.minGain));
         rule.minRelief = std::max(0, r.value("minRelief", rule.minRelief));
         rule.reliefWeight = std::max(0, r.value("reliefWeight", rule.reliefWeight));
+        rule.maxHubLoad = std::clamp(r.value("maxHubLoad", rule.maxHubLoad), 0, 100); // Devlog 059
+        rule.minHubJam = std::max(1, r.value("minHubJam", rule.minHubJam));
+        rule.minLoadRelief = std::max(0, r.value("minLoadRelief", rule.minLoadRelief));
+        rule.holdRounds = std::max(0, r.value("holdRounds", rule.holdRounds));
+        rule.holdCycle = std::max(0, r.value("holdCycle", rule.holdCycle));
         ai_.rules.push_back(rule);
     }
 

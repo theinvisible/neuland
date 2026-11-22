@@ -193,6 +193,30 @@ i32 hubGain(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island,
 // Das logistische Gegenstueck zu hubGain: dort zaehlt neues Land, hier gestaute Ware. `islandCap` ist die
 // Lagerkapazitaet je Ware (production.h: islandCapacity) — als Parameter, damit dieser Uebersetzungspfad
 // nicht an der Produktion haengt.
+// Wann ein Hub als **ueberlastet** gilt (Devlog 059): seine Karren sind fast immer unterwegs (world.h: hubCartLoad
+// >= minLoad) **und** in seinem Radius warten mindestens `minJam` eigene Betriebe mit vollem Puffer, obwohl das
+// Insel-Lager Platz haette (dieselbe Zaehlung wie hubRelief). Die Auslastung allein reicht nicht: ein Hub-Karren
+// faehrt auch fuer eine einzelne Einheit los, ein gut versorgter Hub steht deshalb ebenfalls bei 90 %. Erst beides
+// zusammen heisst, dass Arbeit liegen bleibt.
+struct HubLoadRule {
+    u32 minLoad = 0;   // 0 = aus
+    i32 minJam = 1;
+    i32 islandCap = 0; // Lagerkapazitaet je Ware (production.h: islandCapacity)
+};
+// Wie viele eigene Betriebe im Radius des Hubs `hub` im Transportstau stehen (StorageFull, Strassenzugang, Lager hat Platz).
+i32 hubJam(const World& w, BuildingDefs defs, const Building& hub, const std::vector<u8>& roadReach, i32 islandCap);
+// Hat `player` auf `island` einen aktiven, ueberlasteten Hub?
+bool hubOverloaded(const World& w, BuildingDefs defs, u8 island, u8 player, const std::vector<u8>& roadReach,
+                   std::span<const u8> hubActive, const HubLoadRule& rule);
+// Entlastung: wie viele eigene Betriebe ein Hub der Def `def` an `origin` einem ueberlasteten Hub abnehmen wuerde.
+// Gezaehlt wird ein Betrieb der Insel im Radius des neuen Hubs, mit Strassenzugang, den heute mindestens ein eigener
+// aktiver Hub bedient — und **nur** ueberlastete. Steht ein Betrieb auch im Radius eines Hubs mit Luft, braucht er
+// keinen weiteren. Der Unterschied zu hubRelief: dort zaehlen nur die Betriebe, bei denen sich die Ware gerade staut;
+// hier alle, die an dem Hub haengen, an dem es liegt — der neue Hub soll ihm die Arbeit teilen, nicht nur drei
+// Puffer leeren. Deckelt sich selbst: der neue Hub beginnt bei Auslastung 0, seine Betriebe zaehlen ab dann nicht mehr.
+i32 hubLoadRelief(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 player,
+                  const std::vector<u8>& roadReach, std::span<const u8> hubActive, const HubLoadRule& rule);
+
 i32 hubRelief(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 player,
               const std::vector<u8>& roadReach, i32 islandCap);
 

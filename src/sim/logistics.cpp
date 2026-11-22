@@ -125,14 +125,18 @@ bool consumerReachable(const World& w, BuildingDefs defs, ProduceScratch& s, Bui
 // Betrieb mit groesstem verfuegbaren Ausgangspuffer, der `wantGood` (oder alles, -1) liefert, im Radius um `home`.
 // forHub: nur wenn das Insel-Lager Platz hat, und nur dann, wenn der Puffer voll ist oder kein Verarbeiter den
 // Betrieb direkt per Strasse erreicht (Verarbeiter haben Vorrang beim Abholen).
-// (afterAvail, afterHandle) ist ein **Cursor** in der Auswahlordnung (groesster Puffer, Gleichstand kleinster
-// Handle): geliefert wird nur, was echt dahinter liegt. Mit den Vorgaben ist nichts ausgeschlossen und das
-// Ergebnis identisch zu vorher; dispatch haengt sich daran entlang, wenn zum Sieger kein Karrenweg fuehrt
-// (Devlog 044) — dieselbe Bauform wie nextHub.
+// Auswahlordnung: groesster Puffer; bei Gleichstand der **naechstgelegene** Betrieb (Footprint-Abstand), erst dann
+// der kleinere Handle (Devlog 059). Volle Puffer sind alle gleich gross — der Gleichstand ist also der Normalfall,
+// sobald ein Hub nicht mehr hinterherkommt, und der Handle als einziger Schiedsrichter liess dann immer dieselben
+// (aelteren) Betriebe gewinnen: eine spaeter gebaute Muehle direkt am Kontor blieb voll, waehrend dessen Karren
+// quer ueber die Insel fuhren. Der kurze Weg zuerst ist ausserdem der billigste — er bindet den Karren am kuerzesten.
+// (afterAvail, afterDist, afterHandle) ist ein **Cursor** in dieser Ordnung: geliefert wird nur, was echt dahinter
+// liegt. Mit den Vorgaben ist nichts ausgeschlossen; dispatch haengt sich daran entlang, wenn zum Sieger kein
+// Karrenweg fuehrt (Devlog 044) — dieselbe Bauform wie nextHub.
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
-                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail = kNoCursor, BuildingHandle afterHandle = 0) {
+                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail = kNoCursor, i32 afterDist = 0, BuildingHandle afterHandle = 0) {
     BuildingHandle best = 0;
-    i32 bestAvail = 0;
+    i32 bestAvail = 0, bestDist = 0;
     const IslandCity& city = w.city(home.island, home.owner);
     const i32 cap = s.cap(home.island, home.owner);
     u64 scanned = 0;
@@ -148,15 +152,17 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
         if (!d.production.active()) return;
         if (wantGood >= 0 && d.production.outputGood != wantGood) return;
         const i32 av = available(b);
-        if (av <= 0) return;
-        if (av > afterAvail || (av == afterAvail && i <= afterHandle)) return; // vor dem Cursor: schon probiert
+        if (av <= 0 || av > afterAvail) return;
         if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) return;
         const IVec2 bfp = footprintOf(defs, b);
-        if (footprintDistance(home.origin, hfp, b.origin, bfp) > radius) return;
+        const i32 dist = footprintDistance(home.origin, hfp, b.origin, bfp);
+        if (dist > radius) return;
+        if (av == afterAvail && (dist < afterDist || (dist == afterDist && i <= afterHandle))) return; // vor dem Cursor: schon probiert
         if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, bfp)) return;
         if (forHub && b.outStock < d.buffer && consumerReachable(w, defs, s, i, b, d)) return;
-        if (av > bestAvail || (av == bestAvail && i < best)) {
+        if (av > bestAvail || (av == bestAvail && (dist < bestDist || (dist == bestDist && i < best)))) {
             bestAvail = av;
+            bestDist = dist;
             best = i;
         }
     });
@@ -423,7 +429,7 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
         }
         return false;
     };
-    // Ein Hub-Karren waehlt genau **einen** Betrieb (groesster freier Puffer, Gleichstand kleinster Handle).
+    // Ein Hub-Karren waehlt genau **einen** Betrieb (groesster freier Puffer, Gleichstand: der naechste).
     // Fuehrt dorthin kein Strassenweg, gab er bisher auf — und weil die Wahl deterministisch ist, traf er im
     // naechsten Versuch **dieselbe**. Ein einziger unerreichbarer Betrieb legte damit die ganze Abholung eines
     // Hubs still, obwohl daneben Ware verdarb (rene22, Insel 3: fisher @415/151 steht im Radius des Markthauses
@@ -431,12 +437,16 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     // Hub-Footprints, roadReach schon, also meldet der Betrieb "Aktiv"). Also weiter zum naechstbesten Betrieb.
     auto nextReachableProducer = [&](Pick& q) {
         if (q.source == 0 || q.fromStock || !hd.hub) return false;
+        const IVec2 hfp = footprintOf(defs, home);
+        auto distTo = [&](BuildingHandle h) { return footprintDistance(home.origin, hfp, w.buildings[h].origin, footprintOf(defs, w.buildings[h])); };
         i32 avail = available(w.buildings[q.source]);
+        i32 dist = distTo(q.source);
         BuildingHandle handle = q.source;
         for (;;) {
-            const BuildingHandle n = pickProducer(w, defs, s, home, hd.radius, -1, true, avail, handle);
+            const BuildingHandle n = pickProducer(w, defs, s, home, hd.radius, -1, true, avail, dist, handle);
             if (n == 0) return false;
             avail = available(w.buildings[n]);
+            dist = distTo(n);
             handle = n;
             Pick t = q;
             t.source = n;
@@ -647,12 +657,30 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
             break;
         }
     }
+
+    // Auslastung je Hub fortschreiben (Devlog 059): Anteil der Karren, die nach diesem Tick unterwegs sind, als
+    // gleitendes Mittel. Ganzzahlig und ohne Division durch die Zeit — deterministisch auf jedem Rechner.
+    s.cartBusy.assign(w.buildings.size(), 0);
+    s.cartTotal.assign(w.buildings.size(), 0);
+    for (const Cart& c : w.carts) {
+        if (c.home >= w.buildings.size() || !defs[w.buildings[c.home].def].hub) continue;
+        ++s.cartTotal[c.home];
+        if (c.state != CartState::Idle) ++s.cartBusy[c.home];
+    }
+    for (const Cart& c : w.carts) {
+        if (c.home >= s.cartTotal.size() || s.cartTotal[c.home] == 0) continue;
+        Building& hub = w.buildings[c.home];
+        const i64 target = static_cast<i64>(kCartLoadOne) * s.cartBusy[c.home] / s.cartTotal[c.home];
+        const i64 load = static_cast<i64>(hub.needAcc[0]);
+        hub.needAcc[0] = static_cast<u32>(load + ((target - load) >> kCartLoadShift)); // Traeger: siehe world.h
+        s.cartTotal[c.home] = 0; // je Hub einmal, auch wenn er mehrere Karren hat
+    }
 }
 
 namespace logistics_detail {
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
-                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail, BuildingHandle afterHandle) {
-    return anno::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub, afterAvail, afterHandle);
+                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail, i32 afterDist, BuildingHandle afterHandle) {
+    return anno::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub, afterAvail, afterDist, afterHandle);
 }
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home) {
     return anno::sim::pickHub(w, defs, s, home);

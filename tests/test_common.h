@@ -671,7 +671,7 @@ bool oracleHasReachableConsumer(const sim::World& w, sim::BuildingDefs defs, sim
 sim::BuildingHandle oraclePickProducer(const sim::World& w, sim::BuildingDefs defs, sim::ProduceScratch& s, const sim::Building& home,
                                        const sim::BuildingDef& hd, i32 radius, i32 wantGood, bool forHub) {
     sim::BuildingHandle best = 0;
-    i32 bestAvail = 0;
+    i32 bestAvail = 0, bestDist = 0;
     const sim::IslandCity& city = w.city(home.island, home.owner);
     const i32 cap = s.cap(home.island, home.owner);
     for (usize i = 1; i < w.buildings.size(); ++i) {
@@ -683,11 +683,15 @@ sim::BuildingHandle oraclePickProducer(const sim::World& w, sim::BuildingDefs de
         const i32 av = b.outStock - b.outReserved;
         if (av <= 0) continue;
         if (forHub && city.stock[static_cast<usize>(d.production.outputGood)] >= cap) continue;
-        if (sim::footprintDistance(home.origin, hd.footprint, b.origin, d.footprint) > radius) continue;
+        const i32 dist = sim::footprintDistance(home.origin, hd.footprint, b.origin, d.footprint);
+        if (dist > radius) continue;
         if (!sim::hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, d.footprint)) continue;
         if (forHub && b.outStock < d.buffer && oracleHasReachableConsumer(w, defs, s, b, d)) continue;
-        if (av > bestAvail) {
+        // Groesster Puffer, dann der naechstgelegene (Devlog 059); der aufsteigende Lauf laesst bei vollem Gleichstand
+        // den kleineren Handle stehen.
+        if (av > bestAvail || (av == bestAvail && dist < bestDist)) {
             bestAvail = av;
+            bestDist = dist;
             best = static_cast<sim::BuildingHandle>(i);
         }
     }

@@ -312,6 +312,93 @@ i32 hubRelief(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 islan
     return n;
 }
 
+namespace {
+// Eigene aktive Hubs der Insel mit Karren (Doerfer gehoeren einer anderen Partei und fallen ueber `owner` heraus).
+template <class F>
+void forEachOwnHub(const World& w, BuildingDefs defs, u8 island, u8 player, std::span<const u8> hubActive, F&& f) {
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& h = w.buildings[i];
+        if (!h.alive || h.island != island || h.owner != player || h.def >= defs.size()) continue;
+        const BuildingDef& hd = defs[h.def];
+        if (!hd.hub || hd.carts <= 0 || hd.radius <= 0) continue;
+        if (i >= hubActive.size() || !hubActive[i]) continue;
+        f(h, hd);
+    }
+}
+} // namespace
+
+i32 hubJam(const World& w, BuildingDefs defs, const Building& hub, const std::vector<u8>& roadReach, i32 islandCap) {
+    if (hub.def >= defs.size() || !validPlayer(hub.owner)) return 0;
+    const BuildingDef& hd = defs[hub.def];
+    const IVec2 hfp = footprintOf(defs, hub);
+    const IslandCity& city = w.city(hub.island, hub.owner);
+    i32 n = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.island != hub.island || b.owner != hub.owner || b.def >= defs.size()) continue;
+        if (b.status != WorkStatus::StorageFull) continue;
+        const BuildingDef& pd = defs[b.def];
+        if (!pd.production.active()) continue;
+        if (city.stock[static_cast<usize>(pd.production.outputGood)] >= islandCap) continue; // Ueberproduktion, kein Stau
+        const IVec2 bfp = footprintOf(defs, b);
+        if (footprintDistance(hub.origin, hfp, b.origin, bfp) > hd.radius) continue;
+        if (!hasRoadAccess(w, roadReach, hub.island, hub.owner, b.origin, bfp)) continue;
+        ++n;
+    }
+    return n;
+}
+
+namespace {
+bool overloaded(const World& w, BuildingDefs defs, const Building& h, const std::vector<u8>& roadReach, const HubLoadRule& rule) {
+    return rule.minLoad > 0 && hubCartLoad(h) >= rule.minLoad && hubJam(w, defs, h, roadReach, rule.islandCap) >= rule.minJam;
+}
+} // namespace
+
+bool hubOverloaded(const World& w, BuildingDefs defs, u8 island, u8 player, const std::vector<u8>& roadReach,
+                   std::span<const u8> hubActive, const HubLoadRule& rule) {
+    bool any = false;
+    forEachOwnHub(w, defs, island, player, hubActive, [&](const Building& h, const BuildingDef&) { any = any || overloaded(w, defs, h, roadReach, rule); });
+    return any;
+}
+
+i32 hubLoadRelief(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 player,
+                  const std::vector<u8>& roadReach, std::span<const u8> hubActive, const HubLoadRule& rule) {
+    if (def >= defs.size() || !validPlayer(player)) return 0;
+    const BuildingDef& d = defs[def];
+    if (!d.hub || d.radius <= 0) return 0;
+    // Die eigenen Hubs einmal einsammeln und einstufen — die Stau-Zaehlung je Hub ist ein Lauf ueber alle Gebaeude.
+    struct Hub {
+        IVec2 origin, size;
+        i32 radius;
+        bool over;
+    };
+    static thread_local std::vector<Hub> hubs;
+    hubs.clear();
+    bool anyOver = false;
+    forEachOwnHub(w, defs, island, player, hubActive, [&](const Building& h, const BuildingDef& hd) {
+        hubs.push_back({h.origin, footprintOf(defs, h), hd.radius, overloaded(w, defs, h, roadReach, rule)});
+        anyOver = anyOver || hubs.back().over;
+    });
+    if (!anyOver) return 0;
+    i32 n = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size()) continue;
+        const BuildingDef& pd = defs[b.def];
+        if (!pd.production.active() || pd.hub) continue;
+        const IVec2 bfp = footprintOf(defs, b);
+        if (footprintDistance(origin, d.footprint, b.origin, bfp) > d.radius) continue;
+        if (!hasRoadAccess(w, roadReach, island, player, b.origin, bfp)) continue;
+        bool over = false, spare = false;
+        for (const Hub& h : hubs) {
+            if (footprintDistance(h.origin, h.size, b.origin, bfp) > h.radius) continue;
+            (h.over ? over : spare) = true;
+        }
+        if (over && !spare) ++n;
+    }
+    return n;
+}
+
 BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot) {
     if (def < defs.size() && defs[def].road) {
         log::error("placeBuilding: '{}' ist eine Strasse und kein Gebaeude — placeAny/placeRoad verwenden", defs[def].id);

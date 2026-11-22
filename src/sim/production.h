@@ -137,6 +137,7 @@ struct ProduceScratch {
     // und wird von Welten mit gleichen Tick-Nummern geteilt (Sandbox, verifyReplay, Tests); ein Tick-Vergleich
     // waere die Falle aus Devlog 006/017.
     std::vector<u8> consumerMemo;
+    std::vector<u16> cartBusy, cartTotal; // je Hub-Handle: Karren unterwegs / Karren gesamt, fuer die Auslastung (Devlog 059)
 
     // --- Warenverteilung (Devlog 043) -------------------------------------------------------------------
     // Das Insel-Lager ist eine knappe, geteilte Ressource: `city.stock > 0` ist ohne Anspruch ein wertloses

@@ -770,6 +770,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Licht, Schatten, Texturen** | [Devlog 056](docs/devlog/056-licht-schatten-texturen.md): Schattenkarte der Sonne (eigener Tiefen-Pass, 4096², weich gefiltert; Ausschnitt exakt aus Sichtpyramide × Geländeschicht, rastet in Texelschritten ein — `gfx/shadow_fit.h`), Licht aus `models.json` (`light`), Texturen ohne Bilddateien: Materialien als Zahlen in `models.json` → nahtlose Graustufenkacheln (`gfx/texture_gen`, sechs Muster), die die Farbe der Fläche modulieren; Lage aus Punkt und Normale statt aus Texturkoordinaten, Boden mit vier überblendeten Schichten. `MeshVertex` 16 → 20 Byte (Material). Schalter `--shadows N`, F1: „Schatten"/„Texturen" | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Grafik-Einstellungen** | [Devlog 057](docs/devlog/057-grafik-einstellungen.md): Gruppe „Grafik" im Einstellungen-Fenster — Schatten (Aus/Mittel/Hoch), Kantenglättung (nur verfügbare Stufen), Texturen; wirkt sofort (`Game::applyGraphics3d`, vorgemerkt wie VSync) und steht in `settings.json` (`graphics`). `--shadows`/`--msaa` haben Vorrang. Die F1-Haken aus Devlog 056 entfallen. Schalter `--settings <gruppe>`, `--gfx-cycle` für die Sichtprüfung ohne Maus | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Wasser und Küste** | [Devlog 058](docs/devlog/058-wasser-und-kueste.md): die Uferlinie ist die 0,5-Linie eines Felds „Landanteil" (bilinear zwischen den Kachelmitten) statt der Kachelkante — Ecken rund, Treppen schräg, flach → tief als Verlauf. Küstenkacheln fein vernetzt (4×4), alle Punkte sind Knoten eines weltweiten Rasters (bitgleiche Nähte, kein T-Stoß). `terrain3d::tileSurface` ist die eine Quelle für Netz, Fahrhöhe und Mausstrahl. Wasser: gebogene, in der Ferne ausblendende Wellen (keine Streifen), Brandung, nasser Sand. Karren fahren auf dem Brückendeck | nein | **unverändert** | **unverändert** (v9) |
+| ✅ **Abholreihenfolge + Auslastung** | [Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md), Spielstand test123: Hub-Karren wählen bei gleich vollem Puffer den **nächstgelegenen** Betrieb statt den mit dem kleinsten Handle (eine Mühle am Kontor staute 55–60 % der Zeit, jetzt 8–15 %). Die Sim misst je Hub die Auslastung der Karren (`hubCartLoad`, Träger `needAcc[0]`, kein Save-Bump); Info-Panel von Kontor/Markthaus zeigt sie samt wartender Betriebe. KI: überlasteter Hub (85 % + 3 wartende) erlaubt ein Markthaus über die Häuserzahl hinaus — auf der Standardkarte derzeit ohne messbare Wirkung; das Sparen darauf ist gebaut, aber abgeschaltet. Abnahme `see-automat` über einen Zeitraum statt am Stichtag | nein | **gebrochen** (15 min `2388e97031de06fc`) | **unverändert** (v9) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1999,6 +2000,41 @@ Wellen, Brandung und nasser Sand stehen in `water3d.frag` und `mesh.frag`.
 
 **Offen:** Brücke aus der Nähe; Flächen auf Kacheln (Radius, Ghost) sind an runden Ecken weiter quadratisch; die
 Minimap zeigt das Kachelraster; D3D12, MSVC, Maus.
+
+### ✅ Abholreihenfolge der Karren, Auslastung der Hubs (fertig)
+
+**Auftrag (2026-11-22):** Spielstand test123 — eine Mühle der KI direkt am Kontor, deren Mehl nie abgeholt wird;
+dazu eine Anzeige der Karren-Auslastung bei Kontor und Markthaus, die auch die KI einbezieht. Details in
+[Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md).
+
+**Befund:** kein Wegproblem. Zwei Karren, zwölf Betriebe, und bei gleich vollem Puffer gewann immer der kleinere
+Handle — also die zuerst gebauten Betriebe, egal wie weit weg.
+
+**Ist-Stand:**
+
+- `pickProducer` ordnet nach Puffer, **Abstand**, Handle; der Cursor aus Devlog 044 läuft in derselben Ordnung.
+- `sim/logistics.cpp` schreibt je Hub die Auslastung der Karren fort (`sim/world.h`: `hubCartLoad`), Träger ist
+  `Building::needAcc[0]` — bei einem Hub bisher ungenutzt, schon gehasht und gespeichert.
+- Info-Panel: Auslastung mit Balken, wartende Betriebe, Hinweis bei Überlast (`ui/info_model.cpp`).
+- KI (`ai.json`, Regel `markthaus`): `maxHubLoad`, `minHubJam`, `minLoadRelief` — ein überlasteter Hub erlaubt ein
+  Markthaus über die Häuserzahl hinaus, wenn es ihm genug Betriebe abnimmt (`sim/buildings.h`: `hubOverloaded`,
+  `hubLoadRelief`). `holdRounds`/`holdCycle` (Sparen) stehen auf 0.
+
+**Regeln für die Zukunft:**
+
+- Die Auslastung allein ist kein Überlast-Befund: Hub-Karren fahren auch für eine Einheit. Überlastet heißt
+  ausgelastet **und** wartende Betriebe mit vollem Puffer bei Platz im Lager.
+- Auf die Auslastung nur über `hubCartLoad`/`hubCartLoadPercent` zugreifen, nie über `needAcc`.
+- KI-Regeln an **vielen** Partien messen. Eine einzelne Partie kippt an einer Entscheidung um ±30 %; die Abnahmetests
+  über 90 Minuten reagieren auf jede Verschiebung.
+
+**Hash (Verifikation 7):** 15 min `88a0da3e33ea6b87` → `2388e97031de06fc`, 30 min `f8302b6a78946b38` →
+`3ae014a3897496bb`, 30 min `--no-ai` `df1e7446f9c4e8a0` → `8d90aa0a6cd027ee`, Demo 6000 Ticks `c48f74944c382ee2` →
+`7fa2ae14ebce5665`. `kSaveVersion` bleibt **9**.
+
+**Offen:** die KI-Regel ist ohne Sparen auf der Standardkarte wirkungslos und mit Sparen unzuverlässig — sie braucht
+eine Messreihe. Die normale KI hält ihre Bürger über See nur knapp (vorher schon; jetzt sichtbarer, weil sie mehr
+Häuser baut). Zwölf Betriebe an zwei Karren bleiben zu viel.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

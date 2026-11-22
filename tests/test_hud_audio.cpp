@@ -756,10 +756,20 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     const ui::InfoLines k = ui::buildingInfoLines(defs, snap, *w.building(kontor), kontor);
     REQUIRE(k.size() >= 4);
     CHECK(k[0].text == "Kontor");
-    bool hasReach = false, hasStorage = false;
-    for (const ui::InfoLine& l : k) { hasReach |= l.text.find("Bauradius") != std::string::npos; hasStorage |= l.text.find("Lager +") != std::string::npos; }
+    bool hasReach = false, hasStorage = false, hasCarts = false;
+    for (const ui::InfoLine& l : k) {
+        hasReach |= l.text.find("Bauradius") != std::string::npos;
+        hasStorage |= l.text.find("Lager +") != std::string::npos;
+        if (l.text.rfind("Auslastung der Karren:", 0) == 0) { // Devlog 059: als Zahl und als Balken 0..1
+            hasCarts = true;
+            CHECK(l.text.find('%') != std::string::npos);
+            CHECK(l.progress >= 0.f);
+            CHECK(l.progress <= 1.f);
+        }
+    }
     CHECK(hasReach);
     CHECK(hasStorage);
+    CHECK(hasCarts);
     // Ein Betrieb: Fortschrittsbalken vorhanden (0..1), Status-Zeile
     bool sawProducer = false;
     for (usize h = 1; h < w.buildings.size() && !sawProducer; ++h) {

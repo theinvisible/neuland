@@ -188,6 +188,23 @@ struct Building {
 // 72 Byte ohne Luecke (M20; wie vor M20, damals mit 7 Byte Padding); ein neues Feld kostet, was es wiegt — der Assert macht das sichtbar.
 static_assert(sizeof(Building) == 72, "Building: Feldreihenfolge verschenkt Padding");
 
+// Auslastung der Karren eines Hubs (Kontor, Markthaus, Dorf; Devlog 059): welcher Anteil seiner Karren unterwegs ist,
+// gleitend ueber knapp eine Spielminute gemittelt. 0 = alle warten, kCartLoadOne = alle fahren ununterbrochen.
+// sim/logistics.cpp schreibt den Wert jeden Tick fort; das Info-Panel zeigt ihn, die KI baut danach Markthaeuser.
+//
+// Traeger ist `Building::needAcc[0]`. Das Feld ist der Verbrauchs-Akkumulator eines Wohnhauses und war bei einem
+// Hub bisher immer 0 — gehasht (world.cpp) und gespeichert (save.cpp) wurde es schon. Deshalb kein neues Feld
+// (sizeof(Building) ist oben festgenagelt), keine Save-Version, und ein aelterer Stand laedt mit "noch nicht
+// gemessen" und misst ab dann. Dieselbe Bauform wie Cart::reserved fuer den Lager-Anspruch (Devlog 043).
+// Zugriff nur ueber diese Funktionen, nie ueber needAcc.
+constexpr u32 kCartLoadOne = 1u << 16;
+constexpr int kCartLoadShift = 9; // Zeitkonstante des Mittels: 2^9 Ticks, knapp eine Spielminute
+constexpr u32 hubCartLoad(const Building& hub) { return hub.needAcc[0]; }
+constexpr i32 hubCartLoadPercent(const Building& hub) {
+    return static_cast<i32>((static_cast<u64>(hub.needAcc[0]) * 100 + kCartLoadOne / 2) / kCartLoadOne);
+}
+constexpr u32 cartLoadFromPercent(i32 percent) { return static_cast<u32>(static_cast<u64>(percent > 0 ? percent : 0) * kCartLoadOne / 100); }
+
 // Karren (Sim-Zustand, gehasht): gehoert einem Hub (holt bei Betrieben im Radius ab) oder einem Verarbeiter
 // (holt Inputs direkt beim Produzenten, ersatzweise beim Insel-Lager eines Hubs). Faehrt den Strassenpfad
 // Home -> Source und zurueck; Fahrzeit ist Sim-Zeit (BuildingDef::cartSpeed Hundertstel-Tiles pro Tick).

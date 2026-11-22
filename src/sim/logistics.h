@@ -7,8 +7,8 @@
 // Pull-Logistik: Karren (World::carts, Sim-Zustand) holen Waren ab, nichts wird "geliefert".
 //
 //  Hub-Karren (Kontor/Markthaus, BuildingDef::carts): waehlt unter den Betrieben derselben Insel im Hub-Radius
-//    mit Strassenzugang den mit dem groessten verfuegbaren Ausgangspuffer (outStock - outReserved; Tie: kleinster
-//    Handle), sofern das Insel-Lager fuer diese Ware noch Platz hat. Verarbeiter haben Vorrang: erreicht ein
+//    mit Strassenzugang den mit dem groessten verfuegbaren Ausgangspuffer (outStock - outReserved; Gleichstand:
+//    der naechstgelegene, dann der kleinere Handle — Devlog 059), sofern das Insel-Lager fuer diese Ware noch Platz hat. Verarbeiter haben Vorrang: erreicht ein
 //    Verarbeiter dieser Ware den Betrieb direkt per Strasse (im eigenen fetchRadius), holt der Hub dort erst ab,
 //    wenn der Puffer des Betriebs voll ist. Reserviert min(verfuegbar, cartCapacity),
 //    faehrt den Strassenpfad hin (roadPath), laedt, faehrt zurueck, legt ins Insel-Lager. Was nicht mehr hineinpasst
@@ -57,7 +57,8 @@ inline constexpr i32 kNoCursor = 1 << 30;
 // Kein oeffentlicher Vertrag — Signaturen folgen logistics.cpp.
 namespace logistics_detail {
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
-                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail = kNoCursor, BuildingHandle afterHandle = 0);
+                            i32 radius, i32 wantGood, bool forHub, i32 afterAvail = kNoCursor, i32 afterDist = 0,
+                            BuildingHandle afterHandle = 0);
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home);
 } // namespace logistics_detail
 

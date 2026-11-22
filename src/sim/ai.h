@@ -59,6 +59,21 @@ struct AiRule {
     // Was ein aus dem Stau geholter Betrieb bei der Platzwahl wiegt, in derselben Waehrung wie hubGain
     // (Tiles Bauland; ein neues Strassentile wiegt 20). 0 = Platzwahl allein nach Landgewinn.
     i32 reliefWeight = 0;
+    // Entlastung ueberlasteter Hubs (Devlog 059). `maxHubLoad` ist die Karren-Auslastung in Prozent (world.h:
+    // hubCartLoad), ab der ein eigener Hub als ueberlastet gilt; 0 = aus. Ist einer ueberlastet, darf ein Hub dieser
+    // Regel auch **ueber die Zielzahl aus perHouses hinaus** entstehen — die misst Wohnhaeuser, die Karren aber fahren
+    // fuer Betriebe —, sofern er dem ueberlasteten Hub mindestens `minLoadRelief` Betriebe abnimmt
+    // (sim/buildings.h: hubLoadRelief). Bei der Platzwahl wiegt ein solcher Betrieb wie ein gestauter (reliefWeight).
+    i32 maxHubLoad = 0;
+    i32 minHubJam = 3; // ... und in seinem Radius mindestens so viele Betriebe mit vollem Puffer warten (buildings.h: HubLoadRule)
+    i32 minLoadRelief = 0;
+    // Steht der Platz fuer einen solchen Entlastungs-Hub fest und fehlt nur Geld oder Material, setzt die
+    // Wachstumsphase aus — sonst verbaut sie genau das Holz, auf das gewartet wird, und laedt dem ueberlasteten Hub
+    // weitere Betriebe auf. Gespart wird nur in den ersten `holdRounds` Runden jedes Zyklus von `holdCycle` Runden:
+    // das Wachstum steht hoechstens diesen Anteil der Zeit, auch wenn das Holz nie kommt. holdRounds 0 = nicht sparen;
+    // holdCycle kleiner als holdRounds = ohne Pause (nur fuer Tests sinnvoll).
+    i32 holdRounds = 0;
+    i32 holdCycle = 0;
 };
 
 // Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.

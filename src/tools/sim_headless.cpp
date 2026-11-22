@@ -530,7 +530,9 @@ int main(int argc, char** argv) {
                         }
                         if (!any) std::printf("    Hub-Last Insel %u:", isl.id);
                         any = true;
-                        std::printf("  %s @%d/%d %d Betriebe/%d Karren", hd.id.c_str(), hb.origin.x, hb.origin.y, served, hd.carts);
+                        // Dazu die gemessene Auslastung der Karren (Devlog 059, world.h: hubCartLoad).
+                        std::printf("  %s @%d/%d %d Betriebe/%d Karren %d%%", hd.id.c_str(), hb.origin.x, hb.origin.y, served, hd.carts,
+                                    sim::hubCartLoadPercent(hb));
                     }
                     if (any) std::printf("\n");
                 }

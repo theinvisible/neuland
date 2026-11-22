@@ -109,6 +109,31 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             add(out, Tone::Normal, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
         }
         add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive)));
+        // Auslastung (Devlog 059): wie viel der Zeit die Karren unterwegs sind (sim/world.h: hubCartLoad, gleitend ueber knapp eine
+        // Spielminute) — und ob dabei Arbeit liegen bleibt. Die Auslastung allein sagt das nicht: ein Karren faehrt
+        // auch fuer eine einzelne Einheit los. Erst volle Puffer trotz Platz im Lager heissen, dass er nicht nachkommt.
+        if (d.carts > 0 && b.status != sim::WorkStatus::NoRoad) {
+            const i32 cap = sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive);
+            const sim::IslandCity& city = snap.world.city(b.island, b.owner);
+            int served = 0, waiting = 0;
+            for (usize i = 1; i < snap.world.buildings.size(); ++i) {
+                const sim::Building& o = snap.world.buildings[i];
+                if (!o.alive || o.island != b.island || o.owner != b.owner || o.def >= bd.size() || !bd[o.def].production.active()) continue;
+                if (sim::footprintDistance(b.origin, fp, o.origin, sim::footprintOf(bd, o)) > d.radius) continue;
+                ++served;
+                if (o.status == sim::WorkStatus::StorageFull && city.stock[static_cast<usize>(bd[o.def].production.outputGood)] < cap) ++waiting;
+            }
+            const int pct = sim::hubCartLoadPercent(b);
+            // "Ueberlastet" nach demselben Massstab, mit dem die KI ein Markthaus zur Entlastung baut (ai.json, Regel
+            // markthaus: maxHubLoad 85, minHubJam 3) — hier als feste Zahlen, das Panel kennt die KI-Regeln nicht.
+            const bool over = pct >= 85 && waiting >= 3;
+            add(out, over ? Tone::Warn : Tone::Normal, fmt("Auslastung der Karren: %d %%", pct), std::clamp(static_cast<f32>(pct) / 100.f, 0.f, 1.f));
+            if (waiting > 0)
+                add(out, Tone::Warn, fmt("%d von %d Betrieben %s mit vollem Puffer", waiting, served, waiting == 1 ? "wartet" : "warten"));
+            else
+                add(out, Tone::Dim, fmt("holt bei %d %s ab — keiner wartet", served, served == 1 ? "Betrieb" : "Betrieben"));
+            if (over) add(out, Tone::Warn, "Überlastet: ein Markthaus in der Nähe teilt die Arbeit");
+        }
     }
     if (d.production.active() && d.production.ship >= 0) { // Werft (M21): Auftraege statt Ausgangspuffer
         const sim::ShipDef* sd = static_cast<usize>(d.production.ship) < defs.ships().size() ? &defs.ships()[static_cast<usize>(d.production.ship)] : nullptr;
@@ -196,7 +221,7 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     if (d.residence && !defs.population().tiers.empty())
         add(out, Tone::Dim, fmt("Wohnhaus: %s, bis %d Einwohner", defs.population().tiers[0].name.c_str(), defs.population().tiers[0].maxResidents));
     if (d.production.active()) add(out, Tone::Normal, productionText(defs, d));
-    if (d.hub) add(out, Tone::Dim, fmt("Hub: Bauradius %d, Lager +%d%s", d.radius, d.storage, d.kontor ? "" : " – braucht Straße zum Kontor"));
+    if (d.hub) add(out, Tone::Dim, fmt("Hub: Bauradius %d, Lager +%d, %d Karren%s", d.radius, d.storage, d.carts, d.kontor ? "" : " – braucht Straße zum Kontor"));
     if (d.production.active()) add(out, Tone::Dim, fmt("Puffer %d, wird von Karren abgeholt", d.buffer));
     if (d.carts > 0) add(out, Tone::Dim, fmt("Karren: %d (Kapazität %d)%s", d.carts, d.cartCapacity, d.production.processor() ? " – holt Inputs beim Produzenten" : ""));
     if (d.resource.active()) {

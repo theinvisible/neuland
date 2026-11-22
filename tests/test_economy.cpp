@@ -44,6 +44,116 @@ TEST_CASE("logistics: hub-karren holt beim holzfaeller, exakte fahrt, reservieru
     CHECK(w.carts[1].state == sim::CartState::Idle);
 }
 
+TEST_CASE("logistics: bei gleich vollem puffer holt der hub zuerst beim naechstgelegenen betrieb") {
+    // Devlog 059, Spielstand test123: eine spaeter gebaute Muehle direkt am KI-Kontor blieb voll, weil bei
+    // Gleichstand der kleinere Handle gewann — und volle Puffer sind immer gleich voll. Jetzt zaehlt der Weg.
+    auto defs = makeTestDefs();
+    defs[kKontor].carts = 1; // ein Karren: die Reihenfolge seiner Fahrten ist die Auswahlordnung
+    defs[kKontor].cartCapacity = defs[kWoodcutter].buffer; // ... und er leert einen Betrieb in einer Fahrt
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
+    for (i32 x = 1; x <= 14; ++x) placeRoad(w, defs, {x, 4});
+    const sim::BuildingHandle far = place1(w, defs, kWoodcutter, {12, 5}, 1); // zuerst gebaut: der kleinere Handle
+    const sim::BuildingHandle near = place1(w, defs, kWoodcutter, {5, 5}, 1);
+    REQUIRE(far != 0);
+    REQUIRE(near > far);
+    w.buildings[far].outStock = w.buildings[near].outStock = defs[kWoodcutter].buffer; // beide voll (kein Wald: es kommt nichts nach)
+
+    auto runUntil = [&](sim::CartState st) {
+        for (int t = 0; t < 400 && w.carts[0].state != st; ++t) run(w, defs, 1);
+        REQUIRE(w.carts[0].state == st);
+    };
+    runUntil(sim::CartState::ToSource);
+    CHECK(w.carts[0].source == near); // nicht der aeltere Betrieb am Ende der Strasse
+    runUntil(sim::CartState::Idle);
+    CHECK(w.buildings[near].outStock == 0);
+    CHECK(w.buildings[far].outStock == defs[kWoodcutter].buffer);
+    // Der entfernte verhungert deshalb nicht: sobald der nahe leer ist, ist er der vollste.
+    runUntil(sim::CartState::ToSource);
+    CHECK(w.carts[0].source == far);
+    runUntil(sim::CartState::Idle);
+    CHECK(w.islands[0].city(1).stock[gWood] == 2 * defs[kWoodcutter].buffer);
+
+    // Der Cursor laeuft in derselben Ordnung: groesster Puffer, dann Abstand, dann Handle. (Ohne forHub — die
+    // Ordnung ist dieselbe, und der Hub-Zweig braucht die Lagerkapazitaet aus produce().)
+    w.buildings[far].outStock = w.buildings[near].outStock = 3;
+    const sim::BuildingHandle mid = place1(w, defs, kWoodcutter, {8, 5}, 1), twin = place1(w, defs, kWoodcutter, {8, 2}, 1);
+    REQUIRE(mid != 0);
+    REQUIRE(twin > mid);
+    w.buildings[mid].outStock = w.buildings[twin].outStock = 3;
+    placeRoad(w, defs, {9, 3}); // der Zwilling haengt ueber ein eigenes Tile an der Strasse
+    sim::ProduceScratch s;
+    sim::roadReach(w, defs, s.roads);
+    sim::buildIndex(w, defs, s);
+    const sim::Building& home = w.buildings[1];
+    const IVec2 kfp = defs[kKontor].footprint, wfp = defs[kWoodcutter].footprint;
+    auto dist = [&](sim::BuildingHandle h) { return sim::footprintDistance(home.origin, kfp, w.buildings[h].origin, wfp); };
+    REQUIRE(dist(mid) == dist(twin)); // gleich weit: hier entscheidet der Handle
+    REQUIRE(dist(near) < dist(mid));
+    REQUIRE(dist(mid) < dist(far));
+    std::vector<sim::BuildingHandle> order;
+    i32 av = sim::kNoCursor, d = 0;
+    sim::BuildingHandle h = 0;
+    for (int k = 0; k < 8; ++k) {
+        h = sim::logistics_detail::pickProducer(w, defs, s, home, defs[kKontor].radius, -1, false, av, d, h);
+        if (h == 0) break;
+        order.push_back(h);
+        av = w.buildings[h].outStock - w.buildings[h].outReserved;
+        d = dist(h);
+    }
+    CHECK(order == std::vector<sim::BuildingHandle>{near, mid, twin, far});
+    // Ein vollerer Betrieb geht jedem naeheren vor.
+    w.buildings[far].outStock = 4;
+    CHECK(sim::logistics_detail::pickProducer(w, defs, s, home, defs[kKontor].radius, -1, false) == far);
+}
+
+TEST_CASE("logistics: die auslastung der hub-karren wird mitgemessen — steigt mit der arbeit, faellt ohne") {
+    // Devlog 059: Anteil der Karren eines Hubs, die unterwegs sind, als gleitendes Mittel (world.h: hubCartLoad).
+    auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    for (i32 y = 6; y <= 9; ++y)
+        for (i32 x = 10; x <= 16; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+    const sim::BuildingHandle kontor = place1(w, defs, kKontor, {1, 1}, 1);
+    REQUIRE(kontor == 1);
+    CHECK(sim::hubCartLoad(w.buildings[kontor]) == 0u);
+    run(w, defs, 600);
+    CHECK(sim::hubCartLoad(w.buildings[kontor]) == 0u); // nichts zu holen: die Karren stehen
+    CHECK(sim::hubCartLoadPercent(w.buildings[kontor]) == 0);
+
+    // Zwei Holzfaeller am Ende einer langen Strasse: jede Fahrt dauert, die Karren sind die meiste Zeit unterwegs.
+    for (i32 x = 1; x <= 14; ++x) placeRoad(w, defs, {x, 4});
+    const sim::BuildingHandle a = place1(w, defs, kWoodcutter, {11, 5}, 1), b = place1(w, defs, kWoodcutter, {13, 5}, 1);
+    REQUIRE(a != 0);
+    REQUIRE(b != 0);
+    u32 prev = 0;
+    bool rose = false;
+    for (int k = 0; k < 30; ++k) {
+        run(w, defs, 100);
+        const u32 load = sim::hubCartLoad(w.buildings[kontor]);
+        CHECK(load <= sim::kCartLoadOne);
+        rose = rose || load > prev;
+        prev = load;
+    }
+    CHECK(rose);
+    const i32 busy = sim::hubCartLoadPercent(w.buildings[kontor]);
+    CHECK(busy > 30);
+    CHECK(busy <= 100);
+    // Ein Betrieb ist kein Hub: sein Feld bleibt, was es war (bei ihm ist es der Verbrauchs-Akkumulator eines Wohnhauses).
+    CHECK(w.buildings[a].needAcc[0] == 0u);
+
+    // Ohne Arbeit faellt der Wert wieder — bis auf null, nicht nur bis kurz davor.
+    sim::demolish(w, defs, a);
+    sim::demolish(w, defs, b);
+    run(w, defs, 500);
+    CHECK(sim::hubCartLoadPercent(w.buildings[kontor]) < busy);
+    run(w, defs, 12000);
+    CHECK(sim::hubCartLoad(w.buildings[kontor]) == 0u);
+    // Prozent und Rohwert passen zusammen.
+    CHECK(sim::cartLoadFromPercent(100) == sim::kCartLoadOne);
+    CHECK(sim::cartLoadFromPercent(0) == 0u);
+    CHECK(sim::cartLoadFromPercent(85) < sim::kCartLoadOne);
+}
+
 TEST_CASE("logistics: ohne abholung fuellt sich der puffer und stoppt die produktion") {
     auto defs = makeTestDefs();
     defs[kKontor].carts = 0;

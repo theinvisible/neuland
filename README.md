@@ -411,7 +411,10 @@ darf negativ werden; `cost.<ware>` muss im Insel-Lager liegen, sonst „Material
 Nichts wird geliefert, alles wird **abgeholt** (`sim/logistics.h`, Karren sind Sim-Zustand und im `worldHash`):
 
 - **Hub-Karren** (Kontor/Markthaus) holen bei Betrieben im Hub-Radius mit Straßenzugang ab — bevorzugt den mit dem
-  größten Puffer — und bringen die Ware ins Insel-Lager, solange dort Platz ist. **Verarbeiter haben Vorrang:**
+  größten Puffer, bei Gleichstand den **nächstgelegenen** ([Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md);
+  volle Puffer sind alle gleich groß, vorher gewann dann immer der älteste Betrieb) — und bringen die Ware ins
+  Insel-Lager, solange dort Platz ist. Die Sim misst je Hub mit, welcher Anteil seiner Karren unterwegs ist; das
+  Info-Panel von Kontor und Markthaus zeigt diese **Auslastung** und wie viele Betriebe mit vollem Puffer warten. **Verarbeiter haben Vorrang:**
   kann ein Verarbeiter dieser Ware den Betrieb direkt per Straße erreichen, holt der Hub dort erst ab, wenn der
   Puffer des Betriebs voll ist. Die Menge wird beim Losfahren reserviert (kein Doppel-Abholen). Was beim Abladen
   nicht mehr passt, verfällt.
@@ -554,7 +557,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (geprüft: `demo` + 15 Minuten ⇒ `88a0da3e33ea6b87` in beiden (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach Anno 1602, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `88a0da3e33ea6b87` in beiden; seit Devlog 059 ist der Referenzwert `2388e97031de06fc`, die Gegenprobe im Spiel steht dafür noch aus (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach Anno 1602, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).

@@ -908,6 +908,7 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
     std::vector<sim::Command> cmds = sim::buildSettlement(w, defs.buildingDefs(), sc);
     u64 colonyTick = 0, routeTick = 0, citizenTick = 0;
+    u64 lateTicks = 0, lateWithCitizens = 0; // letzte 30 Minuten: wie oft stand ein bewohntes Buergerhaus auf der Heimatinsel?
     std::vector<sim::AiSeaPhase> seen;
     sim::resetSimStats();
     for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
@@ -921,6 +922,13 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
         if (!citizenTick)
             for (usize i = 1; i < w.buildings.size(); ++i)
                 if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { citizenTick = w.tick; break; }
+        if (t >= 60 * sim::kTicksPerMinute && t % 10 == 0) { // jede Sekunde reicht
+            ++lateTicks;
+            for (usize i = 1; i < w.buildings.size(); ++i) {
+                const sim::Building& b = w.buildings[i];
+                if (b.alive && b.owner == 2 && b.island == 3 && b.tier >= 2 && b.residents > 0) { ++lateWithCitizens; break; }
+            }
+        }
     }
     // Reihenfolge der Phasen: Idle -> Loading -> Sailing -> Founding -> Unloading -> Colonizing -> Trading
     using P = sim::AiSeaPhase;
@@ -935,13 +943,14 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     CHECK(w.ships[1].route.stops[1].island == 3);
     // Nicht der Lagerbestand am Stichtag — der ist gerade dann leer, wenn die Buerger gut versorgt sind und ihn
     // wegkonsumieren (seit dem Lager-Rueckfall aus Devlog 033 laufen die Karren zuverlaessiger). Gefragt ist, ob
-    // die Route die Buerger *haelt*: am Ende steht mindestens ein bewohntes Buergerhaus auf der Heimatinsel.
-    int citizenHousesEnd = 0;
-    for (usize i = 1; i < w.buildings.size(); ++i) {
-        const sim::Building& b = w.buildings[i];
-        if (b.alive && b.owner == 2 && b.island == 3 && b.tier >= 2 && b.residents > 0) ++citizenHousesEnd;
-    }
-    CHECK(citizenHousesEnd > 0);
+    // die Route die Buerger *haelt*.
+    // Seit Devlog 059 ueber einen **Zeitraum** statt am letzten Tick: die Kolonie liefert nur wenige Einheiten Tabak
+    // und Alkohol je Fahrt, die Buergerhaeuser kommen und gehen deshalb im Takt der Schiffsankuenfte — mit der alten
+    // wie mit der neuen Abholreihenfolge der Karren (gemessen alle fuenf Minuten ab Minute 60: alt 7/8/0/3/9/6
+    // Buergerhaeuser, neu 2/2/0/1/1/0). Ein Stichtag trifft dabei zufaellig eine Luecke oder nicht; "haelt sie
+    // versorgt" heisst, dass in einem guten Teil der letzten halben Stunde Buerger auf der Heimatinsel wohnen.
+    MESSAGE("see: in " << lateWithCitizens << " von " << lateTicks << " Sekunden der letzten 30 Minuten wohnt mindestens ein Buergerhaus");
+    CHECK(lateWithCitizens * 3 >= lateTicks); // mindestens ein Drittel der Zeit
     CHECK(sim::homeIslandOf(w, 2) == 3); // die Kolonie (kleinere ID) ist nicht zur Heimat geworden
     CHECK(sim::simStats().ai[1].seaCommands >= 6);
     // Der Mensch hat sein Kontor B auf derselben Insel gegruendet (Demo-Zeitleiste) — zwei Parteien teilen sich Suedgold
@@ -1249,6 +1258,188 @@ TEST_CASE("markthaus: die ki baut auch ohne landgewinn, wenn ware liegenbleibt (
         CHECK(markthaeuser(w) >= 1);
         CHECK(w.aiState(2).goal == sim::AiGoal::Expand);
     }
+}
+
+TEST_CASE("markthaus: ueberlastet ist ein hub erst mit beidem — karren ausgelastet und betriebe, die warten (Devlog 059)") {
+    const auto defs = makeTestDefs(); // Kontor Radius 12 / 2 Karren, Markthaus Radius 10 / 1 Karren
+    const auto pop = makeTestPop();
+    sim::World w = makeFlatWorld(80, 40);
+    sim::initEconomy(w, pop);
+    const sim::BuildingHandle kontor = sim::placeBuilding(w, defs, kKontor, {10, 10}, 1, 1); // Footprint 10..12/10..12
+    REQUIRE(kontor != 0);
+    for (i32 x = 4; x <= 30; ++x) REQUIRE(sim::placeRoad(w, {x, 13}, 1));
+    // Vier Betriebe am Kontor: drei stauen, einer laeuft.
+    sim::BuildingHandle prod[4]{};
+    const IVec2 spots[4] = {{4, 14}, {7, 14}, {10, 14}, {13, 14}};
+    for (int i = 0; i < 4; ++i) {
+        prod[i] = sim::placeBuilding(w, defs, kWoodcutter, spots[i], 1, 1);
+        REQUIRE(prod[i] != 0);
+        w.buildings[prod[i]].outStock = i < 3 ? defs[kWoodcutter].buffer : 1;
+        w.buildings[prod[i]].status = i < 3 ? sim::WorkStatus::StorageFull : sim::WorkStatus::Working;
+    }
+    sim::RoadScratch rs;
+    sim::roadReach(w, defs, rs);
+    sim::HubLoadRule rule;
+    rule.minLoad = sim::cartLoadFromPercent(85);
+    rule.minJam = 3;
+    rule.islandCap = sim::islandCapacity(w, defs, 1, 1, rs.hubActive);
+    REQUIRE(rule.islandCap > 0);
+    w.city(1, 1).stock[gWood] = 0;
+    // Die Auslastung schreibt sonst sim/logistics.cpp fort; hier wird der Traeger direkt gesetzt (world.h).
+    auto setLoad = [](sim::World& world, sim::BuildingHandle h, i32 percent) { world.buildings[h].needAcc[0] = sim::cartLoadFromPercent(percent); };
+
+    CHECK(sim::hubJam(w, defs, w.buildings[kontor], rs.reach, rule.islandCap) == 3);
+    // Karren haben Luft: drei volle Puffer allein sind kein Ueberlast-Befund (das ist die Abholnot aus Devlog 044).
+    setLoad(w, kontor, 60);
+    CHECK_FALSE(sim::hubOverloaded(w, defs, 1, 1, rs.reach, rs.hubActive, rule));
+    CHECK(sim::hubLoadRelief(w, defs, kMarkthaus, {8, 11}, 1, 1, rs.reach, rs.hubActive, rule) == 0);
+    // Karren ausgelastet und drei warten: ueberlastet. Ein Markthaus bei {8, 16} naehme ihm alle vier Betriebe ab —
+    // auch den, der gerade laeuft: es soll die Arbeit teilen, nicht nur drei Puffer leeren.
+    setLoad(w, kontor, 90);
+    CHECK(sim::hubOverloaded(w, defs, 1, 1, rs.reach, rs.hubActive, rule));
+    CHECK(sim::hubLoadRelief(w, defs, kMarkthaus, {8, 16}, 1, 1, rs.reach, rs.hubActive, rule) == 4);
+    CHECK(sim::hubLoadRelief(w, defs, kMarkthaus, {60, 30}, 1, 1, rs.reach, rs.hubActive, rule) == 0); // ausser Reichweite
+    CHECK(sim::hubLoadRelief(w, defs, kMarkthaus, {8, 16}, 1, 2, rs.reach, rs.hubActive, rule) == 0);  // fremde Partei
+    CHECK(sim::hubLoadRelief(w, defs, kHouse, {8, 16}, 1, 1, rs.reach, rs.hubActive, rule) == 0);      // kein Hub
+    // Ausgelastet, aber nur zwei warten: die Karren fahren viel, es bleibt aber kaum etwas liegen.
+    {
+        sim::World few = w;
+        few.buildings[prod[0]].status = sim::WorkStatus::Working;
+        CHECK(sim::hubJam(few, defs, few.buildings[kontor], rs.reach, rule.islandCap) == 2);
+        CHECK_FALSE(sim::hubOverloaded(few, defs, 1, 1, rs.reach, rs.hubActive, rule));
+    }
+    // Volles Lager ist Ueberproduktion, kein Stau.
+    {
+        sim::World full = w;
+        full.city(1, 1).stock[gWood] = rule.islandCap;
+        CHECK(sim::hubJam(full, defs, full.buildings[kontor], rs.reach, rule.islandCap) == 0);
+        CHECK_FALSE(sim::hubOverloaded(full, defs, 1, 1, rs.reach, rs.hubActive, rule));
+    }
+    // Deckelt sich selbst: steht das Markthaus, liegen dieselben Betriebe auch im Radius eines Hubs mit Luft
+    // (ein neuer Hub beginnt bei Auslastung 0) — fuer einen dritten Hub an derselben Stelle zaehlt keiner mehr.
+    {
+        sim::World relieved = w;
+        // Zwischen den Holzfaellern {4,14} und {7,14} ist die Spalte x = 6 frei: dort laeuft die Strasse hinunter.
+        for (i32 y = 14; y <= 17; ++y) REQUIRE(sim::placeRoad(relieved, {6, y}, 1));
+        const sim::BuildingHandle mh = sim::placeBuilding(relieved, defs, kMarkthaus, {7, 16}, 1, 1);
+        REQUIRE(mh != 0);
+        sim::RoadScratch rs2;
+        sim::roadReach(relieved, defs, rs2);
+        REQUIRE(rs2.hubActive[mh] == 1);
+        CHECK(sim::hubCartLoad(relieved.buildings[mh]) == 0u);
+        CHECK(sim::hubOverloaded(relieved, defs, 1, 1, rs2.reach, rs2.hubActive, rule)); // das Kontor ist es weiterhin ...
+        CHECK(sim::hubLoadRelief(relieved, defs, kMarkthaus, {12, 16}, 1, 1, rs2.reach, rs2.hubActive, rule) == 0); // ... aber hier gibt es nichts mehr zu teilen
+    }
+}
+
+TEST_CASE("markthaus: die ki entlastet einen ueberlasteten hub — ueber die hausregel hinaus, und sie spart darauf (Devlog 059)") {
+    // Wie im Fall aus Devlog 044: die Insel liegt ganz im Kontorradius, Landgewinn gibt es keinen. Hier kommen die
+    // Karren des Kontors kaum vom Fleck (Tempo 1): sie sind dauernd unterwegs, und die Holzfaeller laufen voll.
+    auto defs = makeTestDefs();
+    defs[kKontor].cartSpeed = 1;
+    defs[kMarkthaus].cost.money = 50;
+    defs[kMarkthaus].cost.materials = {{gWood, 10}};
+    defs[kHouse].cost.money = 10;
+    defs[kHouse].cost.materials = {{gWood, 4}};
+    const auto pop = makeTestPop();
+
+    auto world = [&](i32 wood) {
+        sim::World w = makeFlatWorld(30, 30, sim::Terrain::Forest);
+        for (i32 y = 0; y < 30; ++y)
+            for (i32 x = 0; x < 30; ++x)
+                if (x > 26 || y > 26) { w.at(x, y).terrain = sim::Terrain::Water; w.at(x, y).island = 0; }
+        sim::initEconomy(w, pop);
+        w.player(2).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        REQUIRE(sim::placeBuilding(w, defs, kKontor, {12, 12}, 1, 2) != 0);
+        for (i32 x = 2; x <= 11; ++x) REQUIRE(sim::placeRoad(w, {x, 13}, 2));
+        const IVec2 spots[4] = {{2, 14}, {5, 14}, {8, 14}, {9, 11}};
+        for (const IVec2 s : spots) REQUIRE(sim::placeBuilding(w, defs, kWoodcutter, s, 1, 2) != 0);
+        w.city(1, 2).stock[gWood] = wood;
+        return w;
+    };
+    auto count = [&](const sim::World& w, u16 def) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) n += w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].def == def;
+        return n;
+    };
+    // Regel: Zielzahl 0 (kein Haus, perHouses 4), kein Landgewinn moeglich, Abholnot (minRelief) aus — bleibt allein
+    // die Entlastung. `holdRounds` und die Hausregel kommen je Fall dazu.
+    auto makeAi = [&](i32 maxHubLoad, i32 holdRounds, bool houses) {
+        sim::AiDef ai = makeExpandAi(40, 4, 0, 0, 40);
+        ai.rules[0].maxHubLoad = maxHubLoad;
+        ai.rules[0].minHubJam = 3;
+        ai.rules[0].minLoadRelief = 3;
+        ai.rules[0].holdRounds = holdRounds;
+        if (houses) {
+            sim::AiRule h;
+            h.def = kHouse;
+            h.atLeast = 3; // drei Haeuser: bei perHouses 4 rechtfertigen sie noch kein Markthaus
+            ai.rules.push_back(h);
+        }
+        return ai;
+    };
+
+    // Gegenprobe: ohne die Regel entsteht nichts — die Zielzahl ist 0 und der Landgewinn auch.
+    {
+        const sim::AiDef ai = makeAi(0, 0, false);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world(50);
+        for (int t = 0; t < 2500; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(count(w, kMarkthaus) == 0);
+    }
+    // Mit der Regel: sobald die Karren ausgelastet sind und drei Betriebe warten, baut die KI ein Markthaus —
+    // obwohl kein einziges Wohnhaus steht.
+    {
+        const sim::AiDef ai = makeAi(85, 0, false);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world(50);
+        int builtAt = -1;
+        for (int t = 0; t < 2500 && builtAt < 0; ++t) {
+            sim::step(w, sd, sim::kNoCommands);
+            if (count(w, kMarkthaus) > 0) builtAt = t;
+        }
+        CHECK(builtAt > 300); // nicht sofort: erst muss die Auslastung gemessen sein und der Puffer voll
+        REQUIRE(builtAt >= 0);
+        CHECK(sim::hubCartLoadPercent(w.buildings[1]) >= 85);
+        CHECK(w.aiState(2).goal == sim::AiGoal::Expand);
+        // ... und nur eins: der neue Hub hat Luft, seine Betriebe zaehlen nicht mehr.
+        for (int t = 0; t < 600; ++t) sim::step(w, sd, sim::kNoCommands);
+        CHECK(count(w, kMarkthaus) == 1);
+    }
+    // Sparen: das Holz reicht nicht (6 von 10), und die Hausregel verbaut je Haus vier davon. Ohne holdRounds kommen
+    // erst alle drei Haeuser und dann, wenn nichts mehr Holz frisst, das Markthaus. Mit holdRounds setzt die
+    // Wachstumsphase aus, sobald feststeht, dass der Hub ueberlastet ist — das Markthaus kommt frueher, die Haeuser danach.
+    struct Outcome {
+        int builtAt = -1, housesThen = -1, housesEnd = -1;
+    };
+    auto runCase = [&](i32 holdRounds) {
+        const sim::AiDef ai = makeAi(85, holdRounds, true);
+        sim::SimDefs sd{defs, &pop};
+        sd.ai = &ai;
+        sim::World w = world(6);
+        Outcome o;
+        for (int t = 0; t < 20000; ++t) {
+            sim::step(w, sd, sim::kNoCommands);
+            if (o.builtAt < 0 && count(w, kMarkthaus) > 0) {
+                o.builtAt = t;
+                o.housesThen = count(w, kHouse);
+            }
+        }
+        o.housesEnd = count(w, kHouse);
+        return o;
+    };
+    const Outcome spend = runCase(0), save = runCase(10000);
+    MESSAGE("ohne Sparen: Markthaus bei Tick " << spend.builtAt << " nach " << spend.housesThen << " Haeusern; mit: bei Tick " << save.builtAt << " nach "
+                                              << save.housesThen << " Haeusern");
+    REQUIRE(spend.builtAt >= 0);
+    REQUIRE(save.builtAt >= 0);
+    CHECK(spend.housesThen == 3);             // erst alle Haeuser
+    CHECK(save.housesThen < 3);               // hier nicht: das Holz blieb liegen
+    CHECK(save.builtAt < spend.builtAt);
+    CHECK(save.housesEnd == 3);               // danach waechst die Siedlung weiter
 }
 
 TEST_CASE("markthaus: das suchfenster folgt den hubs — erst mit markthaus baut die ki ausserhalb des kontorradius") {
