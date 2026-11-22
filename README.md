@@ -13,6 +13,7 @@ Erster Build zieht ~150 MB und dauert ein paar Minuten.
 # Windows (MSVC 2022, CMake/Ninja aus CLion)
 tools\build-win.cmd            # debug
 tools\build-win.cmd release
+tools\build-win.cmd setup      # release + Setup-EXE (Inno Setup), siehe "Weitergabe"
 
 # Linux
 sudo apt install build-essential ninja-build libx11-dev libxext-dev libwayland-dev libxkbcommon-dev \
@@ -54,6 +55,26 @@ das unsignierte EXEs unter Windows 11 hart blockiert). Das PDB bleibt bewusst dr
 Die Assets werden **nicht** nach `bin/` kopiert: sobald dort ein `assets/` liegt, gewinnt es gegen den
 Source-Tree und Änderungen an SVGs oder Defs wirken erst nach dem nächsten Build. `dist` staged
 deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
+
+#### Setup-EXE (Windows, Inno Setup 6)
+
+```
+tools\build-win.cmd setup                   # release bauen + testen, dann:
+cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/anno-0.1.0-win64-setup.exe
+```
+
+Das Target `setup` (`cmake/Dist.cmake`) nutzt denselben Stage-Ordner wie das ZIP (`dist-stage`) und
+übergibt ihn mit Version und Ausgabeort per `/D` an `installer/anno.iss`. CMake sucht `ISCC.exe` in
+`%ANNO_INNO_DIR%`, unter `%LOCALAPPDATA%\Programs\Inno Setup 6` (Inno als Benutzer installiert) und in
+`Program Files (x86)/Inno Setup 6`. Findet es nichts, gibt es kein Target `setup`. Das Configure-Log sagt,
+welcher Fall eingetreten ist.
+
+Die Setup-EXE installiert ohne Admin für den aktuellen Benutzer, „für alle Benutzer“ lässt sich im Dialog
+wählen. Sprache ist Deutsch oder Englisch. Sie legt einen Startmenü-Eintrag an, auf Wunsch auch eine
+Desktop-Verknüpfung. Auf der Abschlussseite ist **„anno-poc starten“** angehakt, „Fertig stellen“ startet
+das Spiel also gleich. Die Deinstallation entfernt den Programmordner und den Grafik-Cache
+`%APPDATA%\anno-poc\atlas`. Spielstände und `settings.json` bleiben liegen. Ein eigenes Icon gibt es noch
+nicht (kein `.ico` im Repo).
 
 ### sim_headless (Balancing-CLI, ohne SDL)
 

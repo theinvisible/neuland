@@ -3,12 +3,17 @@
 ================================================================================
 
 STARTEN
-  anno.exe doppelklicken. Der Ordner muss beisammen bleiben: die Exe liest
-  "assets" und "shaders" aus ihrem eigenen Verzeichnis. Einzelne Dateien
-  herauskopieren funktioniert nicht.
+  Mit dem Setup installiert: Startmenue -> anno-poc (das Setup bietet am
+  Ende auch an, das Spiel gleich zu starten). Deinstallieren ueber
+  Windows-Einstellungen -> Apps oder Startmenue -> anno-poc deinstallieren.
+
+  Als ZIP ausgepackt: anno.exe doppelklicken. Der Ordner muss beisammen
+  bleiben: die Exe liest "assets" und "shaders" aus ihrem eigenen
+  Verzeichnis. Einzelne Dateien herauskopieren funktioniert nicht.
 
 WENN WINDOWS MECKERT
-  Das Spiel ist nicht signiert. Zwei verschiedene Meldungen sind moeglich:
+  Das Spiel und das Setup sind nicht signiert. Die Meldungen unten koennen
+  also schon beim Setup erscheinen. Zwei verschiedene sind moeglich:
 
   1) "Der Computer wurde durch Windows geschuetzt" (SmartScreen)
      -> "Weitere Informationen" -> "Trotzdem ausfuehren".
@@ -36,6 +41,7 @@ WO LIEGEN SPIELSTAENDE
     atlas\     Grafik-Cache (darf geloescht werden, wird neu gebaut)
     settings.json
   Zum kompletten Zuruecksetzen einfach den Ordner anno-poc loeschen.
+  Die Deinstallation loescht nur den Grafik-Cache, Spielstaende bleiben.
 
 STEUERUNG
   Im Spiel  H  oder  ?  druecken - das blendet die Tastenuebersicht ein.

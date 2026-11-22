@@ -83,6 +83,7 @@
     { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
     { "name": "windows-msvc-asan",    "configurePreset": "windows-msvc-asan", "targets": ["sim_tests", "sim_headless"] },
     { "name": "windows-msvc-dist",    "configurePreset": "windows-msvc-release", "targets": ["dist"] },
+    { "name": "windows-msvc-setup",   "configurePreset": "windows-msvc-release", "targets": ["setup"] },
     { "name": "linux-gcc-debug",      "configurePreset": "linux-gcc-debug" },
     { "name": "linux-gcc-release",    "configurePreset": "linux-gcc-release" },
     { "name": "linux-clang-asan",     "configurePreset": "linux-clang-asan" },

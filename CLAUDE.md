@@ -63,6 +63,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
 ```
 tools\build-win.cmd [debug|release]   # configure + build + ctest (vcvars + CLion-CMake/Ninja)
+tools\build-win.cmd setup             # wie release, danach Setup-EXE (Inno, installer/anno.iss) nach build\windows-msvc-release\dist\
 build\windows-msvc-debug\bin\anno.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand[,x,z]] [--model-sheet] [--shadows N]
 ```
 

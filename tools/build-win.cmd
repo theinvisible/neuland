@@ -1,9 +1,15 @@
 @echo off
 rem Konfiguriert und baut das Windows-MSVC-Preset von der Kommandozeile (ohne CLion).
-rem Nutzung: tools\build-win.cmd [debug|release]
+rem Nutzung: tools\build-win.cmd [debug|release|setup]
+rem   setup = release bauen und testen, danach die Setup-EXE (Inno Setup, cmake/Dist.cmake) erzeugen
 setlocal
 set CFG=%1
 if "%CFG%"=="" set CFG=debug
+set SETUP=
+if /i "%CFG%"=="setup" (
+    set SETUP=1
+    set CFG=release
+)
 set PRESET=windows-msvc-%CFG%
 
 rem CMake/Ninja: vorhandene im PATH nehmen, sonst die von CLion mitgelieferten (neueste Installation, per
@@ -24,4 +30,5 @@ cd /d "%~dp0.."
 cmake --preset %PRESET% || exit /b 1
 cmake --build --preset %PRESET% || exit /b 1
 ctest --preset %PRESET% || exit /b 1
+if defined SETUP cmake --build --preset windows-msvc-setup || exit /b 1
 endlocal
