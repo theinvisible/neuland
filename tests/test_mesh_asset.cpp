@@ -35,7 +35,7 @@ std::vector<u8> glb(std::string json, std::vector<u8> bin) {
     put32(out, static_cast<u32>(12 + 8 + json.size() + 8 + bin.size()));
     put32(out, static_cast<u32>(json.size()));
     put32(out, 0x4E4F534Au);
-    out.insert(out.end(), json.begin(), json.end());
+    for (const char ch : json) out.push_back(static_cast<u8>(ch));
     put32(out, static_cast<u32>(bin.size()));
     put32(out, 0x004E4942u);
     out.insert(out.end(), bin.begin(), bin.end());
@@ -47,7 +47,7 @@ std::vector<u8> glb(std::string json, std::vector<u8> bin) {
 std::vector<u8> testBin() {
     std::vector<u8> b;
     for (const f32 v : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f}) putF(b, v); // 0: Ecken
-    for (const u8 v : {0, 0, 1, 0, 2, 0, 0, 0}) b.push_back(v);                 // 36: Indizes (u16) + Fuellung
+    for (const u8 v : {u8{0}, u8{0}, u8{1}, u8{0}, u8{2}, u8{0}, u8{0}, u8{0}}) b.push_back(v); // 36: Indizes (u16) + Fuellung
     for (const f32 v : {0.f, 1.f}) putF(b, v);                                  // 44: Zeiten
     for (const f32 v : {0.f, 0.f, 0.f, 0.f, 2.f, 0.f}) putF(b, v);              // 52: Lage von root
     for (const f32 v : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.70710678f, 0.70710678f}) putF(b, v); // 76: Drehung von arm
