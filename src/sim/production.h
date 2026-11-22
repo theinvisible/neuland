@@ -34,7 +34,7 @@
 // Anbindung = *aktiver* Hub derselben Insel im Chebyshev-Radius UND Strassenzugang (sim/roads.h). Ein Markthaus
 // ist nur aktiv, wenn es ueber Strassen mit dem Kontor verbunden ist; inaktive Markthaeuser bekommen Status
 // NoRoad. Alles wird pro Tick aus World + Defs berechnet, nichts davon ist Zustand.
-namespace anno::sim {
+namespace neuland::sim {
 
 // Lagerkapazitaet pro Ware einer *Stadt* = Summe `storage` aller lebenden *aktiven* Hubs dieser Partei auf
 // der Insel (roads.h). Seit M12 hat jede Partei auf einer Insel ihr eigenes Lager (world.h: IslandCity).
@@ -202,4 +202,4 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& scratch);
 
 const char* workStatusName(WorkStatus s);
 
-} // namespace anno::sim
+} // namespace neuland::sim

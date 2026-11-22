@@ -12,7 +12,7 @@
 #pragma warning(pop)
 #endif
 
-namespace anno::audio {
+namespace neuland::audio {
 
 bool loadSound(const std::string& file, Sound& out) {
     out = {};
@@ -67,4 +67,4 @@ usize MusicStream::read(f32* dst, usize frames) {
     return static_cast<usize>(got);
 }
 
-} // namespace anno::audio
+} // namespace neuland::audio

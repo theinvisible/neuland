@@ -1,6 +1,6 @@
 #include "sim/economy.h"
 
-namespace anno::sim {
+namespace neuland::sim {
 
 void initEconomy(World& w, const PopulationDef& pop) {
     // Einspieler-Default: hat noch niemand eine Partei gesetzt, ist Partei 1 der Mensch. Mehrspieler-Welten
@@ -62,4 +62,4 @@ i64 upkeepPerMinuteH(const World& w, BuildingDefs defs, u8 player) {
     return sum;
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

@@ -1,14 +1,14 @@
-# 042 — Nahrungsverbrauch auf das Anno-1602-Verhältnis
+# 042 — Nahrungsverbrauch auf das Verhältnis des Vorbilds
 
 **Auftrag (2026-09-13):** „wir müssen den nahrungsverbrauch pro wohnhaus/einwohner anpassen, dieser ist
-noch viel zu hoch. als basiswert soll der von anno 1602 genommen werden, suche mal wie dort das
+noch viel zu hoch. als basiswert soll der vom Vorbild genommen werden, suche mal wie dort das
 verhältnis war."
 
-## Was Anno 1602 ansetzt
+## Was das Vorbild ansetzt
 
-Die Verbrauchstabelle stammt von *Charlie* (anno-zone.de, Original offline), überliefert in Tim
-Howgegos Anno-1602-FAQ, und ist über drei unabhängige Messreihen gegengeprüft (Guardian +1,1 %,
-WGaryB −1,8 %, Regenbogen im AnnoZone-Forum verhältnisgleich):
+Die Verbrauchstabelle stammt von *Charlie* (Fan-Seite, Original offline), überliefert in Tim
+Howgegos FAQ zum Vorbild, und ist über drei unabhängige Messreihen gegengeprüft (Guardian +1,1 %,
+WGaryB −1,8 %, Regenbogen in einem Fan-Forum verhältnisgleich):
 
 > **0,95 t Nahrung je 80 Einwohner je Zyklus — flach über alle fünf Stufen, steuerunabhängig.**
 > = 0,011875 t/Einwohner/Minute → 1 t/min ernährt 84 Einwohner.
@@ -21,22 +21,21 @@ Nicht-Nahrung je 80 Einwohner und Zyklus: Tuch 0,45 (Siedler) / 0,50 (Bürger), 
 Pioniere brauchen Tuch und Alkohol nur **einmalig zum Aufstieg**, nicht laufend. Einwohner je Haus
 dort: 2 / 6 / 15 / 25 / 40.
 
-Quellen: [Population per Industry](https://anno-capsu.netlify.app/1602/population_per_industry.html),
-[Production Efficiency](https://anno-capsu.netlify.app/1602/production_efficiency.html),
-[AnnoZone-Forum „Produktions-Listen" (Regenbogen, 2007)](https://www.annozone.de/forum/thread/4689-produktions-listen/).
+Quellen (ohne Links, siehe README zum Vorbild): Fan-Tabellen „Population per Industry" und „Production
+Efficiency", Forenthread „Produktions-Listen" (Regenbogen, 2007).
 
 ## Übernommen wird das Verhältnis, nicht die Absolutzahl
 
 Unsere Produktionsraten sind anders skaliert (Fischer 2,5/min statt 0,75) und in
 [Devlog 014](014-m9-polish-balancing.md) auf den Karren-Durchsatz getrimmt — die bleiben unangetastet.
-Übernommen ist Annos **Relation**: ein Fischer soll rund 63 Einwohner tragen.
+Übernommen ist die **Relation** des Vorbilds: ein Fischer soll rund 63 Einwohner tragen.
 
 `2,5 ÷ 63 = 0,0397` ⇒ **0,04 Nahrung je Einwohner und Minute, flach über alle Stufen.**
 
-Gegenprobe: 100 Bürger brauchen 4 Nahrung/min = 1,6 Fischer. In Anno 1602 brauchen 100 Bürger
-`100/63` = 1,6 Fischerhütten. Identisch. Die Getreidekette trägt 300 (Anno: 252).
+Gegenprobe: 100 Bürger brauchen 4 Nahrung/min = 1,6 Fischer. Im Vorbild brauchen 100 Bürger
+`100/63` = 1,6 Fischerhütten. Identisch. Die Getreidekette trägt 300 (Vorbild: 252).
 
-Flach ist kein Sparen an der Staffelung, sondern die Mechanik von Anno 1602: der Aufstiegsdruck kommt
+Flach ist kein Sparen an der Staffelung, sondern die Mechanik des Vorbilds: der Aufstiegsdruck kommt
 dort über **zusätzliche Warenarten**, nicht über mehr Nahrung pro Kopf. Unsere wachsenden
 `maxResidents` (8 → 15 → 25) erzeugen den Mehrverbrauch je Haus von allein.
 
@@ -46,10 +45,10 @@ dort über **zusätzliche Warenarten**, nicht über mehr Nahrung pro Kopf. Unser
 | Siedler | 15 | 0,15 → **0,040** | 0,05 → **0,019** | 0,03 → **0,015** *(forAdvance)* | 3,45 → **1,11** |
 | Bürger | 25 | 0,20 → **0,040** | 0,08 → **0,021** | 0,05 → **0,019** | 8,25 → **2,00** |
 
-Die Sekundärgüter sind mit demselben Faktor auf Annos Verhältnis gezogen (`0,04 / 0,011875 = 3,3684`):
+Die Sekundärgüter sind mit demselben Faktor auf das Verhältnis des Vorbilds gezogen (`0,04 / 0,011875 = 3,3684`):
 Tuch ≈ 0,53 × Nahrung, Alkohol ≈ 0,47 × Nahrung. Pionier-Tuch 0,008 heißt: ein volles Pionierhaus
 verbraucht 1 Stoff alle 15,6 Minuten, `advanceTicks` sind 1,5 — **eine** Lieferung reicht bis zum
-Aufstieg. Das ist Annos „einmalig 1 Einheit" im vorhandenen `forAdvance`-Mechanismus, ohne neue Mechanik.
+Aufstieg. Das ist das „einmalig 1 Einheit" des Vorbilds im vorhandenen `forAdvance`-Mechanismus, ohne neue Mechanik.
 
 ## Hundertstel reichten nicht mehr
 
@@ -133,5 +132,5 @@ Es bricht auch der Menschen-Pfad — `population.json` trifft beide Seiten.
 bleiben stehen, Save-Format unberührt. `chainRadii` bewegt die Referenzläufe **nicht** — die
 Demo-Gegner spielen nicht auf „schwer".
 
-Gegenprobe: `anno --demo --skip 9000` liefert mit Sim- und KI-Threads denselben Hash wie mit
+Gegenprobe: `neuland --demo --skip 9000` liefert mit Sim- und KI-Threads denselben Hash wie mit
 `--sync-sim --sync-ai` und wie `sim_headless --minutes 15`. 260 Testfälle grün, Debug und Release.

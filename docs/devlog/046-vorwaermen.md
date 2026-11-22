@@ -155,7 +155,7 @@ jetzt als Kommentar an der Funktion.
 
 ## Determinismus und Format
 
-Kein `anno_core`-Quelltext berührt; `worldHash` 15 min `demo` unverändert `88a0da3e33ea6b87`, Save-Format
+Kein `neuland_core`-Quelltext berührt; `worldHash` 15 min `demo` unverändert `88a0da3e33ea6b87`, Save-Format
 unverändert. Der Rasterizer erzeugt keine Commands und liest keinen Snapshot — THREADING.md §12 beschreibt ihn
 als „berührt die Sim nicht", und daran ändert die Zahl der Threads nichts. `hardware_concurrency()` steckt
 ausschließlich in der Voreinstellung der Poolgröße und entscheidet damit über Durchsatz, nicht darüber, *was*

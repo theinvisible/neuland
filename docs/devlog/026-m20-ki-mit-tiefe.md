@@ -41,7 +41,7 @@ alles, was danach kam, war KI-Verhalten und UI.
 
 ## Was entstand
 
-### Sim (`anno_core`)
+### Sim (`neuland_core`)
 
 - **`AiProfile {economy, expansion, combat}`** in `world.h`, gehasht und gespeichert als Teil von `AiState`. `AiDef`
   trägt je Achse drei Stufen (`economy[3]`, `expansion[3]`, `combat[3]`) und `presets`; die M14-Werte stehen in
@@ -96,7 +96,7 @@ alles, was danach kam, war KI-Verhalten und UI.
   kein Gründen, kein Fahrbefehl, kein `Tab`. Die Sim lehnte fremde Befehle schon immer ab (`ownShip`); das HUD zeigt
   sie jetzt gar nicht erst.
 - **F1** je KI-Partei eine Zeile: Denkzeit (`Stats::aiThinkMsBy`), Ziel, See-Phase, Inseln, Profil.
-- **CLI** `anno --human-island N --opponent N[:easy|normal|hard]`; `sim_headless` dazu `--ai-profile`,
+- **CLI** `neuland --human-island N --opponent N[:easy|normal|hard]`; `sim_headless` dazu `--ai-profile`,
   `--report-all` (je Minute eine Zeile je Partei), `--csv-all` (Spalte `player`; das alte `--csv` bleibt für
   Vergleiche unverändert — bis auf einen Bugfix: die Inselspalte war ein Steuerzeichen statt einer Zahl),
   `--ai-timing` (der Spielpfad `aiSlots/aiPlanFor/aiApply` mit der Uhr um jede Planung; bitgleich zu `sim::step`).
@@ -154,7 +154,7 @@ das ist die Absicht, kein Fehler. Mit KI blieb das Gold des Menschen bis Minute 
 | Lauf | M19 | M20 |
 |---|---|---|
 | `sim_headless --minutes 30` | `1d31b5dadfe6c00f` | **`668405b7384f2267`** |
-| `--minutes 15` = `anno --demo --skip 9000` | `2cfba0c918148a2e` | **`b0c665dfc0682000`** |
+| `--minutes 15` = `neuland --demo --skip 9000` | `2cfba0c918148a2e` | **`b0c665dfc0682000`** |
 | `--minutes 30 --no-ai` | `981fc02dd0ce81e5` | **`f33badd33561cf69`** |
 | 512² `demo_512` 30 min | `858a2d419bc94f97` | **`ba449de8774f3b0f`** |
 | 512² 4 Gegner 60 min (neu) | — | `5852a80cb5590488` |

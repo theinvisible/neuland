@@ -9,7 +9,7 @@
 #include <optional>
 #include <vector>
 
-namespace anno {
+namespace neuland {
 
 namespace data { class Defs; }
 
@@ -96,4 +96,4 @@ private:
     bool paint_ = false;             // aktueller Drag ist Malen (Felder/Wald) statt L-Linie
 };
 
-} // namespace anno
+} // namespace neuland

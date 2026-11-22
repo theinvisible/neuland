@@ -11,7 +11,7 @@
 // Ein Vertex ist Position + Farbe — keine Normale: der Fragment-Shader leitet sie aus den Ableitungen der
 // Weltposition ab (mesh.frag.hlsl). Das ergibt die facettierte Low-Poly-Schattierung ohne doppelte Ecken und
 // macht die Umlaufrichtung der Dreiecke egal (gezeichnet wird ohne Rueckseiten-Culling).
-namespace anno::gfx {
+namespace neuland::gfx {
 
 struct MeshVertex {
     f32 x, y, z;
@@ -264,4 +264,4 @@ private:
     }
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

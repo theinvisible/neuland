@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 const PopulationDef kNoPopulation{};
 const NavDef kDefaultNav{};
@@ -114,4 +114,4 @@ void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTi
     }
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

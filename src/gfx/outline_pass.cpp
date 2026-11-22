@@ -3,7 +3,7 @@
 #include "core/log.h"
 #include "gfx/shader.h"
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 // cbuffer Outline in outline.frag.hlsl
@@ -124,4 +124,4 @@ void OutlinePass::composite(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

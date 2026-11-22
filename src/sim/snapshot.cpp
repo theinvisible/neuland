@@ -3,7 +3,7 @@
 #include "sim/economy.h"
 #include "sim/production.h"
 
-namespace anno::sim {
+namespace neuland::sim {
 
 void publish(const World& w, const SimDefs& d, u8 viewPlayer, RoadScratch& scratch, Snapshot& out) {
     out.world = w; // Zuweisung statt Neuanlage: die Vektoren behalten ihre Kapazitaet
@@ -25,4 +25,4 @@ void publish(const World& w, const SimDefs& d, u8 viewPlayer, RoadScratch& scrat
             out.capacity[isl.id] = islandCapacity(out.world, d.buildings, isl.id, viewPlayer, out.hubActive);
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

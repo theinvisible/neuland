@@ -10,7 +10,7 @@
 // Bewusst OHNE SDL: die Datei wird zusaetzlich in sim_tests mitkompiliert (wie
 // src/ui/info_model.cpp) und headless geprueft. Sie liest die Welt nur — die Sim
 // bleibt unangetastet und der worldHash aendert sich nicht.
-namespace anno::audio {
+namespace neuland::audio {
 
 // So viele Layer kann der Mixer gleichzeitig fahren (audio.json "layers").
 constexpr usize kMaxLayers = 32;
@@ -44,4 +44,4 @@ void evaluate(const sim::World& w, sim::BuildingDefs bd, const data::AudioDefs& 
 // Dadurch blendet das Ambiente beim Scrollen ueber, statt zu springen.
 void slew(Mix& cur, const Mix& target, f32 ratePerSecond, f32 dt);
 
-} // namespace anno::audio
+} // namespace neuland::audio

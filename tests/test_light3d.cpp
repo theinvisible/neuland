@@ -14,7 +14,7 @@
 #include <fstream>
 #include <iterator>
 
-using namespace anno;
+using namespace neuland;
 
 namespace {
 

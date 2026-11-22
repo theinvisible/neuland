@@ -7,7 +7,7 @@
 #include <cstring>
 #include <utility>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
     win_ = window;
@@ -294,4 +294,4 @@ const char* GpuDevice::deviceName() const {
     return SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev_), SDL_PROP_GPU_DEVICE_NAME_STRING, "unbekannt");
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

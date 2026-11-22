@@ -93,7 +93,7 @@ Tempo und Laden stimmen von selbst, die Sim weiß von nichts.
 
 ## Was im Code entstand
 
-- `src/data/mesh_asset.{h,cpp}` — glTF-Leser für `.glb`, SDL-frei in `anno_core`. Liest Knoten, Hierarchie,
+- `src/data/mesh_asset.{h,cpp}` — glTF-Leser für `.glb`, SDL-frei in `neuland_core`. Liest Knoten, Hierarchie,
   Dreiecke je Material, Grundfarbe (linear → sRGB), Animationskurven (LINEAR, STEP; CUBICSPLINE angenähert).
   Liest nicht: Normalen, UVs, Bilder, Skins, Morph-Targets. Jede Angabe wird gegen die Puffergrenzen geprüft.
 - `src/data/model_defs.{h,cpp}` — `mesh`, `scale`, `clip`, `colors`; `ModelMeshPart`, `ModelClip`; `MeshLoader`

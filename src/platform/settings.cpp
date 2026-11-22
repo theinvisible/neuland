@@ -10,7 +10,7 @@
 
 using nlohmann::json;
 
-namespace anno::settings {
+namespace neuland::settings {
 
 namespace {
 constexpr const char* kFile = "settings.json";
@@ -148,4 +148,4 @@ void save(const Settings& s) {
     f << j.dump(2) << '\n';
 }
 
-} // namespace anno::settings
+} // namespace neuland::settings

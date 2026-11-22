@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno::audio {
+namespace neuland::audio {
 
 namespace {
 
@@ -160,4 +160,4 @@ void slew(Mix& cur, const Mix& target, f32 ratePerSecond, f32 dt) {
     }
 }
 
-} // namespace anno::audio
+} // namespace neuland::audio

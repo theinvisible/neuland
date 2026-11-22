@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // Ein Ausschnitt in einer Atlas-Seite. texture-Pointer bleibt fuer die Lebensdauer des Atlas gueltig.
 struct SpriteRegion {
@@ -86,4 +86,4 @@ private:
     std::vector<Page> pages_;
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

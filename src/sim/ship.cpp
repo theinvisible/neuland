@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 i64 isqrt(i64 n) {
     if (n <= 0) return 0;
@@ -263,4 +263,4 @@ bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav
     return true;
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

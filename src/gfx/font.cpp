@@ -16,7 +16,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 Font::Font() = default;
 Font::~Font() { shutdown(); }
@@ -167,4 +167,4 @@ std::string Font::ellipsize(std::string_view utf8, u32 px, f32 maxW) {
     return out + "…";
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

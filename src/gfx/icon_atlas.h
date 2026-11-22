@@ -12,7 +12,7 @@
 // Die Zellen werden mit denselben Pipelines gezeichnet wie die Szene (gfx::MeshRenderer), deshalb haben die Ziele
 // deren Farbformat und Sample-Zahl. Der Hintergrund ist durchsichtig; das Aufloesen des MSAA mittelt Farbe und
 // Alpha gemeinsam, das Ergebnis ist also vormultipliziert — genau, was der Sprite-Batch erwartet.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 class IconAtlas {
 public:
@@ -51,4 +51,4 @@ private:
 // `eye` liefert die Augposition dazu (der Shader braucht sie fuer die Beleuchtung).
 Mat4 iconViewProj(Vec3 lo, Vec3 hi, Vec3& eye);
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

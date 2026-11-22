@@ -24,7 +24,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace anno {
+namespace neuland {
 
 namespace {
 
@@ -200,4 +200,4 @@ void Game::updateAudio(IRect visible, f32 dt) {
     audio_.update(world(), defs_.buildingDefs(), view, dt);
 }
 
-} // namespace anno
+} // namespace neuland

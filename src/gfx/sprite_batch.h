@@ -8,7 +8,7 @@
 #include <cmath>
 #include <vector>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 constexpr u32 rgba(u8 r, u8 g, u8 b, u8 a = 255) {
     return static_cast<u32>(r) | (static_cast<u32>(g) << 8) | (static_cast<u32>(b) << 16) | (static_cast<u32>(a) << 24);
@@ -117,4 +117,4 @@ inline void SpriteBatch::drawRect(const SpriteRegion& r, f32 x, f32 y, f32 w, f3
     items_.push_back(SortItem{depthKey(depth), idx}); // Schluessel gleich hier: drei ALU-Ops statt eines Extra-Passes
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

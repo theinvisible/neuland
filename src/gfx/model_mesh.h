@@ -7,7 +7,7 @@
 
 // Vom Modell aus models.json zum Dreiecksnetz (Devlog 053). SDL-frei: gebaut und geprueft wird headless, der
 // MeshRenderer laedt das fertige Netz nur hoch und zeichnet es instanziert.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // Affine Abbildung als 3x4-Matrix, zeilenweise: welt = M * (x, y, z, 1). Genau so liest sie model.vert.hlsl.
 struct Affine {
@@ -104,4 +104,4 @@ bool rayRange(const MeshBuilder& mesh, ModelRange range, Vec3 origin, Vec3 dir, 
 // eigenen nennen. Vertexfarbe: Alpha 255 = eigene Farbe, Alpha 0 = Parteifarbe der Instanz (model.vert.hlsl).
 void buildParts(std::span<const data::ModelPart> parts, const data::ModelRotor* rotor, MeshBuilder& out);
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

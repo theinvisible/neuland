@@ -8,7 +8,7 @@
 // Layout-Mathe des HUD (M8), header-only und SDL-frei: in sim_tests pruefbar. Masse in "logischen px" (lp) werden
 // per uiScale (= displayScale oder --uiscale) in Framebuffer-px umgerechnet, immer gerundet, damit Raender/Zeilen
 // bei 1.25/1.5 ganzzahlig bleiben.
-namespace anno::ui {
+namespace neuland::ui {
 
 // Masse in logischen px (uiScale 1)
 struct HudMetrics {
@@ -153,4 +153,4 @@ inline Rect clampToScreen(Rect r, f32 fbW, f32 fbH) {
     return r;
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

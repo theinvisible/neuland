@@ -10,7 +10,7 @@
 // Eckenschneiden (Diagonale nur, wenn beide orthogonalen Nachbarn Wasser sind). Wasser neben Land (8er-Nachbarschaft)
 // oder am Kartenrand kostet NavDef::coastPenalty-fach — das Schiff haelt sich in offenem Wasser, kann aber enge
 // Buchten und den Anleger anfahren. Alles Integer, deterministische Tie-Breaks (Heap-Schluessel = Kosten, Tile-Index).
-namespace anno::sim {
+namespace neuland::sim {
 
 struct NavDef {
     i32 coastPenalty = 3; // Kostenfaktor fuer Wasser-Tiles mit Land-Nachbar (>= 1)
@@ -50,4 +50,4 @@ IVec2 nearestWater(const World& w, IVec2 t, i32 maxRadius);
 // leer, wenn Start = Ziel. false, wenn kein Weg existiert (Binnensee) oder `from` kein Wasser ist.
 bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavScratch& s, std::vector<IVec2>& out);
 
-} // namespace anno::sim
+} // namespace neuland::sim

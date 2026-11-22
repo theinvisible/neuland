@@ -7,7 +7,7 @@ Sim-Zustand mit echter Fahrzeit; 34/34 Tests grün
 ## Anlass
 
 Bisher landete jeder Output im Tick der Fertigstellung im Insel-Lager, Verarbeiter zogen Inputs direkt daraus, die
-Karren waren Kosmetik. Gewünscht war das Anno-Modell: Waren werden **abgeholt** — Kontor/Markthaus bei den Betrieben
+Karren waren Kosmetik. Gewünscht war das Modell des Vorbilds: Waren werden **abgeholt** — Kontor/Markthaus bei den Betrieben
 in ihrem Radius, die Mühle direkt bei der Getreidefarm „wenn verfügbar", sonst beim Lager. Entfernung soll Zeit
 kosten (Rückfragen geklärt: Lager als Ersatzquelle ja, echte Fahrt ja, Kontor 2 Karren / Markthaus 1).
 

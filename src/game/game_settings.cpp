@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace anno {
+namespace neuland {
 
 using game_detail::fmt;
 // Einstellungen-Fenster (O): zentriert im freien Viewport, links die Gruppen, rechts deren Werte.
@@ -393,4 +393,4 @@ void Game::hudAudioPanel() {
     if (changed) settingsDirty_ = true;
 }
 
-} // namespace anno
+} // namespace neuland

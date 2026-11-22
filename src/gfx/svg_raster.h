@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // RGBA8, premultiplied Alpha, Zeilen ohne Padding.
 struct Bitmap {
@@ -23,4 +23,4 @@ public:
 
 std::unique_ptr<ISvgRasterizer> createPlutoSvgRasterizer();
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

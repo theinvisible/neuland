@@ -9,7 +9,7 @@
 #include <memory>
 #include <set>
 
-namespace anno::data {
+namespace neuland::data {
 
 namespace {
 
@@ -680,4 +680,4 @@ ModelDef fallbackModel(std::string id, f32 w, f32 h) {
     return def;
 }
 
-} // namespace anno::data
+} // namespace neuland::data

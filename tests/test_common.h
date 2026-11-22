@@ -64,7 +64,7 @@
 #include <cmath>
 #include <vector>
 
-using namespace anno;
+using namespace neuland;
 
 namespace {
 // Zeitbudgets (CHECK(sec < ...)) sind Regressionswaechter fuer den normalen Build. Unter einem Sanitizer
@@ -81,7 +81,7 @@ constexpr f64 kTimeBudgetScale = 1.0;
 #else
 constexpr f64 kTimeBudgetScale = 1.0;
 #endif
-const std::string kDefsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
+const std::string kDefsDir = std::string(NEULAND_SOURCE_DIR) + "/assets/defs";
 
 // M12: fast alle Tests spielen Partei 1. Diese beiden Helfer halten die alte Aufrufform; Tests, die Besitz
 // oder Territorium pruefen, rufen sim::canPlace / sim::placeBuilding direkt mit der gewuenschten Partei auf.
@@ -279,7 +279,7 @@ void landBlock(sim::World& w, IRect r, u8 island = 1) {
 // ---------------------------------------------------------------------------------------------------------------
 
 namespace {
-const std::string kDemoScenario = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
+const std::string kDemoScenario = std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json";
 
 // Zwei Inseln als Landbloecke in einer Wasserwelt 40x20: A (Insel 1) x 2..12, B (Insel 2, unbesiedelt) x 26..36, y 6..14.
 sim::World makeTwoIslands() {
@@ -574,8 +574,8 @@ sim::World makeMultiAiWorld(sim::BuildingDefs defs, const sim::PopulationDef& po
 // ---------------------------------------------------------------------------------------------------------------
 
 namespace {
-const std::string kIslands512 = std::string(ANNO_SOURCE_DIR) + "/assets/defs/islands_512.json";
-const std::string kDemo512 = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo_512.json";
+const std::string kIslands512 = std::string(NEULAND_SOURCE_DIR) + "/assets/defs/islands_512.json";
+const std::string kDemo512 = std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo_512.json";
 
 std::string hex16(u64 h) {
     char buf[17];
@@ -753,7 +753,7 @@ sim::World indexWorld(sim::BuildingDefs defs, Rng& rng, int wanted) {
 // --- 18.8 Save v6: Migrationsnaht, Kartenname, Kartenwahl ----------------------------------------------------------
 
 namespace {
-const std::string kV5Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v5_demo.sav";
+const std::string kV5Fixture = std::string(NEULAND_SOURCE_DIR) + "/tests/fixtures/v5_demo.sav";
 }
 
 // --- M23.2: Rasterizer-Thread (gfx/raster_worker.*) — SDL-frei, mit einem Fake-Rasterizer ---------------------------

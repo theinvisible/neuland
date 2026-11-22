@@ -6,7 +6,7 @@
 #include <chrono>
 #include <cmath>
 
-namespace anno::audio {
+namespace neuland::audio {
 
 namespace {
 
@@ -252,4 +252,4 @@ void AudioSystem::play(Cue cue) {
     dev_.pushVoice(voice, s.samples.data(), s.samples.size());
 }
 
-} // namespace anno::audio
+} // namespace neuland::audio

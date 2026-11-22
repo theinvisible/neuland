@@ -14,7 +14,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -253,4 +253,4 @@ void step(World& w, const SimDefs& defs, std::span<const Command> cmds, u8 playe
 
 void step(World& w, BuildingDefs defs, std::span<const Command> cmds, u8 player) { step(w, SimDefs{defs, nullptr}, cmds, player); }
 
-} // namespace anno::sim
+} // namespace neuland::sim

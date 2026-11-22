@@ -5,7 +5,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 constexpr u32 kCacheMagic = 0x53564741; // "AGVS"
@@ -226,4 +226,4 @@ void RasterWorker::process(usize slot, const RasterJob& job, RasterResult& out) 
     out.ms = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

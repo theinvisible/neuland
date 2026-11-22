@@ -14,7 +14,7 @@
 // Beides laeuft auf einer *Kopie* der Welt (Sandkasten): der Aufrufer setzt das gefundene Gebaeude dort
 // tatsaechlich, damit sich Folgebauten nicht ueberlappen und die Kosten stimmen. Ausgegeben werden nur
 // Commands — der Sandkasten wird verworfen (THREADING.md §6).
-namespace anno::sim {
+namespace neuland::sim {
 
 // Wiederverwendbarer Arbeitsspeicher. Gehoert dem Aufrufer, nie zwischen Threads geteilt (THREADING.md R7).
 struct LayoutScratch {
@@ -60,4 +60,4 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
 // Def-Index der (ersten) Strasse in den Defs, -1 wenn keine.
 i32 roadDefIndex(BuildingDefs defs);
 
-} // namespace anno::sim
+} // namespace neuland::sim

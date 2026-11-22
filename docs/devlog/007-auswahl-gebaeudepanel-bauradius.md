@@ -6,7 +6,7 @@ erzeugen einen **Bauradius**, der nur über weitere Markthäuser wächst; 26/26 
 ## Anlass
 
 Gebäude-Infos gab es nur im Debug-Insel-Panel (F1, Hover), Radien (Hub-Reichweite, Wald-Radius des Holzfällers)
-waren unsichtbar, und gebaut werden durfte überall auf der Insel. Wunsch: Anno-artiger Einflussbereich —
+waren unsichtbar, und gebaut werden durfte überall auf der Insel. Wunsch: Einflussbereich wie im Vorbild —
 Klick auf ein Gebäude zeigt Infos und Arbeitsradius, Kontor/Markthaus bestimmen, wo gebaut werden darf.
 
 ## Was sich geändert hat

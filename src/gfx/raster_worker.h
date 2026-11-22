@@ -31,7 +31,7 @@
 // schuetzt ausschliesslich die beiden Queues — nie Atlas oder Regionen (Analogie zu THREADING.md R11).
 // Kein SDL hier: die Datei ist in `sim_tests` kompilierbar, Cache-Pfade bildet der Aufrufer (platform/paths).
 // Die Sim ist nicht beteiligt; `worldHash` und Spielstand bleiben per Konstruktion unveraendert.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 struct RasterJob {
     u16 id = 0;      // SpriteId
@@ -120,4 +120,4 @@ void storeCachedBitmap(const std::string& file, const Bitmap& bmp);
 // Frei und zustandslos, damit sim_tests sie ohne GPU pruefen kann.
 usize budgetCount(std::span<const RasterResult> pending, usize maxBytes);
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

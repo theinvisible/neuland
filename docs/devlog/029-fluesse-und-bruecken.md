@@ -26,7 +26,7 @@ bleiben flusslos.
 
 ## Was entstand
 
-### Terrain und Mapgen (`anno_core`)
+### Terrain und Mapgen (`neuland_core`)
 
 - **`Terrain::River`** als siebter Wert, **hinten** angehängt: `isLand`/`isWater` sind ordinale Vergleiche auf dem Enum,
   ein Wert in der Mitte hätte Land und Wasser überall umdefiniert. Neu `isRiver(t)`. Bit 6 in `terrainMask` — die

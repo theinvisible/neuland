@@ -11,7 +11,7 @@
 // dreimal da — mit gegenlaeufiger Reihenfolge von Startschiff und Gegnern, was nur deshalb nicht auffiel, weil
 // die KI kein Schiff hatte. Sobald mehrere Parteien Schiffe bekommen, entscheidet die Reihenfolge ueber
 // Schiffsnummern und damit ueber den Hash: hier steht sie genau einmal.
-namespace anno::sim {
+namespace neuland::sim {
 
 struct OpponentSetup {
     u8 island = 0;       // Island::id, 0 = ungueltig (uebersprungen)
@@ -62,4 +62,4 @@ u8 homeIslandOf(const World& w, u8 player);
 // Startpaket ins Lager buchen (ueberschreibt die Bestaende der genannten Waren).
 void giveStartStock(World& w, u8 island, u8 player, std::span<const GoodAmount> stock);
 
-} // namespace anno::sim
+} // namespace neuland::sim

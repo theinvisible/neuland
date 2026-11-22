@@ -10,7 +10,7 @@
 // Text, Caret und Auswahl in **Byte-Positionen**; Caret und Auswahlanker liegen immer auf einer
 // UTF-8-Zeichengrenze (utf8Next/utf8Prev), damit "Baeckerei" mit Umlaut nicht zerschnitten wird.
 // Alles Sichtbare (Caret-x, Rollen, Blinken) macht ui::Hud::textField — das braucht die Schrift.
-namespace anno::ui {
+namespace neuland::ui {
 
 struct TextEdit {
     std::string text;
@@ -153,4 +153,4 @@ inline void moveEnd(TextEdit& t, bool select) {
     detail::afterMove(t, select);
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

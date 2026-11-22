@@ -161,7 +161,7 @@ Absichtlich gebrochen (Abholreihenfolge, Auslastung im Hash). Save-Format unver�
   Spiel geladen und zugesehen habe ich nicht. Das Panel ist am eigenen Kontor der Demo gesehen, nicht an einem
   überlasteten Hub (die Warnzeilen also nur im Test).
 - **Gleichheit mit und ohne Sim-/KI-Threads** für die neuen Referenzwerte: die Tests dazu laufen, die Gegenprobe
-  `anno --demo --skip 9000` gegen `sim_headless --minutes 15` habe ich nicht gefahren.
+  `neuland --demo --skip 9000` gegen `sim_headless --minutes 15` habe ich nicht gefahren.
 - **Leichte und schwere KI:** je drei Läufe (20/40/60 Minuten) mit einer früheren Einstellung der Regel (mit Sparen)
   zeigten keinen Unterschied zu „ohne"; mit der jetzigen Einstellung habe ich sie nicht eigens gefahren.
 - **Die eigentliche Ursache der vollen Betriebe** ist nicht beseitigt: zwölf Betriebe an zwei Karren bleiben zu

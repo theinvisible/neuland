@@ -115,7 +115,7 @@ Die letzten zwei Zeilen sind die Kontrollprobe: `aiCommands` kehrt bei `!d.ai` s
 `--no-ai`-Lauf ist also strukturell immun. Hätte er sich bewegt, wäre die Änderung falsch gewesen.
 
 Gegengeprüft, je dreimal identisch: Debug = Release, Spiel = Headless
-(`anno --demo --skip 9000` ⇒ `ad9589c38247ee11`, bitgleich mit `sim_headless --minutes 15`) und derselbe Wert mit
+(`neuland --demo --skip 9000` ⇒ `ad9589c38247ee11`, bitgleich mit `sim_headless --minutes 15`) und derselbe Wert mit
 `--sync-sim`, mit `--sync-ai` und mit beiden — die A/B-Referenzen aus M15/M16. Kein Save-Bump: `AiEconomyDef` sind
 Def-Daten, kein Weltzustand. 192/192 Tests.
 

@@ -1,7 +1,7 @@
 # Devlog 021 — M15: Sim-Thread mit eigener Uhr
 
 Die Sim läuft ab jetzt auf einem eigenen Thread und taktet sich selbst. `worldHash` bleibt unverändert:
-`sim_headless --minutes 30` liefert weiterhin **`36801cf12a4f7d9b`**, `anno --demo --skip 9000`
+`sim_headless --minutes 30` liefert weiterhin **`36801cf12a4f7d9b`**, `neuland --demo --skip 9000`
 weiterhin **`bed6175456f51221`** — bitgleich mit `sim_headless --minutes 15`, mit *und* ohne Thread.
 114/114 Tests (8 neu), Debug und Release warnungsfrei.
 
@@ -36,7 +36,7 @@ Welt" bleibt eine Compiler-Zusage statt einer Disziplinfrage.
 Drei Dinge liefen bisher in `Game::tick()` und hätten den Main-Thread zum Mitentscheider gemacht:
 
 - **Die Szenario-Zeitleiste.** `timelineCommands` hing am Main-Thread. Wäre sie dort geblieben, hinge
-  die Zuordnung Command → Tick an der Render-Schleife, und `anno --demo --skip 9000` wäre nicht mehr
+  die Zuordnung Command → Tick an der Render-Schleife, und `neuland --demo --skip 9000` wäre nicht mehr
   bitgleich zu `sim_headless`. Sie erzeugt ihre Commands jetzt im `SimHost::step`, in derselben
   Reihenfolge wie vorher (eingereihte Siedlung → Spieler-Commands → Zeitleiste). Ein Test baut die
   alte Schleife von Hand nach und vergleicht den Hash.

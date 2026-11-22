@@ -1,6 +1,6 @@
 # Devlog 012 — M7: Seehandel & zweite Insel besiedeln
 
-**Datum:** 2026-08-28 · **Stand:** Der komplette Anno-Loop läuft: Holz/Werkzeug aufs Schiff, Kontor auf Suedgold
+**Datum:** 2026-08-28 · **Stand:** Der komplette Aufbau-Loop läuft: Holz/Werkzeug aufs Schiff, Kontor auf Suedgold
 gründen, Tabak- und Zuckerrohrfarm mit Feldern, Brennerei, Rückfracht nach Nordland — erster Bürger nach
 9,8 Spielminuten (skriptiert über die Szenario-Zeitleiste); 58/58 Tests grün
 
@@ -38,13 +38,13 @@ Getreide/Schafe, und der Ablauf bis zum ersten Bürger ist als **Zeitleiste im S
   aus `canFoundKontor`, Insel-Panel zeigt den Fehlertext, ein Kontor je Klick). Lager-Panel mit **Insel-Combo**, sobald
   zwei Inseln besiedelt sind; es folgt der Auswahl (Gebäude-Insel, gedocktes Schiff). Taste **N** springt zum Kontor
   der nächsten besiedelten Insel (geplant war Shift+Tab — die Kombination kam mit ImGui-Keyboard-Nav nicht zuverlässig
-  durch, Tab allein schon). `anno.exe --skip N` spult N Ticks beim Start vor (Sichtprüfung später Zustände).
+  durch, Tab allein schon). `neuland.exe --skip N` spult N Ticks beim Start vor (Sichtprüfung später Zustände).
 - **`sim_headless`** spielt die Zeitleiste ab, druckt „erster Buerger bei Tick N", Laderaum je Schiff und nur die Lager
   besiedelter Inseln.
 - **SVGs**: `farm_tobacco` (Trockenscheune mit Lattenwand, Blattreihen), `farm_sugar` (Palmdach-Hütte, Rohrstängel),
   `distillery` (Steinhaus, Schlot, Kupferkessel, Fässer), `field_tobacco`, `field_sugar`.
 
-## Sichtprüfung (`anno --demo --skip N`)
+## Sichtprüfung (`neuland --demo --skip N`)
 
 ![Tick ~1520: Schiff am Anleger von Nordland, Laderaum 40 Holz / 8 Werkzeug geladen, Panel „Umladen" mit Lager Nordland](img/012-umladen.png)
 

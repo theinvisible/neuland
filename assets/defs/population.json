@@ -1,5 +1,5 @@
 {
-  "_comment": "Bedarfsraten nach Anno 1602: dort 0,95 t Nahrung je 80 Einwohner je Zyklus, flach ueber alle Stufen (Tuch ~0,53x, Alkohol ~0,47x davon). Uebernommen ist das Verhaeltnis, nicht die Absolutzahl — 0,04 Nahrung/Einwohner/Minute laesst einen Fischer (2,5/min) 62,5 Einwohner tragen, in Anno 1602 traegt eine Fischerhuette 63. perResidentPerMinute wird in Tausendstel geladen (sim/population.h, kNeedScale).",
+  "_comment": "Bedarfsraten nach dem Vorbild: dort 0,95 t Nahrung je 80 Einwohner je Zyklus, flach ueber alle Stufen (Tuch ~0,53x, Alkohol ~0,47x davon). Uebernommen ist das Verhaeltnis, nicht die Absolutzahl — 0,04 Nahrung/Einwohner/Minute laesst einen Fischer (2,5/min) 62,5 Einwohner tragen, im Vorbild traegt eine Fischerhuette 63. perResidentPerMinute wird in Tausendstel geladen (sim/population.h, kNeedScale).",
   "economy": {
     "startMoney": 5000,
     "startStock": { "wood": 100, "tools": 20, "food": 30 },

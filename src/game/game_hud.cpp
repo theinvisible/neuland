@@ -29,7 +29,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace anno {
+namespace neuland {
 
 std::string game_detail::fmt(const char* f, ...) {
     char buf[256];
@@ -84,7 +84,7 @@ void Game::rotateView(int delta) {
 u8 Game::buildRotSteps(u16 def) const {
     const auto& b = defs_.buildings();
     if (def >= b.size()) return 1;
-    return anno::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field);
+    return neuland::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field);
 }
 
 void Game::selectBuild(u16 def) {
@@ -896,4 +896,4 @@ void Game::hudIslandInfo() {
     }
 }
 
-} // namespace anno
+} // namespace neuland

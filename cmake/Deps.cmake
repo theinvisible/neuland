@@ -59,7 +59,7 @@ FetchContent_Declare(stb
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
 FetchContent_MakeAvailable(SDL3 plutovg plutosvg nlohmann_json imgui stb)
-if(ANNO_BUILD_TESTS)
+if(NEULAND_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
 endif()
 

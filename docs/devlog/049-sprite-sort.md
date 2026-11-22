@@ -97,4 +97,4 @@ Zwei doctest-Fälle, headless, ohne CMake-Änderung (der Header ist SDL-frei):
 - `SpriteInstance` kam außerhalb von `sprite_batch.*` nirgends vor (geprüft), `footprint_draw.h` ruft nur `draw`/
   `drawRect` mit unveränderter Signatur — der Umbau blieb in zwei Dateien plus Header.
 
-`worldHash` und Save-Format unberührt (`anno_core` nicht angefasst). `ctest` grün.
+`worldHash` und Save-Format unberührt (`neuland_core` nicht angefasst). `ctest` grün.

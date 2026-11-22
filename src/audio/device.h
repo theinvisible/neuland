@@ -6,7 +6,7 @@
 
 struct SDL_AudioStream;
 
-namespace anno::audio {
+namespace neuland::audio {
 
 // Ausgabegeraet plus die daran gebundenen Stimmen.
 //
@@ -49,4 +49,4 @@ private:
     std::vector<VoiceSlot> voices_;
 };
 
-} // namespace anno::audio
+} // namespace neuland::audio

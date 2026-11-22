@@ -1,6 +1,6 @@
 # Devlog 015 — M10: Sound & Ambiente
 
-**Datum:** 2026-08-29 · **Stand:** Der POC hat Ton. Vier Musiktitel im Anno-Stil laufen als Playlist mit Pausen,
+**Datum:** 2026-08-29 · **Stand:** Der POC hat Ton. Vier Musiktitel im Stil des Vorbilds laufen als Playlist mit Pausen,
 das Ambiente folgt der Kamera (Meer, Küste, Wald, Wiese, Stadt, Hafen) und arbeitende Betriebe sind als
 geschwenkte Punktquellen zu hören — ein Holzfäller ohne Wald verstummt. Alle 23 Klänge lokal mit AudioCraft Plus
 erzeugt, 5,6 MB OGG. Keine neue Dependency, kein eigener Mixer, kein Audio-Thread. 80/80 Tests, `worldHash`
@@ -9,7 +9,7 @@ Klicks in Overlay-Panels kamen seit M8 überhaupt nicht an.
 
 ## Anlass
 
-Wunsch des Users: „entspannte Hintergrundmusik passend zu einem Aufbauspiel ähnlich Anno, dazu entspannte
+Wunsch des Users: „entspannte Hintergrundmusik passend zu einem Aufbauspiel ähnlich dem Vorbild, dazu entspannte
 Soundeffekte — über dem Meer leichte Meergeräusche, über der Stadt oder Produktionsgebäuden wie dem Holzfäller
 das Fällen von Bäumen". PLAN.md führte Audio bis dahin zweimal als Nicht-Ziel (`:10` „Audio-Inhalte", `:387`
 „Sound bleibt außen vor (nur Hooks)") — und selbst die Hooks gab es nicht, ein Grep über `src/` nach
@@ -103,7 +103,7 @@ Information dazu.
 ### Bedienung
 
 Vier Regler (Gesamt/Musik/Ambiente/Effekte) im Spielstand-Panel, das damit „Spielstände + Ton" ist. Werte wirken
-sofort, gesichert wird beim Loslassen nach `%APPDATA%\anno-poc\settings.json` (`src/platform/settings.*`) — die
+sofort, gesichert wird beim Loslassen nach `%APPDATA%\neuland\settings.json` (`src/platform/settings.*`) — die
 Lautstärke gehört zum Rechner, nicht zum Spielstand. Dazu `--nosound`. Das Debug-Panel (F1) zeigt unter „Ton" alle
 Layer mit Pegel und Panorama; ohne diese Anzeige wären die Kurven in `audio.json` nicht abzustimmen gewesen.
 

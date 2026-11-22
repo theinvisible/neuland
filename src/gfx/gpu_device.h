@@ -5,7 +5,7 @@
 
 struct SDL_Window;
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // Alles, was ein Render-Frame braucht. Wird von GpuDevice::beginFrame gefuellt.
 struct Frame {
@@ -90,4 +90,4 @@ private:
     u32 sceneW_ = 0, sceneH_ = 0;
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

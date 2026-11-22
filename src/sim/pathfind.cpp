@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <functional>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 constexpr i32 kOrtho = 10, kDiag = 14;
@@ -132,4 +132,4 @@ bool findWaterPath(const World& w, const NavDef& nav, IVec2 from, IVec2 to, NavS
     return true;
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

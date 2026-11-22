@@ -10,7 +10,7 @@
 
 using nlohmann::json;
 
-namespace anno::keymap {
+namespace neuland::keymap {
 
 namespace {
 
@@ -242,4 +242,4 @@ void fromJson(const json& j, Keymap& km) {
     migrateBuildRotate(j, km);
 }
 
-} // namespace anno::keymap
+} // namespace neuland::keymap

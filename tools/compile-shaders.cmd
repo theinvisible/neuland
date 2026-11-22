@@ -4,7 +4,7 @@ rem Normalerweise macht das der CMake-Build automatisch, wenn dxc gefunden wird.
 setlocal enabledelayedexpansion
 rem Offizieller DXC-Release (mit SPIR-V-Codegen) — der Windows-SDK-dxc kann KEIN SPIR-V.
 set DXC=
-if defined ANNO_DXC_DIR if exist "%ANNO_DXC_DIR%\dxc.exe" set "DXC=%ANNO_DXC_DIR%\dxc.exe"
+if defined NEULAND_DXC_DIR if exist "%NEULAND_DXC_DIR%\dxc.exe" set "DXC=%NEULAND_DXC_DIR%\dxc.exe"
 if not defined DXC if exist "%~dp0dxc\bin\x64\dxc.exe" set "DXC=%~dp0dxc\bin\x64\dxc.exe"
 if not defined DXC if exist "H:\DEV\tools\dxc\bin\x64\dxc.exe" set "DXC=H:\DEV\tools\dxc\bin\x64\dxc.exe"
 if not defined DXC if defined VULKAN_SDK if exist "%VULKAN_SDK%\Bin\dxc.exe" set "DXC=%VULKAN_SDK%\Bin\dxc.exe"

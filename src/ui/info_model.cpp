@@ -12,7 +12,7 @@
 #include <cstdarg>
 #include <cstdio>
 
-namespace anno::ui {
+namespace neuland::ui {
 
 namespace {
 
@@ -386,4 +386,4 @@ std::string clockText(u64 tick) {
     return fmt("%02llu:%02llu", static_cast<unsigned long long>(seconds / 60), static_cast<unsigned long long>(seconds % 60));
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

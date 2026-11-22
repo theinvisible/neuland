@@ -17,7 +17,7 @@
 // mehrfach je Frame.
 //
 // Kein SDL, kein Zustand: rein abgeleitet aus World + Defs, geht nie in den worldHash zurueck.
-namespace anno::sim {
+namespace neuland::sim {
 
 struct Snapshot {
     World world; // Kopie zum Veroeffentlichungszeitpunkt
@@ -52,4 +52,4 @@ struct Snapshot {
 // per Wert herumreichen.
 void publish(const World& w, const SimDefs& d, u8 viewPlayer, RoadScratch& scratch, Snapshot& out);
 
-} // namespace anno::sim
+} // namespace neuland::sim

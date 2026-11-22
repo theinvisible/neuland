@@ -8,7 +8,7 @@
 
 namespace fs = std::filesystem;
 
-namespace anno::paths {
+namespace neuland::paths {
 
 namespace {
 std::string g_root;   // enthaelt assets/ und shaders/
@@ -24,10 +24,10 @@ void init() {
     if (const char* base = SDL_GetBasePath(); base && fs::exists(fs::path(base) / "assets")) {
         g_root = base;
     } else {
-        g_root = ANNO_SOURCE_DIR;
+        g_root = NEULAND_SOURCE_DIR;
     }
 
-    if (char* pref = SDL_GetPrefPath("", "anno-poc")) {
+    if (char* pref = SDL_GetPrefPath("", "neuland")) {
         g_cache = pref;
         SDL_free(pref);
     } else {
@@ -54,9 +54,9 @@ std::string cache(std::string_view rel) {
     return p.generic_string();
 }
 
-} // namespace anno::paths
+} // namespace neuland::paths
 
-namespace anno::paths {
+namespace neuland::paths {
 
 std::string save(std::string_view rel) {
     const fs::path p = fs::path(g_cache) / "saves" / fs::path(rel);
@@ -65,4 +65,4 @@ std::string save(std::string_view rel) {
     return p.generic_string();
 }
 
-} // namespace anno::paths
+} // namespace neuland::paths

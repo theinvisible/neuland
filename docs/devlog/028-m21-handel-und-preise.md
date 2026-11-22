@@ -25,7 +25,7 @@ die Schoner baut. Der Schnitt ist gegenüber PLAN.md in drei Punkten anders gewo
 
 ## Was entstand
 
-### Sim (`anno_core`)
+### Sim (`neuland_core`)
 
 - **`sim/trade.h`**: `TradeDef` (Preis je Ware aus `goods.json`, `sellPercent` aus `trade.json`), die Auftragskodierung
   `IslandCity::trade[good]` (`> 0` kaufen bis Lagerstand, `< 0` verkaufen bis `(-t-1)` bleiben, `encodeSell`/`sellKeepOf`),
@@ -68,7 +68,7 @@ die Schoner baut. Der Schnitt ist gegenüber PLAN.md in drei Punkten anders gewo
   Minimap zeichnet den Rundkurs als Polylinie, der Schiffstext nennt alle Stops und die Wartebedingung.
 - **Hauptmenü**: Rolle „Eingeborene" im Zyklus frei → KI-Presets → Eingeborene → frei (exklusiv je Insel), Vorbelegung
   aus der Karte, Fußzeile „N Gegner · M Dörfer", `settings.json newGame.villages`.
-- CLI: `anno --village N[:profil]`, `--no-villages`; `sim_headless` dieselben Flags, Endblock je Dorf (Vorrat,
+- CLI: `neuland --village N[:profil]`, `--no-villages`; `sim_headless` dieselben Flags, Endblock je Dorf (Vorrat,
   angeschlossene Parteien), „Handel gesamt" und die Route je Schiff.
 - Neue Sprites `buildings/village.svg`, `buildings/shipyard.svg`.
 

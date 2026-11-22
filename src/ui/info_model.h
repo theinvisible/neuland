@@ -16,7 +16,7 @@
 // Gelesen wird seit M13 der `sim::Snapshot` (nicht die lebende Welt): er bringt `hubActive` schon mit.
 // Vorher rechneten islandCapacity() und canPlace() sich das je Aufruf selbst — ein kartenweiter Strassen-BFS,
 // mehrfach je Frame, beim Strassen-Ghost sogar je gezogenem Tile.
-namespace anno {
+namespace neuland {
 namespace data { class Defs; }
 
 namespace ui {
@@ -68,4 +68,4 @@ u8 settledIslandOr(const sim::Snapshot& snap, u8 island, u8 player);
 std::string clockText(u64 tick);
 
 } // namespace ui
-} // namespace anno
+} // namespace neuland

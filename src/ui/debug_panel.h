@@ -9,7 +9,7 @@
 // Das eine ImGui-Debug-Fenster hinter F1 (M8): Frametime, Render-/Atlas-Statistik, Sim-Tick/Tempo, Kamera,
 // Zusammenfassung von Tile/Insel/Gebaeude unter der Maus, Platzierungstext. ASCII-only (ImGui-Default-Font) —
 // Zeilen aus dem Textmodell laufen durch asciiFold.
-namespace anno {
+namespace neuland {
 class App;
 
 namespace ui {
@@ -107,4 +107,4 @@ struct DebugAction {
 DebugAction drawDebugPanel(const DebugInfo& info);
 
 } // namespace ui
-} // namespace anno
+} // namespace neuland

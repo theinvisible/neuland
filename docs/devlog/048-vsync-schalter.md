@@ -59,7 +59,7 @@ statt des bevorzugten Mailbox-Modus; die Reihenfolge MAILBOX > IMMEDIATE > VSYNC
 
 Die Bildrate im F1-Panel konnte in diesem Lauf nicht abgelesen werden: die Prüfung lief ferngesteuert über `xdotool`, und
 SDL bekam unter XWayland zwar die Mausklicks, aber keine XTEST-Tasten (F1, `O`) — der Umschalt-Nachweis ist die Log-Zeile
-plus die Sichtprüfung des Fensters. `ctest` (`linux-gcc-debug`) unverändert grün; `anno_core` ist nicht berührt,
+plus die Sichtprüfung des Fensters. `ctest` (`linux-gcc-debug`) unverändert grün; `neuland_core` ist nicht berührt,
 `worldHash` und Save-Format unverändert.
 
 ## Offen

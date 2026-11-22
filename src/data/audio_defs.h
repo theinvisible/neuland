@@ -7,7 +7,7 @@
 
 // Reine Daten aus assets/defs/audio.json — kein SDL, damit die Soundscape-Logik
 // headless in sim_tests laufen kann. Geladen von data::Defs (data/defs.h).
-namespace anno::data {
+namespace neuland::data {
 
 // Bildet einen Rohwert (Kachelanteil, Einwohnerzahl, gewichtete Gebaeudezahl) auf 0..1 ab.
 struct AudioCurve {
@@ -78,4 +78,4 @@ struct AudioDefs {
     int layerIndex(std::string_view id) const;
 };
 
-} // namespace anno::data
+} // namespace neuland::data

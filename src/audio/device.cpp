@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace anno::audio {
+namespace neuland::audio {
 
 bool Device::init() {
     if (dev_ != 0) return true;
@@ -109,4 +109,4 @@ void Device::clearVoice(u32 voice) {
     if (const VoiceSlot* v = slot(voice)) SDL_ClearAudioStream(v->stream);
 }
 
-} // namespace anno::audio
+} // namespace neuland::audio

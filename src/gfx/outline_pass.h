@@ -9,7 +9,7 @@
 //   2. Im Haupt-Pass, vor dem HUD: ein Dreieck ueber den Bildschirm, das dort Farbe setzt, wo die Maske in der Naehe
 //      gesetzt ist, am Pixel selbst aber nicht (shaders/outline.frag.hlsl) — ein Ring ausserhalb der Silhouette.
 // Die Kontur umlaeuft die ganze Form, auch hinter Baeumen: sie soll zeigen, *was* gewaehlt ist, nicht was man sieht.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 class OutlinePass {
 public:
@@ -38,4 +38,4 @@ private:
     bool pending_ = false;
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

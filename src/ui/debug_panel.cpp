@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <array>
 
-namespace anno::ui {
+namespace neuland::ui {
 
 DebugAction drawDebugPanel(const DebugInfo& info) {
     DebugAction act;
@@ -159,4 +159,4 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
     return act;
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

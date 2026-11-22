@@ -10,7 +10,7 @@
 #include <vector>
 
 // Simulation. Darf nichts aus platform/, gfx/, ui/ oder SDL includen — laeuft headless in Tests.
-namespace anno::sim {
+namespace neuland::sim {
 
 constexpr f64 kTickSeconds = 0.1; // 10 Hz fixed tick
 constexpr u32 kTicksPerMinute = 600;
@@ -329,4 +329,4 @@ u64 terrainHash(const World& w);
 // Hash ueber den kompletten Sim-Zustand (Terrain, Parteien, Gebaeude inkl. Produktion, Lager, Kontore, Tick).
 u64 worldHash(const World& w);
 
-} // namespace anno::sim
+} // namespace neuland::sim

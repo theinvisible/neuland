@@ -2,7 +2,7 @@
 
 #include "core/hash.h"
 
-namespace anno::sim {
+namespace neuland::sim {
 
 u64 terrainHash(const World& w) {
     u64 h = fnv1a(&w.size, sizeof w.size);
@@ -151,4 +151,4 @@ u64 worldHash(const World& w) {
     return h;
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

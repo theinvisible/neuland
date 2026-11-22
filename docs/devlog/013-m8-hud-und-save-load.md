@@ -7,13 +7,13 @@ zeigt nur noch ein Debug-Panel hinter F1; Spielstände werden binär mit Prüfsu
 
 ## Anlass
 
-M8 aus PLAN.md. Entscheidungen des Users: Anno-Stil mit rechter Seitenleiste, Font Inter, alte ImGui-Panels raus und
+M8 aus PLAN.md. Entscheidungen des Users: Stil des Vorbilds mit rechter Seitenleiste, Font Inter, alte ImGui-Panels raus und
 ein einziges Debug-Panel hinter F1; **nachgereicht:** Spielstände sollen binär sein, damit man Werte nicht einfach
 editieren kann.
 
 ## Was entstand
 
-### Save/Load (`src/data/save.h/.cpp`, Teil von `anno_core`)
+### Save/Load (`src/data/save.h/.cpp`, Teil von `neuland_core`)
 
 - **Dokument-Ebene** `worldToJson` / `worldFromJson`: kompletter `sim::World`-Zustand. Def-Verweise als **String-IDs**
   (`BuildingDef::id`, Waren-IDs, `ShipDef::id`, `Tier::id`), Enums als Namen (`working`, `to_source`, `docked` …),
@@ -24,9 +24,9 @@ editieren kann.
 - **Selbstprüfung:** der Header trägt den `worldHash`; nach dem Einlesen muss der Hash der geladenen Welt stimmen,
   sonst `LoadError::HashMismatch`. Jede vergessene Größe wäre so sofort aufgefallen — beim Schreiben der
   Serialisierung fiel keine an (der Round-Trip-Test lief auf Anhieb).
-- **Datei-Ebene binär** (`encodeSave`/`decodeSave`): `ANNOSAVE` (8 Byte) + Version u32 + Payload-Größe u64 + FNV-1a-
+- **Datei-Ebene binär** (`encodeSave`/`decodeSave`): `NEULANDS` (8 Byte) + Version u32 + Payload-Größe u64 + FNV-1a-
   Prüfsumme u64 + **CBOR** (`nlohmann::json::to_cbor`). Kein Klartext; ein gekipptes Byte ⇒ `Checksum`, falsches
-  Magic/Version ⇒ eigene Fehler. Endung `.sav`, Pfad `paths::save("quick.sav")` (`%APPDATA%\anno-poc\saves\`).
+  Magic/Version ⇒ eigene Fehler. Endung `.sav`, Pfad `paths::save("quick.sav")` (`%APPDATA%\neuland\saves\`).
 - `LoadError { None, FileNotFound, Parse, BadMagic, Version, UnknownId, Corrupt, Checksum, HashMismatch }` mit
   Klartext-Namen fürs HUD.
 - `Game`: F5 setzt `pendingSave_`, gespeichert wird in `frame()` **nach** dem Tick-Block (Commands leer); F9 lädt

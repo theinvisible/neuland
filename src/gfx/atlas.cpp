@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 bool SpriteAtlas::init(SDL_GPUDevice* dev, u32 pageSize, u32 padding) {
     dev_ = dev;
@@ -233,4 +233,4 @@ bool SpriteAtlas::dumpPage(u32 page, const std::string& pngPath) {
     return ok;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

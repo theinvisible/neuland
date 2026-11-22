@@ -89,7 +89,7 @@
     { "name": "linux-clang-asan",     "configurePreset": "linux-clang-asan" },
     { "name": "linux-gcc-asan",       "configurePreset": "linux-gcc-asan" },
     { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests", "sim_headless"] },
-    { "name": "linux-gcc-tsan-game",  "configurePreset": "linux-gcc-tsan", "targets": ["anno"] },
+    { "name": "linux-gcc-tsan-game",  "configurePreset": "linux-gcc-tsan", "targets": ["neuland"] },
     { "name": "linux-gcc-dist",       "configurePreset": "linux-gcc-release", "targets": ["dist"] }
   ],
   "testPresets": [

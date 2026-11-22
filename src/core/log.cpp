@@ -6,7 +6,7 @@
 #include <windows.h> // WIN32_LEAN_AND_MEAN/NOMINMAX kommen aus CMake
 #endif
 
-namespace anno::log {
+namespace neuland::log {
 
 namespace {
 Level g_minLevel = Level::Debug;
@@ -39,4 +39,4 @@ void write(Level level, std::string_view msg) {
     std::fflush(level >= Level::Warn ? stderr : stdout); // auch bei Redirect sofort sichtbar
 }
 
-} // namespace anno::log
+} // namespace neuland::log

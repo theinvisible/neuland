@@ -9,7 +9,7 @@
 
 // Ausschnitt der Schattenkarte (Devlog 056): die Sonne schaut parallel auf genau das Stueck Welt, das die Kamera
 // gerade zeigt. SDL-frei und in sim_tests geprueft; gezeichnet und gelesen wird die Karte in gfx::MeshRenderer.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // Ecken des Koerpers, in dem Schatten zu sehen sein koennen: die Sichtpyramide der Kamera bis zur Sichttiefe `range`,
 // beschnitten auf die Schicht yFloor..yTop, in der alles steht. Geschnitten wird exakt (Ecken der Pyramide in der
@@ -75,4 +75,4 @@ inline ShadowFit fitShadow(Vec3 sunDir, std::span<const Vec3> receivers, f32 cas
     return fit;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

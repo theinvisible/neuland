@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -863,4 +863,4 @@ PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 play
     return canClearForest(w, defs, tile, player, rs.hubActive);
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

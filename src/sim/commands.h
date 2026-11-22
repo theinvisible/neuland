@@ -13,7 +13,7 @@
 // Commands referenzieren Tiles statt Handles, damit Replays trotz Handle-Wiederverwendung stabil sind.
 // Der Absender steht seit M12 nicht in den Alternativen, sondern in der Huelle PlayerCommand — Mensch, KI
 // und (spaeter) Netzwerkspieler nutzen denselben Weg und dieselben Pruefungen (THREADING.md).
-namespace anno::sim {
+namespace neuland::sim {
 
 struct PlaceBuilding {
     u16 def = 0; // Index in den BuildingDefs (KEIN Handle)
@@ -146,4 +146,4 @@ void applyCommands(World& w, BuildingDefs defs, std::span<const Command> cmds, u
 void step(World& w, const SimDefs& defs, std::span<const Command> cmds, u8 player = 1);
 void step(World& w, BuildingDefs defs, std::span<const Command> cmds, u8 player = 1);
 
-} // namespace anno::sim
+} // namespace neuland::sim

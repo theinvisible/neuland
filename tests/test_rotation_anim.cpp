@@ -109,16 +109,16 @@ TEST_CASE("m23: save-rundlauf rekonstruiert tile::building einer gedrehten werft
 
 TEST_CASE("m23: buildRotSteps — richtungslos gar nicht, drehsymmetrisch zwei stufen, sonst vier") {
     // Strasse und Feld sind richtungslos: drehen waere ein Nullbild.
-    CHECK(anno::buildRotSteps(false, IVec2{1, 1}, true) == 1);
-    CHECK(anno::buildRotSteps(true, IVec2{1, 1}, true) == 1);
+    CHECK(neuland::buildRotSteps(false, IVec2{1, 1}, true) == 1);
+    CHECK(neuland::buildRotSteps(true, IVec2{1, 1}, true) == 1);
     // Sieht ein Gebaeude nach 180 Grad wieder gleich aus, gibt es nur zwei sichtbare Stufen, damit jeder
     // Tastendruck etwas aendert. Seit Devlog 054 uebergibt das Spiel hier immer `true`: ein 3D-Modell zeigt aus
     // jeder Richtung eine andere Seite.
-    CHECK(anno::buildRotSteps(false, IVec2{2, 2}, false) == 2);
-    CHECK(anno::buildRotSteps(true, IVec2{2, 2}, false) == 4);
+    CHECK(neuland::buildRotSteps(false, IVec2{2, 2}, false) == 2);
+    CHECK(neuland::buildRotSteps(true, IVec2{2, 2}, false) == 4);
     // Nicht quadratisch: die Drehung aendert die belegte Flaeche, also immer vier Stufen.
-    CHECK(anno::buildRotSteps(false, IVec2{3, 2}, false) == 4);
-    CHECK(anno::buildRotSteps(true, IVec2{3, 2}, false) == 4);
+    CHECK(neuland::buildRotSteps(false, IVec2{3, 2}, false) == 4);
+    CHECK(neuland::buildRotSteps(true, IVec2{3, 2}, false) == 4);
 }
 
 TEST_CASE("m23: die zwei zyklen laufen rund, clampRot holt eine stehengebliebene drehung ein") {
@@ -145,7 +145,7 @@ TEST_CASE("m23: die zwei zyklen laufen rund, clampRot holt eine stehengebliebene
 }
 
 TEST_CASE("m23: alte settings.json zieht das tempo auf bild hoch/runter, damit , und . frei werden") {
-    using namespace anno::keymap;
+    using namespace neuland::keymap;
     // Eine Datei von vor M23.5: kein buildRotate*, Tempo noch auf `.`/`,`, Kartendrehung mit Zweitbelegung.
     nlohmann::json old = toJson(defaults());
     old.erase("buildRotateLeft");
@@ -166,7 +166,7 @@ TEST_CASE("m23: alte settings.json zieht das tempo auf bild hoch/runter, damit ,
     CHECK(bound(km, Action::RotateLeft, SDLK_PAGEUP) == false); // bind() hat die Zweitbelegung geraeumt
     CHECK(bound(km, Action::RotateRight, SDLK_PAGEDOWN) == false);
     CHECK(km.at(0, Action::RotateLeft) == SDLK_Q); // Q/E bleiben
-    for (anno::usize i = 0; i < kActionCount; ++i)
+    for (neuland::usize i = 0; i < kActionCount; ++i)
         CHECK(conflicts(km, km.at(0, static_cast<Action>(i)), static_cast<Action>(i)).empty());
 
     // Wer das Tempo selbst umbelegt hat, behaelt seine Wahl — dann ist `,`/`.` ohnehin frei.
@@ -191,15 +191,15 @@ TEST_CASE("m23: alte settings.json zieht das tempo auf bild hoch/runter, damit ,
 // Reiner Ansichtscode, deshalb steht hier nur Arithmetik: Wert -> Phase, Fortschritt -> Phase (game/anim.h).
 
 TEST_CASE("anim: animPhase ist periodisch und faengt entartete perioden ab") {
-    CHECK(anno::animPhase(0.f, 0.45f) == doctest::Approx(0.f));
-    CHECK(anno::animPhase(0.45f, 0.45f) == doctest::Approx(0.f)); // volle Periode = wieder am Anfang
-    CHECK(anno::animPhase(0.225f, 0.45f) == doctest::Approx(0.5f));
-    CHECK(anno::animPhase(1.35f, 0.45f) == doctest::Approx(0.f));
-    CHECK(anno::animPhase(-0.1f, 1.f) == doctest::Approx(0.9f));
-    CHECK(anno::animPhase(5.f, 0.f) == doctest::Approx(0.f)); // Periode 0: kein Nulldivisions-NaN
-    CHECK(anno::animPhase(5.f, -2.f) == doctest::Approx(0.f));
+    CHECK(neuland::animPhase(0.f, 0.45f) == doctest::Approx(0.f));
+    CHECK(neuland::animPhase(0.45f, 0.45f) == doctest::Approx(0.f)); // volle Periode = wieder am Anfang
+    CHECK(neuland::animPhase(0.225f, 0.45f) == doctest::Approx(0.5f));
+    CHECK(neuland::animPhase(1.35f, 0.45f) == doctest::Approx(0.f));
+    CHECK(neuland::animPhase(-0.1f, 1.f) == doctest::Approx(0.9f));
+    CHECK(neuland::animPhase(5.f, 0.f) == doctest::Approx(0.f)); // Periode 0: kein Nulldivisions-NaN
+    CHECK(neuland::animPhase(5.f, -2.f) == doctest::Approx(0.f));
     for (int i = -30; i <= 30; ++i) {
-        const f32 p = anno::animPhase(static_cast<f32>(i) * 0.37f, 0.6f);
+        const f32 p = neuland::animPhase(static_cast<f32>(i) * 0.37f, 0.6f);
         CHECK(p >= 0.f);
         CHECK(p < 1.f);
     }

@@ -8,7 +8,7 @@
 #include <cstring>
 #include <utility>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // Sortierbarer Schluessel eines Tiefen-Floats: unsigned-Ordnung == float-Ordnung. Negative Floats liegen als
 // Bitmuster *ueber* den positiven und untereinander verkehrt — Komplement dreht beides; positive bekommen nur das
@@ -59,4 +59,4 @@ inline SortItem* radixSortStable(SortItem* a, SortItem* b, u32 n) {
     return a;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

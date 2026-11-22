@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace anno::audio {
+namespace neuland::audio {
 
 // Vom Spiel einstellbare Pegel (0..1). Werden in settings.json gesichert.
 struct Volumes {
@@ -95,4 +95,4 @@ private:
     std::vector<f32> scratch_;
 };
 
-} // namespace anno::audio
+} // namespace neuland::audio

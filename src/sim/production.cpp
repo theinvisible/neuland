@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -212,4 +212,4 @@ const char* workStatusName(WorkStatus s) {
     return "?";
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

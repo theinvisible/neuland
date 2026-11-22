@@ -9,7 +9,7 @@
 #include <vector>
 
 // Reine Daten aus assets/defs/models.json (Devlog 053) — die Koerper, aus denen der 3D-Renderpfad Gebaeude,
-// Einheiten und Baeume baut, seit Devlog 056 dazu die Materialien (Texturen) und das Licht der Szene. Kein SDL, kein gfx: Parser und Structs liegen in anno_core, damit die Datei headless
+// Einheiten und Baeume baut, seit Devlog 056 dazu die Materialien (Texturen) und das Licht der Szene. Kein SDL, kein gfx: Parser und Structs liegen in neuland_core, damit die Datei headless
 // in sim_tests pruefbar ist. Gebaut wird daraus in gfx/model_mesh.h. Seit Devlog 060 darf ein Modell statt aus (oder
 // neben) solchen Koerpern aus einem in Blender gebauten Netz bestehen ("mesh": eine .glb aus assets/models).
 //
@@ -18,7 +18,7 @@
 //
 // Koordinaten: 1 Einheit = 1 Tile, y nach oben. Gebaeude stehen im ungedrehten Footprint (x in [0, w], z in [0, h]),
 // Einheiten und Baeume um den Ursprung, bei Einheiten zeigt +x in Fahrtrichtung.
-namespace anno::data {
+namespace neuland::data {
 
 // Farbe eines Teils. `party`: statt der eigenen Farbe die Parteifarbe der Instanz, `rgba` ist dann nur noch ein
 // Helligkeitsfaktor je Kanal (weiss = die reine Parteifarbe). Byte-Layout R | G<<8 | B<<16 | A<<24 wie gfx::rgb3.
@@ -167,4 +167,4 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
 // Ersatz fuer ein fehlendes Modell: ein grauer Quader ueber dem Footprint — sichtbar falsch, aber spielbar.
 ModelDef fallbackModel(std::string id, f32 w, f32 h);
 
-} // namespace anno::data
+} // namespace neuland::data

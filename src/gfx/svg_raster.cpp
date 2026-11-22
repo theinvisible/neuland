@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 
@@ -64,4 +64,4 @@ std::unique_ptr<ISvgRasterizer> createPlutoSvgRasterizer() {
     return std::make_unique<PlutoSvgRasterizer>();
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

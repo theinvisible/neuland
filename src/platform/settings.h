@@ -10,10 +10,10 @@
 #include <vector>
 
 // Spielereinstellungen, die einen Neustart ueberleben sollen. Liegt als kleines JSON
-// im Pref-Pfad (%APPDATA%\anno-poc\settings.json), NICHT im Savegame — Lautstaerke und
+// im Pref-Pfad (%APPDATA%\neuland\settings.json), NICHT im Savegame — Lautstaerke und
 // Bedienung gehoeren zum Rechner, nicht zum Spielstand. Bearbeitet wird alles im
 // Einstellungen-Fenster (Game::hudSettingsPanel, Taste O).
-namespace anno::settings {
+namespace neuland::settings {
 
 // Feste Stufen fuer das Autosave-Intervall in Spielminuten; 0 = aus. Feste Stufen statt eines
 // freien Reglers, damit man die sinnvollen Werte immer genau trifft.
@@ -133,4 +133,4 @@ void load(Settings& s);
 // Schreibt settings.json. Fehler werden nur geloggt — sie duerfen das Spiel nicht stoeren.
 void save(const Settings& s);
 
-} // namespace anno::settings
+} // namespace neuland::settings

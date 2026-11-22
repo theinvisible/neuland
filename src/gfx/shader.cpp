@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 bool readFile(const std::string& path, std::vector<u8>& out) {
@@ -57,4 +57,4 @@ SDL_GPUShader* loadShader(SDL_GPUDevice* dev, std::string_view name, SDL_GPUShad
     return shader;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

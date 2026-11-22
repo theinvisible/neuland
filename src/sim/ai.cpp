@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <bit>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -1349,4 +1349,4 @@ void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out) {
     aiApply(w, std::span<const AiPlan>{plans.data(), slots.size()}, out);
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

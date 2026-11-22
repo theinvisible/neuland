@@ -82,11 +82,11 @@ nicht Rechenzeit, und bestand auch unter TSan. Im Debug-Build laufen alle 18 bet
 - `src/game/sim_runner.{h,cpp}`: `jitterState_` → `thread_local` in `jitterSleep()`.
 - `tests/sim_tests.cpp`: `kTimeBudgetScale`, vier Zeitbudgets skaliert.
 - `CMakePresets.json`: `linux-gcc-asan` (configure/build/test), `linux-gcc-tsan` mit C-Flags und `sim_headless`,
-  Build-Preset `linux-gcc-tsan-game` (Ziel `anno`).
+  Build-Preset `linux-gcc-tsan-game` (Ziel `neuland`).
 - `tools/sanitizers/lsan.supp`, `tools/sanitizers/tsan.supp`: nur fremder Code (Treiber, X11, D-Bus, Audio).
 - README (Sanitizer-Absatz), THREADING.md §9 (Sanitizer, Ist-Stand), PLAN.md (M23 Punkt 4, offene Punkte).
 
-`worldHash` und Save-Format unberührt — `anno_core` wurde nicht angefasst.
+`worldHash` und Save-Format unberührt — `neuland_core` wurde nicht angefasst.
 
 ## Offen
 

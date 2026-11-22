@@ -332,7 +332,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 100);
 
     sim::Scenario sc;
-    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     CHECK(sc.island == 1);
     CHECK(sc.roads);
     CHECK(sc.items.size() >= 5);
@@ -524,7 +524,7 @@ TEST_CASE("scenario: buildSettlement liefert gueltige, nicht ueberlappende comma
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
     sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sim::Scenario sc;
-    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     const std::vector<sim::Command> cmds = sim::buildSettlement(w, bd, sc);
 
     int wanted = 0, placedCmds = 0;
@@ -553,7 +553,7 @@ TEST_CASE("production: deterministisch auf echter karte, 6000 ticks headless < 1
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
     sim::giveStartStock(base, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sim::Scenario sc;
-    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     const std::vector<sim::Command> cmds = sim::buildSettlement(base, bd, sc);
 
     sim::World a = base, b = base;
@@ -753,7 +753,7 @@ TEST_CASE("scenario: demo-siedlung ist komplett per strasse angebunden") {
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
     sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     sim::Scenario sc;
-    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     sim::step(w, bd, sim::buildSettlement(w, bd, sc));
     int producers = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {

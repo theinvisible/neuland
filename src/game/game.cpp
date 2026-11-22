@@ -22,7 +22,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace anno {
+namespace neuland {
 
 bool Game::init(App& app) {
     app_ = &app;
@@ -152,7 +152,7 @@ bool Game::init(App& app) {
         lease_.release(); // der Runner braucht einen freien Puffer, um zu veroeffentlichen
         sim_.runTicks(static_cast<u64>(opts_.skipTicks)); // vorspulen (deterministisch, inkl. Zeitleiste)
         lease_ = sim_.acquire();
-        // worldHash mitloggen: macht `anno --demo --skip N` direkt mit `sim_headless --minutes N/600` vergleichbar.
+        // worldHash mitloggen: macht `neuland --demo --skip N` direkt mit `sim_headless --minutes N/600` vergleichbar.
         log::info("{} Ticks vorgespult, worldHash {:016x}", opts_.skipTicks, sim::worldHash(world()));
     }
     if (!opts_.loadFile.empty() && !loadFrom(opts_.loadFile)) log::warn("--load {} fehlgeschlagen, Spiel startet neu", opts_.loadFile);
@@ -417,4 +417,4 @@ u8 Game::homeIsland() const {
     return h ? h : u8{1};
 }
 
-} // namespace anno
+} // namespace neuland

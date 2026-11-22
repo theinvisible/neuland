@@ -8,7 +8,7 @@
 // Geld darf negativ werden. Gebucht wird seit M12 auf die Partei des Gebaeudes (Player::moneyAcc, in
 // 1/kMoneyScale Gold): pro Tick += residents * taxH * taxRate, -= upkeepH * 100. Neutrale Parteien
 // (Eingeborene) nehmen an der Wirtschaft nicht teil.
-namespace anno::sim {
+namespace neuland::sim {
 
 constexpr i64 kMoneyScale = static_cast<i64>(kTicksPerMinute) * 100 * 100; // Ticks/Minute * Hundertstel * Prozent
 
@@ -24,4 +24,4 @@ void updateEconomy(World& w, const SimDefs& defs);
 i64 taxPerMinuteH(const World& w, const SimDefs& defs, u8 player = 0, u8 island = 0);
 i64 upkeepPerMinuteH(const World& w, BuildingDefs defs, u8 player = 0);
 
-} // namespace anno::sim
+} // namespace neuland::sim

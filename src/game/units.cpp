@@ -4,7 +4,7 @@
 #include <cmath>
 #include <vector>
 
-namespace anno {
+namespace neuland {
 
 namespace {
 Vec2 footprintCenter(IVec2 origin, IVec2 fp) {
@@ -65,4 +65,4 @@ Vec2 shipPosition(const sim::Ship& s, sim::ShipDefs defs, f32 alpha) {
     return p + d * (step / dist);
 }
 
-} // namespace anno
+} // namespace neuland

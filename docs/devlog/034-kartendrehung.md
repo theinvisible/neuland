@@ -134,7 +134,7 @@ Angepasst: `m22: keymap` (zweimal `Q` → `Z`). Bestehende `iso:`-Tests unverän
 
 ## Offen
 
-- Die Straßen-Zieh-L (`updateDragLine`) läuft in Weltachsen und erscheint gedreht — wie in Anno,
+- Die Straßen-Zieh-L (`updateDragLine`) läuft in Weltachsen und erscheint gedreht — wie im Vorbild,
   aber ungewohnt.
 - Die übrigen 23 Gebäude leben vom Spiegel-Rückfall; wer eines davon in den Generator aufnimmt,
   bekommt alle vier Ansichten aus einer Beschreibung.

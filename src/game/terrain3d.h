@@ -25,7 +25,7 @@
 // (Berge) und bleiben es. Jeder Punkt beider Netze ist ein Knoten eines weltweiten Rasters mit kFine Knoten je
 // Kachel und haengt nur an diesem Knoten — Nachbarkacheln schliessen deshalb bitgleich aneinander an.
 // Ueber allem liegt eine einzige halbtransparente Wasserebene (kWaterY).
-namespace anno::terrain3d {
+namespace neuland::terrain3d {
 
 constexpr i32 kChunk = 32;            // Kacheln je Chunk-Kante
 constexpr i32 kFine = 4;              // Felder je Kante einer fein vernetzten Kachel (gerade: die Mitte ist ein Knoten)
@@ -89,4 +89,4 @@ struct ChunkTextures {
 };
 void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkTextures tex = {});
 
-} // namespace anno::terrain3d
+} // namespace neuland::terrain3d

@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace anno {
+namespace neuland {
 
 using game_detail::fmt;
 // --- Debug-Panel (ImGui, F1) --------------------------------------------------------------------------------------
@@ -180,4 +180,4 @@ void Game::gui() {
     }
 }
 
-} // namespace anno
+} // namespace neuland

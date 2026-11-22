@@ -1,7 +1,7 @@
 # Devlog 022 — M16: KI-Threads mit Slots und Barriere
 
 Die Gegner planen ab jetzt auf **eigenen Threads**. `worldHash` bleibt bitgleich:
-`sim_headless --minutes 30` liefert weiterhin **`36801cf12a4f7d9b`**, `anno --demo --skip 9000`
+`sim_headless --minutes 30` liefert weiterhin **`36801cf12a4f7d9b`**, `neuland --demo --skip 9000`
 weiterhin **`bed6175456f51221`** — mit KI-Threads, mit `--sync-ai` und mit `--sync-sim`, je dreimal.
 120/120 Tests (6 neu), Debug und Release warnungsfrei.
 
@@ -33,7 +33,7 @@ danebensetzt.
 
 ## Die Zerlegung, die die Gleichheit trägt
 
-`aiThink` ist jetzt die Komposition von drei Bausteinen in `anno_core` — weiterhin ohne eine einzige
+`aiThink` ist jetzt die Komposition von drei Bausteinen in `neuland_core` — weiterhin ohne eine einzige
 Threading-Primitive (R1):
 
 ```cpp

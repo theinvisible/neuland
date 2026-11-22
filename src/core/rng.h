@@ -1,7 +1,7 @@
 #pragma once
 #include "core/types.h"
 
-namespace anno {
+namespace neuland {
 
 // SplitMix64 — klein, schnell, deterministisch ueber Plattformen.
 struct Rng {
@@ -24,4 +24,4 @@ struct Rng {
     i32 range(i32 lo, i32 hi) { return lo + static_cast<i32>(next64() % static_cast<u64>(hi - lo)); }
 };
 
-} // namespace anno
+} // namespace neuland

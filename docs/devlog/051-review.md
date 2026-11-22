@@ -7,7 +7,7 @@ Code nachgeprüft, dann behoben.
 
 ## Befund in einem Satz
 
-Die Architektur hält, was CLAUDE.md verspricht (kein SDL in `anno_core`, keine Threading-Primitive dort, KI schreibt nur
+Die Architektur hält, was CLAUDE.md verspricht (kein SDL in `neuland_core`, keine Threading-Primitive dort, KI schreibt nur
 `World::ai[]`, totale Ordnungen überall) — die Schwächen lagen an den **Rändern**: Herunterfahren, Weltwechsel, nicht
 vertrauenswürdige Eingaben (Spielstand, JSON), Build-Skript.
 
@@ -61,7 +61,7 @@ vertrauenswürdige Eingaben (Spielstand, JSON), Build-Skript.
 - `build-win.cmd release` lief *ohne* Tests (kein Test-Preset, `2>nul` verschluckte es). Test-Presets für Release, Fehler
   werden weitergereicht, CMake/Ninja ohne festen CLion-Pfad.
 - CI (`.github/workflows/ci.yml`): MSVC mit `/WX`, Linux-GCC, TSan. **Noch nie gelaufen** — lokal nicht prüfbar.
-- `ANNO_WERROR`; der volle `/WX`-Neubau fand eine Warnung, die inkrementell nie auffiel (`logistics.cpp`).
+- `NEULAND_WERROR`; der volle `/WX`-Neubau fand eine Warnung, die inkrementell nie auffiel (`logistics.cpp`).
 - `-ffp-contract=off` für GCC/Clang (Mapgen rechnet in f32; FMA auf aarch64 bräche den Golden-Hash). stb auf Commit
   gepinnt (Tarball + SHA256), ctest-Timeout 30 min.
 

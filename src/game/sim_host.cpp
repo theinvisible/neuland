@@ -10,7 +10,7 @@
 
 #include <chrono>
 
-namespace anno {
+namespace neuland {
 namespace {
 f64 msSince(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -171,4 +171,4 @@ void SimHost::rebaseTiers(const sim::Snapshot& out) {
     for (usize t = 0; t < sim::kMaxTiers; ++t) tierSeen_[t] = static_cast<u32>(out.tiers[t].houses);
 }
 
-} // namespace anno
+} // namespace neuland

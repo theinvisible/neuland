@@ -1,27 +1,27 @@
-; Setup-EXE fuer anno-poc (Inno Setup 6).
+; Setup-EXE fuer Neuland (Inno Setup 6).
 ;
 ; Gebaut wird ueber CMake: `cmake --build --preset windows-msvc-setup` bzw. `tools\build-win.cmd setup`.
 ; Das Target `setup` (cmake/Dist.cmake) fuellt zuerst den Stage-Ordner (dist-stage, derselbe wie fuers ZIP)
 ; und reicht Version und Pfade per /D herein. Die Defaults unten gelten nur beim Oeffnen in der Inno-IDE.
 ;
 ; Kein Admin noetig: das Spiel schreibt nichts in den Installationsordner, sondern alles nach
-; %APPDATA%\anno-poc\ (SDL_GetPrefPath, src/platform/paths.cpp).
+; %APPDATA%\neuland\ (SDL_GetPrefPath, src/platform/paths.cpp).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
 #ifndef StageDir
-  #define StageDir "..\build\windows-msvc-release\dist\anno-" + AppVersion + "-win64"
+  #define StageDir "..\build\windows-msvc-release\dist\neuland-" + AppVersion + "-win64"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\build\windows-msvc-release\dist"
 #endif
 #ifndef OutputBase
-  #define OutputBase "anno-" + AppVersion + "-win64-setup"
+  #define OutputBase "neuland-" + AppVersion + "-win64-setup"
 #endif
 
-#define AppName "anno-poc"
-#define AppExe  "anno.exe"
+#define AppName "Neuland"
+#define AppExe  "neuland.exe"
 
 [Setup]
 ; AppId nie aendern: daran erkennt Windows eine vorhandene Installation (Update statt Zweitinstallation).
@@ -75,7 +75,7 @@ Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}";                 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-; Abschlussseite: "anno-poc starten" ist angehakt - "Fertig stellen" startet das Spiel gleich.
+; Abschlussseite: "Neuland starten" ist angehakt - "Fertig stellen" startet das Spiel gleich.
 ; runasoriginaluser: auch nach einer Installation "fuer alle Benutzer" (erhoeht) laeuft das Spiel als der
 ; angemeldete Benutzer, sonst landeten Spielstaende und Cache im %APPDATA% des Admin-Kontos.
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: postinstall nowait skipifsilent runasoriginaluser
@@ -83,4 +83,4 @@ Filename: "{app}\LIESMICH.txt"; Description: "{cm:ShowReadme}"; Flags: postinsta
 
 [UninstallDelete]
 ; Nur den Grafik-Cache (wird beim naechsten Start neu gebaut). Spielstaende und settings.json bleiben liegen.
-Type: filesandordirs; Name: "{userappdata}\anno-poc\atlas"
+Type: filesandordirs; Name: "{userappdata}\neuland\atlas"

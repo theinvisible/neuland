@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace anno::data {
+namespace neuland::data {
 
 namespace {
 
@@ -412,4 +412,4 @@ void nodeTransforms(const MeshAsset& a, const MeshClip* clip, f32 time, std::vec
     }
 }
 
-} // namespace anno::data
+} // namespace neuland::data

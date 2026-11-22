@@ -1,8 +1,12 @@
-# anno-poc
+# Neuland
 
-Anno-1602-artiger Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12), die Welt als
+Aufbauspiel-Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12), die Welt als
 3D-Szene mit frei dreh- und zoombarer Kamera (Modelle aus `assets/defs/models.json`), das HUD aus SVG-Sprites,
 Windows + Linux, Single Binary.
+
+Inspiriert von Anno 1602. Wo PLAN, Devlogs und Defs vom **Vorbild** sprechen, ist dieses Spiel gemeint
+(etwa beim Nahrungsverbrauch, Devlog 042). Neuland übernimmt davon nur Spielideen und Verhältniszahlen, keine
+Namen, Grafiken oder Daten.
 
 ## Build
 
@@ -35,20 +39,20 @@ Zeitbudgets in `sim_tests` sind unter einem Sanitizer um Faktor 10 gelockert (`k
 Alles ist statisch gelinkt — SDL3, Dear ImGui, plutosvg **und** die Visual-C++-Laufzeit
 (`CMAKE_MSVC_RUNTIME_LIBRARY` = `/MT` bzw. `/MTd`, gesetzt im `if(MSVC)`-Block der `CMakeLists.txt`,
 zwingend **vor** `include(cmake/Deps.cmake)`, sonst bekommen die FetchContent-Targets eine andere
-Runtime als `anno` → `LNK2038`). Neben `anno.exe` liegt keine einzige DLL, und der Zielrechner
+Runtime als `neuland` → `LNK2038`). Neben `neuland.exe` liegt keine einzige DLL, und der Zielrechner
 braucht kein VC++-Redistributable.
 
 Eigenständig ist die Exe damit trotzdem nicht: `paths::init` (`src/platform/paths.cpp`) sucht
-`assets/` neben der Exe und fällt sonst auf den einkompilierten `ANNO_SOURCE_DIR` zurück — auf einem
+`assets/` neben der Exe und fällt sonst auf den einkompilierten `NEULAND_SOURCE_DIR` zurück — auf einem
 fremden Rechner findet sie dort nichts. Das `dist`-Target packt beides zusammen:
 
 ```
-cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/anno-0.1.0-win64.zip
-cmake --build --preset linux-gcc-dist      # -> .../anno-0.1.0-linux64.zip
+cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64.zip
+cmake --build --preset linux-gcc-dist      # -> .../neuland-0.1.0-linux64.zip
 ```
 
-Im ZIP: `anno.exe`, `assets/`, `shaders/compiled/` und ein `LIESMICH.txt` für den Tester (Vorlage
-`cmake/LIESMICH.txt.in` — Steuerung, `%APPDATA%\anno-poc\`, und der Hinweis auf **Smart App Control**,
+Im ZIP: `neuland.exe`, `assets/`, `shaders/compiled/` und ein `LIESMICH.txt` für den Tester (Vorlage
+`cmake/LIESMICH.txt.in` — Steuerung, `%APPDATA%\neuland\`, und der Hinweis auf **Smart App Control**,
 das unsignierte EXEs unter Windows 11 hart blockiert). Das PDB bleibt bewusst draußen (61 MB gegen
 8 MB Exe).
 
@@ -60,20 +64,20 @@ deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
 
 ```
 tools\build-win.cmd setup                   # release bauen + testen, dann:
-cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/anno-0.1.0-win64-setup.exe
+cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64-setup.exe
 ```
 
 Das Target `setup` (`cmake/Dist.cmake`) nutzt denselben Stage-Ordner wie das ZIP (`dist-stage`) und
-übergibt ihn mit Version und Ausgabeort per `/D` an `installer/anno.iss`. CMake sucht `ISCC.exe` in
-`%ANNO_INNO_DIR%`, unter `%LOCALAPPDATA%\Programs\Inno Setup 6` (Inno als Benutzer installiert) und in
+übergibt ihn mit Version und Ausgabeort per `/D` an `installer/neuland.iss`. CMake sucht `ISCC.exe` in
+`%NEULAND_INNO_DIR%`, unter `%LOCALAPPDATA%\Programs\Inno Setup 6` (Inno als Benutzer installiert) und in
 `Program Files (x86)/Inno Setup 6`. Findet es nichts, gibt es kein Target `setup`. Das Configure-Log sagt,
 welcher Fall eingetreten ist.
 
 Die Setup-EXE installiert ohne Admin für den aktuellen Benutzer, „für alle Benutzer“ lässt sich im Dialog
 wählen. Sprache ist Deutsch oder Englisch. Sie legt einen Startmenü-Eintrag an, auf Wunsch auch eine
-Desktop-Verknüpfung. Auf der Abschlussseite ist **„anno-poc starten“** angehakt, „Fertig stellen“ startet
+Desktop-Verknüpfung. Auf der Abschlussseite ist **„neuland starten“** angehakt, „Fertig stellen“ startet
 das Spiel also gleich. Die Deinstallation entfernt den Programmordner und den Grafik-Cache
-`%APPDATA%\anno-poc\atlas`. Spielstände und `settings.json` bleiben liegen. Ein eigenes Icon gibt es noch
+`%APPDATA%\neuland\atlas`. Spielstände und `settings.json` bleiben liegen. Ein eigenes Icon gibt es noch
 nicht (kein `.ico` im Repo).
 
 ### sim_headless (Balancing-CLI, ohne SDL)
@@ -148,14 +152,14 @@ je Minute und die Bevölkerung je Stufe.
 
 HLSL in `shaders/` wird per **dxc** nach SPIR-V (Vulkan) und DXIL (D3D12) kompiliert; die Blobs in
 `shaders/compiled/` sind eingecheckt, der Build funktioniert also auch ohne dxc. Wird dxc gefunden
-(`tools/dxc/bin/x64`, unter Linux `tools/dxc/bin`, `H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` oder `ANNO_DXC_DIR`), kompiliert CMake
+(`tools/dxc/bin/x64`, unter Linux `tools/dxc/bin`, `H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` oder `NEULAND_DXC_DIR`), kompiliert CMake
 bei Änderungen automatisch neu. **Achtung:** der dxc aus dem Windows SDK kann kein SPIR-V — den Release von
 [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases) nehmen.
 CMake filtert `Windows Kits`-Pfade aus und macht einen Probe-Compile (`-spirv`); ein untauglicher dxc wird
 ignoriert und die eingecheckten Blobs werden benutzt. **Neuer PC:** Release-Zip nach `tools/dxc/` entpacken
 (gitignored), sodass `tools/dxc/bin/x64/dxc.exe` existiert.
 
-**Windows 11 Smart App Control** blockiert frisch gebaute, unsignierte EXEs (`anno.exe`, `sim_tests.exe`:
+**Windows 11 Smart App Control** blockiert frisch gebaute, unsignierte EXEs (`neuland.exe`, `sim_tests.exe`:
 "Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity-Event 3077). Fuer die
 Entwicklung muss SAC aus sein (Windows-Sicherheit → App- & Browsersteuerung → Smart App Control).
 
@@ -190,7 +194,7 @@ Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/de
   aus den Modellen gezeichnet (`gfx/icon_atlas.h`).
 
 Ein neues Gebäude braucht dort einen Eintrag — sonst erscheint ein lila Ersatzquader, und `sim_tests` schlägt an.
-Zum Abstimmen: `anno --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart —
+Zum Abstimmen: `neuland --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart —
 auch an Materialien und Licht.
 
 ### Gelände
@@ -225,7 +229,7 @@ Die Sonne wirft Schatten über eine Tiefenkarte, die jedes Bild neu aus ihrer Si
 
 Das HUD ist eine Sprite-Schicht über der Szene. Seine Grafiken liegen als SVG unter `assets/svg/<kategorie>/<name>.svg`,
 werden zur Laufzeit mit plutosvg in der benötigten Pixelgröße (HUD-Skalierung) auf einem eigenen Thread gerastert und in
-einen 4096²-Atlas gepackt; das Ergebnis liegt im Disk-Cache (`%APPDATA%\anno-poc\atlas\`, Key = Hash(SVG) + Scale).
+einen 4096²-Atlas gepackt; das Ergebnis liegt im Disk-Cache (`%APPDATA%\neuland\atlas\`, Key = Hash(SVG) + Scale).
 
 `assets/svg/ui/`: 9-Slice-Rahmen `panel` (48×48, Rand 12), `panel_inset` (24×24, Rand 6), `button` (32×32, Rand 8),
 `pixel` (4×4 weiß, Füllungen per Tint), `slider_knob`, Icons 24×24 (`icon_coin`, `icon_people`, `icon_clock`,
@@ -523,7 +527,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
 | `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
 | `Space` / `Bild ↓` `Bild ↑` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste). Das Tempo lag bis Devlog 035 auf `,`/`.`; eine ältere `settings.json` wird beim Laden einmalig mit umgezogen |
-| `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\anno-poc\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
+| `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\neuland\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
 | `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte, unter Linux auch Videotreiber), „Grafik" (Schatten, Kantenglättung, Texturen — wirkt sofort), „Tasten" (Belegung ändern) und „Sound" |
 | `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
 | `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
@@ -535,7 +539,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand[,x,z] --model-sheet --select x,y --demolish-at x,y --settings <gruppe> --gfx-cycle` —
+`neuland.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand[,x,z] --model-sheet --select x,y --demolish-at x,y --settings <gruppe> --gfx-cycle` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 **`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene, **`--shadows 0|2048|4096|…`** die Kantenlänge
 der Schattenkarte (0 = keine Schatten) — beide für diesen Start, statt der Werte aus Einstellungen → Grafik;
@@ -589,8 +593,8 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `88a0da3e33ea6b87` in beiden; seit Devlog 059 ist der Referenzwert `2388e97031de06fc`, die Gegenprobe im Spiel steht dafür noch aus (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach Anno 1602, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
-und ohne Sim-Thread; `anno --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
+`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `88a0da3e33ea6b87` in beiden; seit Devlog 059 ist der Referenzwert `2388e97031de06fc`, die Gegenprobe im Spiel steht dafür noch aus (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach dem Vorbild, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+und ohne Sim-Thread; `neuland --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
 
@@ -606,7 +610,7 @@ wirken sofort, VSync ebenfalls (unter Vulkan, also Linux — unter Direct3D 12 e
 Grafikkarte erst nach dem Neustart (das Fenster sagt es jeweils); der Videotreiber steht mit
 `SDL_Init` fest, dort bietet das Fenster darum einen Knopf „Jetzt neu starten" an (zweiter Klick führt aus —
 ungesicherter Spielstand geht verloren). `SDL_VIDEO_DRIVER=x11` in der Umgebung geht der Einstellung vor.
-**Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\anno-poc\settings.json` (gehört zum
+**Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\neuland\settings.json` (gehört zum
 Rechner, nicht zum Spielstand) und wird erst beim Loslassen des Reglers geschrieben. `--uiscale` auf der
 Kommandozeile überschreibt die eingestellte HUD-Größe — dafür gibt es einen Hinweis im Fenster.
 
@@ -617,7 +621,7 @@ damit lassen sich die Kurven in `audio.json` abstimmen. Musik läuft als Playlis
 dazwischen, das Ambiente folgt der Kamera (Meer, Küste, Wald, Wiese, Stadt, Hafen) und arbeitende Betriebe sind
 als Punktquellen zu hören.
 
-**Spielstand** (`data/save.*`): Datei = Header `ANNOSAVE` + Version + Größe + FNV-1a-Prüfsumme, dahinter der komplette
+**Spielstand** (`data/save.*`): Datei = Header `NEULANDS` + Version + Größe + FNV-1a-Prüfsumme, dahinter der komplette
 `sim::World`-Zustand als CBOR (kein Klartext). Def-Verweise als String-IDs (Gebäude/Waren/Schiffe/Stufen), Terrain als
 RLE über Namen (seit Devlog 029 auch `river`, ohne Versionssprung), Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf dem Pfad) 1:1. Beim Laden wird der
 `worldHash` gegen den gespeicherten geprüft — jede Änderung an der Datei fällt als „Prüfsumme"/„Zustands-Hash passt

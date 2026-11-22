@@ -43,7 +43,7 @@
 //  Idle-Karren suchen nur alle retryTicks Ticks (gestaffelt nach Karren-Index) — BFS nur bei echtem Dispatch.
 //  Fahrzeit: progress += cartSpeed pro Tick, Weglaenge (path.size()+1)*100. Alles Integer, deterministisch.
 //  Quelle waehrend der Fahrt abgerissen/ersetzt (alive/sourceOrigin/Ware) -> Karren faehrt leer zurueck.
-namespace anno::sim {
+namespace neuland::sim {
 
 // Ein Logistik-Schritt; erwartet `s.roads` (Reach + hubActive) und `s.capacity` aus produce() desselben Ticks.
 void runCarts(World& w, const SimDefs& defs, ProduceScratch& s);
@@ -62,4 +62,4 @@ BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home);
 } // namespace logistics_detail
 
-} // namespace anno::sim
+} // namespace neuland::sim

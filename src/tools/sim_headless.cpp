@@ -1,5 +1,5 @@
 // sim_headless — Balancing-CLI: Defs + Karte laden, Startkontor, Szenario, N Ticks, Lagertabelle / CSV.
-// Kein SDL: nutzt nur anno_core. Pfade relativ zu ANNO_SOURCE_DIR, ueberschreibbar per --defs/--scenario.
+// Kein SDL: nutzt nur neuland_core. Pfade relativ zu NEULAND_SOURCE_DIR, ueberschreibbar per --defs/--scenario.
 #include "core/log.h"
 #include "data/defs.h"
 #include "data/save.h"
@@ -36,7 +36,7 @@
 #include <psapi.h>
 #endif
 
-using namespace anno;
+using namespace neuland;
 
 namespace {
 
@@ -62,7 +62,7 @@ void usage() {
 }
 
 // Spitzenwert des Arbeitsspeichers dieses Prozesses in MiB (0, wenn nicht ermittelbar). Nur hier im Tool —
-// anno_core bleibt frei von Plattform-APIs.
+// neuland_core bleibt frei von Plattform-APIs.
 f64 peakWorkingSetMiB() {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc{};
@@ -81,8 +81,8 @@ f64 peakWorkingSetMiB() {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string defsDir = std::string(ANNO_SOURCE_DIR) + "/assets/defs";
-    std::string scenarioFile = std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json";
+    std::string defsDir = std::string(NEULAND_SOURCE_DIR) + "/assets/defs";
+    std::string scenarioFile = std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json";
     std::string csvFile, csvAllFile, saveFile, loadFile, mapFile, aiProfile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;

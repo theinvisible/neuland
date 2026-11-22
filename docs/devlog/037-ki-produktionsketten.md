@@ -139,7 +139,7 @@ Ticks/s (vorher 30,1 k), Denkzeit je Runde 0,09–0,28 ms, zweimal `6a6cf168562c
 
 Hash **einmalig gebrochen**: 15 min `6c120d1977f7ba8f` → **`d82f95beabe8bfb6`**, 30 min `f53c7f5f2484c130` →
 **`d46d4363444f21c5`**. `--no-ai` **`5323d1e69719bc58` unverändert**, `firstCitizenTick` 5751/5753 unverändert.
-Spiel `anno --demo --skip 9000` mit Threads, `--sync-sim`, `--sync-ai` und beiden: viermal `d82f95beabe8bfb6` =
+Spiel `neuland --demo --skip 9000` mit Threads, `--sync-sim`, `--sync-ai` und beiden: viermal `d82f95beabe8bfb6` =
 Headless 15 min. Debug = Release (Testlauf gegen Release-Hashes). **Kein Save-Bump**, `kSaveVersion` bleibt 9.
 
 Die Zahl der `rng.next()`-Aufrufe je Runde ändert sich mit den Kettenfenstern — deterministisch, aber der Grund,

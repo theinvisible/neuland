@@ -18,7 +18,7 @@ Referenz (Release, HEAD `ffc9fed`, vor jeder Änderung nachgemessen): `sim_headl
   (Suchen, Knoten, teuerste Suche), Kandidaten-Scans in `pickProducer` / `hasReachableConsumer` / `pickHub`.
   Nie in der `World`, hash- und save-neutral (Test).
 - `sim_headless --map <islands.json>`, `--map-size WxH`, Zählerblock am Ende, teuerster Einzeltick, Peak Working
-  Set (Win32/`/proc`). `anno --map <islands.json>`.
+  Set (Win32/`/proc`). `neuland --map <islands.json>`.
 - `assets/defs/islands_512.json` (6 Inseln, „Neuland") und `assets/scenarios/demo_512.json`.
 - Die drei Referenz-Hashes sind erstmals als **Test gepinnt** (`m18: referenz-hashes …`), dazu die Kennzahl
   „erster Bürger" (5723 mit KI, 5725 ohne — die dokumentierte `--no-ai`-Abweichung).
@@ -111,7 +111,7 @@ erfolglosen Suche, die den ganzen Ozean (~200 k Wasser-Tiles bei 512², ~1 M bei
 
 Auslösebedingung stand vorab fest: `tileEpoch` nur bei publish > 1 ms oder gerissenem Speicherbudget.
 
-| `anno --demo --skip 9000 --novsync --nosound`, Release, F1 | 160² | 512² (`--map islands_512 --scenario demo_512`) |
+| `neuland --demo --skip 9000 --novsync --nosound`, Release, F1 | 160² | 512² (`--map islands_512 --scenario demo_512`) |
 |---|---|---|
 | Tick / Publish | 0,07 / **0,03 ms** | 0,29 / **0,22 ms** |
 | KI Denken / Barriere | 0,04 / 0,04 ms | 0,20 / 0,16 ms |
@@ -124,7 +124,7 @@ gegen ~340 MiB Grundlast der Atlanten. **Nicht gebaut**, wie erwartet. Die Atlan
 Nebenbefund derselben Läufe: das F1-Panel zeigte `worldHash` bei Tick 9093 (160²) bzw. 9119 (512²);
 `sim_headless --ticks 9093` und `--ticks 9119` (mit `--map`/`--scenario`) liefern **dieselben** Werte
 (`6cf021040ce8f0d1`, `0e2b71d8c2569603`) — Sim-Thread plus KI-Thread im Spiel gegen den einthreadigen Lauf,
-bitgleich auch auf 512². Dafür bekam `anno` den Schalter `--scenario <file>` (wie `sim_headless`).
+bitgleich auch auf 512². Dafür bekam `neuland` den Schalter `--scenario <file>` (wie `sim_headless`).
 
 ## 18.7 Atlas-Schattenkopie — vertagt
 
@@ -163,8 +163,8 @@ man. Das ersparte den geplanten Hash-Bruch komplett — und machte aus 18.8 ein 
   Entscheidung, keine Überraschung.
 
 Sichtprüfung (1280×720, Release): Menü mit beiden Karten, „Spielen" auf Neuland ⇒ neue 512²-Welt (Minimap 6 Inseln,
-Uhr auf null), F5 ⇒ `quick.sav` mit `ANNOSAVE` Version 6 und `Karte 'Neuland' 512x512` (headless `--load`),
-`anno --load quick.sav` startet direkt in der 512²-Welt.
+Uhr auf null), F5 ⇒ `quick.sav` mit `NEULANDS` Version 6 und `Karte 'Neuland' 512x512` (headless `--load`),
+`neuland --load quick.sav` startet direkt in der 512²-Welt.
 
 ## Skalierungsprobe und Abnahme
 
@@ -199,4 +199,4 @@ Peak Working Set 6,8 → 24,4 MiB headless, 341 → 364 MiB im Spiel; Debug und 
 3. 18.8 wurde zur Kartenwahl; der Hash-Bruch entfiel; `mapSize` kommt aus `world.size`, nicht „{0,0} für v5".
 4. 18.5 `nearestWater` brauchte keinen `NavDef`-Parameter (einziger Aufrufer `findWaterPath`).
 5. 18.3 war nicht „der billigste große Hebel" — gemessen ~0 %.
-6. Neu und nicht geplant: Szenario-Fenster als Daten samt Warnung, `anno --scenario`, `Defs::peekMap`.
+6. Neu und nicht geplant: Szenario-Fenster als Daten samt Warnung, `neuland --scenario`, `Defs::peekMap`.

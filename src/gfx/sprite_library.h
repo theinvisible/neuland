@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 using SpriteId = u16;
 constexpr SpriteId kInvalidSprite = 0xFFFF;
@@ -115,4 +115,4 @@ private:
     Stats stats_;
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

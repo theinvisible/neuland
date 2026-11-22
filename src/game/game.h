@@ -30,7 +30,7 @@
 #include <optional>
 #include <vector>
 
-namespace anno {
+namespace neuland {
 
 struct GameOptions {
     bool overview = false; // Kamera auf Kartenmitte statt erster Insel
@@ -489,4 +489,4 @@ private:
     static constexpr f64 kLevelUpCooldown = 6.0;
 };
 
-} // namespace anno
+} // namespace neuland

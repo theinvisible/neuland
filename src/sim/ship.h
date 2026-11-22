@@ -12,7 +12,7 @@
 // Schiffe (M6): Festkomma-Position (World::Ship::pos in 1/kPosScale Tile), fahren den 8-Richtungs-Wegpunktpfad aus
 // sim/pathfind.h ab, Heading dreht schrittweise (turnTicks je 45 Grad). Kein Float in der Sim; das Rendering
 // (game/ships.*) interpoliert zwischen zwei Ticks. Laderaum (holdSlots/slotCapacity) wird geladen, genutzt ab M7.
-namespace anno::sim {
+namespace neuland::sim {
 
 struct ShipDef {
     std::string id, name;
@@ -75,4 +75,4 @@ PlaceError canFoundKontor(const World& w, BuildingDefs bdefs, ShipDefs sdefs, co
 // Schiff dockt, wenn der neue Anleger nebenan liegt. false, wenn canFoundKontor fehlschlaegt.
 bool foundKontor(World& w, BuildingDefs bdefs, ShipDefs sdefs, const NavDef& nav, u16 ship, IVec2 origin, u8 rot = 0);
 
-} // namespace anno::sim
+} // namespace neuland::sim

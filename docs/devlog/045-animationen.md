@@ -182,7 +182,7 @@ einzigen 4096²-Seite aus, auch bei Zoom 7 (Scale 3,75 bei DPI 1,25). Hätte die
 wäre genau hier die zweite Seite gefallen — 64 MB CPU und 64 MB GPU, je Stufe.
 
 Dass `CMakeLists.txt` unberührt bleibt, liegt am Zuschnitt: `gfx/anim.h` und `game/anim.h` sind header-only
-(Präzedenzfall `game/build_mode.h`), und der Def-Loader liegt in `data/defs.cpp`, das ohnehin in `anno_core`
+(Präzedenzfall `game/build_mode.h`), und der Def-Loader liegt in `data/defs.cpp`, das ohnehin in `neuland_core`
 steckt. `sim_tests` bekommt nur zwei `#include` dazu.
 
 ## Determinismus und Format

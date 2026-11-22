@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <string>
 
-namespace anno {
+namespace neuland {
 
 void BuildMode::select(u16 def) {
     mode_ = Mode::Place;
@@ -205,4 +205,4 @@ std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {
     return order;
 }
 
-} // namespace anno
+} // namespace neuland

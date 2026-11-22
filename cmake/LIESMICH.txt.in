@@ -1,13 +1,14 @@
 ================================================================================
-  anno-poc @PROJECT_VERSION@  -  Testversion
+  Neuland @PROJECT_VERSION@  -  Testversion
+  Ein Aufbauspiel-Prototyp, inspiriert von Anno 1602.
 ================================================================================
 
 STARTEN
-  Mit dem Setup installiert: Startmenue -> anno-poc (das Setup bietet am
+  Mit dem Setup installiert: Startmenue -> Neuland (das Setup bietet am
   Ende auch an, das Spiel gleich zu starten). Deinstallieren ueber
-  Windows-Einstellungen -> Apps oder Startmenue -> anno-poc deinstallieren.
+  Windows-Einstellungen -> Apps oder Startmenue -> Neuland deinstallieren.
 
-  Als ZIP ausgepackt: anno.exe doppelklicken. Der Ordner muss beisammen
+  Als ZIP ausgepackt: neuland.exe doppelklicken. Der Ordner muss beisammen
   bleiben: die Exe liest "assets" und "shaders" aus ihrem eigenen
   Verzeichnis. Einzelne Dateien herauskopieren funktioniert nicht.
 
@@ -36,11 +37,11 @@ ERSTER START
   einmalig aus SVG in Grafikatlanten gerastert und zwischengespeichert.
 
 WO LIEGEN SPIELSTAENDE
-  Unter %APPDATA%\anno-poc\ - also nicht im Spielordner:
+  Unter %APPDATA%\neuland\ - also nicht im Spielordner:
     saves\     Spielstaende (F5 = schnell speichern, F9 = laden)
     atlas\     Grafik-Cache (darf geloescht werden, wird neu gebaut)
     settings.json
-  Zum kompletten Zuruecksetzen einfach den Ordner anno-poc loeschen.
+  Zum kompletten Zuruecksetzen einfach den Ordner neuland loeschen.
   Die Deinstallation loescht nur den Grafik-Cache, Spielstaende bleiben.
 
 STEUERUNG
@@ -60,11 +61,11 @@ STEUERUNG
     Esc                    zurueck / beenden
 
 STARTPARAMETER (optional, aus einer Eingabeaufforderung)
-  anno.exe --size 1920x1080     Fenstergroesse
-  anno.exe --novsync            ohne VSync, zeigt die echte Bildrate
-  anno.exe --zoom 0..7          Startzoom
-  anno.exe --nosound            ohne Ton
-  anno.exe --demo               vorgebaute Siedlung zum Anschauen
+  neuland.exe --size 1920x1080     Fenstergroesse
+  neuland.exe --novsync            ohne VSync, zeigt die echte Bildrate
+  neuland.exe --zoom 0..7          Startzoom
+  neuland.exe --nosound            ohne Ton
+  neuland.exe --demo               vorgebaute Siedlung zum Anschauen
 
   Eine vollstaendige Liste steht in der README des Projekts.
 

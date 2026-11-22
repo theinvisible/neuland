@@ -136,7 +136,7 @@ einzigen** Test mit mehr als einem Haus am selben Hub — genau deshalb fiel das
 stehen. **Save-Format unberührt** — `Cart::reserved` existierte schon im Format; ein Altstand bringt dort
 bei Lager-Karren 0 mit, diese eine Fahrt läuft ohne eigenen Anspruch, danach ist alles im Takt.
 
-Gegenprobe: `anno --demo --skip 9000` liefert mit Sim- und KI-Threads denselben Hash wie mit
+Gegenprobe: `neuland --demo --skip 9000` liefert mit Sim- und KI-Threads denselben Hash wie mit
 `--sync-sim --sync-ai`; `sim_headless` stimmt mit `playHeadless` überein. 261 Testfälle grün, Debug und Release.
 
 ## Offen

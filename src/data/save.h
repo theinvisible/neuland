@@ -15,10 +15,10 @@
 #include <vector>
 
 // Save/Load (M8): kompletter sim::World-Zustand als JSON, Version im Header, Selbstpruefung ueber worldHash.
-// Kein SDL — Teil von anno_core, headless testbar. Def-Verweise werden als stabile String-IDs geschrieben
+// Kein SDL — Teil von neuland_core, headless testbar. Def-Verweise werden als stabile String-IDs geschrieben
 // (BuildingDef::id, GoodDef::id, ShipDef::id, Tier::id); Handles, Free-List und Vektor-Reihenfolgen bleiben 1:1
 // erhalten, damit der Hash vor und nach dem Laden identisch ist. Tile::building wird aus den Footprints rekonstruiert.
-namespace anno::data {
+namespace neuland::data {
 
 // Versionen: 5 = KI-Gedaechtnis (World::ai) und dritte Insel (M14); 6 = Kartenname/-groesse in meta (M18, Inhalt
 // unveraendert, belegt die **Migrationsnaht**); 7 = Strassen sind Tile-Bytes statt Gebaeude (M19): eigenes Feld
@@ -30,7 +30,7 @@ namespace anno::data {
 // worldHash-Selbstpruefung hart.
 constexpr int kSaveVersion = 9;
 constexpr int kMinReadableVersion = 5;
-constexpr const char* kSaveMagic = "anno-poc-save";
+constexpr const char* kSaveMagic = "neuland-save";
 
 // Nicht-Sim-Zustand des Spiels, der mitgespeichert wird. Neue Felder werden **angehaengt** (positionale Init in Tests).
 struct SaveMeta {
@@ -76,7 +76,7 @@ nlohmann::json worldToJson(const sim::World& w, const SaveDefs& defs, const Save
 // Baut in eine lokale World und tauscht erst bei Erfolg — bei Fehler bleiben `w`/`meta` unveraendert.
 LoadError worldFromJson(const nlohmann::json& j, const SaveDefs& defs, sim::World& w, SaveMeta& meta);
 
-// Datei-Ebene: binaerer Container "ANNOSAVE" + Version + Groesse + FNV-1a-Pruefsumme + CBOR-Payload — kein Klartext,
+// Datei-Ebene: binaerer Container "NEULANDS" + Version + Groesse + FNV-1a-Pruefsumme + CBOR-Payload — kein Klartext,
 // Aenderungen an der Datei fallen ueber Checksum (Datei) und HashMismatch (Zustand) auf.
 std::vector<u8> encodeSave(const nlohmann::json& doc);
 // BadMagic / Version (ausserhalb [kMinReadableVersion, kSaveVersion]) / Corrupt / Checksum / Parse. `versionOut`
@@ -103,4 +103,4 @@ SaveInfo saveInfo(const std::string& path);
 // werden nie geliefert. Enge std::string -> std::filesystem::path deutet MSVC als ANSI, deshalb ASCII.
 std::string saveSlug(std::string_view displayName);
 
-} // namespace anno::data
+} // namespace neuland::data

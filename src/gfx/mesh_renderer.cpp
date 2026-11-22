@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstring>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 // cbuffer Light in shaders/scene.hlsli — Feld fuer Feld dasselbe, jede Zeile 16 Byte.
@@ -640,4 +640,4 @@ void MeshRenderer::end() {
     bound_ = nullptr;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

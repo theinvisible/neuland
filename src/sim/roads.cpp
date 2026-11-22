@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -229,4 +229,4 @@ bool removeRoad(World& w, IVec2 t) {
     w.at(t.x, t.y).roadOwner = 0;
     return true;
 }
-} // namespace anno::sim
+} // namespace neuland::sim

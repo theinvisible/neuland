@@ -27,7 +27,7 @@ Alles bis auf `mesh_renderer` und `game_render3d` ist SDL-frei; Kamera, Footprin
 
 ### Die Naht: was der 3D-Pfad vom Spiel wissen muss
 
-Die Sim ist unberührt — `anno_core` hat keine Zeile abbekommen, der `worldHash` nach `--demo --skip 6000` ist mit und
+Die Sim ist unberührt — `neuland_core` hat keine Zeile abbekommen, der `worldHash` nach `--demo --skip 6000` ist mit und
 ohne `--render3d` derselbe (`c48f74944c382ee2`). Das war die Wette der Aufwandsschätzung und sie ging auf: der Renderer
 liest `const sim::Snapshot&` und sonst nichts.
 
@@ -122,7 +122,7 @@ bleibt bei einer Atlas-Seite (64 MB) für HUD und Status-Icons.
 
 ## Bedienung
 
-`anno --render3d [--msaa 1|2|4|8] [--cam3d yaw,pitch,abstand]`
+`neuland --render3d [--msaa 1|2|4|8] [--cam3d yaw,pitch,abstand]`
 
 | Eingabe | 3D-Pfad |
 |---|---|

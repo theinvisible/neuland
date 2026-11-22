@@ -9,7 +9,7 @@
 
 // Szenarien: eine Siedlung deterministisch als Command-Liste erzeugen (Demo im Spiel, sim_headless,
 // Tests). Die Def-Aufloesung (id -> Index) macht data/Defs::loadScenario aus assets/scenarios/*.json.
-namespace anno::sim {
+namespace neuland::sim {
 
 struct ScenarioItem {
     u16 def = 0;
@@ -55,4 +55,4 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
 // Kopie der Welt vorab geprueft.
 std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Scenario& sc);
 
-} // namespace anno::sim
+} // namespace neuland::sim

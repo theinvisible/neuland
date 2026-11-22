@@ -826,7 +826,7 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
         return w;
     };
     sim::Scenario sc;
-    REQUIRE(defs.loadScenario(std::string(ANNO_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     sim::World a = make(), b = make();
     const std::vector<sim::Command> cmds = sim::buildSettlement(a, bd, sc);
     const auto t0 = std::chrono::steady_clock::now();

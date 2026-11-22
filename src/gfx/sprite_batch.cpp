@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 struct Uniforms {
@@ -222,4 +222,4 @@ void SpriteBatch::render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, u32
     if (anyClip) SDL_SetGPUScissor(pass, &full); // ImGui zeichnet danach im selben Pass
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

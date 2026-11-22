@@ -24,7 +24,7 @@
 #include <cmath>
 #include <string>
 
-namespace anno {
+namespace neuland {
 
 namespace {
 
@@ -897,4 +897,4 @@ void Game::drawScene3d(gfx::Frame& f) {
     }
 }
 
-} // namespace anno
+} // namespace neuland

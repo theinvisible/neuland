@@ -115,7 +115,7 @@ Handle-Werten. Der Vergleich lief gegen einen Release-Build von HEAD `4cee7e8` i
 | Lauf | vorher | **nachher** |
 |---|---|---|
 | `sim_headless --minutes 30` | `36801cf12a4f7d9b` | **`1d31b5dadfe6c00f`** |
-| `--minutes 15` (= `anno --demo --skip 9000`) | `bed6175456f51221` | **`2cfba0c918148a2e`** |
+| `--minutes 15` (= `neuland --demo --skip 9000`) | `bed6175456f51221` | **`2cfba0c918148a2e`** |
 | `--minutes 30 --no-ai` | `6fda83231bdee897` | **`981fc02dd0ce81e5`** |
 | 512² `--map islands_512.json --scenario demo_512.json --minutes 30` | `d4ba66e4726a604a` | **`858a2d419bc94f97`** |
 | v5-Fixture migriert (Tick 1800) | `4650e9ff20b4084e` | **`64f3b5ae8e27c0c2`** (v6-Fixture: derselbe Wert) |

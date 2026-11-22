@@ -11,7 +11,7 @@
 // thread_local, weil Sim- und KI-Threads eigene Laeufe haben (THREADING.md R7); wer misst, liest auf dem Thread,
 // der gerechnet hat (sim_headless, Tests). Kein <atomic>, keine Summe ueber Threads. Im Spiel zaehlt deshalb
 // jeder Planer-Thread seine Partei selbst; sim_headless sieht alle, weil dort alles auf einem Thread laeuft.
-namespace anno::sim {
+namespace neuland::sim {
 
 // Arbeit einer KI-Partei (M20), Index = Partei - 1.
 struct AiPartyStats {
@@ -53,4 +53,4 @@ inline SimStats& simStats() {
 }
 inline void resetSimStats() { simStats() = {}; }
 
-} // namespace anno::sim
+} // namespace neuland::sim

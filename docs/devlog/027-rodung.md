@@ -21,7 +21,7 @@ Baugebiet waren tote Fläche. Dieser Schritt liefert das Gegenstück.
 
 ## Was entstand
 
-### Sim (`anno_core`)
+### Sim (`neuland_core`)
 
 - **`ClearForest{tile}`** als zehnter Command (`sim/commands.h`), Prüfung `canClearForest` (`sim/buildings.h`) in zwei
   Überladungen — ohne `hubActive` rechnet sie `roadReach` selbst (Command, Tests), Ghost-Drag und KI reichen die

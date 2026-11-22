@@ -6,7 +6,7 @@
 #include <cmath>
 #include <functional>
 
-namespace anno {
+namespace neuland {
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr int kMaxCatchupTicks = 8; // Nachhol-Bremse, Ersatz fuer den 8-Tick-Cap des alten Akkumulators
@@ -609,4 +609,4 @@ bool SimRunner::verifyReplay(u64& liveHash, u64& replayHash, u64& tick) {
     return true;
 }
 
-} // namespace anno
+} // namespace neuland

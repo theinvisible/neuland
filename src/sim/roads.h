@@ -13,7 +13,7 @@
 // Besitz (M12): Strassennetze verschiedener Parteien sind getrennt — eine fremde Strasse verbindet nichts.
 // Weil jedes Strassen-Tile genau einen Besitzer hat (Tile::roadOwner, M19), sind die BFS-Baeume der Parteien
 // disjunkt: ein einziger Durchlauf ab allen Kontoren genuegt, es braucht keinen Lauf je Spieler.
-namespace anno::sim {
+namespace neuland::sim {
 
 struct RoadScratch {
     std::vector<u32> queue;
@@ -68,4 +68,4 @@ bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
               u8 player, RoadScratch& s, std::vector<IVec2>& path, u8 viaOwner = 0);
 
-} // namespace anno::sim
+} // namespace neuland::sim

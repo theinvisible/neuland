@@ -142,4 +142,4 @@ Fischer vier Stufen; Haus pendelt zwischen Basis und Spiegelung; Straße lässt 
   den Referenz-Hash.
 - Der Anleger steht weiter in Vorgaberichtung neben dem Kontor (siehe oben).
 - Gedreht wird um die obere linke Ecke, nicht um die Mitte: bei der Werft springt das Rechteck unter
-  dem Cursor. Anno dreht um die Mitte — eine Frage des Gefühls, keine der Korrektheit.
+  dem Cursor. Das Vorbild dreht um die Mitte — eine Frage des Gefühls, keine der Korrektheit.

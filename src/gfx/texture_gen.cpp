@@ -4,7 +4,7 @@
 #include <cmath>
 #include <iterator>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 
@@ -196,4 +196,4 @@ MaterialAtlas buildMaterialAtlas(std::span<const MaterialDef> defs, u32 size) {
     return a;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

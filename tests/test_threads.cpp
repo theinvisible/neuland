@@ -58,7 +58,7 @@ TEST_CASE("m15: der host tickt wie die alte hand-gefuehrte schleife (zeitleiste 
 
     // Vor M15 rief Game::tick timelineCommands selbst und haengte die Commands an die Liste. Genau das
     // wird hier von Hand nachgebaut — kommt derselbe Hash heraus, war der Umzug in den SimHost
-    // verhaltensgleich, und `anno --demo --skip N` bleibt bitgleich zu `sim_headless`.
+    // verhaltensgleich, und `neuland --demo --skip N` bleibt bitgleich zu `sim_headless`.
     sim::World w;
     sim::generateWorld(w, defs.mapgen());
     sim::initEconomy(w, defs.population());
@@ -169,7 +169,7 @@ TEST_CASE("m15: laden ist eine anfrage und landet an einer tick-grenze") {
     REQUIRE(defs.load(kDefsDir));
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m15.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m15.sav";
 
     SimRunner r;
     r.init(&defs, 1, true, true);
@@ -271,7 +271,7 @@ TEST_CASE("m15: ein geladener stand faehrt mit seiner eigenen zeitleiste weiter,
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
     REQUIRE(!sc.timeline.empty());
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_timeline.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_timeline.sav";
     constexpr u64 kSaveAt = 400, kAfter = 2200; // die Demo-Zeitleiste hat Schritte ab Tick 1500
 
     // Referenz ohne Unterbrechung; zugleich der Stand bei kSaveAt, einmal mit und einmal ohne Szenario gespeichert
@@ -536,7 +536,7 @@ TEST_CASE("m16: 1 / 2 / 4 / 7 planer-threads liefern denselben lauf wie inline")
     REQUIRE(kontorDef >= 0);
     const u16 kontor = static_cast<u16>(kontorDef);
     const u16 pier = pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF};
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m16.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m16.sav";
 
     // R10 woertlich: derselbe Lauf mit variierender Threadzahl. Ein Thread je planender Partei — also
     // variiert die Zahl der KI-Parteien die Zahl der Threads. Die Welt kommt ueber einen Spielstand in

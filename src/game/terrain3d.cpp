@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno::terrain3d {
+namespace neuland::terrain3d {
 
 namespace {
 
@@ -481,4 +481,4 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
         }
 }
 
-} // namespace anno::terrain3d
+} // namespace neuland::terrain3d

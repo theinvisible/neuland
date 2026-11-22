@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno {
+namespace neuland {
 
 struct Vec2 {
     f32 x = 0, y = 0;
@@ -65,4 +65,4 @@ constexpr Vec2 rotQuarter(Vec2 d, int r) {
     }
 }
 
-} // namespace anno
+} // namespace neuland

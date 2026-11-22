@@ -13,7 +13,7 @@
 
 using nlohmann::json;
 
-namespace anno::data {
+namespace neuland::data {
 
 namespace {
 bool parseFile(const std::string& file, json& out) {
@@ -861,9 +861,9 @@ std::string Defs::fertilityNames(u32 mask) const {
     return out.empty() ? "-" : out;
 }
 
-} // namespace anno::data
+} // namespace neuland::data
 
-namespace anno::data {
+namespace neuland::data {
 
 int Defs::shipIndex(std::string_view id) const {
     for (usize i = 0; i < ships_.size(); ++i)
@@ -1023,9 +1023,9 @@ AnimDriveDef animDriveByName(std::string_view name, AnimDriveDef def) {
     return def;
 }
 
-} // namespace anno::data
+} // namespace neuland::data
 
-namespace anno::data {
+namespace neuland::data {
 
 SaveDefs Defs::saveDefs() const {
     SaveDefs sd;
@@ -1036,4 +1036,4 @@ SaveDefs Defs::saveDefs() const {
     return sd;
 }
 
-} // namespace anno::data
+} // namespace neuland::data

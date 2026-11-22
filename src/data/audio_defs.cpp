@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno::data {
+namespace neuland::data {
 
 f32 AudioCurve::eval(f32 v) const {
     const f32 span = max - min;
@@ -18,4 +18,4 @@ int AudioDefs::layerIndex(std::string_view id) const {
     return -1;
 }
 
-} // namespace anno::data
+} // namespace neuland::data

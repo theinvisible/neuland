@@ -15,7 +15,7 @@
 //
 // Lage der Achsen: u laeuft waagerecht ueber die Flaeche, v die Wand bzw. das Dach hinauf (auf ebenem Boden: u = x,
 // v = z). Mauerwerk, Bretter und Furchen liegen entlang u, Schindeln haengen mit der Schattenkante nach unten.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 constexpr u32 kMaterialTexSize = 256; // Kantenlaenge einer Schicht (Zweierpotenz)
 
@@ -36,4 +36,4 @@ struct MaterialAtlas {
 };
 MaterialAtlas buildMaterialAtlas(std::span<const data::MaterialDef> defs, u32 size = kMaterialTexSize);
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

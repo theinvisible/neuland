@@ -8,7 +8,7 @@
 #include <queue>
 #include <vector>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -279,4 +279,4 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
     }
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

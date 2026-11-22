@@ -11,7 +11,7 @@
 
 struct stbtt_fontinfo;
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // TTF-Text fuers HUD (M8): stb_truetype rastert Glyphen lazy pro (Pixelgroesse, Codepoint) in einen eigenen
 // SpriteAtlas (kleine Seite, premultiplied Weiss -> Tint per Farbe). Positionen ganzzahlig, Glyphen 1:1 texelgenau.
@@ -73,4 +73,4 @@ private:
     Glyph empty_{};
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

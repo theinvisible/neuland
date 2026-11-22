@@ -7,7 +7,7 @@
 // Orbit-Kamera der 3D-Szene (Devlog 052): schaut auf einen Punkt der Bodenebene, frei drehbar
 // (yaw), frei neigbar (pitch, begrenzt) und stufenlos im Abstand. Reiner Ansichtszustand wie gfx::Camera — die Sim
 // kennt nichts davon. SDL-frei, in sim_tests geprueft.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 struct Ray3 {
     Vec3 origin, dir; // dir ist nicht normiert
@@ -120,4 +120,4 @@ constexpr Vec2 legacyIsoCameraTarget(f32 camX, f32 camY, int rot, IVec2 mapSize)
     }
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

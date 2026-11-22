@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace anno {
+namespace neuland {
 
 using game_detail::fmt;
 // --- Events -----------------------------------------------------------------------------------------------------
@@ -241,4 +241,4 @@ void Game::event(const SDL_Event& e) {
     }
 }
 
-} // namespace anno
+} // namespace neuland

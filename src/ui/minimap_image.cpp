@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace anno::ui {
+namespace neuland::ui {
 
 namespace {
 constexpr usize kClassCount = static_cast<usize>(MinimapClass::Count);
@@ -96,4 +96,4 @@ void minimapPaint(const MinimapImage& img, std::vector<u8>& rgba) {
     }
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

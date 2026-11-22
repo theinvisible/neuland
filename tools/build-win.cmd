@@ -13,14 +13,14 @@ if /i "%CFG%"=="setup" (
 set PRESET=windows-msvc-%CFG%
 
 rem CMake/Ninja: vorhandene im PATH nehmen, sonst die von CLion mitgelieferten (neueste Installation, per
-rem ANNO_CLION_BIN ueberschreibbar). Frueher stand hier fest "CLion 2026.1.1" - das brach bei jedem CLion-Update.
+rem NEULAND_CLION_BIN ueberschreibbar). Frueher stand hier fest "CLion 2026.1.1" - das brach bei jedem CLion-Update.
 where cmake >nul 2>nul && where ninja >nul 2>nul && goto :havetools
-if not defined ANNO_CLION_BIN for /d %%d in ("C:\Program Files\JetBrains\CLion*") do set "ANNO_CLION_BIN=%%d\bin"
-if not defined ANNO_CLION_BIN (
-    echo CMake/Ninja nicht gefunden: in den PATH legen oder ANNO_CLION_BIN auf ein CLion-bin setzen
+if not defined NEULAND_CLION_BIN for /d %%d in ("C:\Program Files\JetBrains\CLion*") do set "NEULAND_CLION_BIN=%%d\bin"
+if not defined NEULAND_CLION_BIN (
+    echo CMake/Ninja nicht gefunden: in den PATH legen oder NEULAND_CLION_BIN auf ein CLion-bin setzen
     exit /b 1
 )
-set "PATH=%ANNO_CLION_BIN%\cmake\win\x64\bin;%ANNO_CLION_BIN%\ninja\win\x64;%PATH%"
+set "PATH=%NEULAND_CLION_BIN%\cmake\win\x64\bin;%NEULAND_CLION_BIN%\ninja\win\x64;%PATH%"
 :havetools
 
 for /f "usebackq tokens=*" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VSDIR=%%i

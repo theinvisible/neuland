@@ -23,7 +23,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace anno {
+namespace neuland {
 
 std::string Game::quickSavePath() const { return paths::save(kQuickSaveFile); }
 
@@ -270,4 +270,4 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
     return true;
 }
 
-} // namespace anno
+} // namespace neuland

@@ -5,7 +5,7 @@
 #include <string_view>
 
 // UTF-8 ohne Abhaengigkeiten: Dekoder fuer das HUD-Font (gfx/font) und ASCII-Faltung fuer ImGui/Log.
-namespace anno {
+namespace neuland {
 
 constexpr u32 kReplacementChar = 0xFFFD;
 
@@ -78,4 +78,4 @@ inline std::string asciiFold(std::string_view utf8) {
     return out;
 }
 
-} // namespace anno
+} // namespace neuland

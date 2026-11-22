@@ -11,11 +11,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "2388e97031de06fc"); // anno --demo --skip 9000 == sim_headless --minutes 15 (Abholreihenfolge der Hub-Karren + Karren-Auslastung, Devlog 059: 88a0da3e33ea6b87; KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach Anno 1602, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "3ae014a3897496bb"); // sim_headless --minutes 30 (Abholreihenfolge/Auslastung, Devlog 059: f8302b6a78946b38; Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach Anno 1602, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "2388e97031de06fc"); // neuland --demo --skip 9000 == sim_headless --minutes 15 (Abholreihenfolge der Hub-Karren + Karren-Auslastung, Devlog 059: 88a0da3e33ea6b87; KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach dem Vorbild, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "3ae014a3897496bb"); // sim_headless --minutes 30 (Abholreihenfolge/Auslastung, Devlog 059: f8302b6a78946b38; Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "8d90aa0a6cd027ee"); // sim_headless --minutes 30 --no-ai (Abholreihenfolge/Auslastung, Devlog 059: df1e7446f9c4e8a0; zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach Anno 1602, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "8d90aa0a6cd027ee"); // sim_headless --minutes 30 --no-ai (Abholreihenfolge/Auslastung, Devlog 059: df1e7446f9c4e8a0; zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -474,7 +474,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "3ae014a3897496bb"); // Abholreihenfolge/Auslastung (Devlog 059); Markthaeuser/Logistik (Devlog 044): f8302b6a78946b38; Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach Anno 1602 (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "3ae014a3897496bb"); // Abholreihenfolge/Auslastung (Devlog 059); Markthaeuser/Logistik (Devlog 044): f8302b6a78946b38; Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach dem Vorbild (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -576,7 +576,7 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
     CHECK(w.tick == 1900);
 
     // Erneut speichern schreibt die aktuelle Version mit dem uebernommenen Namen "unbekannt" — nichts wird geraten
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m18_resave.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m18_resave.sav";
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     const data::SaveInfo again = data::saveInfo(path);
     CHECK(again.version == data::kSaveVersion);
@@ -614,7 +614,7 @@ TEST_CASE("m18: container-version muss zum dokument passen; kartenname aus islan
     meta.mapName = defs.mapgen().name;
     std::vector<u8> bytes = data::encodeSave(data::worldToJson(w, defs.saveDefs(), meta));
     bytes[8] = 5;
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m18_glued.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m18_glued.sav";
     {
         std::ofstream f(path, std::ios::binary);
         f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -801,7 +801,7 @@ TEST_CASE("m19: save v7 — strassen als eigenes rle-feld, round-trip bitgleich,
 TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migriert — slots tot, handles stabil") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    const std::string kV6Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v6_demo.sav";
+    const std::string kV6Fixture = std::string(NEULAND_SOURCE_DIR) + "/tests/fixtures/v6_demo.sav";
     const data::SaveInfo info = data::saveInfo(kV6Fixture);
     REQUIRE(info.exists);
     CHECK(info.version == 6);
@@ -862,7 +862,7 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m19_resave.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m19_resave.sav";
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     const data::SaveInfo again = data::saveInfo(path);
     CHECK(again.version == data::kSaveVersion);
@@ -1042,7 +1042,7 @@ TEST_CASE("m23: raster-worker — dringende jobs laufen vor dem hintergrund, hin
 
 TEST_CASE("m23: raster-worker — disk-cache: zweiter lauf liest die bitmap statt zu rastern") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_m23_cache";
+    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_m23_cache";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);
@@ -1116,7 +1116,7 @@ TEST_CASE("m23: raster-worker — fehlschlag kommt als ergebnis zurueck, stop mi
 TEST_CASE("m19: def-validierung — eine strasse mit gebaeude-eigenschaften wird auf die strassen-regel gezwungen") {
     // Kopie der echten Defs, road-Def mit Extras — geladen ueber denselben Pfad wie das Spiel
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_m19_defs";
+    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_m19_defs";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);
@@ -1166,7 +1166,7 @@ TEST_CASE("defs: inputBuffer unter dem zyklusbedarf wird auf den bedarf angehobe
     // Bedarf eines Zyklus, koennte der Betrieb nie starten (production.cpp verlangt inStock[k] >= inputs[k].second)
     // — vorher rettete ihn das Ueberschiessen. Der Loader hebt deshalb an, statt still zu blockieren.
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_inbuf_defs";
+    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_inbuf_defs";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);

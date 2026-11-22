@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 bool IconAtlas::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples) {
     dev_ = dev;
@@ -143,4 +143,4 @@ Mat4 iconViewProj(Vec3 lo, Vec3 hi, Vec3& eye) {
     return mul(orthographic(-half, half, -half, half, 0.f, depth), view);
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

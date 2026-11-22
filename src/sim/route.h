@@ -9,7 +9,7 @@
 // Handelsroute (M9): ein Schiff pendelt zwischen zwei Kontor-Anlegern und schlaegt an jedem Stop die konfigurierten
 // Waren um (Ship::route, Command SetRoute/ClearRoute). Laeuft pro Tick nach updateShips; nutzt fuer den Umschlag
 // dieselbe Klammer wie der manuelle Transfer (transferAtDock).
-namespace anno::sim {
+namespace neuland::sim {
 
 // Erster lebender Anleger (BuildingDef::pier) von `player` auf einer Insel, 0 wenn keiner.
 BuildingHandle islandPier(const World& w, BuildingDefs bdefs, u8 island, u8 player);
@@ -30,4 +30,4 @@ bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute&
 // fahren; kein Weg -> Retry nach kRouteRetryTicks; Insel ohne Anleger -> Route deaktivieren.
 void updateRoutes(World& w, const SimDefs& d, NavScratch& nav);
 
-} // namespace anno::sim
+} // namespace neuland::sim

@@ -20,7 +20,7 @@
 
 using nlohmann::json;
 
-namespace anno::data {
+namespace neuland::data {
 
 namespace {
 
@@ -821,7 +821,7 @@ const char* loadErrorName(LoadError e) {
     case LoadError::None: return "ok";
     case LoadError::FileNotFound: return "Datei nicht gefunden";
     case LoadError::Parse: return "kein gueltiges JSON";
-    case LoadError::BadMagic: return "kein anno-poc-Spielstand";
+    case LoadError::BadMagic: return "kein Neuland-Spielstand";
     case LoadError::Version: return "Spielstand-Version passt nicht";
     case LoadError::UnknownId: return "unbekannte Def-ID (Defs geaendert?)";
     case LoadError::Corrupt: return "Spielstand beschaedigt";
@@ -1085,11 +1085,11 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
 }
 
 // --- Binaer-Container --------------------------------------------------------------------------------------------
-// Header (little-endian): magic "ANNOSAVE" (8), version u32, payloadSize u64, checksum u64 (FNV-1a ueber die Payload),
+// Header (little-endian): magic "NEULANDS" (8), version u32, payloadSize u64, checksum u64 (FNV-1a ueber die Payload),
 // danach die Payload = CBOR des JSON-Dokuments. Keine Klartext-Werte auf Platte; jede Aenderung an der Payload faellt
 // ueber die Pruefsumme auf, jede Aenderung am Zustand zusaetzlich ueber worldHash.
 namespace {
-constexpr char kBinaryMagic[8] = {'A', 'N', 'N', 'O', 'S', 'A', 'V', 'E'};
+constexpr char kBinaryMagic[8] = {'N', 'E', 'U', 'L', 'A', 'N', 'D', 'S'};
 constexpr usize kHeaderSize = 8 + 4 + 8 + 8;
 
 void putU32(std::vector<u8>& out, u32 v) { for (int i = 0; i < 4; ++i) out.push_back(static_cast<u8>(v >> (8 * i))); }
@@ -1243,4 +1243,4 @@ LoadError loadGame(const std::string& path, const SaveDefs& d, sim::World& w, Sa
     return e;
 }
 
-} // namespace anno::data
+} // namespace neuland::data

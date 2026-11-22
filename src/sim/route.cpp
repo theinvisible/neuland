@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 BuildingHandle islandPier(const World& w, BuildingDefs bdefs, u8 island, u8 player) {
     if (island == 0) return 0;
@@ -135,4 +135,4 @@ void updateRoutes(World& w, const SimDefs& d, NavScratch& nav) {
     }
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

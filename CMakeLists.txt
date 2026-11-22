@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(anno-poc VERSION 0.1.0 LANGUAGES C CXX)
+project(neuland VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,10 +8,10 @@ set(CMAKE_C_STANDARD 11)
 set(BUILD_SHARED_LIBS OFF)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
-option(ANNO_BUILD_TESTS "Build headless sim tests" ON)
+option(NEULAND_BUILD_TESTS "Build headless sim tests" ON)
 # Warnungen als Fehler (/WX bzw. -Werror), nur fuer eigene Targets — die CI schaltet es ein, damit sich
 # Warnungen nicht still ansammeln. Lokal aus: ein halbfertiger Zwischenstand soll bauen duerfen.
-option(ANNO_WERROR "Treat warnings as errors in own targets" OFF)
+option(NEULAND_WERROR "Treat warnings as errors in own targets" OFF)
 
 if(MSVC)
     # Statische CRT: die Exe soll ohne installiertes VC++-Redistributable laufen
@@ -24,31 +24,31 @@ if(MSVC)
 endif()
 
 # Strenge Warnungen nur fuer unsere eigenen Targets, nicht fuer die Dependencies.
-function(anno_set_warnings target)
+function(neuland_set_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
-        if(ANNO_WERROR)
+        if(NEULAND_WERROR)
             target_compile_options(${target} PRIVATE /WX)
         endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wno-missing-field-initializers)
-        if(ANNO_WERROR)
+        if(NEULAND_WERROR)
             target_compile_options(${target} PRIVATE -Werror)
         endif()
     endif()
 endfunction()
 
 # Threads: nur fuer die Orchestrierung oberhalb der Sim (game/sim_runner.cpp) und die Tests dazu.
-# **Nicht** fuer anno_core — dort sind Threading-Primitive verboten (THREADING.md R1).
+# **Nicht** fuer neuland_core — dort sind Threading-Primitive verboten (THREADING.md R1).
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
 include(cmake/Deps.cmake)
 
 # ---------------------------------------------------------------------------
-# anno_core: core + sim + data. Keine SDL-/Gfx-Abhaengigkeit, headless testbar.
+# neuland_core: core + sim + data. Keine SDL-/Gfx-Abhaengigkeit, headless testbar.
 # ---------------------------------------------------------------------------
-add_library(anno_core STATIC
+add_library(neuland_core STATIC
     src/core/log.cpp
     src/data/audio_defs.cpp
     src/data/model_defs.cpp
@@ -74,25 +74,25 @@ add_library(anno_core STATIC
     src/data/defs.cpp
     src/data/save.cpp
 )
-target_include_directories(anno_core PUBLIC src)
-target_link_libraries(anno_core PUBLIC nlohmann_json::nlohmann_json)
-target_compile_definitions(anno_core PUBLIC ANNO_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-anno_set_warnings(anno_core)
+target_include_directories(neuland_core PUBLIC src)
+target_link_libraries(neuland_core PUBLIC nlohmann_json::nlohmann_json)
+target_compile_definitions(neuland_core PUBLIC NEULAND_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+neuland_set_warnings(neuland_core)
 # Determinismus (Regel 2): keine FMA-Kontraktion. Die Kartenerzeugung rechnet in f32 (fbm, smootherstep, sqrt),
 # und a*b+c als ein FMA rundet einmal statt zweimal — GCC/Clang tun das auf aarch64 oder mit -march=native von
 # selbst, der Golden-Hash (terrainHash) braeche dann je nach Rechner. PUBLIC, weil Sim-Rechnungen auch inline in
 # Headern stehen, die Spiel und Tests mitkompilieren. MSVC kontrahiert unter /fp:precise seit VS 2022 nicht mehr
 # (erst mit /fp:contract), dort ist nichts zu tun.
 if(NOT MSVC)
-    target_compile_options(anno_core PUBLIC -ffp-contract=off)
+    target_compile_options(neuland_core PUBLIC -ffp-contract=off)
 endif()
 
 # ---------------------------------------------------------------------------
-# anno: das Spiel
+# neuland: das Spiel
 # ---------------------------------------------------------------------------
 include(cmake/Shaders.cmake)
 
-add_executable(anno
+add_executable(neuland
     src/main.cpp
     src/platform/app.cpp
     src/platform/paths.cpp
@@ -139,10 +139,10 @@ add_executable(anno
     src/ui/info_model.cpp
     src/ui/minimap_image.cpp
 )
-target_link_libraries(anno PRIVATE anno_core SDL3::SDL3-static imgui plutosvg::plutosvg stb Threads::Threads)
-set_target_properties(anno PROPERTIES
+target_link_libraries(neuland PRIVATE neuland_core SDL3::SDL3-static imgui plutosvg::plutosvg stb Threads::Threads)
+set_target_properties(neuland PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-anno_set_warnings(anno)
+neuland_set_warnings(neuland)
 # stb_vorbis ist Fremdcode und soll keine Warnungen in unseren Build tragen. Das pragma
 # in vorbis_impl.c allein reicht bei MSVC nicht: C4701 entsteht erst bei der Codeerzeugung.
 if(MSVC)
@@ -151,7 +151,7 @@ else()
     set_source_files_properties(src/audio/vorbis_impl.c PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 if(TARGET shaders)
-    add_dependencies(anno shaders)
+    add_dependencies(neuland shaders)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -162,18 +162,18 @@ include(cmake/Dist.cmake)
 # ---------------------------------------------------------------------------
 # sim_headless: Balancing-CLI ohne SDL (Szenario laden, N Ticks, Lagertabelle / CSV)
 # ---------------------------------------------------------------------------
-option(ANNO_BUILD_TOOLS "Build headless tools (sim_headless)" ON)
-if(ANNO_BUILD_TOOLS)
+option(NEULAND_BUILD_TOOLS "Build headless tools (sim_headless)" ON)
+if(NEULAND_BUILD_TOOLS)
     add_executable(sim_headless src/tools/sim_headless.cpp)
-    target_link_libraries(sim_headless PRIVATE anno_core)
+    target_link_libraries(sim_headless PRIVATE neuland_core)
     set_target_properties(sim_headless PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-    anno_set_warnings(sim_headless)
+    neuland_set_warnings(sim_headless)
 endif()
 
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
-if(ANNO_BUILD_TESTS)
+if(NEULAND_BUILD_TESTS)
     enable_testing()
     # sim_host/sim_runner sind SDL-frei und werden deshalb direkt mitkompiliert — sonst waere der
     # Sim-Thread per Konstruktion untestbar (THREADING.md §9), und R10 verlangt Determinismustests
@@ -190,9 +190,9 @@ if(ANNO_BUILD_TESTS)
                              src/game/terrain3d.cpp src/gfx/model_mesh.cpp src/gfx/texture_gen.cpp
                              src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp src/gfx/raster_worker.cpp)
-    target_link_libraries(sim_tests PRIVATE anno_core doctest::doctest Threads::Threads)
+    target_link_libraries(sim_tests PRIVATE neuland_core doctest::doctest Threads::Threads)
     target_include_directories(sim_tests PRIVATE $<TARGET_PROPERTY:SDL3::SDL3-static,INTERFACE_INCLUDE_DIRECTORIES>)
-    anno_set_warnings(sim_tests)
+    neuland_set_warnings(sim_tests)
     if(MSVC)
         target_compile_options(sim_tests PRIVATE /bigobj) # >65k Sektionen seit den Rodungs-Tests (C1128 im Release)
     endif()

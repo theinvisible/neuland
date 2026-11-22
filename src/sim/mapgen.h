@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 // Plain-Data-Konfiguration; wird von data/Defs aus assets/defs/islands.json befuellt.
 struct IslandGenDef {
@@ -36,4 +36,4 @@ struct MapGenConfig {
 
 void generateWorld(World& w, const MapGenConfig& cfg);
 
-} // namespace anno::sim
+} // namespace neuland::sim

@@ -8,7 +8,7 @@
 
 #include <span>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 // Was die 3D-Shader je Frame brauchen (mesh.vert / mesh.frag / water3d.frag).
 struct SceneParams {
@@ -174,4 +174,4 @@ private:
     u64 staticBytes_ = 0;
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

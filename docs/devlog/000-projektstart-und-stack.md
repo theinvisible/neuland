@@ -4,7 +4,7 @@
 
 ## Worum geht's
 
-Ein Anno-1602-artiger Aufbau-POC mit komplett eigener Engine. Kernschleife: Insel besiedeln →
+Ein Aufbau-POC nach klassischem Vorbild mit komplett eigener Engine. Kernschleife: Insel besiedeln →
 Produktionsketten → Bevölkerungsaufstieg → zweite Insel mit Handelszwang → manueller Seehandel
 per Schiff → Kontor auf Insel B gründen. Geschätzter Umfang inkl. Seehandel: **~300–440 h**.
 

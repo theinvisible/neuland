@@ -12,7 +12,7 @@
 #include <fstream>
 #include <iterator>
 
-using namespace anno;
+using namespace neuland;
 using gfx::Vec3;
 
 namespace {

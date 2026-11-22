@@ -3,7 +3,7 @@
 #include <string_view>
 #include <utility>
 
-namespace anno::log {
+namespace neuland::log {
 
 enum class Level { Debug, Info, Warn, Error };
 
@@ -19,4 +19,4 @@ void warn(std::format_string<A...> fmt, A&&... a) { write(Level::Warn, std::form
 template <class... A>
 void error(std::format_string<A...> fmt, A&&... a) { write(Level::Error, std::format(fmt, std::forward<A>(a)...)); }
 
-} // namespace anno::log
+} // namespace neuland::log

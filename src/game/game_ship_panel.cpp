@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace anno {
+namespace neuland {
 
 using game_detail::fmt;
 void Game::hudShipInfo() {
@@ -284,4 +284,4 @@ void Game::hudShipInfo() {
     if (hud_.button("s-close", "Schließen", {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
 }
 
-} // namespace anno
+} // namespace neuland

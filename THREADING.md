@@ -4,7 +4,7 @@
 liegt (Slots, `seq`, Barriere, Journal, `--sync-*`), weitergebaut wird an M18–M23, siehe
 [PLAN.md](PLAN.md) „Weiterer Fahrplan". Stand: nach Devlog 022.
 
-Dieses Dokument beschreibt, wie `anno-poc` auf mehrere Threads gebracht wird — Sim, Rendering und
+Dieses Dokument beschreibt, wie `neuland` auf mehrere Threads gebracht wird — Sim, Rendering und
 **je Gegner-KI ein eigener Thread** — ohne den Determinismus zu verlieren. Es ist bewusst ein
 Regelwerk und kein Tutorial: Wer sich daran hält, kann Nebenläufigkeit einbauen, ohne die eiserne
 Regel 2 aus [CLAUDE.md](CLAUDE.md) versehentlich zu brechen.
@@ -35,7 +35,7 @@ gebracht, ohne dass das je das Ziel war.
 
 | Was Threading braucht | Zustand heute |
 |---|---|
-| Sim ohne Fenster/GPU-Bindung | ✅ `anno_core` (sim/data/core) ohne SDL, läuft headless |
+| Sim ohne Fenster/GPU-Bindung | ✅ `neuland_core` (sim/data/core) ohne SDL, läuft headless |
 | Ein einziger Mutationspunkt | ✅ `sim::step()`, `sim/commands.cpp:106` |
 | Input nur über serialisierbare Befehle | ✅ Command-Queue, `sim/commands.h:69` |
 | Kopierbarer Weltzustand | ✅ `World` ist POD-Aggregat ohne Zeiger, `sim/world.h:155` |
@@ -76,7 +76,7 @@ Akkumulator mehr, die Sim taktet sich selbst (`game/sim_runner.cpp`).
 Diese Regeln ergänzen die aus [CLAUDE.md](CLAUDE.md). Sie sind so gewählt, dass ihre Einhaltung
 *prüfbar* ist — jede lässt sich per Grep oder Test kontrollieren.
 
-**R1 — `anno_core` bleibt thread-agnostisch.** Kein `<thread>`, `<mutex>`, `<atomic>`,
+**R1 — `neuland_core` bleibt thread-agnostisch.** Kein `<thread>`, `<mutex>`, `<atomic>`,
 `<condition_variable>` in `src/sim`, `src/data`, `src/core`. Threading ist Orchestrierung
 *oberhalb* der Sim. Sonst fällt Grundsatz 1 (headless in `sim_tests` und `sim_headless`).
 `thread_local` bleibt erlaubt — es ist eine Aussage über Arbeitsspeicher, keine Synchronisation.
@@ -141,7 +141,7 @@ bereits erfüllt.
 ### Was M13 gebaut hat
 
 ```cpp
-struct Snapshot {                              // sim/snapshot.h, anno_core (headless testbar)
+struct Snapshot {                              // sim/snapshot.h, neuland_core (headless testbar)
     World world;                               // volle Kopie, Stufe 1 wie unten begruendet
     std::vector<u8> hubActive;                 // Index = Handle, aus roadReach
     std::array<TierStats, kMaxTiers> tiers{};  // Kennzahlen der Sicht-Partei (frueher Game::stats_)
@@ -235,7 +235,7 @@ alpha = clamp((jetzt - lease.stamp()) * timeScale / kTickSeconds, 0, 1);
 
 Bei Pause liefert der Runner −1 und `Game` hält den letzten Wert — zöge man `alpha` auf 0, sprängen
 Karren und Schiffe im Moment des Pausierens zurück. Die Abnahme ist unverändert der Weg durch die
-komplette Spielschleife: `anno --demo --skip 9000` ⇒ `bed6175456f51221`, bitgleich mit
+komplette Spielschleife: `neuland --demo --skip 9000` ⇒ `bed6175456f51221`, bitgleich mit
 `sim_headless --minutes 15`, mit *und* ohne Thread.
 
 
@@ -256,8 +256,8 @@ struct Player { PlayerKind kind; i64 money, moneyAcc; };
 // Command:                               PlayerCommand{ u8 player; Command cmd; }
 ```
 
-Die offene Designfrage ist entschieden: **eine Insel trägt Kontore mehrerer Parteien** (wie Anno
-1602). Grundsatz 4 aus PLAN.md gilt seither als *Lager pro (Insel, Spieler)* — `Island::stock`,
+Die offene Designfrage ist entschieden: **eine Insel trägt Kontore mehrerer Parteien** (wie im
+Vorbild). Grundsatz 4 aus PLAN.md gilt seither als *Lager pro (Insel, Spieler)* — `Island::stock`,
 `taxRate` und `kontor` sind in `IslandCity` gewandert, Zugriff über `World::city(island, player)`.
 Feste Arrays statt Vektoren: kein Sizing beim Weltbau, konstanter Hash-Umfang.
 
@@ -336,7 +336,7 @@ Das war bewusst genau die Form, die M16 brauchte — und sie hat getragen: seit 
 KI-Thread aus einem Snapshot ein Paar {Commands, Zustand}, und der Sim übernimmt beides in
 Slot-Reihenfolge. `aiThink` ist dafür in drei Bausteine zerlegt (`aiSlots`, `aiPlanFor`, `aiApply`),
 die sich der einthreadige Pfad und die Threads **teilen** — Gleichheit ist Konstruktion, nicht
-Zufall. Die Zerlegung liegt in `anno_core` und bleibt frei von Threading-Primitiven (R1); wer auf
+Zufall. Die Zerlegung liegt in `neuland_core` und bleibt frei von Threading-Primitiven (R1); wer auf
 welchem Thread rechnet, entscheidet `game::SimRunner`.
 
 > Eine Gleichwertigkeit, die dabei geprüft statt geglaubt wird: vor M16 schrieb `aiThink` den
@@ -536,7 +536,7 @@ identische Command-/Tick-Sequenz, `worldHash` vergleichen (z. B. in `test_buildi
 `clang-cl` hilft nicht, weil TSan nicht auf Windows portiert ist. Für Windows bleiben nur
 Application Verifier und `/analyze` — kein Ersatz.
 
-**Unter Linux geht es, und zwar bequem:** `anno_core` hat keine SDL-Abhängigkeit, also sind
+**Unter Linux geht es, und zwar bequem:** `neuland_core` hat keine SDL-Abhängigkeit, also sind
 `sim_tests` und `sim_headless` trivial instrumentierbar — und genau dort gehören die
 Determinismus- und Nebenläufigkeitstests hin. Vorschlag: ein Preset `linux-gcc-tsan` nach dem
 Muster von `linux-clang-asan` in `CMakePresets.json`, mit `-fsanitize=thread
@@ -575,12 +575,12 @@ deshalb kommt der Leak-Report am Ende auch wirklich.
 
 ### Was in sim_tests liegt — und was nicht
 
-`sim::Snapshot` und `publish()` liegen in `anno_core` und sind damit voll headless testbar (M13).
+`sim::Snapshot` und `publish()` liegen in `neuland_core` und sind damit voll headless testbar (M13).
 `sim_tests` kompiliert zusätzlich `ui/info_model.cpp` und `audio/soundscape.cpp` direkt mit — und
 seit M15 auch `game/sim_host.cpp` und `game/sim_runner.cpp`. Beide sind SDL-frei; sie im
-`anno`-Target zu lassen hätte den Sim-Thread **per Konstruktion untestbar** gemacht, und R10 verlangt
+`neuland`-Target zu lassen hätte den Sim-Thread **per Konstruktion untestbar** gemacht, und R10 verlangt
 Determinismustests mit variierender Nebenläufigkeit. `sim_tests` linkt dafür `Threads::Threads` —
-`anno_core` ausdrücklich **nicht** (R1).
+`neuland_core` ausdrücklich **nicht** (R1).
 
 Außen vor bleiben `game/carts.cpp`, `ships.cpp`, `minimap.cpp` und `build_mode.cpp`: sie hängen an
 `gfx/` und damit an SDL. Wer sie abdecken will, muss sie SDL-frei schneiden oder einen eigenen
@@ -595,7 +595,7 @@ Ereigniskanal vom Sim- zum Main-Thread (`TickEvent`), und die Funktion selbst is
 Drei Dinge daraus mussten **sim-seitig** werden, sonst wäre die Tick-Treue weg:
 
 - **Die Szenario-Zeitleiste.** `timelineCommands` lief im Main-Thread. Wäre sie dort geblieben, hinge
-  die Zuordnung Command → Tick an der Render-Schleife, und `anno --demo --skip 9000` wäre nicht mehr
+  die Zuordnung Command → Tick an der Render-Schleife, und `neuland --demo --skip 9000` wäre nicht mehr
   bitgleich zu `sim_headless`. Sie läuft jetzt in `SimHost::step`, in derselben Reihenfolge wie vorher
   (eingereihte Siedlung → Spieler-Commands → Zeitleiste); ein Test baut die alte Schleife von Hand nach.
 - **Die Aufstiegserkennung** (`tierSeen_`) ist ein Vortick-Delta und verlangt **lückenlose**
@@ -651,7 +651,7 @@ herauszunehmen war der größere Hebel — umgesetzt in **M19** (Straßen sind `
   für Nanosekunden gehalten. `sim::publish` läuft außerhalb davon.
 - Die KI nach der Uhr abbrechen lassen.
 - Commands nach Ankunftszeit sortieren.
-- Threading-Primitive in `anno_core` einbauen.
+- Threading-Primitive in `neuland_core` einbauen.
 - `worldHash` parallelisieren.
 - Threads einführen, um Performance zu gewinnen, die noch niemand gemessen hat.
 

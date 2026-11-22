@@ -3,7 +3,7 @@
 
 #include <string_view>
 
-namespace anno {
+namespace neuland {
 
 // FNV-1a 64 bit
 constexpr u64 fnv1a(const void* data, usize len, u64 seed = 0xcbf29ce484222325ull) {
@@ -25,4 +25,4 @@ constexpr u64 fnv1a(std::string_view s, u64 seed = 0xcbf29ce484222325ull) {
     return h;
 }
 
-} // namespace anno
+} // namespace neuland

@@ -20,7 +20,7 @@
 //
 // Koordinaten: glTF ist rechtshaendig mit y oben — genau wie die Szene (gfx/math3d.h). Blender dreht beim Export
 // von z-oben dorthin; +x in Blender bleibt +x, also die Fahrtrichtung einer Einheit.
-namespace anno::data {
+namespace neuland::data {
 
 // Affine Abbildung als 3x4-Matrix, zeilenweise — dasselbe Layout wie gfx::Affine.
 using Affine12 = std::array<f32, 12>;
@@ -75,4 +75,4 @@ bool parseGlb(std::span<const u8> bytes, MeshAsset& out, std::string& error);
 // der Datei. `out` bekommt je Knoten eine Matrix.
 void nodeTransforms(const MeshAsset& a, const MeshClip* clip, f32 time, std::vector<Affine12>& out);
 
-} // namespace anno::data
+} // namespace neuland::data

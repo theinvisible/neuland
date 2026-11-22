@@ -17,7 +17,7 @@
 // gehaltenen Kameratasten rechnet der Aufrufer per SDL_GetScancodeFromKey um (das ist die einzige
 // Stelle, die eine SDL-*Funktion* braucht; diese Datei kommt mit dem Keycode-Header aus und laeuft
 // deshalb auch in sim_tests).
-namespace anno::keymap {
+namespace neuland::keymap {
 
 // Reihenfolge = Anzeigereihenfolge in den Einstellungen und in der Hilfe.
 // Nicht belegbar und darum nicht hier: Esc (Abbrechen/Zurueck, mehrschichtig), F1/F2 (Entwicklerwerkzeuge).
@@ -62,4 +62,4 @@ const char* actionId(Action a);            // stabiler JSON-Schluessel ("cameraU
 nlohmann::json toJson(const Keymap& km);
 void fromJson(const nlohmann::json& j, Keymap& km);
 
-} // namespace anno::keymap
+} // namespace neuland::keymap

@@ -12,7 +12,7 @@
 
 namespace fs = std::filesystem;
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 bool readAll(const std::string& path, std::vector<u8>& out) {
@@ -246,4 +246,4 @@ bool SpriteLibrary::dumpAtlas(f32 scale, u32 page, const std::string& pngPath) {
     return level(scale).atlas.dumpPage(page, pngPath);
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

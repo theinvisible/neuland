@@ -31,7 +31,7 @@ bei 6 → 10 → 13 Karren. Das ist **superlinear** und deckt sich mit dem Befun
 
 Die Engine ist überraschend gut vorbereitet — das ist ein Verdienst der Grundsätze aus PLAN.md, nicht Zufall:
 
-- `anno_core` (sim/data/core) hat keine SDL-, gfx- oder ui-Abhängigkeit und läuft schon headless.
+- `neuland_core` (sim/data/core) hat keine SDL-, gfx- oder ui-Abhängigkeit und läuft schon headless.
 - `sim::step()` ist der **einzige** Mutationspunkt der Welt (`sim/commands.cpp:106`).
 - Spieler-Input erreicht die Sim ausschließlich über die Command-Queue, angewandt am Tick-Anfang.
 - Die Scratch-Puffer sind bereits `static thread_local` — `step()` liefe ohne Änderung auf einem anderen Thread.
@@ -48,7 +48,7 @@ und sie kauft bei 0,003 % Tick-Auslastung genau nichts.
 Der lohnende Thread-Kandidat ist ein anderer: der **SVG-Rasterizer**. `svg_raster.cpp:15` lädt und parst die
 SVG-Datei bei *jedem* Aufruf neu und läuft synchron im Frame — das sind die Ruckler beim Zoomwechsel.
 `ISvgRasterizer` ist bereits ein Interface, und die Sache ist determinismus-neutral, weil außerhalb von
-`anno_core`. Nicht in diesem Schritt gemacht, aber vorgemerkt.
+`neuland_core`. Nicht in diesem Schritt gemacht, aber vorgemerkt.
 
 ## Der wirkliche Engpass: kartenweite `assign()`
 

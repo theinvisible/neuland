@@ -19,7 +19,7 @@
 // M20 gibt ihr ein Profil (drei Achsen, drei Stufen), mehrere Inseln, Abriss und einen Weg zur See.
 // Schwierigkeit heisst dabei **nie** Cheating oder Wuerfeln: eine leichte KI baut langsamer und trifft
 // deterministisch schlechtere Entscheidungen, deren Zahlen alle in assets/defs/ai.json stehen (Grundsatz 4).
-namespace anno::sim {
+namespace neuland::sim {
 
 // Eine Zeile der Prioritaetsliste aus assets/defs/ai.json (Grundsatz 5: Balancing ist Daten).
 // Zielzahl = atLeast + (perHouses ? Wohnhaeuser / perHouses : 0), gedeckelt auf atMost — je Insel gezaehlt.
@@ -205,4 +205,4 @@ void aiApply(World& w, std::span<const AiPlan> plans, std::vector<PlayerCommand>
 // Die drei Bausteine hintereinander — der einthreadige Pfad.
 void aiThink(World& w, const SimDefs& d, std::vector<PlayerCommand>& out);
 
-} // namespace anno::sim
+} // namespace neuland::sim

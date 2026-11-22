@@ -23,8 +23,8 @@
 //
 // Die Arbeitsteilung ist scharf: `SimHost` beantwortet, *was* ein Tick ist (ohne jede
 // Threading-Primitive, synchron testbar), `SimRunner` entscheidet, *wann* und *auf welchem Thread*.
-// Threading-Primitive stehen nur hier — nie in `anno_core` (THREADING.md R1).
-namespace anno {
+// Threading-Primitive stehen nur hier — nie in `neuland_core` (THREADING.md R1).
+namespace neuland {
 
 class SimRunner;
 
@@ -254,4 +254,4 @@ private:
     f64 accumulator_ = 0.0; // nur im Sync-Modus
 };
 
-} // namespace anno
+} // namespace neuland

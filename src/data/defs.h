@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace anno::data {
+namespace neuland::data {
 
 // Terrain <-> Name ("deep_water", "water", "beach", "grass", "forest", "mountain"), -1 bei unbekanntem Namen.
 const char* terrainName(sim::Terrain t);
@@ -43,7 +43,7 @@ public:
     const sim::MapGenConfig& mapgen() const { return mapgen_; }
     // --no-rivers (Devlog 029): Kontrollkarte ohne Fluesse — reproduziert die Referenzhashes bis M21
     void disableRivers() { for (sim::IslandGenDef& i : mapgen_.islands) i.rivers = 0; }
-    // Andere Karte (islands.json-Format) statt <defs>/islands.json — `--map` in anno und sim_headless (M18).
+    // Andere Karte (islands.json-Format) statt <defs>/islands.json — `--map` in neuland und sim_headless (M18).
     // Erst nach load() rufen: die Fruchtbarkeiten werden gegen die geladenen Waren aufgeloest.
     bool loadIslands(const std::string& file);
     // Kopfdaten einer Kartendatei ohne Def-Aufloesung (Kartenmenue, M18): Name, Groesse, Inselzahl; seit M20 dazu die
@@ -138,4 +138,4 @@ private:
     ModelDefs models_;
 };
 
-} // namespace anno::data
+} // namespace neuland::data

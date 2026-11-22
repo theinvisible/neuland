@@ -1,6 +1,6 @@
-# anno-poc — Hinweise für Claude
+# neuland — Hinweise für Claude
 
-Anno-1602-artiger POC, eigene Engine: C++20, SDL3 + SDL_GPU, Win + Linux. Die Welt ist eine **3D-Szene**
+Neuland: Aufbauspiel-POC, eigene Engine: C++20, SDL3 + SDL_GPU, Win + Linux. Die Welt ist eine **3D-Szene**
 (freie Kamera, Modelle aus `assets/defs/models.json`), das HUD eine Schicht aus SVG-Sprites darüber. Den
 Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
@@ -18,7 +18,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
 ## Eiserne Regeln
 
-1. `src/sim`, `src/data`, `src/core` (= `anno_core`) includen **kein SDL** und nichts aus
+1. `src/sim`, `src/data`, `src/core` (= `neuland_core`) includen **kein SDL** und nichts aus
    `gfx/platform/ui` — die Sim läuft headless in `sim_tests`.
 2. Sim ist **deterministisch**: eigener RNG (`core/rng.h`), fixed 10-Hz-Tick, Spieler-Input nur
    über Commands. Determinismus-Tests (`terrainHash`/World-Hash) dürfen nie wackeln.
@@ -41,7 +41,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
    JSON-Defs ebenfalls.
 7. Nebenläufigkeit **nur nach [THREADING.md](THREADING.md)**: keine Threading-Primitive
-   (`<thread>`/`<mutex>`/`<atomic>`) in `anno_core`, Command-Reihenfolge `(tick, slot, seq)` — nie
+   (`<thread>`/`<mutex>`/`<atomic>`) in `neuland_core`, Command-Reihenfolge `(tick, slot, seq)` — nie
    nach Ankunftszeit. `thread_local` bleibt erlaubt.
    Genau **ein** schreibender Welt-Besitzer: `game::SimHost` (die `sim::World` liegt dort privat).
    Seit M15 läuft er auf dem **Sim-Thread**, den `game::SimRunner` besitzt — der Host beantwortet,
@@ -63,16 +63,16 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
 ```
 tools\build-win.cmd [debug|release]   # configure + build + ctest (vcvars + CLion-CMake/Ninja)
-tools\build-win.cmd setup             # wie release, danach Setup-EXE (Inno, installer/anno.iss) nach build\windows-msvc-release\dist\
-build\windows-msvc-debug\bin\anno.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand[,x,z]] [--model-sheet] [--shadows N]
+tools\build-win.cmd setup             # wie release, danach Setup-EXE (Inno, installer/neuland.iss) nach build\windows-msvc-release\dist\
+build\windows-msvc-debug\bin\neuland.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand[,x,z]] [--model-sheet] [--shadows N]
 ```
 
 Shader neu kompilieren: macht CMake automatisch, wenn dxc gefunden wird — **nicht** den
-Windows-SDK-dxc (kein SPIR-V), sondern den GitHub-Release (liegt in `tools\dxc`, anderswo: `ANNO_DXC_DIR`).
+Windows-SDK-dxc (kein SPIR-V), sondern den GitHub-Release (liegt in `tools\dxc`, anderswo: `NEULAND_DXC_DIR`).
 
 `tools\build-win.cmd` nimmt CMake/Ninja aus dem PATH, sonst aus der neuesten CLion-Installation
-(`ANNO_CLION_BIN` überschreibt). CI: `.github/workflows/ci.yml` (MSVC mit `/WX`, Linux-GCC, TSan);
-lokal `-DANNO_WERROR=ON` für denselben Warnungs-Maßstab.
+(`NEULAND_CLION_BIN` überschreibt). CI: `.github/workflows/ci.yml` (MSVC mit `/WX`, Linux-GCC, TSan);
+lokal `-DNEULAND_WERROR=ON` für denselben Warnungs-Maßstab.
 
 Aus Git-Bash heraus `cmd.exe` nur mit `MSYS_NO_PATHCONV=1` und absoluten Windows-Pfaden aufrufen.
 

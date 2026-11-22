@@ -12,7 +12,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace anno::ui {
+namespace neuland::ui {
 
 namespace {
 constexpr u32 kPanelBorderLp = 12, kInsetBorderLp = 6, kButtonBorderLp = 8;
@@ -902,4 +902,4 @@ void Hud::endScroll() {
     cursor_ = {r.x, r.bottom()};
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

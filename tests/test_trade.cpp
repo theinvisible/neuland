@@ -234,7 +234,7 @@ TEST_CASE("m21: save v9 — handelsauftraege und wartebedingung im round-trip, v
 TEST_CASE("m21: echter v8-spielstand (tests/fixtures/v8_demo.sav) laedt migriert — keine auftraege, zwei stops, laeuft weiter") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    const std::string kV8Fixture = std::string(ANNO_SOURCE_DIR) + "/tests/fixtures/v8_demo.sav";
+    const std::string kV8Fixture = std::string(NEULAND_SOURCE_DIR) + "/tests/fixtures/v8_demo.sav";
     const data::SaveInfo info = data::saveInfo(kV8Fixture);
     REQUIRE(info.exists);
     CHECK(info.version == 8);
@@ -272,7 +272,7 @@ TEST_CASE("m21: echter v8-spielstand (tests/fixtures/v8_demo.sav) laedt migriert
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_m21_resave.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m21_resave.sav";
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     CHECK(data::saveInfo(path).version == data::kSaveVersion);
     sim::World w2;

@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -531,7 +531,7 @@ void load(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c, const Buildin
     c.progress = 0;
 }
 
-// Abladen zu Hause. Hub: ins Insel-Lager bis zur Kapazitaet — der Ueberschuss verfaellt (wie in Anno; ein wartender
+// Abladen zu Hause. Hub: ins Insel-Lager bis zur Kapazitaet — der Ueberschuss verfaellt (wie im Vorbild; ein wartender
 // Karren wuerde die gesamte Abholung der Insel blockieren). Verarbeiter: in den Eingangspuffer.
 //
 // Hier wird **nicht** auf `inputBuffer`/`houseBuffer` geklemmt, obwohl es die naheliegende Stelle waere: die Ware
@@ -680,10 +680,10 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
 namespace logistics_detail {
 BuildingHandle pickProducer(const World& w, BuildingDefs defs, ProduceScratch& s, const Building& home,
                             i32 radius, i32 wantGood, bool forHub, i32 afterAvail, i32 afterDist, BuildingHandle afterHandle) {
-    return anno::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub, afterAvail, afterDist, afterHandle);
+    return neuland::sim::pickProducer(w, defs, s, home, radius, wantGood, forHub, afterAvail, afterDist, afterHandle);
 }
 BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& s, const Building& home) {
-    return anno::sim::pickHub(w, defs, s, home);
+    return neuland::sim::pickHub(w, defs, s, home);
 }
 } // namespace logistics_detail
 
@@ -696,4 +696,4 @@ const char* cartStateName(CartState s) {
     return "?";
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

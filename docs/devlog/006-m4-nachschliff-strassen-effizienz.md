@@ -77,4 +77,4 @@ Suite 1,2 s inkl. 6000-Ticks-Lauf mit BFS pro Tick.
 - Perl-`s|…|…|` mit `||` im Muster: mit `|` als Delimiter wird `\|` zur Alternation und matcht leer —
   Ersetzung landete am Dateianfang. Bei Skript-Edits Delimiter wählen, der im Text nicht vorkommt.
 - Die Shell des Tools behält das Arbeitsverzeichnis zwischen Aufrufen — relative `cd` kaskadieren.
-- Smart App Control blockierte wieder erst `sim_headless.exe`, während `anno.exe` sofort lief.
+- Smart App Control blockierte wieder erst `sim_headless.exe`, während `neuland.exe` sofort lief.

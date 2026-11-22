@@ -8,7 +8,7 @@
 
 #include <SDL3/SDL_gpu.h>
 
-namespace anno {
+namespace neuland {
 
 // Minimap-Basisbild (M9): Terrain, Gebaeude, Kontor in einem eigenen kleinen SpriteAtlas; wird alle paar Sekunden
 // aus der World neu gebaut (Terrain aendert sich durch Wald pflanzen/roden und Bauen auf Wald). Schiffe, Kamera-Rahmen und Routen
@@ -38,4 +38,4 @@ private:
     IVec2 size_{};
 };
 
-} // namespace anno
+} // namespace neuland

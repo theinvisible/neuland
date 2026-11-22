@@ -1,6 +1,6 @@
-# anno-poc — Entwicklungsplan
+# neuland — Entwicklungsplan
 
-Anno-1602-artiger Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12),
+Neuland: Aufbauspiel-Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12),
 alle Sprites als SVG (Laufzeit-Rasterisierung), Windows + Linux, Single Binary.
 
 Ziel-Spielschleife des POC: Insel besiedeln → Produktionsketten → Bevölkerungsaufstieg →
@@ -16,7 +16,7 @@ Entwurf in [THREADING.md](THREADING.md).)*
 
 ## Architektur-Grundsätze
 
-1. **Sim ist headless.** `src/sim` + `src/data` + `src/core` (= Target `anno_core`) includen kein SDL
+1. **Sim ist headless.** `src/sim` + `src/data` + `src/core` (= Target `neuland_core`) includen kein SDL
    und nichts aus `gfx/platform/ui`. Alles darin läuft in Tests und im CLI-Tool `sim_headless`.
 2. **Sim ist deterministisch.** Fixed Tick 10 Hz, eigener RNG (`core/rng.h`, SplitMix64),
    kein `Date.now()`-Äquivalent, keine Float-Reihenfolge-Abhängigkeit über Plattformen.
@@ -58,7 +58,7 @@ src/audio     Device/Voices (SDL_AudioStream), OGG (stb_vorbis), Musik-Playlist,
               Soundscape (Blick -> Layer-Pegel, SDL-frei und getestet)      — SDL_Audio
 ```
 
-Targets: `anno` (Spiel) · `anno_core` (Lib) · `sim_tests` (doctest) · `sim_headless` (Balancing-CLI, ab M4).
+Targets: `neuland` (Spiel) · `neuland_core` (Lib) · `sim_tests` (doctest) · `sim_headless` (Balancing-CLI, ab M4).
 
 ## Werkzeuge / Build
 
@@ -261,7 +261,7 @@ echten Karte); Fahrt zur Südinsel 5 Wegpunkte, Hash `03e89a922c212bf7`; Demo-30
 
 ### ✅ M7 — Seehandel & zweite Insel besiedeln (fertig)
 
-**Sichtbar:** Der komplette Anno-Loop bis zum ersten Bürger.
+**Sichtbar:** Der komplette Aufbau-Loop bis zum ersten Bürger.
 
 **Ist-Stand (2026-08-28, Devlog 012):** Laderaum `Ship::hold` (4 Slots × 50, gehasht), Command `Transfer{ship, good,
 ±amount}` am Anleger einer Insel mit Kontor (Bestand/Platz/Kapazität begrenzen, Rest verfällt), Command
@@ -270,7 +270,7 @@ Kontor-`cost` 500 Gold + 20 Holz + 5 Werkzeug aus dem Laderaum), `kontorSpot`/`p
 herausgelöst. Insel B: `farm_tobacco`/`field_tobacco`, `farm_sugar`/`field_sugar`, `distillery`. **Zeitleiste** im
 Szenario (`TimelineStep` Sail/Found/Load/Unload/Build mit symbolischen Insel-Zielen, `timelineCommands` für `--demo`,
 `sim_headless`, Test). UI: Panel „Schiff" mit Laderaum + Umladen-Tabelle + „Kontor gruenden" (BuildMode `Found`,
-Ghost per `canFoundKontor`), Lager-Panel mit Insel-Combo, Taste N → nächste Insel, `anno --skip N`.
+Ghost per `canFoundKontor`), Lager-Panel mit Insel-Combo, Taste N → nächste Insel, `neuland --skip N`.
 **Abweichungen:** Spieler setzt Kontor B per Ghost (Rückfrage), Farmen mit Feldern (Rückfrage), kein extra
 Anleger-Marker (Ghost zeigt das Kontor, Anleger automatisch), Kontor-Kosten in `buildings.json` statt eigener Def.
 58/58 Tests (5 neu); Demo 25 min: erster Bürger nach 9,7 Spielminuten, 80 Einwohner (30 Siedler, 50 Bürger), Gold
@@ -290,9 +290,9 @@ Anleger-Marker (Ghost zeigt das Kontor, Anleger automatisch), Kontor-Kosten in `
 
 **Sichtbar:** Spiel sieht aus wie ein Spiel; ImGui nur noch hinter F1.
 
-**Ist-Stand (2026-08-28, Devlog 013):** **Save/Load** in `data/save.*` (anno_core, headless testbar): Dokument-Ebene
+**Ist-Stand (2026-08-28, Devlog 013):** **Save/Load** in `data/save.*` (neuland_core, headless testbar): Dokument-Ebene
 `worldToJson/worldFromJson` (Def-Verweise als String-IDs, Terrain RLE, Gebäude-Handles inkl. toter Slots/Free-List,
-Karren/Schiffe 1:1, Insel-Metadaten mitgespeichert — kein Mapgen nötig), Datei-Ebene binär (`ANNOSAVE` + Version +
+Karren/Schiffe 1:1, Insel-Metadaten mitgespeichert — kein Mapgen nötig), Datei-Ebene binär (`NEULANDS` + Version +
 Größe + FNV-1a-Prüfsumme + CBOR, Rückfrage: keine editierbaren Klartext-Werte), Selbstprüfung `worldHash` beim Laden
 (`HashMismatch`), `LoadError` mit Version/Magic/UnknownId/Corrupt/Checksum; `paths::save()`, `Game` F5/F9 + HUD-Buttons
 + `--load`, `sim_headless --save/--load`. **HUD** als Immediate-Mode-UI auf dem SpriteBatch (`ui/hud.*`: 9-Slice-Panel,
@@ -350,7 +350,7 @@ Linux-ASan offen (keine Box), keine UV-Verschiebung im Wasser-Shader (Nähte). 7
 - Atlas-Prewarm der Nachbar-Zoomstufen im Hintergrund (falls Stufenwechsel ruckelt)
 - ASan-Lauf (Linux), 20-Minuten-Session ohne Crash/Leak
 - Zusatz (Rückfrage): Handelsroute, Save-Slots + Autosave, Rechtsklick auf Kontor/Anleger, Umlaut-Namen
-- **Abnahme:** POC komplett über HUD spielbar, stabil, fühlt sich nach Anno an.
+- **Abnahme:** POC komplett über HUD spielbar, stabil, fühlt sich nach dem Vorbild an.
 
 ## M10 — Sound & Ambiente ✅ fertig
 
@@ -383,7 +383,7 @@ Rückmeldungs-Klänge (`sfx`) bleiben unabhängig von der Kameraposition gleich 
 `concat(acrossfade(tail, head), body)` der Länge `T − X`.
 
 **Bedienung:** vier Regler (Gesamt/Musik/Ambiente/Effekte) im Spielstand-Panel, gesichert in
-`%APPDATA%\anno-poc\settings.json` (gehört zum Rechner, nicht zum Spielstand); `--nosound`; Pegel aller Layer
+`%APPDATA%\neuland\settings.json` (gehört zum Rechner, nicht zum Spielstand); `--nosound`; Pegel aller Layer
 im Debug-Panel (F1) zum Abstimmen der Kurven. One-Shots hängen an `Game::buildFeedback` (Bauen/Abriss/Fehler),
 der Aufstiegs-Jingle vergleicht `sim::tierStats` mit dem Vortick — **ohne Eingriff in die Sim**.
 
@@ -524,7 +524,7 @@ nicht dringlich. Blieb als **M12b** offen — umgesetzt als **M19** (2026-09-02,
 
 **Ist-Stand (2026-08-29, Devlog 019):** `Game` hält keine veränderliche Welt mehr. Die lebende
 `sim::World` liegt **privat** in `game::SimHost`; nach außen gibt es nur `const sim::Snapshot&`
-(`sim/snapshot.h`, anno_core, headless testbar). „Ein Leser greift auf die lebende Welt zu" ist damit
+(`sim/snapshot.h`, neuland_core, headless testbar). „Ein Leser greift auf die lebende Welt zu" ist damit
 ein **Compilerfehler** statt einer Disziplinfrage. Die drei früheren Mutationsstellen aus `game.cpp`
 sind drei Methoden (`reset`/`load`/`step`), jede endet mit `publish()` — der Snapshot ist per
 Konstruktion gültig, `Game::statsTick_` entfällt ersatzlos. `saveTo` schreibt aus dem Snapshot
@@ -552,7 +552,7 @@ THREADING.md §14 (Tiles nur bei Änderung kopieren). Erst messen, dann bauen.
 Jingle und Autosave setzen nur noch eine Flagge (`TickEvents`), ausgeführt wird in `frame()`.
 
 **Hash unverändert, wie zugesagt:** `sim_headless --minutes 30` ⇒ `d14e2f8abdfec7bd`. Abnahme ist
-der Weg durch die komplette Spielschleife: `anno --demo --skip 9000` ⇒ `1a928393a056b0cd`, bitgleich
+der Weg durch die komplette Spielschleife: `neuland --demo --skip 9000` ⇒ `1a928393a056b0cd`, bitgleich
 mit `sim_headless --minutes 15` (der Startlauf loggt den Wert jetzt selbst). F5 → F9 liefert
 denselben Hash.
 
@@ -566,7 +566,7 @@ Spielerfilter, hätte also die Einwohner eines Gegners mitgezählt.
 ### ✅ M14 — Gegner-KI als Command-Erzeuger (fertig)
 
 **Ist-Stand (2026-08-29, Devlog 020):** Ein Gegner spielt nach denselben Regeln wie der Mensch.
-`sim::aiCommands` (`sim/ai.h`, anno_core) liest die Welt `const`, nimmt den KI-Zustand **per Wert**
+`sim::aiCommands` (`sim/ai.h`, neuland_core) liest die Welt `const`, nimmt den KI-Zustand **per Wert**
 und gibt den Folgezustand zurück — „gleicher Weltzustand + gleicher Zustand ⇒ gleiche Commands und
 gleicher Folgezustand" steht damit im Typ und ist in zwei Zeilen testbar. `sim::step` bekam eine
 KI-Phase am Tick-Anfang: der Mensch steht vorn (Slot 0), die KI-Parteien folgen aufsteigend — die
@@ -628,7 +628,7 @@ vollständig im Runner. 114/114 Tests (8 neu), Debug und Release warnungsfrei.
 
 **`worldHash` unverändert, wie zugesagt:** `sim_headless --minutes 30` ⇒ **`36801cf12a4f7d9b`**
 (dreimal identisch), mit `--no-ai` ⇒ **`6fda83231bdee897`**. Abnahme ist wieder der Weg durch die
-komplette Spielschleife: `anno --demo --skip 9000` ⇒ **`bed6175456f51221`**, bitgleich mit
+komplette Spielschleife: `neuland --demo --skip 9000` ⇒ **`bed6175456f51221`**, bitgleich mit
 `sim_headless --minutes 15` — **mit und ohne Thread**. Save-Version bleibt 5.
 
 **Ein Lease je Frame.** `Game` pachtet in `beginFrame()` genau einen Snapshot, den `event()`,
@@ -678,12 +678,12 @@ ThreadSanitizer gibt es unter MSVC nicht, gefahren wird er, sobald es eine Linux
 
 **Ist-Stand (2026-08-30, Devlog 022):** Die Gegner planen auf **eigenen Threads**, einer je planender
 Partei. `sim::aiThink` ist zur Komposition dreier Bausteine geworden (`aiSlots`, `aiPlanFor`,
-`aiApply`, alle in `anno_core` und weiterhin ohne jede Threading-Primitive); der einthreadige Pfad
+`aiApply`, alle in `neuland_core` und weiterhin ohne jede Threading-Primitive); der einthreadige Pfad
 (`sim_headless`, Tests, `--sync-ai`) und die KI-Threads teilen sich damit denselben Code —
 **Gleichheit ist Konstruktion, nicht Zufall.** 120/120 Tests (6 neu), Debug und Release warnungsfrei.
 
 **`worldHash` unverändert, wie zugesagt:** `sim_headless --minutes 30` ⇒ **`36801cf12a4f7d9b`**,
-`--no-ai` ⇒ **`6fda83231bdee897`**, `anno --demo --skip 9000` ⇒ **`bed6175456f51221`** (bitgleich mit
+`--no-ai` ⇒ **`6fda83231bdee897`**, `neuland --demo --skip 9000` ⇒ **`bed6175456f51221`** (bitgleich mit
 `sim_headless --minutes 15`) — mit KI-Threads, mit `--sync-ai` und mit `--sync-sim`, je dreimal.
 
 **N+1 statt N+2 — ein Widerspruch im eigenen Dokument.** THREADING.md §7 beschrieb N+2, §12
@@ -756,13 +756,13 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Kartendrehung** | Zwischenschritt nach M22 ([Devlog 034](docs/devlog/034-kartendrehung.md)): Ansicht in 90°-Schritten drehen (`Q`/`E`, `Bild ↑/↓`), `gfx::ViewRot` als einzige Naht Welt-Tile ↔ View-Tile, Sprite-Varianten `_r1.._r3` mit Spiegel-Rückfall (`RotatedSprite`), Straßenarme/Schaum/Schiffs-Heading umindiziert, Panorama dreht mit, Minimap bleibt Nord-oben, Kompass-Leiste (Drehknöpfe + Rose, Klick = Norden) | nein | **unverändert** (`f53c7f5f2484c130`) | **unverändert** (v9, `meta.camera.rot` optional angehängt) |
 | ✅ **Gebäude-Drehung** | M23.5 vorgezogen ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)): Gebäude beim Bau mit `,`/`.` drehen, `sim::footprintOf` als einzige Naht (ungerade Drehung transponiert den Footprint, Werft 3×2 ↔ 2×3), `rot` in `PlaceBuilding`/`FoundKontor`, Zyklus je nach Sprite (`buildRotSteps`: 1 richtungslos, 2 Spiegel-Rückfall, 4 gezeichnete Ansichten), Tempo zieht auf `Bild ↑/↓` (einmalige `settings.json`-Migration) | nein | **unverändert** (`f53c7f5f2484c130`, `--no-ai` `5323d1e69719bc58`) | **unverändert** (v9, `Building::rot` lag schon drin) |
 | ✅ **KI-Produktionsketten** | Zwischenschritt nach M23.5 ([Devlog 037](docs/devlog/037-ki-produktionsketten.md)): normal/schwer setzen Kettengebäude zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii` `[10]` / `[5, 10]`) und bewerten nach **Transportweg** (neue Straße + `roadPath` zum Partner) statt Kontornähe; Partnerwahl „wenigste Gegenstücke im Karrenradius"; Markthaus-Score wiegt Landgewinn gegen Straße (20 Tiles je Straßentile); leicht wählt wie M20 | nein | **einmalig gebrochen** (`f53c7f5f2484c130` → `d46d4363444f21c5`; `--no-ai` unverändert) | unverändert (v9, `AiEconomyDef` ist Def-Datum) |
-| ✅ **Auswahl per Sprite** | Zwischenschritt nach den KI-Produktionsketten ([Devlog 038](docs/devlog/038-auswahl-per-sprite.md)): der Klick trifft die **Silhouette** des gezeichneten Sprites statt der Bodenraute (`gfx::footprintHitTest` als exakte Umkehr von `drawFootprint`, Alpha aus der CPU-Kopie des Atlas), die Auswahl bekommt eine Kontur (`outline.frag`, dritte Pipeline) **zusätzlich** zu den Grundrissrauten; Abriss und Schiffsauswahl ebenso pixelgenau (inkl. Wimpel), Schiff gegen Gebäude über die Sortiertiefe, **Gleichstand gehört dem Schiff** (angedockt trifft `entityDepth` exakt die Streifentiefe des Anlegers — wie im Bild, wo der stabile Sort das später eingefügte Schiff oben lässt); ausgewähltes Schiff bekommt dieselbe Kontur wie ein Gebäude, weil seine Auswahl-Raute unter dem Plankendeck liegt | nein | **unverändert** (reiner Ansichtscode, kein `anno_core`-Quelltext berührt) | **unverändert** (v9) |
+| ✅ **Auswahl per Sprite** | Zwischenschritt nach den KI-Produktionsketten ([Devlog 038](docs/devlog/038-auswahl-per-sprite.md)): der Klick trifft die **Silhouette** des gezeichneten Sprites statt der Bodenraute (`gfx::footprintHitTest` als exakte Umkehr von `drawFootprint`, Alpha aus der CPU-Kopie des Atlas), die Auswahl bekommt eine Kontur (`outline.frag`, dritte Pipeline) **zusätzlich** zu den Grundrissrauten; Abriss und Schiffsauswahl ebenso pixelgenau (inkl. Wimpel), Schiff gegen Gebäude über die Sortiertiefe, **Gleichstand gehört dem Schiff** (angedockt trifft `entityDepth` exakt die Streifentiefe des Anlegers — wie im Bild, wo der stabile Sort das später eingefügte Schiff oben lässt); ausgewähltes Schiff bekommt dieselbe Kontur wie ein Gebäude, weil seine Auswahl-Raute unter dem Plankendeck liegt | nein | **unverändert** (reiner Ansichtscode, kein `neuland_core`-Quelltext berührt) | **unverändert** (v9) |
 | ✅ **Animationen (Stufe 1)** | Zwischenschritt nach den KI-Markthäusern ([Devlog 045](docs/devlog/045-animationen.md)): Bildfolgen über die Namenskonvention `<name>[_<dir>][_a<frame>][_r<rot>].svg` (die Dateien *sind* die Registrierung, `SpriteLibrary` scannt ohnehin rekursiv), Tempo und Ankerpunkte in `assets/defs/animations.json`; zwei Platzierungen — **Frame-Swap** (Karren, Läufer mit je vier echten Blickrichtungen über `ViewRot::heading4`) und **Overlay** (mittenverankertes Billboard über einem Gebäude: die Mühlenflügel, später Rauch, Sägeblatt, Flagge); drei Antriebe, alle **zustandslos** — `Building::progress` (die Sim zählt bereits: steht still ohne Arbeit, folgt Effizienz und Spieltempo), zurückgelegte Strecke, freilaufende Echtzeit. Die Flügel wurden ein Overlay statt eines Frame-Satzes, weil 8 Bilder × 4 Drehvarianten des ganzen Gebäudes den Atlas gesprengt hätten (~4,1 statt ~0,46 Mio. Pixel je Zoomstufe); Treffertest, Auswahl-Kontur, Bau-Ghost und Menü-Kachel ziehen mit, Bild und Treffer gehen durch **einen** Helfer (`Game::buildingFrame`). 106 → 145 Sprites, weiterhin **eine** Atlas-Seite je Stufe. | nein | **unverändert** (reiner Ansichtscode; die Phase ist eine Funktion des Snapshots, keine Variable) | **unverändert** (v9) |
-| ✅ **Vorwärmen aller Zoomstufen** | Zwischenschritt nach den Animationen ([Devlog 046](docs/devlog/046-vorwaermen.md)): `Game::init` legt **alle acht** Zoomstufen an und reiht sie als Hintergrundjobs ein (von der Startstufe nach außen), statt wie bisher nur ±1 vorzuwärmen — damit ist nach dem Start **jeder** Zoomwechsel frei, auch der Sprung über mehrere Stufen. Der Rasterizer wird dafür ein **Thread-Pool** (`--raster-threads N`, Vorgabe `min(Kerne−1, 4)`); plutosvg trägt das nachweislich (kein globaler veränderlicher Zustand im Renderpfad). `integrate` packt eine Stufe erst, wenn sie vollständig ist, sortiert nach Höhe (FFDH) und verteilt sie über Frames — ohne diese Kopplung kostete das Byte-Budget eine **ganze Atlas-Seite** (9 statt 8). **Preis: die 512 MB CPU + 512 MB GPU aus M18.7 stehen jetzt ab Sekunde eins** statt erst, wenn jemand einmal durch alle Stufen gezoomt hat (Stufen werden nie freigegeben — das Dach war vorher dasselbe, nur später). | ja (Pool statt einem) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
-| ✅ **Linux-Sanitizer** | Zwischenschritt nach dem Vorwärmen ([Devlog 047](docs/devlog/047-sanitizer-linux.md), M23 Punkt 4): erstmals TSan und ASan+UBSan auf Linux gefahren — `sim_tests`, `sim_headless` und das **volle Spiel**. TSan fand genau **ein** Race: der Zähler des Test-Jitters in `SimRunner` (`jitterState_`, jetzt `thread_local`); Barriere, Snapshot-Ring, Planer-Pool und Raster-Pool sind ohne Befund. ASan/UBSan ohne Fund, LSan nur SDL/X11. Neu: Preset `linux-gcc-asan`, Build-Preset `linux-gcc-tsan-game`, `tools/sanitizers/*.supp`, `kTimeBudgetScale` in den Tests (Zeitbudgets ×10 unter Sanitizer). | nein (Fix an bestehendem Code) | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
-| ✅ **Sprite-Sortierung** | M23 Punkt 1 ([Devlog 049](docs/devlog/049-sprite-sort.md)): `SpriteBatch::upload` sortiert `{depthKey, idx}`-Paare per stabilem Radix (`gfx/sprite_sort.h`, SDL-frei, Orakel-Test gegen `stable_sort`) statt die 56-B-Nutzlast per `stable_sort`; nur noch 36 B je Sprite (`SpriteGpu`) wandern in Sortierreihenfolge direkt in den gemappten Transfer-Buffer, der 1-MB-`memcpy` entfällt. `Sort` 0,19 → 0,06 ms, `Prepare` 0,49 → 0,34 ms (Release, 2560×1600, 9458 Sprites). Neu: `Upload`-Zeile im F1-Panel, `--debug` öffnet das Panel beim Start. | nein | **unverändert** (kein `anno_core` berührt) | **unverändert** (v9) |
+| ✅ **Vorwärmen aller Zoomstufen** | Zwischenschritt nach den Animationen ([Devlog 046](docs/devlog/046-vorwaermen.md)): `Game::init` legt **alle acht** Zoomstufen an und reiht sie als Hintergrundjobs ein (von der Startstufe nach außen), statt wie bisher nur ±1 vorzuwärmen — damit ist nach dem Start **jeder** Zoomwechsel frei, auch der Sprung über mehrere Stufen. Der Rasterizer wird dafür ein **Thread-Pool** (`--raster-threads N`, Vorgabe `min(Kerne−1, 4)`); plutosvg trägt das nachweislich (kein globaler veränderlicher Zustand im Renderpfad). `integrate` packt eine Stufe erst, wenn sie vollständig ist, sortiert nach Höhe (FFDH) und verteilt sie über Frames — ohne diese Kopplung kostete das Byte-Budget eine **ganze Atlas-Seite** (9 statt 8). **Preis: die 512 MB CPU + 512 MB GPU aus M18.7 stehen jetzt ab Sekunde eins** statt erst, wenn jemand einmal durch alle Stufen gezoomt hat (Stufen werden nie freigegeben — das Dach war vorher dasselbe, nur später). | ja (Pool statt einem) | **unverändert** (kein `neuland_core` berührt) | **unverändert** (v9) |
+| ✅ **Linux-Sanitizer** | Zwischenschritt nach dem Vorwärmen ([Devlog 047](docs/devlog/047-sanitizer-linux.md), M23 Punkt 4): erstmals TSan und ASan+UBSan auf Linux gefahren — `sim_tests`, `sim_headless` und das **volle Spiel**. TSan fand genau **ein** Race: der Zähler des Test-Jitters in `SimRunner` (`jitterState_`, jetzt `thread_local`); Barriere, Snapshot-Ring, Planer-Pool und Raster-Pool sind ohne Befund. ASan/UBSan ohne Fund, LSan nur SDL/X11. Neu: Preset `linux-gcc-asan`, Build-Preset `linux-gcc-tsan-game`, `tools/sanitizers/*.supp`, `kTimeBudgetScale` in den Tests (Zeitbudgets ×10 unter Sanitizer). | nein (Fix an bestehendem Code) | **unverändert** (kein `neuland_core` berührt) | **unverändert** (v9) |
+| ✅ **Sprite-Sortierung** | M23 Punkt 1 ([Devlog 049](docs/devlog/049-sprite-sort.md)): `SpriteBatch::upload` sortiert `{depthKey, idx}`-Paare per stabilem Radix (`gfx/sprite_sort.h`, SDL-frei, Orakel-Test gegen `stable_sort`) statt die 56-B-Nutzlast per `stable_sort`; nur noch 36 B je Sprite (`SpriteGpu`) wandern in Sortierreihenfolge direkt in den gemappten Transfer-Buffer, der 1-MB-`memcpy` entfällt. `Sort` 0,19 → 0,06 ms, `Prepare` 0,49 → 0,34 ms (Release, 2560×1600, 9458 Sprites). Neu: `Upload`-Zeile im F1-Panel, `--debug` öffnet das Panel beim Start. | nein | **unverändert** (kein `neuland_core` berührt) | **unverändert** (v9) |
 | ✅ **Kachelschleife exakt** | M23 Punkt 3 ([Devlog 050](docs/devlog/050-kachelschleife.md)): `gfx::visibleBand`/`rowSpan` (iso.h) rechnen das Sichtband in (vx−vy, vx+vy) geschlossen aus; die Schleife besucht 7907 statt 13 871 Kacheln für 7857 sichtbare, Sprite-Zahl bitgleich, `Tiles` 0,18 → 0,15 ms; Orakel-Test „genau dann, wenn" über Drehung × Zoom × DPI × Viewport. `drawRect` inline im Header (kein messbarer Effekt auf GCC). F1-Panel zeigt „durchlaufen". | nein | **unverändert** | **unverändert** (v9) |
-| ✅ **Review 2026-09** | Querschnitt ([Devlog 051](docs/devlog/051-review.md)): Stop-Reihenfolge SimRunner, verlorenes Aufwecken, Inbox beim Weltwechsel, `validateLoaded` + BereichsprÃ¼fung beim Laden, Typfehler in Defs/Settings ohne Absturz, atomares Speichern, Zeitleiste im Spielstand (`meta.scenario`), Atlas-CPU-Kopie nur Alpha (128 statt 512 MB), `AiRound` statt 900-Zeilen-`aiCommands`, `game_hud`/`game`/`sim_tests` aufgeteilt, CI + `ANNO_WERROR` + `-ffp-contract=off`. | nein | **unverÃ¤ndert** (Referenz-Hashes bitgleich) | **unverÃ¤ndert** (v9; `meta.scenario` optional) |
+| ✅ **Review 2026-09** | Querschnitt ([Devlog 051](docs/devlog/051-review.md)): Stop-Reihenfolge SimRunner, verlorenes Aufwecken, Inbox beim Weltwechsel, `validateLoaded` + BereichsprÃ¼fung beim Laden, Typfehler in Defs/Settings ohne Absturz, atomares Speichern, Zeitleiste im Spielstand (`meta.scenario`), Atlas-CPU-Kopie nur Alpha (128 statt 512 MB), `AiRound` statt 900-Zeilen-`aiCommands`, `game_hud`/`game`/`sim_tests` aufgeteilt, CI + `NEULAND_WERROR` + `-ffp-contract=off`. | nein | **unverÃ¤ndert** (Referenz-Hashes bitgleich) | **unverÃ¤ndert** (v9; `meta.scenario` optional) |
 | ✅ **3D-Spike** | Zwischenschritt nach dem Review ([Devlog 052](docs/devlog/052-render3d-spike.md)): `--render3d` zeichnet die Welt als 3D-Szene mit freiem Zoom und freier Drehung — zweiter Renderer hinter demselben Snapshot, Sprite-Pfad bleibt Standard. Gelände als Höhenfeld aus dem Tile-Gitter (`game/terrain3d`, 32er-Chunks), Gebäude/Einheiten als Platzhalter-Körper, eigener Szene-Pass mit Tiefenpuffer + MSAA (`GpuDevice::beginScenePass`), Orbit-Kamera (`gfx/camera3d.h`), Treffertest per Strahl. Nähte: `prepareWorld2d`/`prepareWorld3d`, `Game::tileUnderPx`, `BuildMode::describeGhost`. D3D12 und Maus-Bedienung noch ungeprüft | nein | **unverändert** (`--demo --skip 6000` mit und ohne: `c48f74944c382ee2`) | **unverändert** (v9; im Stand steht weiter die 2D-Kamera) |
 | ✅ **3D-Modelle** | Erster Schritt zum 3D-Hauptpfad ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): **entschieden ist, dass 3D der Hauptpfad wird und der Sprite-Pfad entfällt.** Gebäude, Wohnstufen, Schiff, Karren, Läufer und Bäume kommen aus `assets/defs/models.json` (acht Bausteine, Palette, Parteifarbe `party`, Rotoren mit den Antrieben aus `game/anim.h`), liegen als ein Netz auf der GPU und werden instanziert gezeichnet (`gfx/model_mesh`, `model.vert`); in `game_render3d.cpp` steht keine Form und keine Modellfarbe mehr. `Tiles` 1,47 → 0,50 ms. Werkzeuge: F1 „Modelle neu laden", `--model-sheet` | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9) |
 | ✅ **Sprite-Renderer entfernt** | [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md): die 3D-Szene ist der einzige Renderer der Welt, `--render3d` entfällt als Schalter. Weg sind Iso-Kamera und `ViewRot` (`gfx/iso.h`), Streifen-Sprites und Silhouetten-Treffertest (`footprint_draw.h`), Sprite-Bildfolgen (`gfx/anim.h`, `animations.json`), Wasser- und Kontur-Pipeline des Sprite-Batch, die acht Zoomstufen samt Vorwärmen, 107 Welt-SVGs, `tools/gen-sprites` und die `sprite`-Felder der Defs. Das Bau-Menü zeigt Vorschaubilder der Modelle (`gfx/icon_atlas`). Sprites gibt es nur noch fürs HUD | nein | **unverändert** (`c48f74944c382ee2`) | **unverändert** (v9; 3D-Kamera optional unter `meta.camera.view3d`, ältere Stände werden umgerechnet) |
@@ -801,7 +801,7 @@ Sim-/KI-Thread (F1-Hash bei Tick 9119 = `sim_headless --ticks 9119`). 135/135 Te
 Release warnungsfrei.
 
 Was entstand: `sim/stats.h` (thread_local Zähler, hash-neutral) und `sim_headless --map/--map-size` mit
-Zählerblock, teuerstem Tick und Peak Working Set; `anno --map/--scenario`; **Szenario-Fenster als Daten**
+Zählerblock, teuerstem Tick und Peak Working Set; `neuland --map/--scenario`; **Szenario-Fenster als Daten**
 (`Scenario::window`, je Build-Schritt eigenes Fenster — der Grund, warum `demo_512` überhaupt steht) und eine
 Warnung in `buildSettlement`, wenn ein Posten nicht vollständig gesetzt wird; `ui/minimap_image.*`
 (Downsampling mit Dominanzregel, SDL-frei, bitgleich bei Block 1) und ein `Minimap`, das bei Größenwechsel
@@ -822,7 +822,7 @@ dabei nicht ausfällt.
 
 **Leitentscheidung für die Reihenfolge:** Alles, was verhaltensgleich sein soll, wird **am heutigen
 160²-Hash bewiesen, bevor die Standardkarte wechselt** (`36801cf12a4f7d9b` · `--no-ai`
-`6fda83231bdee897` · `anno --demo --skip 9000` `bed6175456f51221`). Wechselt die Karte zuerst, gibt es
+`6fda83231bdee897` · `neuland --demo --skip 9000` `bed6175456f51221`). Wechselt die Karte zuerst, gibt es
 für Index, Memo und Pfadgrenze keinen Maßstab mehr — nur noch „sieht plausibel aus". Der
 Kartenwechsel ist deshalb der **letzte** Schritt.
 
@@ -840,7 +840,7 @@ Kartenwechsel ist deshalb der **letzte** Schritt.
 - **18.1 Messbarkeit.** Heute gibt es keinen Schalter für die Kartengröße; die 1024²-Zahlen aus
   Devlog 017 entstanden durch Editieren von `islands.json`. Neu: `sim_headless --map <islands.json>`
   (echter Lauf auf der großen Karte) und `--map-size WxH` (nur `MapGenConfig::size`, für
-  Scratch-/Speichermessung). Für `anno` **nur `--map`** — `--size WxH` ist dort die Fenstergröße.
+  Scratch-/Speichermessung). Für `neuland` **nur `--map`** — `--size WxH` ist dort die Fenstergröße.
   **Ein eigenes Szenario ist Pflicht:** Inselzentren sind relativ (`islands.json`), bei 512² liegen
   Nordland und Suedgold ~275 statt ~85 Tiles auseinander — die Demo-Zeitleiste (`sail` 1600 →
   `found` 2000) reicht nicht, die Gründung von Kontor B schlägt **still** fehl und wir würden eine
@@ -930,7 +930,7 @@ Kartenwechsel ist deshalb der **letzte** Schritt.
   `readWorld`), protokolliert und über ein `migrated`-Flag sichtbar.
 
 **Abnahme:** 512²-Karte mit mehreren Inseln und Gegner läuft 60 Spielminuten; neue Referenz-Hashes je
-dreimal identisch, `anno --demo --skip N` bitgleich mit `sim_headless`, **mit und ohne**
+dreimal identisch, `neuland --demo --skip N` bitgleich mit `sim_headless`, **mit und ohne**
 `--sync-sim`/`--sync-ai`; Minimap sichtbar, klickbar und deckungsgleich mit der Kamera; die
 Skalierungsprobe aus Devlog 017 (drei Szenarien, Zeit je Tick) hat ihre **Superlinearität verloren**;
 teuerster einzelner Tick (nicht nur Mittel), `roadPathCalls`, `producerScans`, `navNodes`, Ticks/s und
@@ -1062,7 +1062,7 @@ und Tests, Startschiff auch für die KI, **Startpaket je Partei** (`population.j
 überschreibbar) statt `startStock` je Insel. **Save v8** (`builtTick`, `AiState.profile/sea/demolish`, `migrate7to8`),
 echte Fixtures v5/v6/v7. Spiel: **Hauptmenü** (`game/game_menu.cpp`, Overlay über pausierter Welt; Neues Spiel mit
 Karte, Startinsel, Rolle je Insel und drei Achsen; Laden/Optionen/Beenden; Esc → Menü), Parteifarben
-(`ui/party_colors.h`, Wimpel am Mast), fremde Schiffe nur ansehen, F1 je Partei; `anno --human-island/--opponent`,
+(`ui/party_colors.h`, Wimpel am Mast), fremde Schiffe nur ansehen, F1 je Partei; `neuland --human-island/--opponent`,
 `sim_headless --opponent/--ai-profile/--report-all/--csv-all/--ai-timing`. **Hash einmalig gebrochen:**
 `1d31b5dadfe6c00f` → **`668405b7384f2267`**, `2cfba0c918148a2e` → `b0c665dfc0682000`, `981fc02dd0ce81e5` →
 `f33badd33561cf69` (konstant seit 20.2), 512² `858a2d419bc94f97` → `ba449de8774f3b0f`, neu 512² mit 4 Gegnern 60 min
@@ -1573,13 +1573,13 @@ größer (5 Getreidefarmen statt 4, 4 Mühlen statt 3, 10 Fischer statt 9).
 alte Pfad zog je Feld eine Zufallszahl, der neue keine — was nebenbei die Bauplatzwahl aller anderen Phasen
 davon entkoppelt, wie viele Höfe gerade Felder brauchen (eigener Testfall).
 
-### ✅ Nahrungsverbrauch nach Anno 1602 — Zwischenschritt nach „KI-Felder" (fertig)
+### ✅ Nahrungsverbrauch nach dem Vorbild — Zwischenschritt nach „KI-Felder" (fertig)
 
 **Auftrag (2026-09-13):** „wir müssen den nahrungsverbrauch pro wohnhaus/einwohner anpassen, dieser ist
-noch viel zu hoch. als basiswert soll der von anno 1602 genommen werden." Details in
+noch viel zu hoch. als basiswert soll der vom Vorbild genommen werden." Details in
 [Devlog 042](docs/devlog/042-nahrungsverbrauch.md).
 
-**Befund:** Anno 1602 verbraucht **0,95 t Nahrung je 80 Einwohner je Zyklus, flach über alle fünf
+**Befund:** Das Vorbild verbraucht **0,95 t Nahrung je 80 Einwohner je Zyklus, flach über alle fünf
 Stufen** (Charlie/Tim-Howgego-FAQ, drei unabhängige Messreihen ±2 %) — die Versorgungsliste der
 Community (Fischerhütte 63 Einwohner, Bäckerei 252) ist exakt `Produktionsrate ÷ 0,011875`. Unsere
 0,12/0,15/0,20 ließen einen Fischer 12,5 Bürger tragen statt 63. Die Messung zeigte aber, dass nicht
@@ -1587,11 +1587,11 @@ Nahrung der Engpass war, sondern **Stoff**: ein volles Bürgerhaus zog 8,25 Ware
 einzigen Einwohner-Karren mit Kapazität 4, das Insel-Lager Stoff stand auf 0 und ein Bürgerhaus stieg
 ab. Beide Seiten hatten dieselbe Ursache.
 
-**Kern:** Übernommen ist Annos **Verhältnis**, nicht seine Absolutzahl — unsere Produktionsraten sind
+**Kern:** Übernommen ist das **Verhältnis** des Vorbilds, nicht seine Absolutzahl — unsere Produktionsraten sind
 anders skaliert und in Devlog 014 auf den Karren-Durchsatz getrimmt. `2,5 ÷ 63 = 0,0397` ⇒ **0,04
-Nahrung je Einwohner und Minute, flach**; 100 Bürger brauchen damit 1,6 Fischer, in Anno 1602
+Nahrung je Einwohner und Minute, flach**; 100 Bürger brauchen damit 1,6 Fischer, im Vorbild
 ebenfalls 1,6 Fischerhütten. Die Sekundärgüter sind mit demselben Faktor gezogen (Tuch ≈ 0,53 ×
-Nahrung, Alkohol ≈ 0,47 ×): Stoff 0,008/0,019/0,021, Alkohol 0,015/0,019. Flach ist Anno-Mechanik —
+Nahrung, Alkohol ≈ 0,47 ×): Stoff 0,008/0,019/0,021, Alkohol 0,015/0,019. Flach ist die Mechanik des Vorbilds —
 der Aufstiegsdruck kommt dort über zusätzliche *Warenarten*, und unsere wachsenden `maxResidents`
 (8 → 15 → 25) erzeugen den Mehrverbrauch je Haus von allein.
 
@@ -1622,7 +1622,7 @@ Sekundärgüter mitzuziehen hat den Großteil selbst repariert.
 15 min `2bb7d3587191a7cc` → `9c9e40eada07ed22`, 30 min `ace191ebcb6b1efd` → `ba250e292b67e995`,
 30 min `--no-ai` `ffc1147572d42e9c` → `3c75568bcac2419a`. Beide `firstCitizenTick` (5751 / 5753)
 bleiben stehen, Save-Format unberührt. `chainRadii` bewegt die Referenzläufe **nicht** — die
-Demo-Gegner spielen nicht auf „schwer". Gegenprobe: `anno --demo --skip 9000` liefert mit Threads
+Demo-Gegner spielen nicht auf „schwer". Gegenprobe: `neuland --demo --skip 9000` liefert mit Threads
 denselben Hash wie `--sync-sim --sync-ai`.
 
 ### ✅ Warenverteilung auf Wohnhäuser — Zwischenschritt nach „Nahrungsverbrauch" (fertig)
@@ -1671,7 +1671,7 @@ mit mehr als einem Haus am selben Hub — deshalb fiel es nie auf). `chainRadii`
 
 **Hash (Verifikation 7):** 15 min `9c9e40eada07ed22` → `e687813120e35127`, 30 min `ba250e292b67e995` →
 `b9a54ad89716d61d`, 30 min `--no-ai` `3c75568bcac2419a` → `751da207cb6df018`. Beide `firstCitizenTick`
-(5751 / 5753) bleiben stehen, **Save-Format unberührt**. Gegenprobe: `anno --demo --skip 9000` liefert mit
+(5751 / 5753) bleiben stehen, **Save-Format unberührt**. Gegenprobe: `neuland --demo --skip 9000` liefert mit
 Threads denselben Hash wie `--sync-sim --sync-ai`.
 
 ### ✅ KI-Markthäuser aus Logistikgründen — Zwischenschritt nach „Warenverteilung" (fertig)
@@ -1722,7 +1722,7 @@ Wegen) — nachweislich wegen des **zweiten Karrens**, nicht wegen der neuen Reg
 `f8302b6a78946b38`, 30 min `--no-ai` `751da207cb6df018` → `df1e7446f9c4e8a0` (der zweite Karren ändert die
 Logistik jeder Partie, Mensch eingeschlossen). Vier Fixture-Hashes (v5/v6/v7/v8) brechen durch den
 Karren-Abgleich beim Laden. `kSaveVersion` bleibt **9**, Save-Format unberührt. Gegenprobe:
-`anno --demo --skip 9000` mit Threads = `--sync-sim --sync-ai` = Headless 15 min.
+`neuland --demo --skip 9000` mit Threads = `--sync-sim --sync-ai` = Headless 15 min.
 
 ### ✅ Animationen, erste Stufe — Zwischenschritt nach „KI-Markthäuser" (fertig)
 
@@ -1822,16 +1822,16 @@ Frame-Lücke beim Vorwärmen 18 ms (keine über 20 ms). 274 Tests (vorher 273).
 denselben Pfad nur bei inhaltsgleichen SVGs, schreiben dann aber dieselben Bytes.
 
 **Hash (Verifikation 7):** `worldHash` **unverändert** (15 min `demo` = `88a0da3e33ea6b87`), Save-Format v9
-unberührt, kein `anno_core`-Quelltext angefasst.
+unberührt, kein `neuland_core`-Quelltext angefasst.
 
 ### ✅ 3D-Spike `--render3d` — Zwischenschritt nach dem Review (fertig)
 
-**Sichtbar:** `anno --render3d` zeigt dieselbe Welt als 3D-Szene: Mausrad zoomt stufenlos auf den Punkt unter der Maus,
+**Sichtbar:** `neuland --render3d` zeigt dieselbe Welt als 3D-Szene: Mausrad zoomt stufenlos auf den Punkt unter der Maus,
 rechte Maustaste schiebt, mittlere (oder `Strg` + rechte) dreht und neigt frei, `Q`/`E` drehen weich um 90°. HUD,
 Minimap, Bauen, Auswahl und Ton laufen unverändert darüber. Ohne den Schalter ist alles wie vorher.
 
 **Ist-Stand** ([Devlog 052](docs/devlog/052-render3d-spike.md)): ein **Spike** — er beantwortet, ob der Look trägt, nicht
-mehr. `anno_core` ist unberührt. Neu sind `gfx/math3d.h` (legt die Konventionen fest: rechtshändig, x = Tile-x,
+mehr. `neuland_core` ist unberührt. Neu sind `gfx/math3d.h` (legt die Konventionen fest: rechtshändig, x = Tile-x,
 z = Tile-y, Yaw 0 = Kartendrehung 0), `gfx/camera3d.h`, `gfx/mesh_builder.h`, `gfx/mesh_renderer.*`,
 `game/terrain3d.*`, `game/game_render3d.cpp`, drei Shader und der Szene-Pass in `GpuDevice` (Farbe + Tiefe + MSAA, **vor**
 dem Haupt-Pass; Sprite-Batch und ImGui behalten ihre Pipelines ohne Tiefenziel). Kamera, Footprint-Drehung und Gelände
@@ -1861,7 +1861,7 @@ Stufe anders aus, die Mühle dreht ihre Flügel mit der Produktion, Karren rolle
 gemischt. `--model-sheet` zeigt alle Modelle nebeneinander.
 
 **Ist-Stand** ([Devlog 053](docs/devlog/053-modelle-und-instancing.md)): `assets/defs/models.json` (31 Modelle) →
-`data/model_defs` (Parser, in `anno_core`, die Sim liest nichts davon) → `gfx/model_mesh` (ein Netz für alle,
+`data/model_defs` (Parser, in `neuland_core`, die Sim liest nichts davon) → `gfx/model_mesh` (ein Netz für alle,
 Teilbereiche, Hüllboxen) → `gfx::MeshRenderer` (Instanzpuffer, `shaders/model.vert.hlsl`). `game_render3d.cpp` sammelt
 je Frame Instanzen `{Teilnetz, Matrix, Tönung, Parteifarbe}`; Auswahl, Rohstoff-Treffer und Ghost sind Tönungen.
 Rotoren nutzen `workPhase`/`distancePhase`/`timePhase` aus `game/anim.h` — kein neuer Zustand. Bäume werden in die
@@ -1877,7 +1877,7 @@ assets/defs/models.json deckt alle …" schlägt an, wenn er fehlt; im Spiel ers
 
 ### ✅ Sprite-Renderer entfernt — die 3D-Szene ist der Renderer (fertig)
 
-**Sichtbar:** `anno` startet ohne Schalter in der 3D-Szene. Das Bau-Menü zeigt die Modelle selbst statt eigener
+**Sichtbar:** `neuland` startet ohne Schalter in der 3D-Szene. Das Bau-Menü zeigt die Modelle selbst statt eigener
 Bilder; in der Top-Bar stehen die Wohnstufen als kleine Modellbilder. Alte Spielstände laden und schauen auf dieselbe
 Stelle wie beim Speichern.
 
@@ -2065,7 +2065,7 @@ Menschen auf den Straßen, samt Animationen. Details in [Devlog 060](docs/devlog
 - **`period` aus der Geometrie rechnen** (Schrittlänge, Radumfang), nicht nach Gefühl — sonst rutschen die Füße.
 - **Starre Teile, keine Knochen.** Wer Skinning braucht, braucht einen neuen Vertex-Shader und ein neues
   Vertexformat; das ist ein eigener Schritt.
-- Der Leser bleibt in `anno_core` und SDL-frei; jede Angabe einer Datei wird gegen ihre Grenzen geprüft
+- Der Leser bleibt in `neuland_core` und SDL-frei; jede Angabe einer Datei wird gegen ihre Grenzen geprüft
   (Test „glb: kaputte Dateien …", auch unter ASan).
 
 **Offen:** Windows/MSVC-Bau, das interaktive Blender-MCP (nur der Hintergrund-Weg ist benutzt), Parteifarbe an den
@@ -2163,7 +2163,7 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 6. Seit M12: neue Testfälle tragen das Meilenstein-Präfix (`m18: …`), damit man sie einem Schritt
    zuordnen kann; seit M15/M16 gehört zu jeder Determinismuszusage ein **Gegentest** (etwas absichtlich
    verdrehen ⇒ *anderer* Hash), sonst zeigt die Wiederholung nur, dass der Test nichts bemerkt
-7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach Anno 1602, Warenverteilung und KI-Markthäuser aus Logistikgründen als Zwischenschritte danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt beim zweiten Markthaus-Karren, davor bei der Warenverteilung, davor beim Nahrungsverbrauch und beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
+7. Bricht ein Meilenstein den Hash oder das Save-Format **absichtlich** (M12, M14, M19, M20, Rodung als Zwischenschritt nach M20, M21, Flüsse, KI-Bautakt, Arbeitsradius und KI-Markthäuser als Zwischenschritte nach M21, KI-Produktionsketten nach M23.5, Nahrungsverbrauch nach dem Vorbild, Warenverteilung und KI-Markthäuser aus Logistikgründen als Zwischenschritte danach; M18, M22, die Kartendrehung und die Gebäude-Drehung blieben unverändert; der `--no-ai`-Hash brach zuletzt beim zweiten Markthaus-Karren, davor bei der Warenverteilung, davor beim Nahrungsverbrauch und beim Puffer-Deckel, bei den Flüssen und beim Logistik-Rückfall der KI-Markthäuser):
    alter und neuer Referenzwert werden in PLAN.md und im Devlog festgehalten, alte Werte bleiben als
    historischer Messwert stehen und gelten nur für ihren Stand. Verhaltensgleichheit wird dann nicht
    am Hash, sondern an den Kennzahlen aus `sim_headless --report --csv` belegt
@@ -2305,7 +2305,7 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   pruefen ein gerade eingereihtes Command sofort gegen den aktuellen Snapshot, angewendet wird es erst
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
   aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
-- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20 (Nahrungsknappheit erledigt, Devlog 042 — der Verbrauch liegt seither auf dem Anno-1602-Verhältnis, `belowStock food 60` ist dadurch inert):
+- **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20 (Nahrungsknappheit erledigt, Devlog 042 — der Verbrauch liegt seither auf dem Verhältnis des Vorbilds, `belowStock food 60` ist dadurch inert):
   eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
   mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
 - Linux-Zielsystem: erstmals konkret getestet (Ubuntu, GCC 15.2, Vulkan NVIDIA + Intel Mesa; Devlog 047) — Spiel läuft,
@@ -2315,7 +2315,7 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Inselinnere ohne Gebäude bleibt „nächstes Wasser-Tile"
 - Seehandel: manuell (Umladen +10/+50/−10/alle) **oder** per Handelsroute (M9, zwei Stops, Laden/Entladen je Ware bis
   Zielmenge). Nicht gebaut: mehr als zwei Stops, Wartebedingungen („erst wenn 50 da sind"), mehrere Schiffe je Route.
-  Der Laderaum lässt eine Ware in mehreren Slots zu — Anno-artige „ein Slot je Ware"-Regel wäre eine Balancing-Entscheidung; mehr Stops und Wartebedingungen → **M21, erledigt** (2..8 Stops, `waitGood/waitAmount`)
+  Der Laderaum lässt eine Ware in mehreren Slots zu — eine „ein Slot je Ware"-Regel wie im Vorbild wäre eine Balancing-Entscheidung; mehr Stops und Wartebedingungen → **M21, erledigt** (2..8 Stops, `waitGood/waitAmount`)
 - Kontor B hat kein Startlager; Baumaterial muss per Schiff kommen. Ein Kontor je Insel (`Island::kontor`), Abriss des
   Kontors ist unmöglich (indestructible) — „Insel aufgeben" gibt es nicht
 - Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das
@@ -2331,7 +2331,7 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - Balancing-Stand (M9, Demo): 100 Bürger ab Minute 14 stabil, +308 Gold/min — die Versorgung hängt an Karren-Kapazität
   (4) und den Zykluszeiten der Rohstoffketten; mehr Häuser als vier brauchen mehr Betriebe (Spielerentscheidung), das
   Szenario `start.json` zeigt den Pionier-Plateau ohne Stoff (32 Einwohner, +49/min)
-- Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `anno_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan+UBSan
+- Stabilität: MSVC-ASan (`windows-msvc-asan`) deckt nur `neuland_core`/Tests/Headless ab (kein SDL_GPU); Linux-ASan+UBSan
   mit dem Spiel selbst ist gefahren (Devlog 047: sauber, LSan nur SDL/X11)
 - Save-Format: `worldHash`-Prüfung lehnt jede Änderung an Defs ab, die den Hash beeinflusst (Waren-/Def-Reihenfolge);
   Spielstände bleiben an die Def-Version gebunden (`UnknownId`). Die **Migrationsnaht steht seit M18.8**: Save v6,

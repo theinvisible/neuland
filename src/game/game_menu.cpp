@@ -16,7 +16,7 @@
 // ist als Hintergrund sogar erwuenscht, und "Weiter" nach Esc ist dieselbe Ansicht mit laufender Partie dahinter.
 // Der Weltwechsel bleibt eine Anfrage an den SimRunner (requestReset mit MatchSetup), Game pachtet weiter genau ein
 // Lease je Frame. Widgets: nur das, was das HUD hat — Knopf mit Zustand statt Dropdown (Hausstil seit M11).
-namespace anno {
+namespace neuland {
 
 namespace {
 std::string fmtm(const char* f, ...) {
@@ -164,7 +164,7 @@ void Game::hudMainMenu() {
     Rect r = hud_.row(44);
     hud_.textCentered("N E U L A N D", r, hud_.px(30), ui::col::textTitle);
     r = hud_.row(22);
-    hud_.textCentered(fmtm("Anno-1602-POC · Karte: %s", mapName_.c_str()), r, hud_.smallPx(), ui::col::textDim);
+    hud_.textCentered(fmtm("Neuland · Karte: %s", mapName_.c_str()), r, hud_.smallPx(), ui::col::textDim);
     hud_.spacing(12);
     auto menuButton = [&](const char* id, const char* label) {
         const Rect rr = hud_.row(40);
@@ -334,4 +334,4 @@ void Game::hudNewGamePanel() {
     hud_.endOverlay();
 }
 
-} // namespace anno
+} // namespace neuland

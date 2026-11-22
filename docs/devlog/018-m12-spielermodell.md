@@ -14,7 +14,7 @@ Noch keine KI — M12 baut nur das Fundament, auf dem M14 sie aufsetzen kann.
 
 Beide kamen aus einer Rückfrage und haben den Zuschnitt spürbar verändert:
 
-1. **Eine Insel trägt Kontore mehrerer Parteien** (wie Anno 1602). Damit wird Grundsatz 4 aus
+1. **Eine Insel trägt Kontore mehrerer Parteien** (wie im Vorbild). Damit wird Grundsatz 4 aus
    PLAN.md von „Lager pro Insel" zu **„Lager pro (Insel, Spieler)"** — die deutlich größere der
    beiden Varianten, aber jetzt billiger als später.
 2. **Straßen bleiben Gebäude.** Nur die Handle-Verbreiterung; sie ganz aus `World::buildings`

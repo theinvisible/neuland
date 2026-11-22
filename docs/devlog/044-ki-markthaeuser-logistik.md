@@ -134,7 +134,7 @@ Hash **absichtlich gebrochen**, alle drei: 15 min `e687813120e35127` → **`88a0
 30 min `b9a54ad89716d61d` → **`f8302b6a78946b38`**, `--no-ai` `751da207cb6df018` →
 **`df1e7446f9c4e8a0`**. Der `--no-ai`-Bruch ist der zweite Karren: er ändert die Logistik jeder Partie,
 Mensch eingeschlossen. Vier Fixture-Hashes (v5/v6/v7/v8) brechen durch den Karren-Abgleich beim Laden.
-`anno --demo --skip 9000` mit Threads und mit `--sync-sim --sync-ai` beide `88a0da3e33ea6b87`.
+`neuland --demo --skip 9000` mit Threads und mit `--sync-sim --sync-ai` beide `88a0da3e33ea6b87`.
 `kSaveVersion` bleibt 9.
 
 ## Der Nebenbefund: `chainRadii` musste nachziehen

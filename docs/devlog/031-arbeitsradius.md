@@ -144,7 +144,7 @@ hat von jedem Hof nur einen und nur einen Holzfäller, es gibt dort also fast ke
 könnte — und die Fischer haben, wie gemessen, genug Wasser. Bewegt hat sich der Hash nur bei der KI, die zwei
 Holzfäller und zwei Höfe je Sorte baut.
 
-Je dreimal identisch, Debug = Release, Spiel = Headless (`anno --demo --skip 9000` ⇒ `25c0d277dc175a44`, bitgleich
+Je dreimal identisch, Debug = Release, Spiel = Headless (`neuland --demo --skip 9000` ⇒ `25c0d277dc175a44`, bitgleich
 mit `sim_headless --minutes 15`) und derselbe Wert mit `--sync-sim`, mit `--sync-ai` und mit beiden. 199/199 Tests.
 
 ## Angefasste Tests

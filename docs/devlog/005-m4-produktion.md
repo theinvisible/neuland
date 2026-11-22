@@ -29,7 +29,7 @@ Kontor/Markthaus-Reichweite, `sim_headless` als Balancing-CLI, Status-Icons + Ma
 - **Szenarien:** `assets/scenarios/demo.json` → `Defs::loadScenario` (ID-Auflösung in `data`) →
   `sim::buildSettlement` (Platzierungslogik aus dem alten `Game::queueDemoSettlement`, jetzt in der Sim).
   Spiel (`--demo`), `sim_headless` und Tests teilen sich denselben Code.
-- **`sim_headless`** (`src/tools/sim_headless.cpp`, nur `anno_core`): Lagertabelle, Status-Histogramm,
+- **`sim_headless`** (`src/tools/sim_headless.cpp`, nur `neuland_core`): Lagertabelle, Status-Histogramm,
   CSV pro N Ticks, Ticks/s, `worldHash`.
 - **Spiel:** Lager-Panel (rechts unten), Insel-Panel mit Kapazität/Bestand und pro Gebäude Produktion,
   Status, Fortschrittsbalken; Status-Icons über Gebäuden (rot: nicht verbunden/kein Rohstoff, gelb:
@@ -78,7 +78,7 @@ Determinismus auf echter Karte (600 Ticks, zwei Welten) · 6000 Ticks < 1 s (gem
 ## Stolpersteine
 
 - Smart App Control ließ die frisch gebauten Binaries diesmal nach wenigen Minuten laufen —
-  `sim_tests`, `sim_headless` und `anno.exe` liefen alle auf diesem PC (Muster: direkt nach dem Linken
+  `sim_tests`, `sim_headless` und `neuland.exe` liefen alle auf diesem PC (Muster: direkt nach dem Linken
   blockiert, später frei). Die Verzögerung bleibt lästig; für zügiges Arbeiten SAC ausschalten.
 - `std::array`-Member ohne `{}` wäre in `Island isl;` (mapgen, Tests) uninitialisiert gewesen → Hash
   nicht deterministisch. Jetzt `stock{}`.

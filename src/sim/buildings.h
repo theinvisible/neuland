@@ -10,7 +10,7 @@
 
 // Gebaeude-Regeln der Sim. Plain-Data wie IslandGenDef: data/Defs befuellt BuildingDef aus
 // assets/defs/buildings.json, die Sim bekommt die Liste explizit als Span (World bleibt reiner Zustand).
-namespace anno::sim {
+namespace neuland::sim {
 
 // GoodAmount = std::pair<i32, i32> (Good-Index, Menge) liegt in world.h (auch von TradeRoute genutzt).
 
@@ -330,4 +330,4 @@ const BuildingDef::Cost& costAt(const World& w, const BuildingDef& d, IVec2 orig
 bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin = {-1, -1});
 void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin = {-1, -1});
 
-} // namespace anno::sim
+} // namespace neuland::sim

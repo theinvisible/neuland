@@ -102,10 +102,10 @@ Handelszwang hält. `start.json` (Startlayout) plateaut bei 32 Pionieren mit +49
 - Tests: **72** (6 neu: `islandPier`, Route ×5) + erweiterte Layout-/Minimap-Mathe; Demo-Test prüft jetzt „Route aktiv".
 - Headless: 16,7 k Ticks/s (Debug); unter ASan 10 k Ticks/s, 60 Spielminuten ohne Befund, `sim_tests` unter ASan
   72/72 ohne Sanitizer-Meldung.
-- Stabilität: `anno.exe --demo --speed 4 --novsync` 66 Minuten Echtzeit (davon ~17 aktiv, dann Standby des Rechners —
+- Stabilität: `neuland.exe --demo --speed 4 --novsync` 66 Minuten Echtzeit (davon ~17 aktiv, dann Standby des Rechners —
   das Spiel lief danach weiter und reagierte): 39 000 Ticks = 65 Spielminuten, 13 Autosaves (`autosave.sav`, 33 KB),
   **0 WRN / 0 ERR**, Private Bytes konstant 625–627 MB über die gesamte Laufzeit (Working Set 382–405 MB, im Standby
-  auf 20–33 MB getrimmt), kein Crash. ASan (MSVC, `anno_core`/Tests/Headless): 72/72 Tests und 60 Spielminuten
+  auf 20–33 MB getrimmt), kein Crash. ASan (MSVC, `neuland_core`/Tests/Headless): 72/72 Tests und 60 Spielminuten
   Headless ohne Befund.
 
 ## Stolpersteine

@@ -19,9 +19,9 @@
 #endif
 
 int main(int argc, char** argv) {
-    anno::AppConfig cfg;
-    cfg.title = "anno-poc";
-    anno::GameOptions opts;
+    neuland::AppConfig cfg;
+    cfg.title = "Neuland";
+    neuland::GameOptions opts;
     bool sizeGiven = false, vsyncGiven = false, gpuGiven = false; // --size / --novsync / --lowpower haben Vorrang vor settings.json
 
     // Minimales Argument-Parsing fuer Dev/Test: --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
@@ -117,19 +117,19 @@ int main(int argc, char** argv) {
             cfg.preferLowPowerGpu = true; // Hybrid-Grafik: auf der iGPU rendern (A/B-Referenz zur dedizierten GPU)
             gpuGiven = true;
         } else {
-            anno::log::warn("unbekanntes Argument: {}", a);
+            neuland::log::warn("unbekanntes Argument: {}", a);
         }
     }
 
-    anno::log::info("anno-poc starting");
+    neuland::log::info("neuland starting");
     // Einstellungen **vor** dem Fenster lesen (M22): Fenstergroesse, Vollbild und VSync gehen in die
     // AppConfig, sonst muesste das Fenster nach dem Start springen. Ohne SDL_Init davor: paths::init
     // braucht nur SDL_GetBasePath/SDL_GetPrefPath, und die kommen ohne initialisiertes SDL aus. Wichtig
     // ist das fuer die Videotreiber-Wahl unten — der Treiber steht ab dem ersten SDL_Init(SDL_INIT_VIDEO)
     // fest, und das ist seither das in App::init.
-    anno::settings::Settings settings;
-    anno::paths::init();
-    anno::settings::load(settings);
+    neuland::settings::Settings settings;
+    neuland::paths::init();
+    neuland::settings::load(settings);
     if (!sizeGiven) {
         cfg.width = settings.display.width;
         cfg.height = settings.display.height;
@@ -147,11 +147,11 @@ int main(int argc, char** argv) {
     if (!settings.display.videoDriver.empty()) {
         const std::string chain = settings.display.videoDriver == "x11" ? "x11,wayland" : "wayland,x11";
         if (!SDL_SetHint(SDL_HINT_VIDEO_DRIVER, chain.c_str()))
-            anno::log::info("Videotreiber: Umgebungsvariable hat Vorrang ({})", SDL_GetError());
+            neuland::log::info("Videotreiber: Umgebungsvariable hat Vorrang ({})", SDL_GetError());
     }
 #endif
 
-    anno::App app;
+    neuland::App app;
     if (!app.init(cfg)) {
         app.shutdown();
         return 1;
@@ -159,11 +159,11 @@ int main(int argc, char** argv) {
 #ifdef __linux__
     if (const char* cur = SDL_GetCurrentVideoDriver();
         cur && !settings.display.videoDriver.empty() && settings.display.videoDriver != cur)
-        anno::log::warn("Videotreiber {} nicht aktiv (nicht verfuegbar oder ueberstimmt) — laeuft auf {}",
+        neuland::log::warn("Videotreiber {} nicht aktiv (nicht verfuegbar oder ueberstimmt) — laeuft auf {}",
                         settings.display.videoDriver, cur);
 #endif
 
-    anno::Game game(opts, settings);
+    neuland::Game game(opts, settings);
     const int rc = app.run(game);
     app.shutdown();
 #ifdef __linux__
@@ -173,9 +173,9 @@ int main(int argc, char** argv) {
     if (game.restartRequested()) {
         // Der neue Wert steht schon in settings.json (Game haelt eine eigene Kopie und hat sie in
         // Game::shutdown geschrieben) — hier nicht aus `settings` loggen, die ist an der Stelle veraltet.
-        anno::log::info("Neustart angefordert — Prozess wird mit derselben Argumentliste neu gestartet");
+        neuland::log::info("Neustart angefordert — Prozess wird mit derselben Argumentliste neu gestartet");
         execv("/proc/self/exe", argv); // dieselbe Argumentliste wie beim Start
-        anno::log::error("Neustart fehlgeschlagen: {}", std::strerror(errno));
+        neuland::log::error("Neustart fehlgeschlagen: {}", std::strerror(errno));
     }
 #endif
     return rc;

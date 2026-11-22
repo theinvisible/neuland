@@ -27,7 +27,7 @@ jobs:
         with:
           arch: x64
       - name: Configure
-        run: cmake --preset windows-msvc-debug -DANNO_WERROR=ON
+        run: cmake --preset windows-msvc-debug -DNEULAND_WERROR=ON
       - name: Build
         run: cmake --build --preset windows-msvc-debug
       - name: Test
@@ -41,7 +41,7 @@ jobs:
       - name: Toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
       - name: Configure
-        # ANNO_WERROR bleibt hier aus, bis ein GCC-Lauf nachweislich warnungsfrei ist (lokal wird mit MSVC gebaut).
+        # NEULAND_WERROR bleibt hier aus, bis ein GCC-Lauf nachweislich warnungsfrei ist (lokal wird mit MSVC gebaut).
         run: >
           cmake --preset linux-gcc-debug -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
           -DSDL_UNIX_CONSOLE_BUILD=ON

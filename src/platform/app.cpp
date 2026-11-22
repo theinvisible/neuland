@@ -12,10 +12,10 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno {
+namespace neuland {
 
 bool App::init(const AppConfig& cfg) {
-    SDL_SetAppMetadata(cfg.title, "0.1.0", "anno-poc");
+    SDL_SetAppMetadata(cfg.title, "0.1.0", "neuland");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
@@ -181,4 +181,4 @@ void App::shutdown() {
     SDL_Quit();
 }
 
-} // namespace anno
+} // namespace neuland

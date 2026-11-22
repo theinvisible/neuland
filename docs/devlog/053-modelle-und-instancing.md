@@ -21,7 +21,7 @@ ausgewürfelter Dachfarbe. Jeder Frame baute alle sichtbaren Körper neu in eine
 | Teil | Datei | Inhalt |
 |---|---|---|
 | Format | `assets/defs/models.json` | 31 Modelle aus 288 Teilen: 18 Gebäude, 3 Wohnstufen, Dorf, Schiff, Karren, 4 Läufer, 3 Bäume |
-| Parser | `data/model_defs.*` | Structs + `parseModels`, in `anno_core`, ohne SDL und ohne gfx |
+| Parser | `data/model_defs.*` | Structs + `parseModels`, in `neuland_core`, ohne SDL und ohne gfx |
 | Netzbau | `gfx/model_mesh.*` | `ModelSet`: alle Modelle in **einem** Netz, Teilbereiche, Hüllboxen; `Affine` (3×4) |
 | GPU | `gfx/mesh_renderer.*`, `shaders/model.vert.hlsl` | Instanzpuffer (56 B je Instanz), zwei Pipelines (opak, halbtransparent) |
 | Spiel | `game/game_render3d.cpp` | sammelt nur noch Instanzen; keine Form, keine Modellfarbe mehr im Code |
@@ -81,7 +81,7 @@ Linux/GCC **Debug**, RTX 5070 Laptop, Vulkan, 2560×1600, MSAA ×4, dieselben An
 Der Aufbau der Welt (`Tiles`) kostet ein Drittel, obwohl die Modelle ein Vielfaches an Dreiecken haben. Der Preis
 steht in der letzten Spalte: die Bäume mit Stamm und zwei bis drei Kronen machen das Gelände 2,7-mal so groß.
 
-`worldHash` nach `--demo --skip 6000` unverändert `c48f74944c382ee2`; `anno_core` kennt jetzt `data/model_defs`,
+`worldHash` nach `--demo --skip 6000` unverändert `c48f74944c382ee2`; `neuland_core` kennt jetzt `data/model_defs`,
 die Sim liest davon nichts.
 
 ## Tests

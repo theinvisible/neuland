@@ -8,7 +8,7 @@ struct stb_vorbis;
 
 // OGG-Vorbis lesen. Kurze Clips (Ambiente-Schleifen, One-Shots) werden komplett
 // dekodiert, Musik wird gestreamt — ein 2:30-Track waere als f32 rund 35 MB.
-namespace anno::audio {
+namespace neuland::audio {
 
 // Vollstaendig dekodierter Clip, interleaved f32.
 struct Sound {
@@ -54,4 +54,4 @@ private:
     u64 read_ = 0;
 };
 
-} // namespace anno::audio
+} // namespace neuland::audio

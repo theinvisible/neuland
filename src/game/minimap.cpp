@@ -2,7 +2,7 @@
 
 #include "core/log.h"
 
-namespace anno {
+namespace neuland {
 
 bool Minimap::init(SDL_GPUDevice* dev) {
     dev_ = dev;
@@ -42,4 +42,4 @@ void Minimap::rebuild(const sim::World& w, sim::BuildingDefs bd) {
     else if (!atlas_.add(bmp_, region_)) log::warn("minimap: Atlas voll ({}x{} Bildpunkte, Block {})", bw, bh, img_.block);
 }
 
-} // namespace anno
+} // namespace neuland

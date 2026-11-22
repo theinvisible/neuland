@@ -2,7 +2,7 @@
 
 **Auftrag (2026-11-21):** „Mach weiter mit Sprite-Pfad entfernen." Nach dem Spike (Devlog 052) und den Modellen
 (Devlog 053) der dritte Schritt: der Iso-Sprite-Renderer, mit dem das Projekt 51 Devlogs lang gezeichnet hat, fliegt
-raus. `anno` startet ohne Schalter in der 3D-Szene.
+raus. `neuland` startet ohne Schalter in der 3D-Szene.
 
 ![Start ohne Schalter: die Szene, im Bau-Menü rechts die Modelle selbst als Kacheln](img/054-ohne-schalter.png)
 

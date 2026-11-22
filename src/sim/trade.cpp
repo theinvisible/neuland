@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 i64 tradePrice(const SimDefs& d, i32 good) {
     if (!d.trade || good < 0 || good >= static_cast<i32>(kMaxGoods)) return 0;
@@ -107,4 +107,4 @@ void updateTrade(World& w, const SimDefs& d) {
     }
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

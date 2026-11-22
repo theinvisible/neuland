@@ -215,42 +215,42 @@ TEST_CASE("m22: checkbox-kaestchen sitzt links und zentriert, klemmt in kleine z
 
 TEST_CASE("m22: utf8Prev ist die Umkehrung von utf8Next, auch bei kaputten Folgen") {
     const std::string s = "aä€\xF0\x9F\x98\x80z"; // 1 + 2 + 3 + 4 + 1 Bytes
-    std::vector<anno::usize> bounds{0};
-    for (anno::usize i = 0; i < s.size();) {
-        anno::utf8Next(s, i);
+    std::vector<neuland::usize> bounds{0};
+    for (neuland::usize i = 0; i < s.size();) {
+        neuland::utf8Next(s, i);
         bounds.push_back(i);
     }
     CHECK(bounds.size() == 6);
     CHECK(bounds.back() == s.size());
     // Rueckwaerts trifft dieselben Grenzen und dieselben Codepoints
-    anno::usize back = s.size();
-    for (anno::usize k = bounds.size() - 1; k > 0; --k) {
-        anno::usize fwd = bounds[k - 1];
-        const anno::u32 cpFwd = anno::utf8Next(s, fwd);
-        const anno::u32 cpBack = anno::utf8Prev(s, back);
+    neuland::usize back = s.size();
+    for (neuland::usize k = bounds.size() - 1; k > 0; --k) {
+        neuland::usize fwd = bounds[k - 1];
+        const neuland::u32 cpFwd = neuland::utf8Next(s, fwd);
+        const neuland::u32 cpBack = neuland::utf8Prev(s, back);
         CHECK(back == bounds[k - 1]);
         CHECK(cpBack == cpFwd);
     }
     CHECK(back == 0);
-    CHECK(anno::utf8Prev(s, back) == 0); // an der 0 bleibt es stehen
+    CHECK(neuland::utf8Prev(s, back) == 0); // an der 0 bleibt es stehen
     CHECK(back == 0);
     // Kaputte Folge: verirrte Fortsetzungsbytes -> genau ein Byte zurueck, Ersatzzeichen.
     // Wichtig, damit man sich nicht festhaengt und nicht ueber gueltige Zeichen hinwegrutscht.
     const std::string bad = "a\x80\x80";
-    anno::usize i = bad.size();
-    CHECK(anno::utf8Prev(bad, i) == anno::kReplacementChar);
+    neuland::usize i = bad.size();
+    CHECK(neuland::utf8Prev(bad, i) == neuland::kReplacementChar);
     CHECK(i == 2);
-    CHECK(anno::utf8Prev(bad, i) == anno::kReplacementChar);
+    CHECK(neuland::utf8Prev(bad, i) == neuland::kReplacementChar);
     CHECK(i == 1);
-    CHECK(anno::utf8Prev(bad, i) == 'a'); // das 'a' bleibt ein 'a'
+    CHECK(neuland::utf8Prev(bad, i) == 'a'); // das 'a' bleibt ein 'a'
     CHECK(i == 0);
 }
 
 TEST_CASE("m22: text_edit - einfuegen, loeschen, auswahl und wortsprung bleiben auf zeichengrenzen") {
-    using namespace anno::ui;
+    using namespace neuland::ui;
     // Hilfsfunktion: liegt die Position auf einer Zeichengrenze?
-    auto onBoundary = [](const TextEdit& t, anno::usize p) {
-        return p == 0 || p == t.text.size() || (static_cast<anno::u8>(t.text[p]) & 0xC0) != 0x80;
+    auto onBoundary = [](const TextEdit& t, neuland::usize p) {
+        return p == 0 || p == t.text.size() || (static_cast<neuland::u8>(t.text[p]) & 0xC0) != 0x80;
     };
     TextEdit t;
     insert(t, "Bäckerei");
@@ -329,7 +329,7 @@ TEST_CASE("m22: text_edit - einfuegen, loeschen, auswahl und wortsprung bleiben 
 }
 
 TEST_CASE("m22: text_edit - maxBytes kappt an der zeichengrenze, clampCaret rettet fremde positionen") {
-    using namespace anno::ui;
+    using namespace neuland::ui;
     // "ä" ist 2 Bytes: bei Grenze 2 passt nach "a" nur noch ein Byte -> das Zeichen bleibt ganz draussen,
     // es wird nie ein halbes eingefuegt.
     TextEdit t{"a", 1, 1};
@@ -536,9 +536,9 @@ TEST_CASE("save: 3D-Kamera geht durch den round-trip, aeltere staende haben kein
 }
 
 TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und belegung") {
-    using namespace anno::keymap;
+    using namespace neuland::keymap;
     const Keymap km = defaults();
-    for (anno::usize i = 0; i < kActionCount; ++i) {
+    for (neuland::usize i = 0; i < kActionCount; ++i) {
         const Action a = static_cast<Action>(i);
         CHECK(std::string(actionLabel(a)).empty() == false);
         CHECK(std::string(actionId(a)).empty() == false);
@@ -553,7 +553,7 @@ TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und bel
     }
     // Ids sind eindeutig (JSON-Schluessel)
     std::vector<std::string> ids;
-    for (anno::usize i = 0; i < kActionCount; ++i) ids.push_back(actionId(static_cast<Action>(i)));
+    for (neuland::usize i = 0; i < kActionCount; ++i) ids.push_back(actionId(static_cast<Action>(i)));
     std::sort(ids.begin(), ids.end());
     CHECK(std::adjacent_find(ids.begin(), ids.end()) == ids.end());
     // Die Vorgabe ist die Belegung, die bis M22 hart im Code stand
@@ -572,12 +572,12 @@ TEST_CASE("m22: keymap - vorgabe ist konfliktfrei, jede aktion hat label und bel
 }
 
 TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alte aktion") {
-    using namespace anno::keymap;
+    using namespace neuland::keymap;
     Keymap km = defaults();
     // keyName/keyFromName sind zueinander invers fuer alles Belegte
-    for (anno::usize i = 0; i < kActionCount; ++i)
+    for (neuland::usize i = 0; i < kActionCount; ++i)
         for (int s = 0; s < kSlots; ++s)
-            if (const anno::u32 k = km.key[s][i]; k != 0) {
+            if (const neuland::u32 k = km.key[s][i]; k != 0) {
                 const std::string n = keyName(k);
                 CHECK(n.empty() == false);
                 CHECK(keyFromName(n) == k);
@@ -633,7 +633,7 @@ TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alt
 }
 
 TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe stehen") {
-    using namespace anno::keymap;
+    using namespace neuland::keymap;
     Keymap km = defaults();
     bind(km, 0, Action::Pause, SDLK_P);
     bind(km, 1, Action::Help, SDLK_F4);
@@ -643,7 +643,7 @@ TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe ste
 
     Keymap back = defaults();
     fromJson(j, back);
-    for (anno::usize i = 0; i < kActionCount; ++i)
+    for (neuland::usize i = 0; i < kActionCount; ++i)
         for (int s = 0; s < kSlots; ++s) CHECK(back.key[s][i] == km.key[s][i]);
 
     // Unbekannter Name, falscher Typ, fehlende Aktion: Vorgabe bleibt stehen
@@ -668,13 +668,13 @@ TEST_CASE("m22: keymap - json rundlauf, kaputte eintraege lassen die vorgabe ste
     bind(twisted, 0, Action::Pause, SDLK_P);
     bool differs = false;
     const Keymap def = defaults();
-    for (anno::usize i = 0; i < kActionCount; ++i)
+    for (neuland::usize i = 0; i < kActionCount; ++i)
         for (int s = 0; s < kSlots; ++s) differs = differs || twisted.key[s][i] != def.key[s][i];
     CHECK(differs);
 }
 
 TEST_CASE("settings: grafik-stufen runden und klemmen") {
-    using namespace anno::settings;
+    using namespace neuland::settings;
     // Aufsteigend, die erste Stufe ist jeweils "aus"
     CHECK(kShadowSizes[0] == 0);
     CHECK(kMsaaSteps[0] == 1);
@@ -702,7 +702,7 @@ TEST_CASE("settings: grafik-stufen runden und klemmen") {
 }
 
 TEST_CASE("settings: autosave-stufen runden und klemmen") {
-    using namespace anno::settings;
+    using namespace neuland::settings;
     // Die Stufen sind aufsteigend und beginnen mit "aus"
     CHECK(kAutosaveSteps[0] == 0);
     for (int i = 1; i < kAutosaveStepCount; ++i) CHECK(kAutosaveSteps[i] > kAutosaveSteps[i - 1]);

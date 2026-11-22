@@ -15,7 +15,7 @@
 // (World::carts, home = Haus), der beim aktiven Kontor/Markthaus im Radius Waren aus dem Insel-Lager holt
 // (sim/logistics.h). Verbrauch, Zuzug/Abwanderung, Auf-/Abstieg laufen hier, Steuern in sim/economy.h.
 // Alles Integer: Raten in Tausendsteln pro Einwohner und Minute, Akkumulatoren in kNeedScale.
-namespace anno::sim {
+namespace neuland::sim {
 
 // Eine Ware ist verbraucht, wenn needAcc (+= residents * rateM pro Tick) kNeedScale erreicht.
 constexpr u32 kNeedScale = 1000 * kTicksPerMinute; // Tausendstel * Ticks pro Minute = 600000
@@ -88,4 +88,4 @@ void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTi
 // Ist Bedarf k des Hauses erfuellt (Vorrat > 0 oder keine Einwohner)?
 bool needMet(const Building& b, usize slot);
 
-} // namespace anno::sim
+} // namespace neuland::sim

@@ -17,7 +17,7 @@
 //       Flusstile im Block bleibt sichtbar, Devlog 029).
 //   (3) Sonst die haeufigste Wasserklasse; Gleichstand Water (Flachwasser) vor DeepWater.
 // Bei block == 1 ist das Ergebnis bitgleich zur alten Direktabtastung (ein Tile hat genau eine Klasse).
-namespace anno::ui {
+namespace neuland::ui {
 
 // Reihenfolge = Prioritaet innerhalb ihrer Stufe (aufsteigend), Terrain-Klassen in sim::Terrain-Reihenfolge.
 enum class MinimapClass : u8 { DeepWater, Water, Beach, Grass, Forest, Mountain, River, Field, Road, Building, Kontor, Count };
@@ -41,4 +41,4 @@ void minimapClasses(const sim::World& w, sim::BuildingDefs bd, i32 block, Minima
 // RGBA8 (deckend, Alpha 255), Zeilen ohne Padding; `rgba` wird auf size.x * size.y * 4 gebracht.
 void minimapPaint(const MinimapImage& img, std::vector<u8>& rgba);
 
-} // namespace anno::ui
+} // namespace neuland::ui

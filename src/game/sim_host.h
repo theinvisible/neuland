@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace anno {
+namespace neuland {
 
 // Was ein Tick dem Spiel meldet. Ton und Dateisystem gehoeren nicht in den Sim-Tick (THREADING.md §10) —
 // seit M15 laeuft er auf einem eigenen Thread, wo beides verboten ist. Der Tick stellt deshalb nur fest,
@@ -58,7 +58,7 @@ public:
 
     // Szenario (--demo, F1-Panel, Tests): die Startsiedlung wird sofort eingereiht, die Zeitleiste laeuft
     // ab jetzt **im Tick** mit. Beides muss sim-seitig passieren, sonst haengt die Zuordnung Command->Tick
-    // am Main-Thread und `anno --demo --skip N` verliert seine Bitgleichheit mit `sim_headless`.
+    // am Main-Thread und `neuland --demo --skip N` verliert seine Bitgleichheit mit `sim_headless`.
     // Veroeffentlicht wie jede mutierende Methode: Snapshot::scenarioActive muss den neuen Stand tragen, sonst
     // schriebe ein Spielstand direkt danach noch den alten.
     void setScenario(const sim::Scenario& sc, bool active, bool queueSettlement, sim::Snapshot& out);
@@ -117,4 +117,4 @@ private:
     f64 stepMs_ = 0.0;
 };
 
-} // namespace anno
+} // namespace neuland

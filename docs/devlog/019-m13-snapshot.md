@@ -34,7 +34,7 @@ Beide kamen aus einer Rückfrage:
 
 ## Was gebaut wurde
 
-### `sim::Snapshot` (`src/sim/snapshot.h`, anno_core)
+### `sim::Snapshot` (`src/sim/snapshot.h`, neuland_core)
 
 ```cpp
 struct Snapshot {
@@ -52,7 +52,7 @@ void publish(const World&, const SimDefs&, u8 viewPlayer, RoadScratch&, Snapshot
 `statsTick_` weg — der Snapshot *ist* per Konstruktion gültig, es gibt keine Gültigkeitsmarke mehr
 zu prüfen und keine zu vergessen.
 
-Er liegt in `anno_core`, weil er das ist, was die Sim veröffentlicht, und weil er dort ohne
+Er liegt in `neuland_core`, weil er das ist, was die Sim veröffentlicht, und weil er dort ohne
 CMake-Eingriff in `sim_tests` landet. Der `RoadScratch` gehört dem Aufrufer (R7), nicht dem
 Snapshot — sonst schleppte jeder Puffer 9 B/Tile Arbeitsspeicher mit, den niemand liest.
 
@@ -155,7 +155,7 @@ Welt. **99/99 Tests** (5 neu), Debug und Release warnungsfrei unter MSVC `/W4`.
 Der Hash bleibt, wie versprochen, unverändert:
 
 - `sim_headless --minutes 30` ⇒ **`d14e2f8abdfec7bd`** (drei Läufe identisch, wie in M12)
-- **Die eigentliche Abnahme:** `anno --demo --skip 9000` läuft durch die komplette Spielschleife
+- **Die eigentliche Abnahme:** `neuland --demo --skip 9000` läuft durch die komplette Spielschleife
   inklusive 9000 Veröffentlichungen und liefert **`1a928393a056b0cd`** — bitgleich mit
   `sim_headless --minutes 15`. Damit ist bewiesen, dass die Naht nichts verschoben hat.
   Der Startlauf loggt den Wert jetzt selbst (`{} Ticks vorgespult, worldHash {:016x}`), damit dieser

@@ -18,7 +18,7 @@
 // des Verkaeufers ab, der Verkaeufer bekommt das Geld beim Aufladen (sim/logistics.h). Kein Schiffshandel am Dorf.
 // Preise sind statisch (goods.json `price`, trade.json `sellPercent`) — dynamische Preise waeren Sim-Zustand je
 // (Insel, Ware) und ein weiterer Hash-/Save-Bruch.
-namespace anno::sim {
+namespace neuland::sim {
 
 struct SimDefs;
 
@@ -56,4 +56,4 @@ bool villageLinked(const World& w, BuildingDefs defs, const Building& village, u
 // (BuildingDef::production.ship, Auftraege in Building::residents).
 void updateTrade(World& w, const SimDefs& d);
 
-} // namespace anno::sim
+} // namespace neuland::sim

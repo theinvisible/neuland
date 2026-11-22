@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 namespace {
 
@@ -194,4 +194,4 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
     return forestBlocked && search(true, true);
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

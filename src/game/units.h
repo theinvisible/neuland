@@ -9,7 +9,7 @@
 // bestimmt alles, `alpha` (0..1, Anteil des laufenden 10-Hz-Ticks) schiebt nur vor, damit die Bewegung bei hoher
 // Bildrate glatt statt in 10-Hz-Spruengen erscheint. SDL-frei. Bis Devlog 054 lagen diese Funktionen als
 // CartRenderer::position / ShipRenderer::position neben dem Sprite-Zeichencode.
-namespace anno {
+namespace neuland {
 
 // Lage eines Karrens (oder Einwohners) auf seinem Weg.
 struct CartPose {
@@ -26,4 +26,4 @@ bool cartPose(const sim::World& w, sim::BuildingDefs defs, const sim::Cart& c, f
 // (alpha * speedQ, gekappt auf die Restdistanz).
 Vec2 shipPosition(const sim::Ship& s, sim::ShipDefs defs, f32 alpha);
 
-} // namespace anno
+} // namespace neuland

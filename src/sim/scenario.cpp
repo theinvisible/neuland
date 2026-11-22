@@ -6,7 +6,7 @@
 
 #include <vector>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Scenario& sc) {
     std::vector<Command> out;
@@ -113,4 +113,4 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
     }
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim

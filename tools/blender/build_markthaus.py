@@ -9,7 +9,7 @@ import os
 
 import bpy
 
-ROOT = os.environ.get("ANNO_ROOT", "/home/rene/DEV/neuland")
+ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 Part, material, empty, animate = kit["Part"], kit["material"], kit["empty"], kit["animate"]

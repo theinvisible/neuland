@@ -748,7 +748,7 @@ TEST_CASE("fluss: textmodell, minimap und save — 'Fluss', 'Brücke möglich', 
     REQUIRE(sim::placeBuilding(s, bdefs, kKontor, {1, 1}, 1, kP1) != 0);
     riverColumn(s, 8, 9, 0, 11);
     for (i32 x = 4; x <= 10; ++x) REQUIRE(sim::placeRoad(s, {x, 2}, kP1));
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_fluss.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_fluss.sav";
     REQUIRE(data::saveGame(path, s, saveDefs, data::SaveMeta{}));
     sim::World r;
     data::SaveMeta meta;

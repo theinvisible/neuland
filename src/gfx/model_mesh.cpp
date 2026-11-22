@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace anno::gfx {
+namespace neuland::gfx {
 
 namespace {
 
@@ -257,4 +257,4 @@ Affine ModelSet::pose(const CompiledClipPart& p, f32 phase) const {
     return r;
 }
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

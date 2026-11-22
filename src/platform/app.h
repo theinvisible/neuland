@@ -6,10 +6,10 @@
 
 struct SDL_Window;
 
-namespace anno {
+namespace neuland {
 
 struct AppConfig {
-    const char* title = "anno-poc";
+    const char* title = "Neuland";
     int width = 1600;
     int height = 900;
     bool vsync = true;
@@ -71,4 +71,4 @@ private:
     bool imguiReady_ = false;
 };
 
-} // namespace anno
+} // namespace neuland

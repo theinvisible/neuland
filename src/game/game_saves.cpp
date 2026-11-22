@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace anno {
+namespace neuland {
 
 using game_detail::fmt;
 void Game::hudSavePanel() {
@@ -162,4 +162,4 @@ void Game::hudSavePanel() {
     hud_.endOverlay();
 }
 
-} // namespace anno
+} // namespace neuland

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 // "Besucht"-Markierung fuer die Suchen auf dem Tile-Gitter (roads.h, pathfind.h).
 //
@@ -37,4 +37,4 @@ struct Visited {
     void set(usize i) { mark[i] = run; }
 };
 
-} // namespace anno::sim
+} // namespace neuland::sim

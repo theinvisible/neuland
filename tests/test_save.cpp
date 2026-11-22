@@ -78,7 +78,7 @@ TEST_CASE("save: round-trip auf der echten karte (demo, abriss, karren, schiff u
     // Binaer-Container: encode/decode liefert dasselbe Dokument, Manipulation faellt auf
     const std::vector<u8> bytes = data::encodeSave(doc);
     CHECK(bytes.size() > 28);
-    CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "ANNOSAVE");
+    CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "NEULANDS");
     nlohmann::json back;
     REQUIRE(data::decodeSave(bytes, back) == data::LoadError::None);
     CHECK(back == doc);
@@ -199,7 +199,7 @@ TEST_CASE("save: datei schreiben und lesen (binaer, kein klartext)") {
     REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1, kP1));
     REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
     w.islands[0].city(1).stock[gWood] = 77;
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_quick.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_quick.sav";
     data::SaveMeta metaIn;
     metaIn.stockIsland = 1;
     metaIn.zoomLevel = 5;
@@ -208,7 +208,7 @@ TEST_CASE("save: datei schreiben und lesen (binaer, kein klartext)") {
         std::ifstream f(path, std::ios::binary);
         REQUIRE(f.good());
         const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        CHECK(bytes.substr(0, 8) == "ANNOSAVE");
+        CHECK(bytes.substr(0, 8) == "NEULANDS");
         CHECK(bytes.find("\"stock\"") == std::string::npos); // kein JSON-Klartext in der Datei
         CHECK(bytes.find("worldHash\":") == std::string::npos);
     }
@@ -303,7 +303,7 @@ TEST_CASE("save: speichern ist atomar - temp-datei, dann umbenennen") {
     const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
     sim::World w = makeTwoIslands();
     REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1, kP1));
-    const std::string path = std::string(ANNO_SOURCE_DIR) + "/build/test_atomic.sav";
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_atomic.sav";
     const std::string tmp = path + ".tmp";
     {
         std::ofstream stale(tmp, std::ios::binary); // Rest eines abgebrochenen Laufs: stoert nicht
@@ -319,7 +319,7 @@ TEST_CASE("save: speichern ist atomar - temp-datei, dann umbenennen") {
     REQUIRE(data::loadGame(path, saveDefs, r, m) == data::LoadError::None);
     CHECK(r.islands[0].city(1).stock[gWood] == 42);
     // Verzeichnis gibt es nicht: false, und nichts bleibt liegen
-    const std::string nowhere = std::string(ANNO_SOURCE_DIR) + "/build/gibtsnicht/x.sav";
+    const std::string nowhere = std::string(NEULAND_SOURCE_DIR) + "/build/gibtsnicht/x.sav";
     CHECK(!data::saveGame(nowhere, w, saveDefs, {}));
     CHECK(!std::filesystem::exists(nowhere + ".tmp"));
     std::remove(path.c_str());
@@ -391,7 +391,7 @@ TEST_CASE("save: szenario samt zeitleiste reist im spielstand mit (meta.scenario
 
 TEST_CASE("defs: ein typfehler im json ist eine logzeile, kein absturz") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(ANNO_SOURCE_DIR) / "build" / "test_defs_typo";
+    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_defs_typo";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);

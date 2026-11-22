@@ -19,7 +19,7 @@
 // Zustand zwischen Frames: hot/active-Widget, Scroll-Offsets, Maus-Flanken. Game::buildHud() zeichnet damit jeden
 // Frame Top-Bar und Seitenleiste und wertet die Rueckgaben (Klicks) direkt aus — wie bisher die ImGui-Panels.
 // Zeichnet in Tiefenbaendern >= kHudDepth (ueber der Welt, unter ImGui).
-namespace anno::ui {
+namespace neuland::ui {
 
 constexpr f32 kHudDepth = 2e6f;
 enum class Layer : u32 { PanelBg = 0, Frame = 1, Icon = 2, Text = 3, TooltipBg = 10, TooltipIcon = 11, TooltipText = 12 };
@@ -248,4 +248,4 @@ private:
     bool tooltipSet_ = false;
 };
 
-} // namespace anno::ui
+} // namespace neuland::ui

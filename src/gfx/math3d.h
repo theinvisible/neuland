@@ -15,7 +15,7 @@
 //   * Matrizen: spaltenweise abgelegt (m[spalte * 4 + zeile]), Spaltenvektoren, clip = P * V * welt. Das ist
 //     zugleich das Default-Layout von HLSL-cbuffern, der Shader rechnet mul(viewProj, float4(pos, 1)).
 //   * Clip-Raum wie SDL_GPU auf allen Backends: y nach oben, Tiefe 0..1.
-namespace anno::gfx {
+namespace neuland::gfx {
 
 constexpr f32 kPi = 3.14159265358979323846f;
 constexpr f32 radians(f32 deg) { return deg * (kPi / 180.f); }
@@ -134,4 +134,4 @@ struct Frustum {
     }
 };
 
-} // namespace anno::gfx
+} // namespace neuland::gfx

@@ -13,7 +13,7 @@
 // nicht anfassen koennen: jede Phase ist eine *Funktion* des Snapshots (bzw. der Echtzeituhr), keine Variable,
 // die jemand fortschreibt. Damit gibt es kein Zuruecksetzen beim Laden, keine Handle-Wiederverwendung, keinen
 // Sonderfall bei --skip und keinen Eintrag im worldHash oder im Speicherformat.
-namespace anno {
+namespace neuland {
 
 // Phase 0..1 aus einem fortlaufenden Wert (Sekunden, Tiles, Fortschritt) und einer Periode.
 // Nur inline, nicht constexpr: std::floor ist erst in C++23 constexpr.
@@ -63,4 +63,4 @@ inline f32 buildingPhase(data::AnimDriveDef drive, f32 cycles, f32 period, const
     return 0.f;
 }
 
-} // namespace anno
+} // namespace neuland

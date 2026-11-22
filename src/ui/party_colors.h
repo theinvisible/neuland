@@ -8,7 +8,7 @@
 // gab es nur "eigen" (gold) und "fremd" (rot). Slot 1 ist das bisherige Gold, Slot 2 das bisherige Rot, damit
 // bestehende Screenshots und Gewohnheiten stimmen bleiben. Byte-Layout wie gfx::rgba (R | G<<8 | B<<16 | A<<24),
 // hier eigenstaendig gepackt, damit die Datei ohne SDL in sim_tests pruefbar bleibt.
-namespace anno::ui {
+namespace neuland::ui {
 
 constexpr u32 packRgba(u8 r, u8 g, u8 b, u8 a = 255) {
     return static_cast<u32>(r) | (static_cast<u32>(g) << 8) | (static_cast<u32>(b) << 16) | (static_cast<u32>(a) << 24);
@@ -37,4 +37,4 @@ constexpr u32 partyOverlay(u8 player, u8 alpha) {
     return r | (g << 8) | (b << 16) | (static_cast<u32>(alpha) << 24);
 }
 
-} // namespace anno::ui
+} // namespace neuland::ui

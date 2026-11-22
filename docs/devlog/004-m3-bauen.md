@@ -31,7 +31,7 @@ Probe-Compile prüfen (Ergebnis im Cache), sonst Blobs. Der GitHub-Release liegt
   damit Replays trotz Handle-Wiederverwendung stabil bleiben. `step(World&, BuildingDefs, span<Command>)`
   wendet sie am Tick-Anfang an; ungültige werden geloggt und ignoriert. Kein eigener `PlaceRoad`:
   Straßen sind 1×1-Gebäude, der Drag erzeugt pro Tile einen `PlaceBuilding` — blockierte Tiles fallen
-  einzeln aus (Teil-Straße wie in Anno).
+  einzeln aus (Teil-Straße wie im Vorbild).
 - **Rendering:** Mehr-Tile-Sprites folgen der Konvention `viewBox (w+h)*32 × H` (H % 16 == 0), Boden-Raute
   unten, untere Ecke bei `x = w*32`. Gezeichnet wird in **(w+h) Streifen à 32 Welt-Pixel** mit eigener
   Tiefe (`footprintStripDepth`): Tiefe = größte Tile-Summe der Footprint-Tiles in den beiden Spalten, die
@@ -66,7 +66,7 @@ Kontor-Footprint; Fischer-Spot kollidierte mit der Straßenlinie). Nach Korrektu
 ## Stolpersteine
 
 - **Smart App Control** (Windows 11, `VerifiedAndReputablePolicyState = 1`) blockiert frisch gelinkte,
-  unsignierte EXEs: `sim_tests.exe` und nach dem nächsten Relink auch `anno.exe`
+  unsignierte EXEs: `sim_tests.exe` und nach dem nächsten Relink auch `neuland.exe`
   („Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity 3077/3118). Muster:
   direkt nach dem Linken blockiert, nach ~5–10 Minuten (Cloud-Reputation) freigegeben — für einen
   Build-Test-Zyklus unbrauchbar. Für die Entwicklung SAC ausschalten.

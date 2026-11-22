@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-namespace anno::sim {
+namespace neuland::sim {
 
 u8 homeIslandOf(const World& w, u8 player) {
     // Die Insel mit dem **aeltesten** lebenden Kontor (Building::builtTick, dann Handle) — nicht die kleinste Insel-ID:
@@ -186,4 +186,4 @@ int setupOpponents(World& w, const SimDefs& d, u16 kontorDef, u16 pierDef) {
     return n;
 }
 
-} // namespace anno::sim
+} // namespace neuland::sim
