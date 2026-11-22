@@ -773,6 +773,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Abholreihenfolge + Auslastung** | [Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md), Spielstand test123: Hub-Karren wählen bei gleich vollem Puffer den **nächstgelegenen** Betrieb statt den mit dem kleinsten Handle (eine Mühle am Kontor staute 55–60 % der Zeit, jetzt 8–15 %). Die Sim misst je Hub die Auslastung der Karren (`hubCartLoad`, Träger `needAcc[0]`, kein Save-Bump); Info-Panel von Kontor/Markthaus zeigt sie samt wartender Betriebe. KI: überlasteter Hub (85 % + 3 wartende) erlaubt ein Markthaus über die Häuserzahl hinaus — auf der Standardkarte derzeit ohne messbare Wirkung; das Sparen darauf ist gebaut, aber abgeschaltet. Abnahme `see-automat` über einen Zeitraum statt am Stichtag | nein | **gebrochen** (15 min `2388e97031de06fc`) | **unverändert** (v9) |
 | ✅ **Modelle aus Blender** | [Devlog 060](docs/devlog/060-modelle-aus-blender.md): Karren (Ochsenkarren, 792 Dreiecke) und Einwohner (168) sind in Blender gebaute Netze mit Animation, erzeugt über das Blender-MCP. Weg: `art/models/*.blend` → `tools/blender/export_glb.py` → `assets/models/*.glb` → `"mesh"` in `models.json`. Neuer glTF-Leser `data/mesh_asset` (SDL-frei); Animation als starre Teile: je bewegtem Knoten 49 Stützstellen, im Renderer gemischt, Antrieb wie bei den Rotoren (`distance`). `colors` färbt Materialien um, `party` trägt die Parteifarbe | nein | unverändert | unverändert |
 | ✅ **Schoner aus Blender** | [Devlog 061](docs/devlog/061-schoner-aus-blender.md): `ship:schooner` als Netz aus Blender (Rumpf als Loft durch Spanten, zwei Masten mit Rahsegeln, Klüver, Kajüte; 904 Dreiecke), Bergholz und Flagge in Parteifarbe, Planken- und Tuchtextur. Umlauf `segeln` (`time`, 6 s): Rollen, Stampfen, Segel atmen, Flagge schlägt. Dazu: bewegte Netz-Teile liegen jetzt in Tiles (Texturen) | nein | unverändert | unverändert |
+| ✅ **Kontor + Markthaus aus Blender** | [Devlog 062](docs/devlog/062-kontor-und-markthaus-aus-blender.md): beide Gebäude als detaillierte Netze aus Blender (Kontor 4536 Dreiecke: Lagerhaus, Walmdach in Parteifarbe, Hof, Schuppen, Ladekran; Markthaus 4082: Fachwerk, Laubengang, drei Marktstände). Bewegt: Flagge/Wimpel, Banner, Kran, Schild, Markisen (`time`). Bauskripte `tools/blender/build_kontor.py`, `build_markthaus.py` im Repo | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -2080,6 +2081,23 @@ Einwohnern, Karren, die sich auf einer Kachel überlappen.
 und gewölbte Segel (`sheet`). Bewegte Netz-Teile liegen in Tiles, ihre Matrizen drehen und verschieben nur.
 
 **Offen:** eingeholte Segel am Anleger (bräuchte einen zweiten Clip je Modell), Steg und Rumpf überschneiden sich.
+
+### ✅ Kontor und Markthaus aus Blender (fertig)
+
+**Auftrag (2026-11-22):** Kontor und Markthaus mit Blender modellieren, gern detaillierter. Details in
+[Devlog 062](docs/devlog/062-kontor-und-markthaus-aus-blender.md).
+
+**Ist-Stand:** `art/models/kontor.blend`, `markthaus.blend` → `assets/models/*.glb`; erzeugt von
+`tools/blender/build_kontor.py` / `build_markthaus.py`. Clip `wehen` mit `drive: time`.
+
+**Regeln für die Zukunft:**
+
+- Gebäude in Blender: Footprint x ∈ [0, W], y ∈ [−H, 0], Vorderseite nach −y. Alles, was sich bewegt, muss über den
+  **ganzen Umlauf** im Footprint bleiben (der Abdeckungstest prüft die Hüllbox aller Stützstellen).
+- Gibt es ein Bauskript, ist **das Skript** die Quelle: Änderungen dort, dann neu bauen und exportieren.
+
+**Offen:** Dreiecke (die beiden sind die teuersten Modelle; nicht in einer großen Stadt gemessen, keine gröbere Stufe
+für die Ferne).
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

@@ -123,6 +123,22 @@ class Part:
                 f = self.bm.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
                 f.material_index = self._mi(mat)
 
+    def gable(self, x0, y0, x1, y1, z0, z1, mat, along="X", end=None):
+        """Satteldach (Dreiecksprisma) ueber dem Rechteck, First entlang `along`; `end` = Material der Giebel."""
+        if along == "X":
+            ym = (y0 + y1) / 2
+            rings = [[(x, y0, z0), (x, y1, z0), (x, ym, z1)] for x in (x0, x1)]
+        else:
+            xm = (x0 + x1) / 2
+            rings = [[(x1, y, z0), (x0, y, z0), (xm, y, z1)] for y in (y0, y1)]
+        self.loft(rings, [mat, mat, mat], cap0=end or mat, cap1=end or mat)
+
+    def beam(self, a, b, r, mat):
+        """Balken/Tau von a nach b mit quadratischem Querschnitt (halbe Kante r)."""
+        d = [abs(b[i] - a[i]) for i in range(3)]
+        axis = "XYZ"[d.index(max(d))]
+        self.frustum(a, (r, r), b, (r, r), mat, axis=axis)
+
     def finish(self, name, pivot, collection, parent=None):
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces[:])
         for v in self.bm.verts:
