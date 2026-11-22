@@ -46,19 +46,33 @@ struct ModelRange {
 };
 constexpr u32 kNoPart = ~0u;
 
-struct CompiledRotor {
-    u32 part = kNoPart; // Index in ModelSet::parts
-    Vec3 pivot{};
-    data::ModelAxis axis = data::ModelAxis::X;
-    f32 dir = 1.f; // -1: dreht andersherum (ModelRotor::reverse)
+// Woher die Phase 0..1 einer Bewegung kommt (game/anim.h rechnet sie aus): fuer Rotoren und fuer den Clip eines
+// Netz-Modells dasselbe.
+struct AnimSource {
     data::AnimDriveDef drive = data::AnimDriveDef::Time;
     f32 cycles = 1.f, period = 1.f;
 };
 
+struct CompiledRotor : AnimSource {
+    u32 part = kNoPart; // Index in ModelSet::parts
+    Vec3 pivot{};
+    data::ModelAxis axis = data::ModelAxis::X;
+    f32 dir = 1.f; // -1: dreht andersherum (ModelRotor::reverse)
+};
+
+// Bewegter Teil eines Netz-Modells (data::ModelMeshPart mit frames): seine Lage im Modell steht als Folge von
+// Stuetzstellen in ModelSet::frames.
+struct CompiledClipPart {
+    u32 part = kNoPart;
+    u32 firstFrame = 0, frameCount = 0;
+};
+
 struct CompiledModel {
-    u32 body = kNoPart; // Index in ModelSet::parts; kNoPart, wenn das Modell nur aus Rotoren besteht
+    u32 body = kNoPart; // Index in ModelSet::parts; kNoPart, wenn das Modell nur aus bewegten Teilen besteht
     std::vector<CompiledRotor> rotors;
-    Vec3 lo{}, hi{}; // Huellbox in Modellkoordinaten; Rotoren zaehlen mit ihrem ganzen Schwenkbereich
+    std::vector<CompiledClipPart> clipParts;
+    AnimSource clip;  // Antrieb aller clipParts
+    Vec3 lo{}, hi{}; // Huellbox in Modellkoordinaten; bewegte Teile zaehlen mit ihrem ganzen Schwenkbereich
 };
 
 // Alle Modelle in einem Netz. Die Indizes sind absolut, die Bereiche in `parts` zeigen hinein.
@@ -66,14 +80,19 @@ struct ModelSet {
     MeshBuilder mesh;
     std::vector<ModelRange> parts;
     std::vector<CompiledModel> models;
+    std::vector<Affine> frames; // Stuetzstellen aller bewegten Netz-Teile hintereinander
 
     void clear() {
         mesh.clear();
         parts.clear();
         models.clear();
+        frames.clear();
     }
     // Haengt das Modell an und liefert seinen Index in `models`.
     u32 add(const data::ModelDef& def);
+    // Lage eines bewegten Teils zur Phase 0..1 seines Clips: zwischen den beiden benachbarten Stuetzstellen
+    // gemischt. Die liegen so dicht (data::kClipSamples je Umlauf), dass das Mischen der Matrizen nicht auffaellt.
+    Affine pose(const CompiledClipPart& p, f32 phase) const;
 };
 
 // Naechster Schnitt eines Strahls mit den Dreiecken eines Bereichs, Strahl in Modellkoordinaten (also schon durch

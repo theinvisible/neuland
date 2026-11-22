@@ -194,7 +194,7 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Wohnstufen, Schi
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     data::ModelDefs md;
     std::vector<std::string> warn;
-    REQUIRE(data::parseModels(text, md, warn));
+    REQUIRE(data::parseModels(text, md, warn, data::meshLoaderFromDir(kDefsDir + "/../models"))); // Karren und Einwohner sind Netze (Devlog 060)
     for (const std::string& w : warn) MESSAGE(w);
     CHECK(warn.empty()); // die eingecheckte Datei laedt ohne eine einzige Warnung
     CHECK(defs.models().models.size() == md.models.size()); // data::Defs::load hat dieselbe Datei gelesen
@@ -246,9 +246,11 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Wohnstufen, Schi
     REQUIRE(mill != nullptr);
     REQUIRE(mill->rotors.size() == 1);
     CHECK(mill->rotors[0].drive == data::AnimDriveDef::Work);
+    // (seit Devlog 060 als Clip eines Netzes aus Blender statt als Rotor — Einzelheiten in test_mesh_asset.cpp)
     const data::ModelDef* cart = md.find("unit:cart");
-    REQUIRE(cart->rotors.size() == 1);
-    CHECK(cart->rotors[0].drive == data::AnimDriveDef::Distance);
+    CHECK(cart->rotors.empty());
+    REQUIRE(!cart->mesh.empty());
+    CHECK(cart->clip.drive == data::AnimDriveDef::Distance);
 }
 
 TEST_CASE("models: Ersatzmodell ist ein gueltiger Quader im Footprint") {

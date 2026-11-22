@@ -97,7 +97,10 @@ void Defs::loadModels(const std::string& file) {
     }
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     std::vector<std::string> warnings;
-    parseModels(text, models_, warnings);
+    // Netze aus Blender (Devlog 060) liegen neben den Defs: assets/defs/models.json -> assets/models/*.glb.
+    const std::string::size_type cut = file.find_last_of("/\\");
+    const std::string defsDir = cut == std::string::npos ? std::string(".") : file.substr(0, cut);
+    parseModels(text, models_, warnings, meshLoaderFromDir(defsDir + "/../models"));
     for (const std::string& w : warnings) log::warn("defs: {}", w);
     log::info("defs: {} Modelle aus {}", models_.models.size(), file);
 }

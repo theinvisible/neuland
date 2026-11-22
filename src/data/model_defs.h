@@ -1,14 +1,17 @@
 #pragma once
 #include "core/types.h"
 #include "data/anim_defs.h"
+#include "data/mesh_asset.h"
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 // Reine Daten aus assets/defs/models.json (Devlog 053) — die Koerper, aus denen der 3D-Renderpfad Gebaeude,
 // Einheiten und Baeume baut, seit Devlog 056 dazu die Materialien (Texturen) und das Licht der Szene. Kein SDL, kein gfx: Parser und Structs liegen in anno_core, damit die Datei headless
-// in sim_tests pruefbar ist. Gebaut wird daraus in gfx/model_mesh.h.
+// in sim_tests pruefbar ist. Gebaut wird daraus in gfx/model_mesh.h. Seit Devlog 060 darf ein Modell statt aus (oder
+// neben) solchen Koerpern aus einem in Blender gebauten Netz bestehen ("mesh": eine .glb aus assets/models).
 //
 // Reine Ansichtsdaten: die Sim liest sie nie, Aenderungen beruehren weder worldHash noch
 // Spielstand.
@@ -111,10 +114,36 @@ struct ModelRotor {
     std::vector<ModelPart> parts;
 };
 
+// Ein Stueck eines importierten Netzes (Devlog 060) in einer Farbe.
+struct ModelMeshSurface {
+    ModelColor color;
+    std::vector<f32> pos; // x, y, z je Ecke
+    std::vector<u32> idx; // Dreiecke
+};
+// Teil eines Modells aus einer .glb (data/mesh_asset.h), schon in Tiles. Ohne `frames` steht er still und liegt in
+// Modellkoordinaten — alle stillen Knoten der Datei sind zu einem solchen Teil zusammengelegt. Mit `frames` bewegt
+// er sich: die Ecken liegen dann in den Koordinaten seines Knotens, `frames` ist dessen Lage im Modell an
+// kClipSamples + 1 Stuetzstellen, gleichmaessig ueber einen Umlauf des Clips (die letzte ist sein Ende).
+struct ModelMeshPart {
+    std::string node; // Name des Knotens; leer beim stillen Sammelteil
+    std::vector<ModelMeshSurface> surfaces;
+    std::vector<Affine12> frames;
+};
+inline constexpr usize kClipSamples = 48;
+// Was den Clip eines Netz-Modells antreibt — dieselben Antriebe wie bei den Rotoren. Ein Umlauf des Clips je
+// `period` (distance: Tiles, time: Sekunden) bzw. `cycles` Umlaeufe je Produktionszyklus (work).
+struct ModelClip {
+    AnimDriveDef drive = AnimDriveDef::Distance;
+    f32 cycles = 1.f;
+    f32 period = 1.f;
+};
+
 struct ModelDef {
     std::string id;
     std::vector<ModelPart> parts;
     std::vector<ModelRotor> rotors;
+    std::vector<ModelMeshPart> mesh; // aus "mesh": Teile einer .glb, zusaetzlich zu `parts`
+    ModelClip clip;                  // gilt fuer die bewegten Teile in `mesh`
 };
 
 struct ModelDefs {
@@ -125,9 +154,15 @@ struct ModelDefs {
     u8 layerOf(std::string_view material) const; // Texturschicht eines Materials, 0 = unbekannt
 };
 
+// Holt die Bytes einer Netz-Datei ("mesh" eines Modells, ein blosser Dateiname). false = gibt es nicht.
+using MeshLoader = std::function<bool(const std::string& file, std::vector<u8>& bytes)>;
+// Der uebliche Lader: Dateien aus einem Verzeichnis (assets/models).
+MeshLoader meshLoaderFromDir(std::string dir);
+
 // Liest den Text von models.json. Einzelne kaputte Teile oder Modelle werden uebersprungen und in `warnings`
-// benannt; false nur, wenn der Text kein JSON-Objekt ist. `out` wird in jedem Fall neu gefuellt.
-bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::string>& warnings);
+// benannt; false nur, wenn der Text kein JSON-Objekt ist. `out` wird in jedem Fall neu gefuellt. Modelle mit
+// "mesh" brauchen `loadMesh`; ohne Lader (oder ohne Datei) werden sie uebersprungen wie jedes kaputte Modell.
+bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::string>& warnings, const MeshLoader& loadMesh = {});
 
 // Ersatz fuer ein fehlendes Modell: ein grauer Quader ueber dem Footprint — sichtbar falsch, aber spielbar.
 ModelDef fallbackModel(std::string id, f32 w, f32 h);

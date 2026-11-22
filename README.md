@@ -115,6 +115,8 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | HUD-Sprites und Waren-Icons (SVG) — die Welt kommt aus `assets/defs/models.json` |
 | `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen, **3D-Modelle** (`models.json`) (JSON) |
+| `assets/models` | Netze aus Blender als `.glb` (Karren, Einwohner), von `models.json` per `"mesh"` benannt |
+| `art/models`, `tools/blender` | Blender-Quellen der Netze; Bausteine und Export-Skript |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
 | `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
@@ -154,6 +156,13 @@ Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/de
   nur moduliert; Bilddateien gibt es nicht. Ein Teil nennt sein Material mit `"tex"` (als `["a", "b"]` auch das der
   Zweitfarbe), oder die Palettenfarbe bringt es mit. Texturkoordinaten braucht es keine: Mauerwerk liegt waagerecht,
   Schindeln laufen das Dach hinauf.
+- **Netze aus Blender** ([Devlog 060](docs/devlog/060-modelle-aus-blender.md)): statt (oder neben) `parts` nennt ein
+  Modell `"mesh": "cart.glb"` — eine glTF-Binärdatei aus `assets/models`. `scale` sind Tiles je Meter (0.2: 1 Tile =
+  5 m), `clip { name, drive, period }` wählt die Animation der Datei und ihren Antrieb (wie bei den Rotoren; ein
+  Umlauf je `period`), `colors { Materialname: Farbe }` färbt um; ein Material namens `party` trägt die Parteifarbe.
+  Karren und Einwohner sind solche Netze. Animiert werden starre Teile (je Blender-Objekt eines), keine Knochen.
+  Die Quellen liegen in `art/models/*.blend` (Meter, z oben, +x vorn, Sammlung `modell`); exportiert wird mit
+  `blender -b art/models/cart.blend --python tools/blender/export_glb.py -- assets/models/cart.glb`.
 - **Licht:** `light` setzt Sonnenrichtung, Sonnen-, Himmels- und Bodenlicht und die Stärke der Schatten.
 - **Bau-Menü:** die Kacheln zeigen das Modell selbst — Vorschaubilder werden beim Start und nach „Modelle neu laden"
   aus den Modellen gezeichnet (`gfx/icon_atlas.h`).
@@ -504,13 +513,14 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand --model-sheet --select x,y --demolish-at x,y --settings <gruppe> --gfx-cycle` —
+`anno.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand[,x,z] --model-sheet --select x,y --demolish-at x,y --settings <gruppe> --gfx-cycle` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 **`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene, **`--shadows 0|2048|4096|…`** die Kantenlänge
 der Schattenkarte (0 = keine Schatten) — beide für diesen Start, statt der Werte aus Einstellungen → Grafik;
 **`--settings grafik`** öffnet das Einstellungen-Fenster beim Start in einer Gruppe, **`--gfx-cycle`** schaltet alle
 zwei Sekunden die nächste Grafik-Kombination durch (beides für Sichtprüfungen ohne Maus, Devlog 057); **`--cam3d 125,27,60`** setzt die Startansicht
-(Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus. `--render3d` wird noch angenommen und tut
+(Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus; mit `,x,z` dahinter schaut sie auf dieses
+Tile (wo gerade Karren fahren, sagt `sim_headless --list`). `--render3d` wird noch angenommen und tut
 nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) der einzige Renderer.
 **`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).
 **`--select x,y`** wählt beim Start das Gebäude auf diesem Tile aus, **`--demolish-at x,y`** schaltet den Abriss-Modus
@@ -630,7 +640,7 @@ M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwis
 Gebäude-Drehung ✅ (M23.5, Devlog 035) · Rasterizer-Thread ✅ (M23.2, Devlog 036) ·
 KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037) · 3D-Szene ✅ (Devlog 052) · 3D-Modelle ✅ (Devlog 053) ·
 Sprite-Renderer entfernt, 3D ist der Renderer ✅ (Devlog 054) · Interaktion: Kontur, Treffer auf die Form,
-Bodentreffer ✅ (Devlog 055).
+Bodentreffer ✅ (Devlog 055) · Modelle aus Blender mit Animation: Karren, Einwohner ✅ (Devlog 060).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).

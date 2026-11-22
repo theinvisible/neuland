@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
 
     // Minimales Argument-Parsing fuer Dev/Test: --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
-    // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist  --model-sheet  --settings <gruppe>  --gfx-cycle
+    // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist[,x,z]  --model-sheet  --settings <gruppe>  --gfx-cycle
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -88,7 +88,10 @@ int main(int argc, char** argv) {
             // damit bestehende Aufrufe und Verknuepfungen nicht mit "unbekanntes Argument" quittiert werden.
         } else if (std::strcmp(a, "--cam3d") == 0 && i + 1 < argc) {
             // yaw,pitch,dist — Startansicht der 3D-Kamera in Grad, Grad, Tiles (Sichtpruefung ohne Maus)
-            opts.cam3dGiven = std::sscanf(argv[++i], "%f,%f,%f", &opts.cam3dYaw, &opts.cam3dPitch, &opts.cam3dDist) == 3;
+            // Optional dahinter ,x,z: das Tile, auf das die Kamera schaut (sonst der uebliche Startpunkt).
+            const int got = std::sscanf(argv[++i], "%f,%f,%f,%f,%f", &opts.cam3dYaw, &opts.cam3dPitch, &opts.cam3dDist, &opts.cam3dTarget.x, &opts.cam3dTarget.y);
+            opts.cam3dGiven = got >= 3;
+            opts.cam3dTargetGiven = got == 5;
         } else if (std::strcmp(a, "--select") == 0 && i + 1 < argc) {
             std::sscanf(argv[++i], "%d,%d", &opts.selectTile.x, &opts.selectTile.y); // Gebaeude auf dem Tile auswaehlen
         } else if (std::strcmp(a, "--demolish-at") == 0 && i + 1 < argc) {

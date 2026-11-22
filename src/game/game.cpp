@@ -184,6 +184,7 @@ bool Game::init(App& app) {
         buildMode_.demolishMode();
         centerOnTile({static_cast<f32>(opts_.demolishTile.x) + 0.5f, static_cast<f32>(opts_.demolishTile.y) + 0.5f});
     }
+    if (opts_.cam3dTargetGiven) s3_.cam.target = opts_.cam3dTarget; // --cam3d ...,x,z: nach allem, was die Kamera sonst hinstellt
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
 }

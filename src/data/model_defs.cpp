@@ -3,7 +3,11 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <fstream>
 #include <map>
+#include <memory>
+#include <set>
 
 namespace anno::data {
 
@@ -19,6 +23,30 @@ struct Ctx {
     std::vector<std::string>* warnings;
     std::string where; // "kontor", "mill/rotor 0" — Vorspann jeder Warnung
     void warn(const std::string& what) const { warnings->push_back("models: " + where + ": " + what); }
+
+    // Netz-Dateien: jede wird je Lauf nur einmal gelesen (die Varianten eines Laeufers teilen sich eine).
+    const MeshLoader* loadMesh = nullptr;
+    std::map<std::string, std::unique_ptr<MeshAsset>, std::less<>> meshes; // nullptr = schon versucht, unbrauchbar
+    const MeshAsset* mesh(const std::string& file) {
+        if (const auto it = meshes.find(file); it != meshes.end()) {
+            if (!it->second) warn("mesh '" + file + "' ist unbrauchbar (siehe oben)");
+            return it->second.get();
+        }
+        std::unique_ptr<MeshAsset>& slot = meshes[file];
+        std::vector<u8> bytes;
+        if (!loadMesh || !*loadMesh || !(*loadMesh)(file, bytes)) {
+            warn("mesh '" + file + "' nicht gefunden");
+            return nullptr;
+        }
+        auto asset = std::make_unique<MeshAsset>();
+        std::string error;
+        if (!parseGlb(bytes, *asset, error)) {
+            warn("mesh '" + file + "': " + error);
+            return nullptr;
+        }
+        slot = std::move(asset);
+        return slot.get();
+    }
 };
 
 bool parseHex(std::string_view s, u32& out) {
@@ -394,7 +422,145 @@ void parseParts(const json& arr, const Ctx& c, bool inRotor, std::vector<ModelPa
     }
 }
 
+// "mesh": ein in Blender gebautes Netz (Devlog 060). Die Knoten der Datei werden zu Teilen des Modells: was sich im
+// Clip nicht bewegt, zu einem stillen Sammelteil; jeder bewegte Knoten zu einem eigenen Teil mit seiner Lage an
+// kClipSamples + 1 Stuetzstellen. false = das Modell hat kein brauchbares Netz (die Warnung steht dann schon da).
+bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
+    if (!m["mesh"].is_string()) {
+        c.warn("mesh: erwartet einen Dateinamen");
+        return false;
+    }
+    const std::string file = m["mesh"].get<std::string>();
+    // Ein blosser Dateiname: models.json soll nicht aus dem Modell-Verzeichnis hinauszeigen koennen.
+    if (file.empty() || file.front() == '.' || file.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") != std::string::npos) {
+        c.warn("mesh '" + file + "': nur ein Dateiname aus assets/models (Buchstaben, Ziffern, _ - .)");
+        return false;
+    }
+    const MeshAsset* asset = c.mesh(file);
+    if (!asset) return false;
+    const f32 scale = m.value("scale", 1.f);
+    if (!(scale > 1e-4f) || scale > 1e4f) {
+        c.warn("scale: erwartet eine Zahl > 0 (Tiles je Einheit der Datei)");
+        return false;
+    }
+
+    const MeshClip* clip = nullptr;
+    if (m.contains("clip")) {
+        const json& jc = m["clip"];
+        if (!jc.is_object()) {
+            c.warn("clip ist kein Objekt — das Modell steht still");
+        } else {
+            const std::string name = jc.value("name", std::string());
+            clip = asset->clip(name);
+            if (!clip) c.warn("clip '" + name + "' gibt es in '" + file + "' nicht — das Modell steht still");
+            const std::string drive = jc.value("drive", std::string("distance"));
+            if (drive != "work" && drive != "distance" && drive != "time") c.warn("clip: drive '" + drive + "' unbekannt (work, distance, time) — nehme time");
+            def.clip.drive = animDriveByName(drive, AnimDriveDef::Time);
+            def.clip.cycles = jc.value("cycles", 1.f);
+            def.clip.period = jc.value("period", 1.f);
+        }
+    }
+
+    // Farben: "colors" ordnet einem Materialnamen aus Blender eine Farbe des Spiels zu (#rrggbb, Palette, party —
+    // als { color, tex } auch mit Material). Ein Material namens "party"/"party_dark" traegt von sich aus die
+    // Parteifarbe; alles andere behaelt die Grundfarbe aus Blender.
+    std::map<std::string, ModelColor, std::less<>> colors;
+    if (m.contains("colors")) {
+        if (!m["colors"].is_object()) {
+            c.warn("colors ist kein Objekt");
+        } else {
+            for (const auto& [name, v] : m["colors"].items()) {
+                if (name.empty() || name[0] == '_') continue;
+                ModelColor col;
+                const bool obj = v.is_object();
+                if (!parseColor(obj && v.contains("color") ? v["color"] : v, c, col)) {
+                    c.warn("colors: '" + name + "' ist keine Farbe");
+                    continue;
+                }
+                if (obj && v.contains("tex") && !parseTex(v["tex"], c, col.tex)) c.warn("colors: '" + name + "': tex nennt kein bekanntes Material");
+                colors[name] = col;
+            }
+        }
+    }
+    std::set<std::string, std::less<>> used;
+    auto colorOf = [&](const MeshSurface& s) -> ModelColor {
+        if (const auto it = colors.find(s.material); it != colors.end()) {
+            used.insert(s.material);
+            return it->second;
+        }
+        ModelColor col;
+        if (parseColor(json(s.material), Ctx{}, col) && col.party) return col; // ohne Palette: nur "party"/"party_dark" passen
+        return {s.rgba | 0xFF000000u, false, 0};
+    };
+
+    const usize frames = clip ? kClipSamples + 1 : 1;
+    std::vector<std::vector<Affine12>> world(frames);
+    for (usize k = 0; k < frames; ++k) {
+        const f32 t = clip ? clip->start + (clip->end - clip->start) * static_cast<f32>(k) / static_cast<f32>(kClipSamples) : 0.f;
+        nodeTransforms(*asset, clip, t, world[k]);
+        for (Affine12& a : world[k])
+            for (f32& x : a) x *= scale;
+    }
+    ModelMeshPart still;
+    std::vector<ModelMeshPart> moving;
+    for (usize n = 0; n < asset->nodes.size(); ++n) {
+        const MeshNode& node = asset->nodes[n];
+        if (node.surfaces.empty()) continue;
+        bool moves = false;
+        for (usize k = 1; k < frames && !moves; ++k)
+            for (usize i = 0; i < 12; ++i)
+                if (std::abs(world[k][n][i] - world[0][n][i]) > 1e-5f * std::max(1.f, scale)) {
+                    moves = true;
+                    break;
+                }
+        ModelMeshPart part;
+        ModelMeshPart& dst = moves ? part : still;
+        for (const MeshSurface& s : node.surfaces) {
+            ModelMeshSurface out;
+            out.color = colorOf(s);
+            out.idx = s.idx;
+            out.pos = s.pos;
+            if (!moves) { // steht still: gleich in Modellkoordinaten
+                const Affine12& a = world[0][n];
+                for (usize v = 0; v + 2 < out.pos.size(); v += 3) {
+                    const f32 x = s.pos[v], y = s.pos[v + 1], z = s.pos[v + 2];
+                    out.pos[v] = a[0] * x + a[1] * y + a[2] * z + a[3];
+                    out.pos[v + 1] = a[4] * x + a[5] * y + a[6] * z + a[7];
+                    out.pos[v + 2] = a[8] * x + a[9] * y + a[10] * z + a[11];
+                }
+            }
+            dst.surfaces.push_back(std::move(out));
+        }
+        if (moves) {
+            part.node = node.name;
+            part.frames.reserve(frames);
+            for (usize k = 0; k < frames; ++k) part.frames.push_back(world[k][n]);
+            moving.push_back(std::move(part));
+        }
+    }
+    for (const auto& [name, col] : colors)
+        if (!used.contains(name)) c.warn("colors: ein Material '" + name + "' gibt es in '" + file + "' nicht");
+    if (!still.surfaces.empty()) def.mesh.push_back(std::move(still));
+    for (ModelMeshPart& p : moving) def.mesh.push_back(std::move(p));
+    return !def.mesh.empty();
+}
+
 } // namespace
+
+MeshLoader meshLoaderFromDir(std::string dir) {
+    return [dir = std::move(dir)](const std::string& file, std::vector<u8>& bytes) {
+        std::ifstream f(dir + "/" + file, std::ios::binary);
+        if (!f) return false;
+        constexpr std::streamsize kMaxBytes = 32 << 20; // weit ueber jedem Low-Poly-Modell; schuetzt vor einer falschen Datei
+        f.seekg(0, std::ios::end);
+        const std::streamsize size = f.tellg();
+        if (size <= 0 || size > kMaxBytes) return false;
+        f.seekg(0);
+        bytes.resize(static_cast<usize>(size));
+        f.read(reinterpret_cast<char*>(bytes.data()), size);
+        return f.gcount() == size;
+    };
+}
 
 const ModelDef* ModelDefs::find(std::string_view id) const {
     for (const ModelDef& m : models)
@@ -408,7 +574,7 @@ u8 ModelDefs::layerOf(std::string_view material) const {
     return 0;
 }
 
-bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::string>& warnings) {
+bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::string>& warnings, const MeshLoader& loadMesh) {
     out = {};
     const json j = json::parse(jsonText, nullptr, false, true); // keine Ausnahmen, Kommentare erlaubt
     if (!j.is_object()) {
@@ -419,6 +585,7 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
     Ctx c;
     c.warnings = &warnings;
     c.defs = &out;
+    c.loadMesh = &loadMesh;
     c.where = "materials";
     parseMaterials(j, c, out); // zuerst: Palette und Teile verweisen darauf
     c.where = "light";
@@ -443,13 +610,14 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
         c.where = id;
         // Ein falscher Typ in einem optionalen Feld (value<T>) wirft — das kostet dann dieses eine Modell, nicht die Datei.
         try {
-            if (!m.is_object() || !m.contains("parts")) {
-                c.warn("Modell ohne parts — uebersprungen");
+            if (!m.is_object() || (!m.contains("parts") && !m.contains("mesh"))) {
+                c.warn("Modell ohne parts und ohne mesh — uebersprungen");
                 continue;
             }
             ModelDef def;
             def.id = id;
-            parseParts(m["parts"], c, false, def.parts);
+            if (m.contains("parts")) parseParts(m["parts"], c, false, def.parts);
+            if (m.contains("mesh") && !parseMeshModel(m, c, def)) def.mesh.clear();
             if (m.contains("rotors") && m["rotors"].is_array()) {
                 usize n = 0;
                 for (const json& jr : m["rotors"]) {
@@ -476,7 +644,7 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
                 }
                 c.where = id;
             }
-            if (def.parts.empty() && def.rotors.empty()) {
+            if (def.parts.empty() && def.rotors.empty() && def.mesh.empty()) {
                 c.warn("kein gueltiges Teil — uebersprungen");
                 continue;
             }

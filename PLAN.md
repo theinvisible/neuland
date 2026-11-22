@@ -771,6 +771,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Grafik-Einstellungen** | [Devlog 057](docs/devlog/057-grafik-einstellungen.md): Gruppe „Grafik" im Einstellungen-Fenster — Schatten (Aus/Mittel/Hoch), Kantenglättung (nur verfügbare Stufen), Texturen; wirkt sofort (`Game::applyGraphics3d`, vorgemerkt wie VSync) und steht in `settings.json` (`graphics`). `--shadows`/`--msaa` haben Vorrang. Die F1-Haken aus Devlog 056 entfallen. Schalter `--settings <gruppe>`, `--gfx-cycle` für die Sichtprüfung ohne Maus | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Wasser und Küste** | [Devlog 058](docs/devlog/058-wasser-und-kueste.md): die Uferlinie ist die 0,5-Linie eines Felds „Landanteil" (bilinear zwischen den Kachelmitten) statt der Kachelkante — Ecken rund, Treppen schräg, flach → tief als Verlauf. Küstenkacheln fein vernetzt (4×4), alle Punkte sind Knoten eines weltweiten Rasters (bitgleiche Nähte, kein T-Stoß). `terrain3d::tileSurface` ist die eine Quelle für Netz, Fahrhöhe und Mausstrahl. Wasser: gebogene, in der Ferne ausblendende Wellen (keine Streifen), Brandung, nasser Sand. Karren fahren auf dem Brückendeck | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Abholreihenfolge + Auslastung** | [Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md), Spielstand test123: Hub-Karren wählen bei gleich vollem Puffer den **nächstgelegenen** Betrieb statt den mit dem kleinsten Handle (eine Mühle am Kontor staute 55–60 % der Zeit, jetzt 8–15 %). Die Sim misst je Hub die Auslastung der Karren (`hubCartLoad`, Träger `needAcc[0]`, kein Save-Bump); Info-Panel von Kontor/Markthaus zeigt sie samt wartender Betriebe. KI: überlasteter Hub (85 % + 3 wartende) erlaubt ein Markthaus über die Häuserzahl hinaus — auf der Standardkarte derzeit ohne messbare Wirkung; das Sparen darauf ist gebaut, aber abgeschaltet. Abnahme `see-automat` über einen Zeitraum statt am Stichtag | nein | **gebrochen** (15 min `2388e97031de06fc`) | **unverändert** (v9) |
+| ✅ **Modelle aus Blender** | [Devlog 060](docs/devlog/060-modelle-aus-blender.md): Karren (Ochsenkarren, 792 Dreiecke) und Einwohner (168) sind in Blender gebaute Netze mit Animation, erzeugt über das Blender-MCP. Weg: `art/models/*.blend` → `tools/blender/export_glb.py` → `assets/models/*.glb` → `"mesh"` in `models.json`. Neuer glTF-Leser `data/mesh_asset` (SDL-frei); Animation als starre Teile: je bewegtem Knoten 49 Stützstellen, im Renderer gemischt, Antrieb wie bei den Rotoren (`distance`). `colors` färbt Materialien um, `party` trägt die Parteifarbe | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -2035,6 +2036,38 @@ Handle — also die zuerst gebauten Betriebe, egal wie weit weg.
 **Offen:** die KI-Regel ist ohne Sparen auf der Standardkarte wirkungslos und mit Sparen unzuverlässig — sie braucht
 eine Messreihe. Die normale KI hält ihre Bürger über See nur knapp (vorher schon; jetzt sichtbarer, weil sie mehr
 Häuser baut). Zwölf Betriebe an zwei Karren bleiben zu viel.
+
+### ✅ Modelle aus Blender — Karren und Einwohner, mit Animation (fertig)
+
+**Auftrag (2026-11-22):** die Modellerstellung mit Blender über das MCP testen: je ein Modell für den Karren und die
+Menschen auf den Straßen, samt Animationen. Details in [Devlog 060](docs/devlog/060-modelle-aus-blender.md).
+
+**Ist-Stand:**
+
+- Quellen `art/models/cart.blend`, `walker.blend` (Meter, z oben, +x vorn, Sammlung `modell`); Bausteine und Export
+  in `tools/blender/` (`modelkit.py`, `export_glb.py`). Was das Spiel liest, liegt in `assets/models/*.glb`.
+- `models.json`: ein Modell darf `mesh` (Datei), `scale` (Tiles je Meter), `clip { name, drive, period, cycles }` und
+  `colors { Material: Farbe }` nennen — statt oder neben `parts`.
+- `data/mesh_asset.{h,cpp}`: glTF-Leser (Knoten, Dreiecke je Material, Grundfarbe, Kurven auf Lage/Drehung/Größe).
+- Animation = starre Teile. Beim Laden je bewegtem Knoten `kClipSamples + 1` Lagen über einen Umlauf
+  (`data::ModelMeshPart::frames`), stille Knoten verschmelzen zum Rumpf; je Bild mischt `gfx::ModelSet::pose`.
+  Der Antrieb (`gfx::AnimSource`) ist derselbe wie bei den Rotoren.
+- `unit:cart` und `unit:walker` (+ drei Farbvarianten) sind umgestellt; alles andere ist weiter aus `parts`.
+
+**Regeln für die Zukunft:**
+
+- **Die `.blend` ist die Quelle, die `.glb` das Erzeugnis.** Nach jeder Änderung in Blender neu exportieren — mit
+  `export_glb.py`, nicht mit dem Export-Dialog (dessen Voreinstellungen schreiben Normalen, UVs und weniger Stützstellen).
+- **+x ist vorn, die Füße stehen auf z = 0, 1 Tile = 5 m** (`scale` 0.2). Ein Umlauf muss sich schließen: das letzte
+  Bild wiederholt das erste — oder das Teil ist so symmetrisch, dass es gleich aussieht (Räder).
+- **`period` aus der Geometrie rechnen** (Schrittlänge, Radumfang), nicht nach Gefühl — sonst rutschen die Füße.
+- **Starre Teile, keine Knochen.** Wer Skinning braucht, braucht einen neuen Vertex-Shader und ein neues
+  Vertexformat; das ist ein eigener Schritt.
+- Der Leser bleibt in `anno_core` und SDL-frei; jede Angabe einer Datei wird gegen ihre Grenzen geprüft
+  (Test „glb: kaputte Dateien …", auch unter ASan).
+
+**Offen:** Windows/MSVC-Bau, das interaktive Blender-MCP (nur der Hintergrund-Weg ist benutzt), Parteifarbe an den
+Einwohnern, Karren, die sich auf einer Kachel überlappen.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

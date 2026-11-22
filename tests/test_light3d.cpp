@@ -365,7 +365,7 @@ TEST_CASE("materials: assets/defs/models.json — Gelaende, Strasse und Bruecke 
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     data::ModelDefs md;
     std::vector<std::string> warn;
-    REQUIRE(data::parseModels(text, md, warn));
+    REQUIRE(data::parseModels(text, md, warn, data::meshLoaderFromDir(kDefsDir + "/../models")));
     CHECK(warn.empty());
     for (const char* id : {"terrain:grass", "terrain:sand", "terrain:rock", "terrain:forest", "terrain:road", "terrain:bridge"}) {
         CAPTURE(id);

@@ -187,8 +187,9 @@ u32 Game::modelOf3d(u16 def, u8 tier) const {
     return s3_.buildingModel[def];
 }
 
-// Eine Instanz des Modells in die Liste: der Rumpf und jeder Rotor mit seiner Drehung. `phase` liefert zu einem
-// Rotor die Phase 0..1 (eine Umdrehung) — fuer Gebaeude aus dem Produktionsfortschritt, fuer Einheiten aus der Strecke.
+// Eine Instanz des Modells in die Liste: der Rumpf, jeder Rotor mit seiner Drehung und jeder bewegte Netz-Teil in
+// seiner Lage. `phase` liefert zu einem Antrieb die Phase 0..1 (eine Umdrehung bzw. ein Umlauf des Clips) — fuer
+// Gebaeude aus dem Produktionsfortschritt, fuer Einheiten aus der Strecke.
 template <class Phase>
 void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const {
     if (model >= s3_.modelSet.models.size()) return;
@@ -203,6 +204,10 @@ void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::A
     };
     if (cm.body != gfx::kNoPart) put(cm.body, m);
     for (const gfx::CompiledRotor& r : cm.rotors) put(r.part, gfx::mul(m, gfx::rotateAbout(r.pivot, r.axis, r.dir * phase(r) * (2.f * gfx::kPi))));
+    if (!cm.clipParts.empty()) { // Netz-Modell (Devlog 060): alle bewegten Teile laufen im selben Takt
+        const f32 ph = phase(cm.clip);
+        for (const gfx::CompiledClipPart& p : cm.clipParts) put(p.part, gfx::mul(m, s3_.modelSet.pose(p, ph)));
+    }
 }
 
 // Grafik-Einstellungen im Betrieb anwenden (Devlog 057): was sich gegenueber dem laufenden Stand geaendert hat, und
@@ -293,7 +298,7 @@ void Game::buildingInstances3d(const sim::Building& b, usize index, u32 tint, st
     const sim::BuildingDef& d = bd[b.def];
     const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
     const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
-    emitModel3d(out, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::CompiledRotor& r) {
+    emitModel3d(out, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::AnimSource& r) {
         return buildingPhase(r.drive, r.cycles, r.period, b, d, index, tickAlpha_, realTime_); // Antriebe: game/anim.h
     });
 }
@@ -305,7 +310,7 @@ void Game::shipInstances3d(const sim::Ship& ship, usize index, u32 tint, std::ve
     const f32 bob = 0.012f * static_cast<f32>(std::sin(realTime_ * 1.7 + static_cast<f64>(index) * 2.1));
     const IVec2 d8 = sim::kDir8[ship.heading & 7];
     const Affine m = Affine::from(Xform::heading({p.x, terrain3d::kWaterY + bob, p.y}, {static_cast<f32>(d8.x), static_cast<f32>(d8.y)}));
-    emitModel3d(out, s3_.shipModel[ship.def], m, tint, partyRgb(ship.owner), [&](const gfx::CompiledRotor& r) { return timePhase(realTime_, r.period, index); });
+    emitModel3d(out, s3_.shipModel[ship.def], m, tint, partyRgb(ship.owner), [&](const gfx::AnimSource& r) { return timePhase(realTime_, r.period, index); });
 }
 
 bool Game::rayInstances3d(const gfx::Ray3& ray, std::span<const Scene3D::Inst> insts, f32& t) const {
@@ -689,7 +694,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         const std::vector<u32>& set = bd[home->def].residence ? S.walkerModels : S.cartModels;
         if (set.empty()) continue;
         const u32 model = set[(static_cast<usize>(c.home) * 7u + ci) % set.size()]; // Variante je Einheit, stabil ueber die Fahrt
-        emitModel3d(S.solid, model, Affine::from(Xform::heading(pos, pose.dir)), 0u, partyRgb(home->owner), [&](const gfx::CompiledRotor& r) {
+        emitModel3d(S.solid, model, Affine::from(Xform::heading(pos, pose.dir)), 0u, partyRgb(home->owner), [&](const gfx::AnimSource& r) {
             return r.drive == data::AnimDriveDef::Distance ? distancePhase(pose.travelled, r.period) : timePhase(realTime_, r.period, ci);
         });
     }
@@ -741,7 +746,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             const Vec3 origin{static_cast<f32>(it.tile.x), 0.f, static_cast<f32>(it.tile.y)};
             al.flat(Xform{}, origin.x, origin.z, origin.x + static_cast<f32>(fp.x), origin.z + static_cast<f32>(fp.y), 0.06f, (tone & 0x00FFFFFFu) | (70u << 24));
             emitModel3d(S.translucent, modelOf3d(gdef, 0), Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), rot)),
-                        (tone & 0x00FFFFFFu) | (153u << 24), partyRgb(localPlayer_, 175), [](const gfx::CompiledRotor&) { return 0.f; });
+                        (tone & 0x00FFFFFFu) | (153u << 24), partyRgb(localPlayer_, 175), [](const gfx::AnimSource&) { return 0.f; });
         }
     }
 
@@ -789,11 +794,11 @@ void Game::prepareModelSheet3d(const gfx::Frustum& frustum) {
         const Vec3 cell{kCell * (static_cast<f32>(i % kCols) + 0.5f), 0.f, kCell * (static_cast<f32>(i / kCols) + 0.5f)};
         const Xform xf{{cell.x - mid.x, 0.f, cell.z - mid.z}, {1.f, 0.f}, {0.f, 1.f}};
         emitModel3d(S.solid, static_cast<u32>(i), Affine::from(xf), 0u, partyRgb(localPlayer_),
-                    [&](const gfx::CompiledRotor& r) { return timePhase(realTime_, r.drive == data::AnimDriveDef::Work ? 3.f : std::max(0.5f, r.period * 2.f), i); });
+                    [&](const gfx::AnimSource& r) { return timePhase(realTime_, r.drive == data::AnimDriveDef::Work ? 3.f : std::max(0.5f, r.period * 2.f), i); });
     }
     if (!S.sheetCentered) { // einmal auf die Mitte des Bogens schauen; danach gehoert die Kamera dem Betrachter
         S.sheetCentered = true;
-        S.cam.target = {kCell * kCols * 0.5f, kCell * static_cast<f32>(rows) * 0.5f};
+        if (!opts_.cam3dTargetGiven) S.cam.target = {kCell * kCols * 0.5f, kCell * static_cast<f32>(rows) * 0.5f};
         if (!opts_.cam3dGiven) S.cam.dist = 34.f;
     }
 }
@@ -814,7 +819,7 @@ void Game::prepareIcons3d() {
     for (u32 i = 0; i < n; ++i) {
         const gfx::CompiledModel& cm = S.modelSet.models[i];
         one.clear();
-        emitModel3d(one, i, Affine{}, 0u, partyRgb(localPlayer_), [](const gfx::CompiledRotor&) { return 0.f; });
+        emitModel3d(one, i, Affine{}, 0u, partyRgb(localPlayer_), [](const gfx::AnimSource&) { return 0.f; });
         Scene3D::IconDraw cell;
         cell.cell = i;
         cell.viewProj = gfx::iconViewProj(cm.lo, cm.hi, cell.eye);

@@ -614,6 +614,16 @@ int main(int argc, char** argv) {
         int states[sim::kCartStateCount] = {};
         for (const sim::Cart& c : world.carts) ++states[static_cast<usize>(c.state)];
         std::printf("  Karren: %zu (frei %d, unterwegs %d, Rueckweg %d)\n", world.carts.size(), states[0], states[1], states[2]);
+        // Wo die fahrenden gerade sind (Kachel) — fuer Sichtpruefungen: --cam3d yaw,pitch,abstand,x,z dorthin richten.
+        for (const sim::Cart& c : world.carts) {
+            if (c.state == sim::CartState::Idle || c.path.empty()) continue;
+            const sim::Building* home = world.building(c.home);
+            if (!home || home->def >= bd.size()) continue;
+            const usize hop = std::min<usize>(c.progress / 100, c.path.size() - 1);
+            const IVec2 t = c.path[c.state == sim::CartState::ToHome ? c.path.size() - 1 - hop : hop];
+            std::printf("    %-8s von %-12s @%d/%d  bei %d/%d  (%s)\n", bd[home->def].residence ? "Laeufer" : "Karren", bd[home->def].id.c_str(),
+                        home->origin.x, home->origin.y, t.x, t.y, c.state == sim::CartState::ToHome ? "Rueckweg" : "Hinweg");
+        }
     }
     for (usize i = 0; i < world.ships.size(); ++i) {
         const sim::Ship& s = world.ships[i];

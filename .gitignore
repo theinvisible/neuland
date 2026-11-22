@@ -8,3 +8,6 @@ out/
 tools/dxc/
 tools/gen-audio/raw/
 __pycache__/
+
+# Blenders automatische Sicherungskopien neben den Modellquellen (art/models)
+*.blend1

@@ -64,6 +64,8 @@ struct GameOptions {
     bool gfxCycle = false;                                      // --gfx-cycle: alle 2 s die naechste Grafik-Kombination anwenden (dito)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;
+    bool cam3dTargetGiven = false;                              // --cam3d ...,x,z: dazu das Tile, auf das sie schaut
+    Vec2 cam3dTarget{};
     IVec2 selectTile{-1, -1};                                   // --select x,y: Gebaeude auf diesem Tile beim Start auswaehlen (Sichtpruefung ohne Maus)
     IVec2 demolishTile{-1, -1};                                 // --demolish-at x,y: Abriss-Modus mit der Maus ueber diesem Tile (dito)
     bool modelSheet = false;                                    // --model-sheet: alle Modelle im Raster statt der Welt (Devlog 053)

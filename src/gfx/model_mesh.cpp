@@ -180,14 +180,81 @@ u32 ModelSet::add(const data::ModelDef& def) {
         parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});
         return static_cast<u32>(parts.size() - 1);
     };
-    cm.body = range(def.parts, nullptr);
+    // Netz-Teile (data::ModelMeshPart): die Flaechen eines Teils haengen an `mesh`. Stille Teile wandern in den
+    // Rumpf — darum vor dem Abschluss seines Bereichs —, bewegte bekommen je einen eigenen.
+    auto surfaces = [&](const data::ModelMeshPart& part) {
+        for (const data::ModelMeshSurface& s : part.surfaces) {
+            const u32 col = colorOf(s.color), base = static_cast<u32>(mesh.verts.size());
+            mesh.setMaterial(matLayer(s.color.tex));
+            for (usize i = 0; i + 2 < s.pos.size(); i += 3) mesh.v({s.pos[i], s.pos[i + 1], s.pos[i + 2]}, col);
+            for (const u32 i : s.idx) mesh.indices.push_back(base + i);
+        }
+        mesh.setMaterial(0);
+    };
+    {
+        const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
+        buildParts(def.parts, nullptr, mesh);
+        for (const data::ModelMeshPart& part : def.mesh)
+            if (part.frames.empty()) surfaces(part);
+        if (mesh.indices.size() != i0) {
+            for (usize i = v0; i < mesh.verts.size(); ++i) {
+                const Vec3 p{mesh.verts[i].x, mesh.verts[i].y, mesh.verts[i].z};
+                grow(p, p);
+            }
+            parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});
+            cm.body = static_cast<u32>(parts.size() - 1);
+        }
+    }
     for (const data::ModelRotor& r : def.rotors) {
         const u32 part = range(r.parts, &r);
         if (part == kNoPart) continue;
-        cm.rotors.push_back({part, {r.pivot[0], r.pivot[1], r.pivot[2]}, r.axis, r.reverse ? -1.f : 1.f, r.drive, r.cycles, r.period});
+        CompiledRotor cr;
+        cr.drive = r.drive;
+        cr.cycles = r.cycles;
+        cr.period = r.period;
+        cr.part = part;
+        cr.pivot = {r.pivot[0], r.pivot[1], r.pivot[2]};
+        cr.axis = r.axis;
+        cr.dir = r.reverse ? -1.f : 1.f;
+        cm.rotors.push_back(cr);
+    }
+    cm.clip = {def.clip.drive, def.clip.cycles, def.clip.period};
+    for (const data::ModelMeshPart& part : def.mesh) {
+        if (part.frames.empty()) continue;
+        const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
+        surfaces(part);
+        if (mesh.indices.size() == i0) continue;
+        CompiledClipPart cp;
+        cp.part = static_cast<u32>(parts.size());
+        cp.firstFrame = static_cast<u32>(frames.size());
+        cp.frameCount = static_cast<u32>(part.frames.size());
+        parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});
+        for (const data::Affine12& f : part.frames) {
+            Affine a;
+            for (usize i = 0; i < 12; ++i) a.m[i] = f[i];
+            frames.push_back(a);
+            for (usize i = v0; i < mesh.verts.size(); ++i) { // Huellbox ueber den ganzen Umlauf
+                const Vec3 p = a.apply({mesh.verts[i].x, mesh.verts[i].y, mesh.verts[i].z});
+                grow(p, p);
+            }
+        }
+        cm.clipParts.push_back(cp);
     }
     models.push_back(std::move(cm));
     return static_cast<u32>(models.size() - 1);
+}
+
+Affine ModelSet::pose(const CompiledClipPart& p, f32 phase) const {
+    if (p.frameCount == 0 || static_cast<usize>(p.firstFrame) + p.frameCount > frames.size()) return {};
+    if (p.frameCount == 1) return frames[p.firstFrame];
+    const f32 at = std::clamp(phase, 0.f, 1.f) * static_cast<f32>(p.frameCount - 1);
+    const u32 lo = std::min(static_cast<u32>(at), p.frameCount - 2);
+    const f32 f = at - static_cast<f32>(lo);
+    const Affine& a = frames[p.firstFrame + lo];
+    const Affine& b = frames[p.firstFrame + lo + 1];
+    Affine r;
+    for (int i = 0; i < 12; ++i) r.m[i] = a.m[i] + (b.m[i] - a.m[i]) * f;
+    return r;
 }
 
 } // namespace anno::gfx
