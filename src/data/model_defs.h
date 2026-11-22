@@ -122,8 +122,8 @@ struct ModelMeshSurface {
 };
 // Teil eines Modells aus einer .glb (data/mesh_asset.h), schon in Tiles. Ohne `frames` steht er still und liegt in
 // Modellkoordinaten — alle stillen Knoten der Datei sind zu einem solchen Teil zusammengelegt. Mit `frames` bewegt
-// er sich: die Ecken liegen dann in den Koordinaten seines Knotens, `frames` ist dessen Lage im Modell an
-// kClipSamples + 1 Stuetzstellen, gleichmaessig ueber einen Umlauf des Clips (die letzte ist sein Ende).
+// er sich: die Ecken liegen dann in den (auf Tiles skalierten) Koordinaten seines Knotens, `frames` ist dessen Lage
+// im Modell an kClipSamples + 1 Stuetzstellen, gleichmaessig ueber einen Umlauf des Clips (die letzte ist sein Ende).
 struct ModelMeshPart {
     std::string node; // Name des Knotens; leer beim stillen Sammelteil
     std::vector<ModelMeshSurface> surfaces;

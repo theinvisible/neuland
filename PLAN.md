@@ -772,6 +772,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Wasser und Küste** | [Devlog 058](docs/devlog/058-wasser-und-kueste.md): die Uferlinie ist die 0,5-Linie eines Felds „Landanteil" (bilinear zwischen den Kachelmitten) statt der Kachelkante — Ecken rund, Treppen schräg, flach → tief als Verlauf. Küstenkacheln fein vernetzt (4×4), alle Punkte sind Knoten eines weltweiten Rasters (bitgleiche Nähte, kein T-Stoß). `terrain3d::tileSurface` ist die eine Quelle für Netz, Fahrhöhe und Mausstrahl. Wasser: gebogene, in der Ferne ausblendende Wellen (keine Streifen), Brandung, nasser Sand. Karren fahren auf dem Brückendeck | nein | **unverändert** | **unverändert** (v9) |
 | ✅ **Abholreihenfolge + Auslastung** | [Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md), Spielstand test123: Hub-Karren wählen bei gleich vollem Puffer den **nächstgelegenen** Betrieb statt den mit dem kleinsten Handle (eine Mühle am Kontor staute 55–60 % der Zeit, jetzt 8–15 %). Die Sim misst je Hub die Auslastung der Karren (`hubCartLoad`, Träger `needAcc[0]`, kein Save-Bump); Info-Panel von Kontor/Markthaus zeigt sie samt wartender Betriebe. KI: überlasteter Hub (85 % + 3 wartende) erlaubt ein Markthaus über die Häuserzahl hinaus — auf der Standardkarte derzeit ohne messbare Wirkung; das Sparen darauf ist gebaut, aber abgeschaltet. Abnahme `see-automat` über einen Zeitraum statt am Stichtag | nein | **gebrochen** (15 min `2388e97031de06fc`) | **unverändert** (v9) |
 | ✅ **Modelle aus Blender** | [Devlog 060](docs/devlog/060-modelle-aus-blender.md): Karren (Ochsenkarren, 792 Dreiecke) und Einwohner (168) sind in Blender gebaute Netze mit Animation, erzeugt über das Blender-MCP. Weg: `art/models/*.blend` → `tools/blender/export_glb.py` → `assets/models/*.glb` → `"mesh"` in `models.json`. Neuer glTF-Leser `data/mesh_asset` (SDL-frei); Animation als starre Teile: je bewegtem Knoten 49 Stützstellen, im Renderer gemischt, Antrieb wie bei den Rotoren (`distance`). `colors` färbt Materialien um, `party` trägt die Parteifarbe | nein | unverändert | unverändert |
+| ✅ **Schoner aus Blender** | [Devlog 061](docs/devlog/061-schoner-aus-blender.md): `ship:schooner` als Netz aus Blender (Rumpf als Loft durch Spanten, zwei Masten mit Rahsegeln, Klüver, Kajüte; 904 Dreiecke), Bergholz und Flagge in Parteifarbe, Planken- und Tuchtextur. Umlauf `segeln` (`time`, 6 s): Rollen, Stampfen, Segel atmen, Flagge schlägt. Dazu: bewegte Netz-Teile liegen jetzt in Tiles (Texturen) | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -2068,6 +2069,17 @@ Menschen auf den Straßen, samt Animationen. Details in [Devlog 060](docs/devlog
 
 **Offen:** Windows/MSVC-Bau, das interaktive Blender-MCP (nur der Hintergrund-Weg ist benutzt), Parteifarbe an den
 Einwohnern, Karren, die sich auf einer Kachel überlappen.
+
+### ✅ Schoner aus Blender (fertig)
+
+**Auftrag (2026-11-22):** auch das Schiff mit Blender modellieren. Details in
+[Devlog 061](docs/devlog/061-schoner-aus-blender.md).
+
+**Ist-Stand:** `art/models/schooner.blend` → `assets/models/schooner.glb`; `models.json` nennt `mesh`, `clip`
+(`segeln`, `drive: time`) und `colors` (Planken, Tuch). `tools/blender/modelkit.py` kann jetzt auch Rümpfe (`loft`)
+und gewölbte Segel (`sheet`). Bewegte Netz-Teile liegen in Tiles, ihre Matrizen drehen und verschieben nur.
+
+**Offen:** eingeholte Segel am Anleger (bräuchte einen zweiten Clip je Modell), Steg und Rumpf überschneiden sich.
 
 ### ⬜ M23 — Render-Feinschliff, Plattform, Politur
 

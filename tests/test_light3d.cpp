@@ -383,6 +383,8 @@ TEST_CASE("materials: assets/defs/models.json — Gelaende, Strasse und Bruecke 
         ++buildings;
         bool any = false;
         for (const data::ModelPart& p : m.parts) any = any || p.color.tex != 0 || p.color2.tex != 0;
+        for (const data::ModelMeshPart& p : m.mesh) // Netze aus Blender (Devlog 060): Material ueber "colors"
+            for (const data::ModelMeshSurface& sf : p.surfaces) any = any || sf.color.tex != 0;
         CHECK_MESSAGE(any, "Modell '" << m.id << "' traegt kein Material");
         textured += any;
     }

@@ -89,6 +89,40 @@ class Part:
             rings.append(ring)
         self._shell(rings[0], rings[1], mat)
 
+    def loft(self, rings, mats, cap0=None, cap1=None):
+        """Flaeche durch eine Folge von Querschnitten (Rumpf): jeder Ring hat gleich viele Punkte, Segment k (Punkt k
+        zu k+1) bekommt das Material mats[k]. cap0/cap1 schliessen Anfang und Ende (Material oder None = offen)."""
+        vs = [[self.bm.verts.new(p) for p in ring] for ring in rings]
+        n = len(rings[0])
+        for a, b in zip(vs, vs[1:]):
+            for k in range(n):
+                j = (k + 1) % n
+                f = self.bm.faces.new((a[k], a[j], b[j], b[k]))
+                f.material_index = self._mi(mats[k])
+        if cap0:
+            self.bm.faces.new(vs[0][::-1]).material_index = self._mi(cap0)
+        if cap1:
+            self.bm.faces.new(vs[-1]).material_index = self._mi(cap1)
+
+    def sheet(self, corners, nu, nv, bulge, mat):
+        """Gewoelbtes Tuch (Segel): Raster zwischen den Ecken [unten-links, unten-rechts, oben-rechts, oben-links],
+        in der Mitte um `bulge` (Vektor) ausgebeult; am oberen Rand (der Rah) liegt es glatt an."""
+        c = [Vector(p) for p in corners]
+        grid = []
+        for iv in range(nv + 1):
+            v = iv / nv
+            row = []
+            for iu in range(nu + 1):
+                u = iu / nu
+                p = c[0].lerp(c[1], u).lerp(c[3].lerp(c[2], u), v)
+                w = (1 - (2 * u - 1) ** 2) * math.sin(math.pi * 0.85 * (1 - v))  # oben 0, am Fuss noch knapp halb
+                row.append(self.bm.verts.new(p + Vector(bulge) * w))
+            grid.append(row)
+        for iv in range(nv):
+            for iu in range(nu):
+                f = self.bm.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+                f.material_index = self._mi(mat)
+
     def finish(self, name, pivot, collection, parent=None):
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces[:])
         for v in self.bm.verts:

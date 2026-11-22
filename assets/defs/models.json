@@ -447,19 +447,11 @@
     },
 
     "ship:schooner": {
-      "_": "Um den Ursprung, +x = Bug, y = 0 ist die Wasserlinie. Freibord hoeher als ein Steg (Devlog 052).",
-      "parts": [
-        {"box": [-0.62, -0.21, 0.3, 0.21], "y": [-0.12, 0.3], "color": "#7a5438", "top": "#b08c60", "tex": "planks"},
-        {"quad": [[0.3, -0.12, -0.21], [0.78, -0.12, 0], [0.78, 0.34, 0], [0.3, 0.3, -0.21]], "color": "#7a5438", "tex": "planks"},
-        {"quad": [[0.78, -0.12, 0], [0.3, -0.12, 0.21], [0.3, 0.3, 0.21], [0.78, 0.34, 0]], "color": "#7a5438", "tex": "planks"},
-        {"quad": [[0.3, 0.3, -0.21], [0.78, 0.34, 0], [0.78, 0.34, 0], [0.3, 0.3, 0.21]], "color": "#b08c60", "tex": "planks"},
-        {"box": [-0.58, -0.14, -0.3, 0.14], "y": [0.3, 0.44], "color": "#96704a", "top": "#5c4630", "tex": "planks"},
-        {"box": [0.0, -0.025, 0.05, 0.025], "y": [0.3, 1.5], "color": "#5c4230"},
-        {"box": [0.05, -0.42, 0.08, 0.42], "y": [0.55, 1.3], "color": "sail"},
-        {"box": [-0.36, -0.02, -0.32, 0.02], "y": [0.44, 1.1], "color": "#5c4230"},
-        {"box": [-0.32, -0.3, -0.3, 0.3], "y": [0.6, 1.0], "color": "sail"},
-        {"quad": [[0.0, 1.5, 0], [-0.3, 1.45, 0], [-0.3, 1.4, 0], [0.0, 1.36, 0]], "color": "party"}
-      ]
+      "_": "Schoner aus Blender (art/models/schooner.blend). +x = Bug, z = 0 in Blender ist die Wasserlinie. Ein Umlauf von 'segeln' (Rollen, Segel atmen, Flagge schlaegt) dauert period Sekunden; Bergholz und Flagge tragen die Parteifarbe.",
+      "mesh": "schooner.glb", "scale": 0.2,
+      "clip": {"name": "segeln", "drive": "time", "period": 6},
+      "colors": {"rumpf": {"color": "#6a4630", "tex": "planks"}, "deck": {"color": "#b08c60", "tex": "planks"},
+                 "kajuete": "wood", "segel": "sail"}
     },
 
     "unit:cart": {

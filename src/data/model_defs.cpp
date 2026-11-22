@@ -498,8 +498,6 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
     for (usize k = 0; k < frames; ++k) {
         const f32 t = clip ? clip->start + (clip->end - clip->start) * static_cast<f32>(k) / static_cast<f32>(kClipSamples) : 0.f;
         nodeTransforms(*asset, clip, t, world[k]);
-        for (Affine12& a : world[k])
-            for (f32& x : a) x *= scale;
     }
     ModelMeshPart still;
     std::vector<ModelMeshPart> moving;
@@ -509,7 +507,7 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
         bool moves = false;
         for (usize k = 1; k < frames && !moves; ++k)
             for (usize i = 0; i < 12; ++i)
-                if (std::abs(world[k][n][i] - world[0][n][i]) > 1e-5f * std::max(1.f, scale)) {
+                if (std::abs(world[k][n][i] - world[0][n][i]) > 1e-5f) {
                     moves = true;
                     break;
                 }
@@ -520,21 +518,31 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
             out.color = colorOf(s);
             out.idx = s.idx;
             out.pos = s.pos;
+            // Die Ecken liegen immer in Tiles — auch die der bewegten Teile, deren Lage `frames` dann nur noch dreht
+            // und verschiebt. Die Texturen rechnen mit diesen Koordinaten (kMatAuto); in Metern waeren sie zu fein.
             if (!moves) { // steht still: gleich in Modellkoordinaten
                 const Affine12& a = world[0][n];
                 for (usize v = 0; v + 2 < out.pos.size(); v += 3) {
                     const f32 x = s.pos[v], y = s.pos[v + 1], z = s.pos[v + 2];
-                    out.pos[v] = a[0] * x + a[1] * y + a[2] * z + a[3];
-                    out.pos[v + 1] = a[4] * x + a[5] * y + a[6] * z + a[7];
-                    out.pos[v + 2] = a[8] * x + a[9] * y + a[10] * z + a[11];
+                    out.pos[v] = (a[0] * x + a[1] * y + a[2] * z + a[3]) * scale;
+                    out.pos[v + 1] = (a[4] * x + a[5] * y + a[6] * z + a[7]) * scale;
+                    out.pos[v + 2] = (a[8] * x + a[9] * y + a[10] * z + a[11]) * scale;
                 }
+            } else {
+                for (f32& x : out.pos) x *= scale;
             }
             dst.surfaces.push_back(std::move(out));
         }
         if (moves) {
             part.node = node.name;
             part.frames.reserve(frames);
-            for (usize k = 0; k < frames; ++k) part.frames.push_back(world[k][n]);
+            for (usize k = 0; k < frames; ++k) {
+                Affine12 f = world[k][n]; // die Ecken sind schon skaliert: nur die Verschiebung kommt noch in Tiles
+                f[3] *= scale;
+                f[7] *= scale;
+                f[11] *= scale;
+                part.frames.push_back(f);
+            }
             moving.push_back(std::move(part));
         }
     }

@@ -244,11 +244,11 @@ TEST_CASE("models: mesh macht aus den Knoten einer glb stille und bewegte Teile"
     REQUIRE(arm.surfaces.size() == 1);
     CHECK(arm.surfaces[0].color.rgba == 0xFFFF0000u); // "rot" -> Palette "blau"
     CHECK_FALSE(arm.surfaces[0].color.party);
-    CHECK(arm.surfaces[0].pos[3] == doctest::Approx(1.f));
-    Vec3 p = at(arm.frames.front(), {1, 0, 0});
+    CHECK(arm.surfaces[0].pos[3] == doctest::Approx(0.5f)); // auch bewegte Ecken liegen in Tiles (Texturen)
+    Vec3 p = at(arm.frames.front(), {0.5f, 0, 0});
     CHECK(p.x == doctest::Approx(1.f)); // (1 + 1) * 0.5
     CHECK(p.y == doctest::Approx(0.f));
-    p = at(arm.frames.back(), {1, 0, 0});
+    p = at(arm.frames.back(), {0.5f, 0, 0});
     CHECK(p.x == doctest::Approx(0.5f).epsilon(1e-4)); // um 90 Grad gedreht, root um 2 gestiegen
     CHECK(p.y == doctest::Approx(1.5f).epsilon(1e-4));
 
@@ -423,7 +423,7 @@ TEST_CASE("models: Karren und Einwohner aus Blender — Groesse, Bodenkontakt, g
         // Punkt oben auf dem Rad wandert in Fahrtrichtung (+x). period = Viertel des Umfangs.
         const Vec3 c0 = at(part.frames.front(), {0, 0, 0}), c1 = at(part.frames.back(), {0, 0, 0});
         CHECK(length(c1 - c0) < 1e-4f); // die Achse bleibt, wo sie ist
-        const Vec3 top0 = at(part.frames.front(), {0, 0.5f, 0}), top1 = at(part.frames.back(), {0, 0.5f, 0});
+        const Vec3 top0 = at(part.frames.front(), {0, 0.1f, 0}), top1 = at(part.frames.back(), {0, 0.1f, 0}); // 0,5 m in Tiles
         const f32 r = top0.y - c0.y;
         CHECK(r == doctest::Approx(0.1f).epsilon(0.01)); // 0,5 m
         CHECK(top1.x - c0.x == doctest::Approx(r).epsilon(0.01));
@@ -432,4 +432,47 @@ TEST_CASE("models: Karren und Einwohner aus Blender — Groesse, Bodenkontakt, g
     }
     CHECK(wheels);
     CHECK(party); // die Decke des Ochsen traegt die Parteifarbe
+}
+
+TEST_CASE("models: der Schoner aus Blender — Wasserlinie, Laenge, Parteifarbe, Texturen in Tiles") {
+    std::vector<std::string> warn;
+    const data::ModelDefs md = loadRealModels(warn);
+    CHECK(warn.empty());
+    const data::ModelDef* ship = md.find("ship:schooner");
+    REQUIRE(ship != nullptr);
+    CHECK(ship->clip.drive == data::AnimDriveDef::Time); // schaukelt auch, wenn es am Anleger liegt
+    gfx::ModelSet set;
+    const gfx::CompiledModel& cm = set.models[set.add(*ship)];
+    CHECK(cm.lo.y < -0.08f);                 // Kiel unter der Wasserlinie
+    CHECK(cm.hi.y < 2.f);
+    CHECK(cm.hi.x - cm.lo.x > 1.3f);         // laenger als der alte Schoner aus Quadern ...
+    CHECK(cm.hi.x - cm.lo.x < 1.8f);         // ... aber noch innerhalb des Auswahlrings (Radius 0,85)
+    CHECK(cm.hi.z - cm.lo.z < 1.1f);
+    bool party = false, sails = false;
+    f32 hullLen = 0.f; // laengste texturierte Flaeche des Rumpfs (die Bordwand; Kajuete und Deck sind kuerzer)
+    for (const data::ModelMeshPart& part : ship->mesh) {
+        CAPTURE(part.node);
+        REQUIRE(part.frames.size() == data::kClipSamples + 1);
+        f32 d = 0.f;
+        for (usize i = 0; i < 12; ++i) d = std::max(d, std::abs(part.frames.front()[i] - part.frames.back()[i]));
+        CHECK(d < 1e-4f); // der Umlauf schliesst sich
+        for (const data::ModelMeshSurface& s : part.surfaces) {
+            party = party || s.color.party;
+            if (part.node.rfind("segel", 0) == 0) sails = sails || s.color.tex != 0;
+            if (part.node == "rumpf" && s.color.tex != 0) {
+                f32 lo = 1e9f, hi = -1e9f;
+                for (usize v = 0; v + 2 < s.pos.size(); v += 3) {
+                    lo = std::min(lo, s.pos[v]);
+                    hi = std::max(hi, s.pos[v]);
+                }
+                hullLen = std::max(hullLen, hi - lo);
+            }
+        }
+    }
+    CHECK(party);
+    CHECK(sails);
+    // Die Ecken eines bewegten Teils liegen in Tiles, nicht in Metern: sonst waeren die Planken fuenfmal zu fein.
+    // Die Bordwand ist rund 7 m = 1,4 Tiles lang.
+    CHECK(hullLen > 1.f);
+    CHECK(hullLen < 1.6f);
 }

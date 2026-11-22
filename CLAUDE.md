@@ -31,7 +31,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 5. Aussehen gehört in `assets/defs/models.json`, nicht in C++: `game_render3d.cpp` sammelt nur Instanzen. Ein neues
    Gebäude braucht dort einen Eintrag unter seiner Def-ID (Test „models: assets/defs/models.json deckt alle …").
    Dort stehen auch die Materialien (Texturen entstehen beim Laden aus Zahlen, es gibt keine Bilddateien) und das
-   Licht. Netze aus Blender (Devlog 060, bisher Karren und Einwohner) nennt ein Modell dort mit `"mesh"`: Quelle
+   Licht. Netze aus Blender (Devlog 060/061: Karren, Einwohner, Schoner) nennt ein Modell dort mit `"mesh"`: Quelle
    `art/models/*.blend`, Export **nur** mit `tools/blender/export_glb.py` nach `assets/models/*.glb`; +x ist vorn,
    1 Tile = 5 m, animiert werden starre Teile (kein Skinning).
    `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
