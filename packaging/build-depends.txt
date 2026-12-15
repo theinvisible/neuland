@@ -1,0 +1,36 @@
+# Was ein Release-Build unter Debian/Ubuntu braucht: release.yml (Job deb, Container ubuntu:26.04) installiert
+# genau diese Liste, lokal: sudo apt-get install $(grep -vE '^\s*(#|$)' packaging/build-depends.txt)
+#
+# Compiler und Werkzeuge. std::format verlangt GCC 13 oder neuer.
+build-essential
+g++
+cmake
+ninja-build
+git
+ca-certificates
+pkg-config
+dpkg-dev
+# Header fuer SDL3 (per FetchContent statisch gebaut). SDL baut ein Backend nur, wenn es die Header findet,
+# und laedt die Bibliotheken dann zur Laufzeit per dlopen — fehlt hier etwas, fehlt im Paket z. B. Wayland.
+libx11-dev
+libxext-dev
+libxrandr-dev
+libxcursor-dev
+libxi-dev
+libxss-dev
+libxtst-dev
+libxfixes-dev
+libwayland-dev
+wayland-protocols
+libxkbcommon-dev
+libdecor-0-dev
+libegl-dev
+libgl-dev
+libdrm-dev
+libgbm-dev
+libvulkan-dev
+libasound2-dev
+libpulse-dev
+libpipewire-0.3-dev
+libdbus-1-dev
+libudev-dev

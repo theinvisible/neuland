@@ -1,0 +1,48 @@
+# Flatpak von Neuland (Devlog 068). Gebaut von .github/workflows/release.yml, lokal:
+#   flatpak-builder --user --install-deps-from=flathub --force-clean --install \
+#       build/flatpak packaging/flatpak/io.github.theinvisible.Neuland.yml
+#
+# Quelle ist der ausgecheckte Baum (type: dir), nicht das Tag-Archiv von GitHub wie in proton-forge: das Repo ist
+# privat, das Archiv gaebe es nur mit Token. Die Abhaengigkeiten holt CMake per FetchContent (cmake/Deps.cmake),
+# deshalb darf der Build-Schritt ins Netz (build-args). Das laufende Spiel darf es nicht.
+app-id: io.github.theinvisible.Neuland
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: neuland
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Vulkan (SDL_GPU)
+  - --device=dri
+  - --socket=pulseaudio
+  # Kein --filesystem: Spielstaende, settings.json und Grafik-Cache liegen in SDL_GetPrefPath, im Flatpak also
+  # unter ~/.var/app/io.github.theinvisible.Neuland/data/neuland/.
+
+modules:
+  - name: neuland
+    # buildsystem simple statt cmake-ninja: nur das Target neuland bauen und nur die Komponente neuland
+    # installieren — plutovg/plutosvg haengen sonst Header, .a und .pc unter /app an (CMakeLists.txt, install).
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+    build-commands:
+      - >-
+        cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=${FLATPAK_DEST}
+        -DNEULAND_BUILD_TESTS=OFF -DNEULAND_BUILD_TOOLS=OFF
+      - cmake --build _build --target neuland
+      - cmake --install _build --component neuland
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .idea
+          - .flatpak-builder
+          - build
+          - cmake-build-debug
+          - cmake-build-release
+          - art

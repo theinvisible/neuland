@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream-Daten fuer Flatpak und Software-Center. Jede Version braucht oben in <releases> einen Eintrag:
+     release.yml lehnt einen Tag ohne ihn ab (RELEASE.md). Keine <screenshots> ohne <image>: appstreamcli
+     compose verwirft sonst die ganze Komponente und der Flatpak-Build scheitert (so in proton-forge passiert). -->
+<component type="desktop-application">
+  <id>io.github.theinvisible.Neuland</id>
+  <name>Neuland</name>
+  <summary>Aufbauspiel: Inseln besiedeln, Waren erzeugen, Handel treiben</summary>
+  <summary xml:lang="en">City builder: settle islands, build production chains and trade</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+
+  <developer id="io.github.theinvisible">
+    <name>Rene Hadler</name>
+  </developer>
+
+  <description>
+    <p>
+      Neuland ist ein Aufbauspiel-Prototyp, inspiriert von Anno 1602. Siedler landen auf einer Insel,
+      roden Wald, fischen, legen Felder an und bauen Produktionsketten auf. Zufriedene Einwohner steigen
+      vom Pionier bis zum Bürger auf und verlangen dafür neue Waren.
+    </p>
+    <p>Enthalten:</p>
+    <ul>
+      <li>Inselwelten mit Wald, Bergen, Flüssen und Fischgründen</li>
+      <li>Produktionsketten für Nahrung, Stoff, Tabak, Alkohol und Ziegel</li>
+      <li>Drei Bevölkerungsstufen, ausbaubares Kontor und Markthaus</li>
+      <li>Computergegner, die nach denselben Regeln bauen und handeln</li>
+      <li>Schiffe, Handelsrouten und Spielstände</li>
+      <li>Frei drehbare 3D-Ansicht mit animierten Gebäuden und Arbeitern</li>
+    </ul>
+    <p>Es ist ein Prototyp: kein Spielende, keine Kampagne, kein Tutorial.</p>
+  </description>
+
+  <url type="homepage">https://github.com/theinvisible/neuland</url>
+
+  <launchable type="desktop-id">io.github.theinvisible.Neuland.desktop</launchable>
+  <provides>
+    <binary>neuland</binary>
+  </provides>
+
+  <categories>
+    <category>Game</category>
+    <category>StrategyGame</category>
+  </categories>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-15">
+      <description>
+        <p>Erste Testversion: Inselbesiedlung, Produktionsketten, drei Bevölkerungsstufen,
+        Computergegner, Handel mit Schiffen und Spielstände.</p>
+      </description>
+    </release>
+  </releases>
+</component>

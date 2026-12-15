@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Neuland
+GenericName=Aufbauspiel
+GenericName[en]=City builder
+Comment=Inseln besiedeln, Waren erzeugen, Handel treiben
+Comment[en]=Settle islands, build production chains and trade
+Exec=neuland
+Icon=io.github.theinvisible.Neuland
+Terminal=false
+Categories=Game;StrategyGame;Simulation;
+Keywords=aufbau;insel;handel;siedlung;anno;city;builder;strategy;
+StartupNotify=true

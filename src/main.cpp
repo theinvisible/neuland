@@ -9,6 +9,7 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_video.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -28,6 +29,13 @@ int main(int argc, char** argv) {
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
     // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist[,x,z]  --model-sheet  --settings <gruppe>  --gfx-cycle
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
+    // --version: vor SDL und Logdatei, damit die Paket-Jobs der Release-Pipeline sie ohne Display aufrufen koennen.
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--version") == 0) {
+            std::printf("neuland %s\n", NEULAND_VERSION);
+            return 0;
+        }
+    }
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (std::strcmp(a, "--map") == 0 && i + 1 < argc) {

@@ -144,6 +144,8 @@ target_link_libraries(neuland PRIVATE neuland_core SDL3::SDL3-static imgui pluto
 set_target_properties(neuland PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 neuland_set_warnings(neuland)
+# Fuer --version (Rauchtest der Release-Pakete, RELEASE.md). Quelle ist allein project(... VERSION ...) oben.
+target_compile_definitions(neuland PRIVATE NEULAND_VERSION="${PROJECT_VERSION}")
 # stb_vorbis ist Fremdcode und soll keine Warnungen in unseren Build tragen. Das pragma
 # in vorbis_impl.c allein reicht bei MSVC nicht: C4701 entsteht erst bei der Codeerzeugung.
 if(MSVC)
@@ -159,6 +161,30 @@ endif()
 # dist: Weitergabe-Paket (Exe + assets + shaders) als ZIP, nicht Teil von ALL
 # ---------------------------------------------------------------------------
 include(cmake/Dist.cmake)
+
+# ---------------------------------------------------------------------------
+# install: Linux-Layout fuer .deb (Prefix /usr) und Flatpak (Prefix /app), Devlog 068.
+# Die Exe findet ihre Daten ueber <prefix>/bin/../share/neuland (platform/paths.cpp).
+# Windows bleibt beim Ordner-Layout von dist/setup (cmake/Dist.cmake).
+# ---------------------------------------------------------------------------
+if(UNIX AND NOT APPLE)
+    include(GNUInstallDirs)
+    # libstdc++/libgcc statisch: die Exe haengt dann fest nur an glibc. SDL laedt X11, Wayland, Vulkan
+    # und Audio ohnehin erst zur Laufzeit per dlopen.
+    target_link_options(neuland PRIVATE -static-libstdc++ -static-libgcc)
+    set(NEULAND_APP_ID "io.github.theinvisible.Neuland")
+    install(TARGETS neuland RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT neuland)
+    install(DIRECTORY "${CMAKE_SOURCE_DIR}/assets/" DESTINATION "${CMAKE_INSTALL_DATADIR}/neuland/assets" COMPONENT neuland)
+    install(DIRECTORY "${CMAKE_SOURCE_DIR}/shaders/compiled/"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/neuland/shaders/compiled"
+            COMPONENT neuland FILES_MATCHING PATTERN "*.spv")   # Linux = Vulkan, DXIL braucht nur Windows (gfx/shader.cpp)
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/linux/${NEULAND_APP_ID}.desktop"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT neuland)
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/linux/${NEULAND_APP_ID}.metainfo.xml"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo" COMPONENT neuland)
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/linux/${NEULAND_APP_ID}.svg"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps" COMPONENT neuland)
+endif()
 
 # ---------------------------------------------------------------------------
 # sim_headless: Balancing-CLI ohne SDL (Szenario laden, N Ticks, Lagertabelle / CSV)

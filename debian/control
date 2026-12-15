@@ -1,0 +1,16 @@
+Package: neuland
+Version: @VERSION@
+Section: games
+Priority: optional
+Architecture: amd64
+Depends: @DEPENDS@
+Recommends: libvulkan1, mesa-vulkan-drivers, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libdecor-0-0, libx11-6, libxext6, libxcursor1, libxi6, libxrandr2, libxss1, libpipewire-0.3-0t64 | libpulse0 | libasound2t64
+Maintainer: Rene Hadler <noreply@users.noreply.github.com>
+Description: Aufbauspiel-Prototyp, inspiriert von Anno 1602
+ Neuland: Inseln besiedeln, Produktionsketten aufbauen, Handel treiben.
+ Drei Bevölkerungsstufen, ausbaubares Kontor und Markthaus,
+ Computergegner, Schiffe und Spielstände, frei drehbare 3D-Ansicht.
+ .
+ Grafik über Vulkan (SDL3 GPU). X11, Wayland und Ton werden zur
+ Laufzeit geladen; die Pakete unter Recommends liefern sie.
+Homepage: https://github.com/theinvisible/neuland

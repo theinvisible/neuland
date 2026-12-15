@@ -43,8 +43,9 @@ Runtime als `neuland` → `LNK2038`). Neben `neuland.exe` liegt keine einzige DL
 braucht kein VC++-Redistributable.
 
 Eigenständig ist die Exe damit trotzdem nicht: `paths::init` (`src/platform/paths.cpp`) sucht
-`assets/` neben der Exe und fällt sonst auf den einkompilierten `NEULAND_SOURCE_DIR` zurück — auf einem
-fremden Rechner findet sie dort nichts. Das `dist`-Target packt beides zusammen:
+`assets/` neben der Exe, dann unter `<exe>/../share/neuland` (installiert unter Linux, s. u.) und fällt sonst auf
+den einkompilierten `NEULAND_SOURCE_DIR` zurück — auf einem fremden Rechner findet sie dort nichts. Das
+`dist`-Target packt beides zusammen:
 
 ```
 cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64.zip
@@ -79,6 +80,32 @@ Desktop-Verknüpfung. Auf der Abschlussseite ist **„neuland starten“** angeh
 das Spiel also gleich. Die Deinstallation entfernt den Programmordner und den Grafik-Cache
 `%APPDATA%\neuland\atlas`. Spielstände und `settings.json` bleiben liegen. Ein eigenes Icon gibt es noch
 nicht (kein `.ico` im Repo).
+
+#### Linux-Pakete (.deb, Flatpak)
+
+`neuland --version` gibt die Version aus `project(neuland VERSION …)` aus, ohne SDL zu starten (Rauchtest der
+Paket-Jobs). Unter Linux installiert CMake die Komponente `neuland` im üblichen Layout: `bin/neuland`,
+`share/neuland/{assets,shaders/compiled}` (nur SPIR-V), dazu `.desktop`, AppStream-Metainfo und Icon aus
+`packaging/linux/` (App-ID `io.github.theinvisible.Neuland`). Andere Komponenten kommen nicht ins Paket:
+plutovg/plutosvg bringen eigene `install()`-Regeln mit. libstdc++ ist statisch gelinkt, die Exe hängt fest nur an
+glibc; X11, Wayland, Vulkan und Ton lädt SDL zur Laufzeit.
+
+```
+bash packaging/build-deb.sh . build/deb      # Paket für die laufende Distribution (Abhängigkeiten: packaging/build-depends.txt)
+flatpak-builder --user --install-deps-from=flathub --force-clean --install \
+    build/flatpak packaging/flatpak/io.github.theinvisible.Neuland.yml
+```
+
+Das .deb läuft nur auf der glibc, gegen die es gebaut wurde, oder einer neueren; das Release baut es deshalb in
+`ubuntu:26.04`. Das Flatpak baut aus dem Arbeitsstand (das Repo ist privat, ein Tag-Archiv gäbe es nur mit Token)
+und darf dafür beim Bauen ins Netz (FetchContent). Spielstände liegen unter `~/.local/share/neuland/`, im Flatpak
+unter `~/.var/app/io.github.theinvisible.Neuland/data/neuland/`.
+
+#### GitHub-Release
+
+Ein Tag `vX.Y.Z` baut über `.github/workflows/release.yml` Setup-EXE, .deb (Ubuntu 26.04) und Flatpak und
+veröffentlicht sie als Release. Der Tag muss zu `project(neuland VERSION …)` passen, `CHANGELOG.md` braucht einen
+Abschnitt `[X.Y.Z]` und die Metainfo einen `<release>`. Ablauf und Checkliste: [RELEASE.md](RELEASE.md).
 
 ### sim_headless (Balancing-CLI, ohne SDL)
 

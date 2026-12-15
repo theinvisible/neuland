@@ -1,0 +1,275 @@
+# Release (Devlog 068, Ablauf in RELEASE.md), nach dem Vorbild von proton-forge.
+#
+# Ein Tag vX.Y.Z baut drei Pakete und veroeffentlicht sie als GitHub-Release:
+#   windows  Setup-EXE (Inno Setup, installer/neuland.iss)        neuland-X.Y.Z-win64-setup.exe
+#   deb      Paket fuer Ubuntu 26.04, gebaut in ubuntu:26.04       neuland_X.Y.Z~resolute_amd64.deb
+#   flatpak  Bundle fuer jede Distribution                        Neuland-X.Y.Z-x86_64.flatpak
+# Das Release entsteht einmal, im Job publish, mit allen Dateien. Wuerden die Paket-Jobs es selbst anlegen, liefen
+# sie um die Wette und schickten den Text mehrfach.
+#
+# Probelauf: auf einem Branch per Hand gestartet (gh workflow run release.yml --ref <branch>) baut er alle Pakete
+# als Artefakte des Laufs, veroeffentlicht aber nichts.
+name: release
+
+on:
+  push:
+    tags:
+      # Nur nacktes vX.Y.Z. 'v*.*.*' faende auch v1.2.0-rc1, und das nimmt project(... VERSION) nicht an.
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Version und Notizen pruefen
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Der Tag und CMakeLists.txt muessen uebereinstimmen. Nichts schreibt die Datei waehrend des Releases um:
+      # was dort steht, meldet jedes Paket (neuland --version) und jeder Build aus diesem Stand.
+      - name: Version
+        id: version
+        run: |
+          CMAKE_VERSION="$(grep -oP 'project\(neuland VERSION \K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt || true)"
+          [ -n "${CMAKE_VERSION}" ] || { echo "Keine Version in CMakeLists.txt gefunden." >&2; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [ "${VERSION}" != "${CMAKE_VERSION}" ]; then
+              echo "Tag ${GITHUB_REF_NAME} passt nicht zu CMakeLists.txt (${CMAKE_VERSION})." >&2
+              echo "project(neuland VERSION ...) anheben, committen und genau diesen Commit taggen." >&2
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            VERSION="${CMAKE_VERSION}"
+            echo "Probelauf auf ${GITHUB_REF}: Pakete werden gebaut, aber nicht veroeffentlicht." >&2
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VERSION}"
+
+      # Ein Release ohne Notizen wird hier abgelehnt, vor einer Stunde Bauzeit, statt mit leerem Text zu erscheinen.
+      - name: Release-Notizen vorhanden
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          packaging/changelog-section.sh "${VERSION}" >/dev/null || {
+            echo "CHANGELOG.md: die Notizen unter [Unreleased] in einen Abschnitt [${VERSION}] verschieben." >&2
+            exit 1
+          }
+          grep -q "<release version=\"${VERSION}\"" packaging/linux/io.github.theinvisible.Neuland.metainfo.xml || {
+            echo "packaging/linux/io.github.theinvisible.Neuland.metainfo.xml hat keinen <release version=\"${VERSION}\">." >&2
+            exit 1
+          }
+
+  windows:
+    name: Windows (Setup-EXE)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # Vor dem Configure: cmake/Dist.cmake sucht ISCC per find_program und legt nur dann das Target setup an.
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Configure
+        run: cmake --preset windows-msvc-release
+      - name: Build
+        run: cmake --build --preset windows-msvc-release
+      - name: Test
+        run: ctest --preset windows-msvc-release
+      - name: Setup-EXE
+        run: cmake --build --preset windows-msvc-setup
+
+      - name: Pruefen
+        id: package
+        shell: bash
+        run: |
+          exe="build/windows-msvc-release/dist/neuland-${{ needs.prepare.outputs.version }}-win64-setup.exe"
+          [ -f "$exe" ] || { echo "Setup-EXE fehlt: $exe" >&2; ls -l build/windows-msvc-release/dist >&2; exit 1; }
+          ls -l "$exe"
+          echo "exe=$exe" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neuland-windows
+          path: ${{ steps.package.outputs.exe }}
+          retention-days: 30
+
+  deb:
+    name: Ubuntu 26.04 (.deb)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ubuntu:26.04
+    steps:
+      - name: Git (fuer checkout)
+        run: apt-get update && apt-get install -y git
+
+      - uses: actions/checkout@v4
+
+      - name: Build-Abhaengigkeiten
+        run: |
+          grep -vE '^\s*(#|$)' packaging/build-depends.txt \
+            | xargs env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+
+      # Aus dem Container gelesen statt festgeschrieben: 26.04 ist resolute.
+      - name: Distribution
+        id: os
+        run: |
+          . /etc/os-release
+          echo "codename=${VERSION_CODENAME}" >> "$GITHUB_OUTPUT"
+          echo "Ziel: ${PRETTY_NAME} (${VERSION_CODENAME})"
+
+      # NEULAND_RUN_TESTS: sim_tests laufen einmal mit dem Compiler der Zieldistribution (GCC 15), die CI faehrt
+      # sonst nur GCC 14 und MSVC.
+      - name: Paket bauen
+        id: package
+        run: |
+          deb="$(NEULAND_VERSION_SUFFIX="~${{ steps.os.outputs.codename }}" NEULAND_RUN_TESTS=1 \
+                 bash packaging/build-deb.sh . dist | tail -n1)"
+          [ -f "$deb" ] || { echo "build-deb.sh hat kein Paket gemeldet: $deb" >&2; exit 1; }
+          echo "deb=${deb}" >> "$GITHUB_OUTPUT"
+
+      - name: Paket pruefen
+        run: |
+          deb="${{ steps.package.outputs.deb }}"
+          dpkg-deb --info "$deb"
+          apt-get install -y "$deb"   # absoluter Pfad (build-deb.sh), apt nimmt ihn als Datei
+          neuland --version
+          test -f /usr/share/neuland/assets/defs/buildings.json
+          test -f /usr/share/neuland/shaders/compiled/mesh.vert.spv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neuland-deb
+          path: ${{ steps.package.outputs.deb }}
+          retention-days: 30
+
+  flatpak:
+    name: Flatpak
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      APP_ID: io.github.theinvisible.Neuland
+      MANIFEST: packaging/flatpak/io.github.theinvisible.Neuland.yml
+      BUNDLE: Neuland-${{ needs.prepare.outputs.version }}-x86_64.flatpak
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Flatpak und flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      # --disable-rofiles-fuse: auf dem Runner fehlt FUSE dafuer (so auch in proton-forge).
+      # --runtime-repo im Bundle: flatpak install holt die Runtime dann selbst von Flathub.
+      - name: Bauen
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --install-deps-from=flathub \
+            --repo=repo --force-clean build-flatpak "$MANIFEST"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "$BUNDLE" "$APP_ID"
+          ls -lh "$BUNDLE"
+
+      # flatpak run braucht eine D-Bus-Sitzung, die es auf dem Runner nicht gibt ("Could not connect", auch unter
+      # dbus-run-session). flatpak-builder --run startet die Exe in derselben Sandbox ohne Bus; das Bundle wird
+      # zusaetzlich installiert, damit ein kaputtes Bundle hier auffaellt und nicht erst beim Tester.
+      - name: Pruefen
+        run: |
+          flatpak-builder --run build-flatpak "$MANIFEST" neuland --version
+          flatpak-builder --run build-flatpak "$MANIFEST" test -f /app/share/neuland/assets/defs/buildings.json
+          flatpak-builder --run build-flatpak "$MANIFEST" test -f /app/share/neuland/shaders/compiled/mesh.vert.spv
+          flatpak install --user -y --noninteractive "$BUNDLE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neuland-flatpak
+          path: ${{ env.BUNDLE }}
+          retention-days: 30
+
+  publish:
+    name: Release veroeffentlichen
+    needs: [prepare, windows, deb, flatpak]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Alles, was dieser Lauf gebaut hat: ein neues Paket muss nur neuland-* heissen, um im Release zu landen.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: neuland-*
+          merge-multiple: true
+          path: packages
+
+      - name: Was veroeffentlicht wird
+        run: ls -lh packages/
+
+      - name: Release-Text
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          NOTES="$(packaging/changelog-section.sh "${VERSION}")"
+          DEB="$(cd packages && ls neuland_*.deb)"
+          {
+            cat <<EOF
+          ## Neuland ${VERSION}
+
+          ${NOTES}
+
+          ### Installation
+
+          **Windows 10/11 (64 Bit):** \`neuland-${VERSION}-win64-setup.exe\` herunterladen und starten. Ein Admin
+          ist nicht nötig. Setup und Spiel sind nicht signiert. Meldet Windows „Der Computer wurde durch Windows
+          geschützt", auf „Weitere Informationen" → „Trotzdem ausführen" klicken. Smart App Control (Windows 11)
+          lässt sich nicht wegklicken; Näheres steht in der LIESMICH.txt im Installationsordner.
+
+          **Ubuntu 26.04 und neuer:**
+          \`\`\`bash
+          sudo apt install ./${DEB}
+          neuland
+          \`\`\`
+          Das Paket ist gegen die glibc von Ubuntu 26.04 gebaut und startet auf älteren Systemen nicht; dort das
+          Flatpak nehmen.
+
+          **Jede andere Linux-Distribution (Flatpak):**
+          \`\`\`bash
+          flatpak install --user ./Neuland-${VERSION}-x86_64.flatpak
+          flatpak run io.github.theinvisible.Neuland
+          \`\`\`
+          Die Freedesktop-Runtime holt \`flatpak install\` dabei von Flathub.
+
+          Spielstände liegen unter Windows in \`%APPDATA%\\neuland\`, unter Linux in \`~/.local/share/neuland\`
+          (Flatpak: \`~/.var/app/io.github.theinvisible.Neuland/data/neuland\`).
+
+          **Voraussetzung:** eine Grafikkarte mit Vulkan (Linux) bzw. Direct3D 12 oder Vulkan (Windows).
+          EOF
+          } > release-body.md
+          cat release-body.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Neuland ${{ needs.prepare.outputs.version }}
+          files: packages/*
+          body_path: release-body.md
+          generate_release_notes: true
+          draft: false
+          prerelease: false

@@ -61,7 +61,10 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    einthreadiger Pfad und Threads teilen sich denselben Code, sonst wäre Gleichheit Glückssache.
    `--sync-sim` schaltet den Sim-Thread ab, `--sync-ai` die KI-Threads: die A/B-Referenzen für jeden
    Determinismusverdacht.
-8. Commits nur, wenn der User es sagt.
+8. Commits nur, wenn der User es sagt. Dasselbe gilt für Tags: ein Tag `vX.Y.Z` veröffentlicht ein GitHub-Release
+   ([RELEASE.md](RELEASE.md)). Er muss zu `project(neuland VERSION …)` passen, und `CHANGELOG.md` sowie die Metainfo
+   (`packaging/linux/*.metainfo.xml`) brauchen einen Eintrag für die Version. Neues für Spieler kommt unter
+   `[Unreleased]` in `CHANGELOG.md`.
 
 ## Build & Test (Windows)
 

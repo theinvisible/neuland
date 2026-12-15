@@ -20,11 +20,17 @@ std::string join(std::string_view a, std::string_view b) {
 } // namespace
 
 void init() {
-    // 1. neben der Exe, 2. Source-Tree (Dev)
-    if (const char* base = SDL_GetBasePath(); base && fs::exists(fs::path(base) / "assets")) {
-        g_root = base;
-    } else {
-        g_root = NEULAND_SOURCE_DIR;
+    // 1. neben der Exe (ZIP, Setup-EXE), 2. <prefix>/share/neuland bei installierter Exe in <prefix>/bin
+    // (.deb: /usr, Flatpak: /app; Devlog 068), 3. Source-Tree (Dev)
+    g_root = NEULAND_SOURCE_DIR;
+    if (const char* base = SDL_GetBasePath()) {
+        const fs::path exeDir(base);
+        const fs::path shared = (exeDir / ".." / "share" / "neuland").lexically_normal();
+        if (fs::exists(exeDir / "assets")) {
+            g_root = base;
+        } else if (fs::exists(shared / "assets")) {
+            g_root = shared.generic_string();
+        }
     }
 
     if (char* pref = SDL_GetPrefPath("", "neuland")) {
