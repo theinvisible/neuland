@@ -153,7 +153,10 @@ je Minute und die Bevölkerung je Stufe.
 HLSL in `shaders/` wird per **dxc** nach SPIR-V (Vulkan) und DXIL (D3D12) kompiliert; die Blobs in
 `shaders/compiled/` sind eingecheckt, der Build funktioniert also auch ohne dxc. Wird dxc gefunden
 (`tools/dxc/bin/x64`, unter Linux `tools/dxc/bin`, `H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` oder `NEULAND_DXC_DIR`), kompiliert CMake
-bei Änderungen automatisch neu. **Achtung:** der dxc aus dem Windows SDK kann kein SPIR-V — den Release von
+bei Änderungen automatisch neu — ins Build-Verzeichnis (`<build>/shaders`). Nach `shaders/compiled/` kommt ein Blob nur,
+wenn sich sein Code geändert hat (`cmake/ShaderSync.cmake`: SPIR-V Byte für Byte, DXIL per `dxc -dumpbin` ohne die
+Compiler-Kennung und den Hash). Eine andere dxc-Version auf einem anderen Rechner ändert die eingecheckten Dateien also
+nicht mehr. **Achtung:** der dxc aus dem Windows SDK kann kein SPIR-V — den Release von
 [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases) nehmen.
 CMake filtert `Windows Kits`-Pfade aus und macht einen Probe-Compile (`-spirv`); ein untauglicher dxc wird
 ignoriert und die eingecheckten Blobs werden benutzt. **Neuer PC:** Release-Zip nach `tools/dxc/` entpacken

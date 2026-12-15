@@ -1,8 +1,12 @@
 # HLSL -> SPIR-V (Vulkan) + DXIL (D3D12) via dxc. Die Blobs liegen eingecheckt in shaders/compiled,
-# damit der Build auch ohne dxc funktioniert. Wenn dxc gefunden wird, werden sie bei Aenderung neu gebaut.
+# damit der Build auch ohne dxc funktioniert. Wenn dxc gefunden wird, werden sie bei Aenderung neu gebaut:
+# dxc schreibt ins Build-Verzeichnis, cmake/ShaderSync.cmake uebernimmt einen Blob nach shaders/compiled nur, wenn
+# sich der Code geaendert hat — eine andere dxc-Version (andere Kennung im DXIL) aendert die eingecheckten Dateien
+# nicht mehr.
 
 set(NEULAND_SHADER_SRC_DIR "${CMAKE_SOURCE_DIR}/shaders")
 set(NEULAND_SHADER_OUT_DIR "${CMAKE_SOURCE_DIR}/shaders/compiled")
+set(NEULAND_SHADER_BUILD_DIR "${CMAKE_BINARY_DIR}/shaders") # frisch kompiliert, vor dem Abgleich
 
 # Reihenfolge: expliziter Ordner (NEULAND_DXC_DIR), Repo-lokal, Vulkan SDK, Standardpfad.
 # ACHTUNG: der dxc aus dem Windows SDK hat KEIN SPIR-V-Codegen — den offiziellen Release von
@@ -51,8 +55,9 @@ function(neuland_add_shader name stage)
         return()
     endif()
     set(src "${NEULAND_SHADER_SRC_DIR}/${name}.hlsl")
-    set(spv "${NEULAND_SHADER_OUT_DIR}/${name}.spv")
-    set(dxil "${NEULAND_SHADER_OUT_DIR}/${name}.dxil")
+    set(spv "${NEULAND_SHADER_BUILD_DIR}/${name}.spv")
+    set(dxil "${NEULAND_SHADER_BUILD_DIR}/${name}.dxil")
+    set(sync "${CMAKE_SOURCE_DIR}/cmake/ShaderSync.cmake")
     set(profile "${stage}_6_0")
     # Weitere Argumente: eingebundene Dateien (*.hlsli), von denen der Shader abhaengt.
     set(deps "${src}")
@@ -61,9 +66,12 @@ function(neuland_add_shader name stage)
     endforeach()
     add_custom_command(
         OUTPUT "${spv}" "${dxil}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${NEULAND_SHADER_BUILD_DIR}"
         COMMAND "${NEULAND_DXC}" -T ${profile} -E main -spirv -fspv-target-env=vulkan1.1 -Fo "${spv}" "${src}"
         COMMAND "${NEULAND_DXC}" -T ${profile} -E main -Wno-ignored-attributes -Fo "${dxil}" "${src}"
-        DEPENDS ${deps}
+        COMMAND "${CMAKE_COMMAND}" -DNEW=${spv} -DOLD=${NEULAND_SHADER_OUT_DIR}/${name}.spv -P "${sync}"
+        COMMAND "${CMAKE_COMMAND}" -DDXC=${NEULAND_DXC} -DNEW=${dxil} -DOLD=${NEULAND_SHADER_OUT_DIR}/${name}.dxil -P "${sync}"
+        DEPENDS ${deps} "${sync}"
         COMMENT "dxc ${name}"
         VERBATIM)
     set(NEULAND_SHADER_OUTPUTS ${NEULAND_SHADER_OUTPUTS} "${spv}" "${dxil}" PARENT_SCOPE)
