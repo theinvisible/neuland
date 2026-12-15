@@ -38,6 +38,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Bauskripte von Kontor und Markthaus bauen sie mit `LEVEL` (`kontor_3.blend` → `kontor_3.glb`). Jedes Gebäude hat eine
    verspielte Animation (Clip `spiel`, `drive: time`, Test); Arbeits-Animationen laufen in einem eigenen `work`-Clip
    (`"clip"` als Liste, Devlog 066). Bäume sind Netze ohne Animation (≤ 70 Dreiecke, sie werden ins Gelände gebacken).
+   Arbeiter (Devlog 067): `worker:<id>`/`workspot:<id>`, Weg und Ziel zustandslos aus dem Snapshot (`game/workers.h`).
    `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,

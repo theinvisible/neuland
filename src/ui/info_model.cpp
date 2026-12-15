@@ -339,6 +339,25 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
     return {text, Tone::Ok};
 }
 
+GhostEfficiency ghostEfficiency(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 origin, u8 player, u8 rot) {
+    GhostEfficiency g;
+    if (def >= defs.buildings().size() || !snap.world.inBounds(origin.x, origin.y)) return g;
+    const sim::BuildingDef& d = defs.buildings()[def];
+    if (!d.resource.active() || d.resource.terrainMask == 0) return g;
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    g.show = true;
+    g.need = d.resource.tiles;
+    g.tiles = std::min(g.need, sim::claimableResourceTiles(snap.world, bd, def, origin, player, 0, rot));
+    g.efficiency = sim::resourceEfficiency(snap.world, bd, def, origin, player, rot);
+    const char* what = (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) ? "Wald-Tiles"
+                       : (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) ? "Berg-Tiles"
+                                                                                           : "Wasser-Tiles";
+    const Tone tone = g.efficiency >= 100 ? Tone::Ok : g.efficiency >= 50 ? Tone::Normal : Tone::Warn;
+    g.title = {g.efficiency == 0 ? std::string("Keine Ressourcen") : fmt("Effizienz %u %%", g.efficiency), tone};
+    g.detail = {fmt("%d/%d %s im Radius", g.tiles, g.need, what), Tone::Dim};
+    return g;
+}
+
 InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player) {
     if (!snap.world.inBounds(tile.x, tile.y)) return {"Wald pflanzen: ausserhalb", Tone::Dim};
     const sim::PlaceError err = sim::canPlantForest(snap.world, defs.buildingDefs(), tile, player);

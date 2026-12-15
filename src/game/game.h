@@ -68,6 +68,8 @@ struct GameOptions {
     Vec2 cam3dTarget{};
     IVec2 selectTile{-1, -1};                                   // --select x,y: Gebaeude auf diesem Tile beim Start auswaehlen (Sichtpruefung ohne Maus)
     IVec2 demolishTile{-1, -1};                                 // --demolish-at x,y: Abriss-Modus mit der Maus ueber diesem Tile (dito)
+    std::string placeDef;                                       // --place-at id,x,y: Baumodus fuer diese Def, Maus ueber dem Tile (Devlog 067)
+    IVec2 placeTile{-1, -1};
     bool modelSheet = false;                                    // --model-sheet: alle Modelle im Raster statt der Welt (Devlog 053)
     bool matchGiven() const { return humanIsland > 0 || !opponents.empty() || !villages.empty(); }
 };
@@ -138,6 +140,15 @@ private:
         std::vector<std::vector<u32>> levelModel; // Def-Index -> Modell je Ausbaustufe 1..n (Devlog 065), leer = Grundmodell
         std::vector<u32> shipModel;        // ShipDef-Index -> Modell
         std::vector<u32> cartModels, walkerModels; // Varianten, je Einheit eine
+        // Sichtbare Arbeiter (Devlog 067, game/workers.h): Def-Index -> "worker:<id>" (geht hin und zurueck) und
+        // "workspot:<id>" (steht am Ziel, z. B. der Baum), kNoPart = keins; dazu die Aufteilung des Zyklus.
+        struct WorkerLook {
+            f32 out = 0.25f, back = 0.75f, reach = 0.f;
+            f32 stride = 0.f; // Tiles je Umlauf des distance-Clips (Schritt, Ruderschlag), 0 = keiner
+        };
+        std::vector<u32> workerModel, workspotModel;
+        std::vector<WorkerLook> workerLook;
+        std::vector<IVec2> workerTiles; // Arbeitsspeicher fuer workerTrip
         std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
         u8 roadLayer = 0, bridgeLayer = 0;         // Texturschichten fuer Strasse und Bruecke (models.json), 0 = keine
         u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
@@ -328,6 +339,7 @@ private:
     void buildHud(const gfx::Frame& f);
     void hudTopBar();
     void hudSidebar();
+    void hudGhostEfficiency(); // Effizienz-Schild ueber dem Bauplatz (Devlog 067)
     void hudBuildTab();
     void hudStockTab();
     void hudCityTab();

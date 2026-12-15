@@ -184,6 +184,15 @@ bool Game::init(App& app) {
         buildMode_.demolishMode();
         centerOnTile({static_cast<f32>(opts_.demolishTile.x) + 0.5f, static_cast<f32>(opts_.demolishTile.y) + 0.5f});
     }
+    if (opts_.placeTile.x >= 0) { // --place-at id,x,y: Baumodus, die Maus steht im Frame ueber dem Tile
+        if (const i32 def = defs_.buildingIndex(opts_.placeDef); def >= 0) {
+            buildMode_.select(static_cast<u16>(def));
+            centerOnTile({static_cast<f32>(opts_.placeTile.x) + 0.5f, static_cast<f32>(opts_.placeTile.y) + 0.5f});
+        } else {
+            log::warn("--place-at: unbekannte Def '{}'", opts_.placeDef);
+            opts_.placeTile = {-1, -1};
+        }
+    }
     if (opts_.cam3dTargetGiven) s3_.cam.target = opts_.cam3dTarget; // --cam3d ...,x,z: nach allem, was die Kamera sonst hinstellt
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;
@@ -293,9 +302,11 @@ void Game::frame(f64 dt) {
     frameDt_ = dt;
     realTime_ += dt;
     hud_.setViewport(app_->stats().pixelWidth, app_->stats().pixelHeight, uiScale());
-    if (opts_.demolishTile.x >= 0) { // --demolish-at: die Maus steht ueber der Mitte dieses Tiles, ein Stueck ueber dem Boden
+    if (opts_.demolishTile.x >= 0 || opts_.placeTile.x >= 0) { // --demolish-at/--place-at: Maus ueber der Mitte des Tiles
+        const IVec2 at = opts_.demolishTile.x >= 0 ? opts_.demolishTile : opts_.placeTile;
+        const f32 lift = opts_.demolishTile.x >= 0 ? 0.3f : 0.f; // Abriss trifft das Modell, Bauen den Boden
         Vec2 px;
-        if (s3_.cam.project({static_cast<f32>(opts_.demolishTile.x) + 0.5f, 0.3f, static_cast<f32>(opts_.demolishTile.y) + 0.5f},
+        if (s3_.cam.project({static_cast<f32>(at.x) + 0.5f, lift, static_cast<f32>(at.y) + 0.5f},
                             static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight), px)) {
             mousePx_ = px;
             hud_.onMotion(mousePx_);

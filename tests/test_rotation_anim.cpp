@@ -1,6 +1,8 @@
 // Sim-Tests: test_rotation_anim (aufgeteilt aus sim_tests.cpp, Review 2026-09). Helfer: test_common.h.
 #include "test_common.h"
 
+#include "game/workers.h"
+
 TEST_CASE("m23: rotFootprint transponiert nur bei ungerader drehung, footprintOf liest die gebaeude-drehung") {
     const IVec2 werft{3, 2}, quad{2, 2};
     CHECK(sim::rotFootprint(werft, 0) == IVec2{3, 2});
@@ -306,3 +308,72 @@ TEST_CASE("m23: budgetCount deckelt, was ein frame in die atlanten kopiert") {
     CHECK(gfx::budgetCount({}, 4096) == 0);
 }
 
+
+TEST_CASE("anim: arbeiter geht hin, arbeitet und ist genau dann zurueck, wenn der puffer hochzaehlt (Devlog 067)") {
+    // Reine Weg-Rechnung: Hinweg bis out, am Ziel bis back, Rueckweg bis 1.
+    WorkerTrip t;
+    t.home = {2.f, 3.f};
+    t.spot = {6.f, 3.f};
+    const f32 reach = 0.3f, period = 0.37f;
+    WorkerPose p = workerPose(t, 0.f, 0.25f, 0.75f, reach, period);
+    CHECK(p.pos.x == doctest::Approx(2.f));
+    CHECK(p.dir.x == doctest::Approx(1.f));
+    CHECK(p.stride == doctest::Approx(0.f));
+    p = workerPose(t, 0.5f, 0.25f, 0.75f, reach, period);
+    CHECK(p.atSpot);
+    CHECK(p.pos.x == doctest::Approx(6.f - reach)); // vor dem Baum stehengeblieben
+    CHECK(p.stride == doctest::Approx(0.f));         // Beine in Ruhelage
+    p = workerPose(t, 0.125f, 0.25f, 0.75f, reach, period);
+    CHECK(p.pos.x == doctest::Approx(2.f + (4.f - reach) * 0.5f));
+    p = workerPose(t, 0.875f, 0.25f, 0.75f, reach, period);
+    CHECK(p.dir.x == doctest::Approx(-1.f)); // auf dem Rueckweg dreht er um
+    CHECK(p.pos.x == doctest::Approx(2.f + (4.f - reach) * 0.5f));
+    p = workerPose(t, 1.f, 0.25f, 0.75f, reach, period);
+    CHECK(p.pos.x == doctest::Approx(2.f)); // daheim
+    CHECK(p.stride == doctest::Approx(0.f).epsilon(1e-4)); // ganze Schrittzahl je Weg
+    p = workerPose(t, 0.25f - 1e-6f, 0.25f, 0.75f, reach, period);
+    CHECK((p.stride < 1e-3f || p.stride > 1.f - 1e-3f)); // auch beim Ankommen
+
+    // Im Spiel: ein Holzfaeller mit drei Waldtiles. Das Ziel bleibt ueber einen Zyklus dasselbe, und bei jedem
+    // Zyklusende — progress faellt zurueck, der Puffer zaehlt hoch — steht der Arbeiter wieder am Haus.
+    const auto defs = makeTestDefs();
+    sim::World w = makeFlatWorld(40, 12);
+    for (i32 x = 5; x <= 7; ++x) w.at(x, 8).terrain = sim::Terrain::Forest;
+    REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
+    const sim::BuildingHandle wc = place1(w, defs, kWoodcutter, {4, 4}, 1);
+    REQUIRE(wc != 0);
+    placeRoad(w, defs, {4, 3});
+    run(w, defs, 2);
+    REQUIRE(w.buildings[wc].status == sim::WorkStatus::Working);
+    const i32 cycle = defs[kWoodcutter].production.cycleTicks;
+    std::vector<IVec2> scratch;
+    int wraps = 0;
+    u32 lastProgress = w.buildings[wc].progress;
+    i32 lastOut = w.buildings[wc].outStock;
+    WorkerTrip trip;
+    REQUIRE(workerTrip(w, defs, w.buildings[wc], wc, scratch, trip));
+    CHECK(!trip.water);
+    CHECK(trip.spot.y > 8.f); // auf dem Waldstreifen
+    CHECK(trip.spot.y < 9.f);
+    CHECK(trip.home.y == doctest::Approx(6.f)); // aus der Wand zum Wald hin (Footprint y 4..6)
+    for (int k = 0; k < cycle * 3; ++k) {
+        run(w, defs, 1);
+        const sim::Building& b = w.buildings[wc];
+        WorkerTrip now;
+        REQUIRE(workerTrip(w, defs, b, wc, scratch, now));
+        if (b.progress < lastProgress) { // Zyklusende: genau jetzt zaehlt der Puffer hoch
+            ++wraps;
+            CHECK(b.outStock > lastOut - 1); // (ein Karren darf im selben Tick abgeholt haben)
+            const WorkerPose home = workerPose(trip, 1.f, 0.25f, 0.75f, 0.3f, 0.f);
+            CHECK(home.pos.x == doctest::Approx(trip.home.x));
+            CHECK(home.pos.y == doctest::Approx(trip.home.y));
+        } else {
+            CHECK(now.spot.x == doctest::Approx(trip.spot.x)); // dasselbe Ziel bis zum Zyklusende
+            CHECK(now.spot.y == doctest::Approx(trip.spot.y));
+        }
+        trip = now;
+        lastProgress = b.progress;
+        lastOut = b.outStock;
+    }
+    CHECK(wraps >= 2);
+}

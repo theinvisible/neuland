@@ -157,10 +157,38 @@ void Game::selectNextShip() {
 
 // --- HUD --------------------------------------------------------------------------------------------------------
 
+// Effizienz-Schild ueber dem Bauplatz (Devlog 067): bei Holzfaeller, Fischer und Steinmetz sieht man schon beim Setzen,
+// wie viel Wald, Wasser bzw. Berg der Neubau bekaeme — die Zahl steht direkt am Geisterbild, nicht nur in der Leiste.
+void Game::hudGhostEfficiency() {
+    if (buildMode_.mode() != BuildMode::Mode::Place || mouseOnUi() || !s3_.ready) return;
+    std::vector<BuildMode::GhostItem> ghost;
+    buildMode_.describeGhost(snap(), defs_.simDefs(), localPlayer_, ghost);
+    const auto it = std::find_if(ghost.begin(), ghost.end(), [](const BuildMode::GhostItem& g) { return g.kind == BuildMode::GhostItem::Kind::Footprint; });
+    if (it == ghost.end()) return;
+    const u16 def = buildMode_.selectedDef();
+    const ui::GhostEfficiency g = ui::ghostEfficiency(defs_, snap(), def, it->tile, localPlayer_, buildMode_.rot());
+    if (!g.show) return;
+    const IVec2 fp = sim::rotFootprint(defs_.buildings()[def].footprint, buildMode_.rot());
+    const gfx::Vec3 anchor{static_cast<f32>(it->tile.x) + static_cast<f32>(fp.x) * 0.5f, modelTop3d(def, 0) + 0.35f,
+                      static_cast<f32>(it->tile.y) + static_cast<f32>(fp.y) * 0.5f};
+    Vec2 px;
+    if (!s3_.cam.project(anchor, fbSize_.x, fbSize_.y, px)) return;
+    auto color = [](ui::Tone t) { return t == ui::Tone::Ok ? ui::col::textOk : t == ui::Tone::Warn ? ui::col::textWarn : t == ui::Tone::Dim ? ui::col::textDim : ui::col::text; };
+    const u32 big = hud_.bodyPx(), small = hud_.smallPx();
+    const f32 pad = hud_.s(8.f);
+    const f32 w = std::max(hud_.textWidth(g.title.text, big), hud_.textWidth(g.detail.text, small)) + 2.f * pad;
+    const f32 h = hud_.lineHeight(big) + hud_.lineHeight(small) + 2.f * pad;
+    const Rect r{px.x - w * 0.5f, px.y - h, w, h};
+    hud_.panel(r);
+    hud_.textCentered(g.title.text, {r.x, r.y + pad, r.w, hud_.lineHeight(big)}, big, color(g.title.tone));
+    hud_.textCentered(g.detail.text, {r.x, r.y + pad + hud_.lineHeight(big), r.w, hud_.lineHeight(small)}, small, color(g.detail.tone));
+}
+
 void Game::buildHud(const gfx::Frame& f) {
     hud_.beginFrame(f.width, f.height, uiScale(), uiScale(), static_cast<f32>(frameDt_));
     fbSize_ = {static_cast<f32>(f.width), static_cast<f32>(f.height)};
     if (screen_ == Screen::Game) {
+        hudGhostEfficiency(); // vor der Seitenleiste: deren Tooltips liegen darueber
         hudTopBar();
         hudSidebar();
     } else { // Hauptmenue (M20): abgedunkelte Welt, darueber das Menue bzw. die Neues-Spiel-Seite

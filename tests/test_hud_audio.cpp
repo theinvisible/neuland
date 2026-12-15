@@ -819,6 +819,24 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     const u16 fisher = static_cast<u16>(defs.buildingIndex("fisher"));
     CHECK(ui::placeLine(defs, snap, fisher, kb->origin, kP1).tone == ui::Tone::Warn);
     CHECK(ui::placeLine(defs, snap, fisher, {-1, -1}, kP1).tone == ui::Tone::Dim);
+    // Effizienz-Schild am Bauplatz (Devlog 067): nur fuer Rohstoffe aus dem Gelaende, dieselbe Zahl wie die Sim
+    const u16 woodcutter = static_cast<u16>(defs.buildingIndex("woodcutter"));
+    for (const u16 def : {woodcutter, fisher}) {
+        for (const IVec2 at : {kb->origin + IVec2{4, 0}, kb->origin + IVec2{-3, 2}, kb->origin + IVec2{0, 5}}) {
+            const ui::GhostEfficiency g = ui::ghostEfficiency(defs, snap, def, at, kP1);
+            CAPTURE(at.x);
+            CAPTURE(at.y);
+            REQUIRE(g.show);
+            CHECK(g.need == defs.buildings()[def].resource.tiles);
+            CHECK(g.tiles >= 0);
+            CHECK(g.tiles <= g.need);
+            CHECK(g.efficiency == sim::resourceEfficiency(w, defs.buildingDefs(), def, at, kP1));
+            CHECK(g.title.text == (g.efficiency == 0 ? std::string("Keine Ressourcen") : "Effizienz " + std::to_string(g.efficiency) + " %"));
+            CHECK(g.title.tone == (g.efficiency >= 100 ? ui::Tone::Ok : g.efficiency >= 50 ? ui::Tone::Normal : ui::Tone::Warn));
+        }
+    }
+    CHECK(!ui::ghostEfficiency(defs, snap, static_cast<u16>(defs.buildingIndex("farm_grain")), kb->origin + IVec2{4, 0}, kP1).show); // Felder kommen erst
+    CHECK(!ui::ghostEfficiency(defs, snap, woodcutter, {-1, -1}, kP1).show);
     CHECK(ui::plantLine(defs, snap, {0, 0}, kP1).tone == ui::Tone::Warn);
     CHECK(ui::foundLine(defs, snap, 1, kb->origin).tone == ui::Tone::Warn);
     CHECK(ui::foundLine(defs, snap, 1, kb->origin).text.rfind("Kontor gründen: ", 0) == 0); // Kontor-Tile: "belegt" (canPlace vor IslandSettled)

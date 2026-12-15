@@ -10,6 +10,7 @@
 
 #include "core/log.h"
 #include "game/terrain3d.h"
+#include "game/workers.h"
 #include "gfx/model_mesh.h"
 #include "gfx/shadow_fit.h"
 #include "gfx/texture_gen.h"
@@ -156,6 +157,26 @@ void Game::buildModels3d() {
             below = md.find(key) ? modelFor(key, {}, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), "Ausbaustufe") : below;
             S.levelModel[i].push_back(below);
         }
+    }
+    // Arbeiter (Devlog 067): nur wer ein Modell hat, bekommt einen — kein Ersatzquader fuer die anderen.
+    S.workerModel.assign(defs_.buildings().size(), gfx::kNoPart);
+    S.workspotModel.assign(defs_.buildings().size(), gfx::kNoPart);
+    S.workerLook.assign(defs_.buildings().size(), {});
+    for (usize i = 0; i < defs_.buildings().size(); ++i) {
+        const std::string& id = defs_.buildings()[i].id;
+        if (const data::ModelDef* wd = md.find("worker:" + id)) {
+            S.workerModel[i] = modelFor(wd->id, {}, 1.f, 1.f, "Arbeiter");
+            Scene3D::WorkerLook& look = S.workerLook[i];
+            look.out = wd->tripOut;
+            look.back = wd->tripBack;
+            look.reach = wd->tripReach;
+            for (const data::ModelClip& c : wd->clips)
+                if (c.drive == data::AnimDriveDef::Distance) {
+                    look.stride = c.period;
+                    break;
+                }
+        }
+        if (md.find("workspot:" + id)) S.workspotModel[i] = modelFor("workspot:" + id, {}, 1.f, 1.f, "Arbeitsplatz");
     }
     S.tierModel.clear();
     for (const sim::PopulationDef::Tier& t : defs_.population().tiers) S.tierModel.push_back(modelFor("tier:" + t.id, {}, 2.f, 2.f, "Wohnstufe"));
@@ -688,6 +709,41 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             }
         }
     }
+    // Arbeiter (Devlog 067): solange ein Betrieb arbeitet, geht sein Arbeiter zu einem Ressourcen-Tile, arbeitet dort
+    // und ist bei Phase 1 zurueck — genau dann zaehlt sein Puffer hoch. Weg und Ziel: game/workers.h.
+    for (usize i = 1; i < w.buildings.size() && !S.workerModel.empty(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || b.def >= bd.size() || b.def >= S.workerModel.size() || b.status != sim::WorkStatus::Working) continue;
+        const u32 worker = S.workerModel[b.def], spotModel = S.workspotModel[b.def];
+        if (worker == gfx::kNoPart && spotModel == gfx::kNoPart) continue;
+        const sim::BuildingDef& d = bd[b.def];
+        const IVec2 fp = sim::footprintOf(bd, b);
+        const f32 r = static_cast<f32>(d.resource.radius) + 1.f;
+        if (!frustum.intersectsBox({static_cast<f32>(b.origin.x) - r, terrain3d::kShallowY, static_cast<f32>(b.origin.y) - r},
+                                   {static_cast<f32>(b.origin.x + fp.x) + r, 2.f, static_cast<f32>(b.origin.y + fp.y) + r}))
+            continue;
+        WorkerTrip trip;
+        if (!workerTrip(w, bd, b, static_cast<sim::BuildingHandle>(i), S.workerTiles, trip)) continue;
+        const Scene3D::WorkerLook& look = S.workerLook[b.def];
+        const f32 p = workPhase(b, d.production.cycleTicks, 1.f, tickAlpha_);
+        const WorkerPose pose = workerPose(trip, p, look.out, look.back, look.reach, look.stride);
+        auto heightOf = [&](Vec2 at) { return trip.water ? terrain3d::kWaterY : terrain3d::walkHeight(w, at); };
+        auto phaseOf = [&](f32 stride) {
+            return [&, stride](const gfx::AnimSource& a) {
+                if (a.drive == data::AnimDriveDef::Distance) return stride;
+                if (a.drive == data::AnimDriveDef::Work) return workPhase(b, d.production.cycleTicks, a.cycles, tickAlpha_);
+                return timePhase(realTime_, a.period, i);
+            };
+        };
+        const u32 party = partyRgb(b.owner);
+        if (spotModel != gfx::kNoPart) { // steht am Ziel, mit derselben Richtung wie der Hinweg: der Arbeiter vor ihm
+            const Vec2 dir{trip.spot.x - trip.home.x, trip.spot.y - trip.home.y}; // Xform::heading normiert
+            emitModel3d(S.solid, spotModel, Affine::from(Xform::heading({trip.spot.x, heightOf(trip.spot), trip.spot.y}, dir)), 0u, party, phaseOf(0.f));
+        }
+        if (worker != gfx::kNoPart)
+            emitModel3d(S.solid, worker, Affine::from(Xform::heading({pose.pos.x, heightOf(pose.pos), pose.pos.y}, pose.dir)), 0u, party, phaseOf(pose.stride));
+    }
+
     if (sel && sel->def < bd.size()) { // Auswahl: helle Flaeche unter dem Gebaeude — welche Tiles es belegt
         const IVec2 fp = sim::footprintOf(bd, *sel);
         al.flat(Xform{}, static_cast<f32>(sel->origin.x) - 0.1f, static_cast<f32>(sel->origin.y) - 0.1f, static_cast<f32>(sel->origin.x + fp.x) + 0.1f,

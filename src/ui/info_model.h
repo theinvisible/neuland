@@ -50,6 +50,17 @@ InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile
 InfoLine clearLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player);
 InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, IVec2 tile);
 
+// Schild ueber dem Bauplatz (Devlog 067) fuer Betriebe, deren Rohstoff im Gelaende liegt (Holzfaeller, Fischer,
+// Steinmetz): Effizienz und wie viele der noetigen Tiles der Neubau bekaeme. Ton: Ok ab 100 %, Normal ab 50 %,
+// sonst Warn. `show` = false fuer alle anderen Defs (Hoefe zaehlen ihre Felder, die es beim Setzen noch nicht gibt).
+struct GhostEfficiency {
+    bool show = false;
+    u8 efficiency = 0;
+    i32 tiles = 0, need = 0;
+    InfoLine title, detail;
+};
+GhostEfficiency ghostEfficiency(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 origin, u8 player, u8 rot = 0);
+
 // Insel im Chebyshev-Radius um `tile`, auf der `player` noch kein Kontor hat (Kontor gruenden), 0 wenn keine.
 u8 unsettledIslandNear(const sim::Snapshot& snap, IVec2 tile, i32 radius, u8 player);
 

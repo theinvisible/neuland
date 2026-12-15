@@ -147,6 +147,11 @@ struct ModelDef {
     // Die Clips der bewegten Teile in `mesh` ("clip": ein Objekt oder eine Liste davon). Jeder bewegte Knoten gehoert
     // dem ersten Clip, der ihn bewegt — so dreht die Muehle mit der Arbeit und der Vogel auf der Haube nach der Uhr.
     std::vector<ModelClip> clips;
+    // Arbeiter-Modelle (worker:<def>, Devlog 067): wie ein Arbeitszyklus aufgeteilt ist — bis `tripOut` geht der Arbeiter
+    // vom Gebaeude zum Ressourcen-Tile, ab `tripBack` kehrt er zurueck und ist bei Phase 1 wieder da (dann zaehlt der
+    // Puffer hoch). Dazwischen arbeitet er am Ziel. "trip": [out, back] mit 0 < out < back < 1. "reach": so viele Tiles
+    // vor dem Ziel bleibt er stehen (der Baum aus workspot:<def> steht dann vor ihm).
+    f32 tripOut = 0.25f, tripBack = 0.75f, tripReach = 0.f;
 };
 
 struct ModelDefs {

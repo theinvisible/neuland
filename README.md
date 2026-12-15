@@ -190,6 +190,10 @@ Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/de
   Umlauf je `period`), `colors { Materialname: Farbe }` färbt um; ein Material namens `party` trägt die Parteifarbe.
   `clip` darf auch eine Liste sein (Devlog 066): jeder bewegte Knoten gehört dem Clip, der ihn bewegt — so läuft die
   Arbeit (`drive: work`) getrennt vom Verspielten (`spiel`, `drive: time`), das jedes Gebäude hat.
+  **Arbeiter** (Devlog 067): `worker:<id>` geht, solange der Betrieb arbeitet, zu einem seiner Ressourcen-Tiles und
+  zurück — bis `trip[0]` des Zyklus hin, ab `trip[1]` zurück, bei Phase 1 wieder am Haus, genau wenn der Puffer
+  hochzählt; `reach` = so viele Tiles bleibt er vor dem Ziel stehen. `workspot:<id>` steht am Ziel (der Baum, der fällt).
+  Geh-/Ruder-Clip mit `drive: distance` (ganze Schritte je Weg), Arbeit mit `drive: work, cycles: 1`.
   Seit Devlog 066 sind alle Modelle außer der Straße solche Netze; Gebäude, Felder und Bäume entstehen aus
   Bauskripten (`tools/blender/build_<id>.py`, Varianten über `LEVEL`/`TIER`/`KIND`/`VARIANT`). Bäume werden mit
   ihren stillen Teilen ins Gelände gebacken. Animiert werden starre Teile (je Blender-Objekt eines), keine Knochen.
@@ -557,7 +561,7 @@ Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` läs
 | `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
 | `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
 
-`neuland.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand[,x,z] --model-sheet --select x,y --demolish-at x,y --settings <gruppe> --gfx-cycle` —
+`neuland.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <gruppe> --gfx-cycle` —
 `--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
 **`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene, **`--shadows 0|2048|4096|…`** die Kantenlänge
 der Schattenkarte (0 = keine Schatten) — beide für diesen Start, statt der Werte aus Einstellungen → Grafik;
@@ -569,6 +573,7 @@ nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-e
 **`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).
 **`--select x,y`** wählt beim Start das Gebäude auf diesem Tile aus, **`--demolish-at x,y`** schaltet den Abriss-Modus
 ein und hält die Maus über dem Tile — beide für Sichtprüfungen ohne Maus (Kontur, Treffertest; Devlog 055).
+**`--place-at id,x,y`** wählt die Def `id` im Baumodus und hält die Maus über dem Tile (Effizienz-Schild, Devlog 067).
 `--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
 (Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
 im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
@@ -586,7 +591,8 @@ ein Sprite fehlt oder zu spät erscheint.
 **HUD** (M8, eigenes Sprite-UI, kein ImGui): oben eine Leiste mit Gold (±Gold/min), Einwohnern gesamt und je Stufe,
 Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
 Tabs: **Bauen** (Raster je Kategorie mit Hotkey-Badges 1–9, Tooltip-Datenblatt, Aktionen, Modus-Zeile und
-Platzierungs-Feedback zum Tile unter der Maus), **Lager** (Inselwahl sobald zwei Inseln besiedelt sind, Kapazität,
+Platzierungs-Feedback zum Tile unter der Maus; bei Holzfäller, Fischer und Steinmetz steht die Effizienz zusätzlich auf
+einem Schild über dem Geisterbild, Devlog 067), **Lager** (Inselwahl sobald zwei Inseln besiedelt sind, Kapazität,
 Betriebe aktiv/wartend, je Ware Icon/Bestand/Füllbalken), **Stadt** (Inselwahl wie im Lager-Tab, vorausgewählt ist die
 Insel unter der Kamera; Gold und eine Gesamtzeile über alle Inseln, darunter für die gewählte Stadt Einwohner, Steuern
 je Minute, je Stufe Häuser/versorgt/Einwohner und Steuer-Slider 0–200 % in Zehnerschritten — wirkt beim Loslassen),

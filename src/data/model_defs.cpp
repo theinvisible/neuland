@@ -678,6 +678,20 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
                 }
                 c.where = id;
             }
+            if (m.contains("trip")) {
+                f32 trip[2] = {0.f, 0.f};
+                if (numbers(m["trip"], trip, 2) && trip[0] > 0.f && trip[0] < trip[1] && trip[1] < 1.f) {
+                    def.tripOut = trip[0];
+                    def.tripBack = trip[1];
+                } else {
+                    c.warn("trip: erwartet [out, back] mit 0 < out < back < 1 — nehme [0.25, 0.75]");
+                }
+            }
+            if (m.contains("reach")) {
+                const f32 reach = m.value("reach", 0.f);
+                if (reach >= 0.f && reach <= 2.f) def.tripReach = reach;
+                else c.warn("reach: erwartet 0..2 Tiles — nehme 0");
+            }
             if (def.parts.empty() && def.rotors.empty() && def.mesh.empty()) {
                 c.warn("kein gueltiges Teil — uebersprungen");
                 continue;

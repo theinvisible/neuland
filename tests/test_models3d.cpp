@@ -276,6 +276,25 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
     CHECK(work);
     CHECK(time);
     // (Karren und Einwohner seit Devlog 060 ebenso — Einzelheiten in test_mesh_asset.cpp)
+    // Arbeiter (Devlog 067): Holzfaeller und Fischer gehen hin und zurueck — der work-Clip laeuft genau einmal je
+    // Produktionszyklus (sonst stuende er bei Phase 1 nicht am Haus), dazu ein distance-Clip fuer die Schritte/Ruder.
+    for (const char* id : {"worker:woodcutter", "worker:fisher"}) {
+        const data::ModelDef* wd = md.find(id);
+        REQUIRE_MESSAGE(wd != nullptr, "kein Modell fuer '" << id << "'");
+        CAPTURE(id);
+        CHECK(wd->tripOut > 0.f);
+        CHECK(wd->tripOut < wd->tripBack);
+        CHECK(wd->tripBack < 1.f);
+        bool oncePerCycle = false, walk = false;
+        for (const data::ModelClip& c : wd->clips) {
+            if (c.drive == data::AnimDriveDef::Work) oncePerCycle = c.cycles == doctest::Approx(1.f);
+            if (c.drive == data::AnimDriveDef::Distance) walk = c.period > 0.f;
+        }
+        CHECK(oncePerCycle);
+        CHECK(walk);
+    }
+    CHECK(md.find("workspot:woodcutter") != nullptr);
+    CHECK(md.find("worker:woodcutter")->tripReach > 0.f); // er steht vor dem Baum, nicht darin
     const data::ModelDef* cart = md.find("unit:cart");
     CHECK(cart->rotors.empty());
     REQUIRE(!cart->mesh.empty());

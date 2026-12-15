@@ -96,6 +96,11 @@ int main(int argc, char** argv) {
             std::sscanf(argv[++i], "%d,%d", &opts.selectTile.x, &opts.selectTile.y); // Gebaeude auf dem Tile auswaehlen
         } else if (std::strcmp(a, "--demolish-at") == 0 && i + 1 < argc) {
             std::sscanf(argv[++i], "%d,%d", &opts.demolishTile.x, &opts.demolishTile.y); // Abriss-Modus, Maus ueber dem Tile
+        } else if (std::strcmp(a, "--place-at") == 0 && i + 1 < argc) {
+            // Baumodus fuer eine Def, Maus ueber dem Tile: "woodcutter,40,30" (Sichtpruefung des Effizienz-Schilds, Devlog 067)
+            const std::string v = argv[++i];
+            const std::size_t c = v.find(',');
+            if (c != std::string::npos && std::sscanf(v.c_str() + c + 1, "%d,%d", &opts.placeTile.x, &opts.placeTile.y) == 2) opts.placeDef = v.substr(0, c);
         } else if (std::strcmp(a, "--model-sheet") == 0) {
             opts.modelSheet = true; // alle Modelle aus models.json im Raster statt der Welt (Devlog 053)
         } else if (std::strcmp(a, "--shadows") == 0 && i + 1 < argc) {
