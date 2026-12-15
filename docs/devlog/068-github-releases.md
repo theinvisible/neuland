@@ -109,6 +109,8 @@ veröffentlicht.
 
 - `gfx/math3d.h(104)`: MSVC warnt nur im optimierten Build vor einer möglichen Division durch 0 (C4723). Die CI baut
   Debug und sieht das nicht.
-- Die Setup-EXE hat weiterhin kein eigenes Icon (kein `.ico`/`.rc`).
+- ~~Die Setup-EXE hat kein eigenes Icon.~~ Nachgetragen nach v0.1.0: `packaging/windows/neuland.rc` bettet `neuland.ico`
+  in die Exe ein (Explorer, Startmenü, Taskleiste; SDL nimmt es auch fürs Fenster), `SetupIconFile` in die Setup-EXE.
+  Quelle bleibt das SVG unter `packaging/linux`, nach einer Änderung `py -3 tools/make_ico.py` laufen lassen.
 - Lizenz: Es gibt keine LICENSE-Datei; Metainfo und Paket sagen „proprietär“.
 - Das Repo ist privat. Releases sehen nur Personen mit Zugriff.

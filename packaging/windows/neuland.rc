@@ -1,0 +1,3 @@
+// Icon of neuland.exe: Explorer, start menu, taskbar. SDL also takes the first icon in the exe as the window icon.
+// neuland.ico is generated from the SVG in packaging/linux with tools/make_ico.py.
+1 ICON "neuland.ico"

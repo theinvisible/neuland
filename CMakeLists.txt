@@ -144,6 +144,12 @@ target_link_libraries(neuland PRIVATE neuland_core SDL3::SDL3-static imgui pluto
 set_target_properties(neuland PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 neuland_set_warnings(neuland)
+if(WIN32)
+    # Exe icon. The dependency scan of .rc files only sees #includes, so name the .ico: a new icon has to relink the exe.
+    target_sources(neuland PRIVATE packaging/windows/neuland.rc)
+    set_source_files_properties(packaging/windows/neuland.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/packaging/windows/neuland.ico")
+endif()
 # Fuer --version (Rauchtest der Release-Pakete, RELEASE.md). Quelle ist allein project(... VERSION ...) oben.
 target_compile_definitions(neuland PRIVATE NEULAND_VERSION="${PROJECT_VERSION}")
 # stb_vorbis ist Fremdcode und soll keine Warnungen in unseren Build tragen. Das pragma

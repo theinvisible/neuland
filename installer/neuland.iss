@@ -45,6 +45,8 @@ SolidCompression=yes
 WizardStyle=modern
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBase}
+; Icon of the setup EXE itself; shortcuts and the uninstall entry take theirs from neuland.exe.
+SetupIconFile=..\packaging\windows\neuland.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName} {#AppVersion}
 ; Laeuft das Spiel noch, wird es vor dem Ueberschreiben geschlossen (Restart Manager). Nicht selbst neu

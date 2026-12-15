@@ -6,6 +6,10 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the game and its setup now have an icon (start menu, desktop, taskbar and window).
+
 ## [0.1.0] - 2026-12-15
 
 The first test version, for Windows (setup) and Linux (Flatpak, package for Ubuntu 26.04).

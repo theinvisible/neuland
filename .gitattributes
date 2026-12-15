@@ -4,5 +4,6 @@
 *.spv binary
 *.dxil binary
 *.png binary
+*.ico binary
 *.ogg binary
 *.wav binary
