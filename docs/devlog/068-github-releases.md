@@ -64,6 +64,19 @@ Danach habe ich beide Pakete gestartet:
 Beide zeigen die Demo-Siedlung. Das Log nennt `root=…/share/neuland` bzw. `root=/app/share/neuland` und
 `cache=~/.var/app/io.github.theinvisible.Neuland/data/neuland/`.
 
+### Probelauf in GitHub Actions
+
+Run 49580466197, von Hand auf `main` gestartet (`fc3ba9b`): alle Paket-Jobs grün, `publish` übersprungen.
+
+| Job | Dauer | Artefakt |
+|---|---|---|
+| `prepare` | < 1 min | – |
+| `windows` | 12 min | 15 MB |
+| `deb` | 21 min (über 7 min davon laden die Build-Pakete) | 13 MB |
+| `flatpak` | 7 min | 13 MB |
+
+Auf demselben Commit sitzt der Tag `v0.1.0`.
+
 ## Stolpersteine
 
 - **Fremde `install()`-Regeln.** Das erste `cmake --install` legte `include/plutovg`, `lib/libplutosvg.a`,
@@ -82,11 +95,15 @@ Beide zeigen die Demo-Siedlung. Das Log nennt `root=…/share/neuland` bzw. `roo
   Paket pro Distribution wie in proton-forge). Für alle anderen gibt es das Flatpak.
 - **Drei, nicht vier Bevölkerungsstufen.** Der erste Entwurf von CHANGELOG und Metainfo zählte falsch; geprüft gegen
   `population.json`.
+- **Rote CI auf `main` übersehen.** Seit Devlog 067 brach `windows-msvc` ab: `workerCycle(w.tick, b)` in
+  `game/workers.cpp` kürzte `u64` stillschweigend auf `u32` (C4244, mit `/WX` ein Fehler). GCC meldet das mit unseren
+  Schaltern nicht, und der Release-Build läuft ohne `/WX`, also blieb der Probelauf grün. Jetzt steht dort ein Cast; das
+  Ergebnis ist dasselbe (nur Ansicht). Vor einem Tag gehört der Blick auf die CI dazu, wie es die Checkliste sagt.
 
 ## Offen
 
-- Der echte Lauf in GitHub Actions steht aus. Er braucht den Workflow auf `main` (Probelauf) oder den Tag `v0.1.0`.
-  Den Windows-Job konnte ich lokal nicht nachstellen.
+- `gfx/math3d.h(104)`: MSVC warnt nur im optimierten Build vor einer möglichen Division durch 0 (C4723). Die CI baut
+  Debug und sieht das nicht.
 - Die Setup-EXE hat weiterhin kein eigenes Icon (kein `.ico`/`.rc`).
 - Lizenz: Es gibt keine LICENSE-Datei; Metainfo und Paket sagen „proprietär“.
 - Das Repo ist privat. Releases sehen nur Personen mit Zugriff.

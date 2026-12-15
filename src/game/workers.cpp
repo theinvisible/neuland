@@ -36,7 +36,7 @@ bool workerTrip(const sim::World& w, sim::BuildingDefs defs, const sim::Building
     if (b.def >= defs.size() || !defs[b.def].resource.active()) return false;
     sim::claimedResourceTileList(w, defs, b.def, b.origin, b.owner, h, scratch, b.rot);
     if (scratch.empty()) return false;
-    const u32 key = mix(static_cast<u32>(h) * 0x9e3779b9U ^ workerCycle(w.tick, b));
+    const u32 key = mix(static_cast<u32>(h) * 0x9e3779b9U ^ workerCycle(static_cast<u32>(w.tick), b));
     const IVec2 t = scratch[key % scratch.size()];
     const IVec2 fp = sim::footprintOf(defs, b);
     const Vec2 lo{static_cast<f32>(b.origin.x), static_cast<f32>(b.origin.y)};
