@@ -140,7 +140,7 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | HUD-Sprites und Waren-Icons (SVG) — die Welt kommt aus `assets/defs/models.json` |
 | `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen, **3D-Modelle** (`models.json`) (JSON) |
-| `assets/models` | Netze aus Blender als `.glb` (Karren, Einwohner, Schoner, Kontor, Markthaus), von `models.json` per `"mesh"` benannt |
+| `assets/models` | Netze aus Blender als `.glb` (Karren, Einwohner, Schoner, Kontor I–IV, Markthaus I–III), von `models.json` per `"mesh"` benannt (Ausbaustufen unter `<id>@<stufe>`) |
 | `art/models`, `tools/blender` | Blender-Quellen der Netze; Bausteine und Export-Skript |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
@@ -346,6 +346,7 @@ Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hi
 | `resource { terrain [...], buildings [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"); zählen Terrain (Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3) **oder** lebende Gebäude der genannten Defs (Getreidefarm: 12 `field_grain` in r3, Schaffarm: 12 `pasture`). Wird pro Tick neu berechnet |
 | `field: true`, `for: "<hof>"` | Feld/Weide: flaches 1×1-Nutztile ohne Produktion, nur im `resource`-Radius eines lebenden Hofs der Def `for` baubar („kein passender Betrieb im Radius"); im Szenario ohne Abstand/Straße |
 | `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs kommen am Zyklusstart aus dem eigenen Eingangspuffer (max. 2 Inputs), Output geht am Ende in den eigenen Ausgangspuffer (voll ⇒ „Lager voll") |
+| `upgrades` | Ausbaustufen eines Hubs (Devlog 065): Liste `{ name, cost, requires { tier, residents }, storage, carts, upkeep }` — Stufe II, III, …; jede ersetzt Lager/Karren/Unterhalt der Stufe davor (fehlende Werte erbt sie). `requires`: so viele Einwohner der Partei in Häusern dieser oder einer höheren Stufe. Ausgebaut wird im Info-Panel („Ausbauen zu …", Command `UpgradeBuilding`); Bauradius bleibt gleich |
 | `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus 2, Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
 | `cost { money, <ware>: n }` | Baukosten: Geld wird beim Setzen abgezogen (darf negativ werden), Waren müssen im Insel-Lager liegen („Material fehlt") |
 | `residence: true`, `upkeep` | Wohnhaus (Stufen aus `population.json`, Einwohner-Karren) · Unterhalt in Gold/min |
@@ -409,6 +410,14 @@ und zahlen beim Aufladen (kein Kredit), die Dorf-Karren holen Verkäufe am Konto
 expansion[].trade`) baut die Anschlussstraße und kauft, was keine eigene Insel herstellt — über dieselben Commands. Die
 **Kleine Werft** (`shipyard`, Küste) baut aus 12 Holz + 8 Stoff in 300 s einen Schoner (200 Gold je Auftrag, Command
 `BuildShip`); das Material holen ihre Karren, das Schiff läuft am Wasser-Nachbarn vom Stapel.
+
+**Ausbau & Ziegel (Devlog 065):** Kontor (I–IV) und Markthaus (I–III) lassen sich im Info-Panel ausbauen
+(„Ausbauen zu Kontor II", Command `UpgradeBuilding`). Jede Stufe bringt Karren, das Kontor zusätzlich Lager je Ware
+für die ganze Insel (100/170/250/330); freigeschaltet über die Bevölkerung (30 Siedler, 100 bzw. 250 Bürger, alle
+Inseln, höhere Stufen zählen mit), bezahlt mit Gold, Holz und ab Kontor III/Markthaus II mit **Ziegeln**. Die
+macht der **Steinmetz** (`stonemason`, 2,9/min) aus den Berg-Tiles in seinem Radius — Ziegel gibt es also nur auf
+Inseln mit Bergen. Die Produktionsraten folgen den Gebäudeverhältnissen des Vorbilds (4 Höfe : 2 Mühlen : 1
+Bäckerei, 2 Schaffarmen : 1 Weberei, gut 2 Zuckerfarmen : 1 Brennerei), Umwandlung jeweils 1:1.
 
 **Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
@@ -593,7 +602,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `88a0da3e33ea6b87` in beiden; seit Devlog 059 ist der Referenzwert `2388e97031de06fc`, die Gegenprobe im Spiel steht dafür noch aus (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach dem Vorbild, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `f5ad57089d6dd738` in beiden, Devlog 065, mit und ohne `--sync-sim --sync-ai`; davor Devlog 059: `2388e97031de06fc`, `88a0da3e33ea6b87` (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach dem Vorbild, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `neuland --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).

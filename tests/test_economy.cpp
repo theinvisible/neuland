@@ -854,3 +854,179 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
     for (usize g = 0; g < sim::kMaxGoods; ++g) CHECK(a.islands[0].city(1).stock[g] <= cap);
 }
 
+
+// ---------------------------------------------------------------------------------------------------
+// Ausbaustufen (Devlog 065): Kontor und Markthaus, Command UpgradeBuilding
+// ---------------------------------------------------------------------------------------------------
+
+namespace {
+// Test-Defs mit zwei Kontorstufen (II: Siedler-Bedingung, mehr Lager und Karren; III: Ziegel) und einer Markthausstufe.
+std::vector<sim::BuildingDef> makeUpgradeDefs() {
+    std::vector<sim::BuildingDef> d = makeTestDefs();
+    sim::BuildingDef::Upgrade k2;
+    k2.name = "Kontor II";
+    k2.cost.money = 300;
+    k2.cost.materials = {{gWood, 10}};
+    k2.storage = 170;
+    k2.carts = 3;
+    k2.reqTier = 1; // Siedler (makeTestPop)
+    k2.reqResidents = 10;
+    sim::BuildingDef::Upgrade k3 = k2;
+    k3.name = "Kontor III";
+    k3.cost.materials = {{gWood, 5}, {2 /* bricks */, 6}};
+    k3.storage = 250;
+    k3.carts = 3;
+    k3.reqResidents = 0;
+    d[kKontor].upgrades = {k2, k3};
+    sim::BuildingDef::Upgrade m2;
+    m2.name = "Markthaus II";
+    m2.cost.money = 100;
+    m2.carts = 3;
+    m2.upkeepH = 1200;
+    d[kMarkthaus].upkeepH = 1000;
+    d[kMarkthaus].upgrades = {m2};
+    return d;
+}
+
+int cartsHome(const sim::World& w, sim::BuildingHandle h) {
+    int n = 0;
+    for (const sim::Cart& c : w.carts) n += c.home == h ? 1 : 0;
+    return n;
+}
+} // namespace
+
+TEST_CASE("ausbau: kontor — bedingung, kosten, mehr lager und karren, hoechste stufe, fremde partei (Devlog 065)") {
+    const std::vector<sim::BuildingDef> defs = makeUpgradeDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    w.player(1).kind = sim::PlayerKind::Human;
+    w.player(2).kind = sim::PlayerKind::Ai;
+    w.player(1).money = 1000;
+    const sim::BuildingHandle k = sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, kP1);
+    REQUIRE(k != 0);
+    const IVec2 at{3, 3};
+    CHECK(cartsHome(w, k) == 2);
+    CHECK(sim::islandCapacity(w, defs, 1, kP1) == 100);
+    CHECK(sim::levelName(defs[kKontor], 0) == defs[kKontor].name); // Grundstufe: der Def-Name
+
+    // Ohne Siedler: abgelehnt, nichts bezahlt
+    w.city(1, kP1).stock[gWood] = 30;
+    CHECK(sim::canUpgrade(w, defs, k, kP1) == sim::UpgradeError::NeedsTier);
+    const sim::Command up[1] = {sim::UpgradeBuilding{at}};
+    sim::applyCommands(w, sd, up, kP1);
+    CHECK(w.buildings[k].level == 0);
+    CHECK(w.player(1).money == 1000);
+
+    // Zehn Siedler in einem Haus (Stufe 1): jetzt geht es — fremde Partei bleibt draussen
+    const sim::BuildingHandle house = sim::placeBuilding(w, defs, kHouse, {10, 2}, 1, kP1);
+    REQUIRE(house != 0);
+    w.buildings[house].tier = 1;
+    w.buildings[house].residents = 10;
+    CHECK(sim::residentsAtLeast(w, defs, kP1, 1) == 10);
+    CHECK(sim::residentsAtLeast(w, defs, kP1, 0) == 10); // "diese oder eine hoehere Stufe"
+    CHECK(sim::canUpgrade(w, defs, k, 2) == sim::UpgradeError::NotOwner);
+    const sim::PlayerCommand foreign[1] = {sim::PlayerCommand{2, sim::UpgradeBuilding{at}}};
+    sim::applyCommands(w, sd, foreign);
+    CHECK(w.buildings[k].level == 0);
+
+    const u64 before = sim::worldHash(w);
+    sim::applyCommands(w, sd, up, kP1);
+    CHECK(w.buildings[k].level == 1);
+    CHECK(w.player(1).money == 700);
+    CHECK(w.city(1, kP1).stock[gWood] == 20);
+    CHECK(cartsHome(w, k) == 3);
+    CHECK(sim::islandCapacity(w, defs, 1, kP1) == 170);
+    CHECK(sim::levelName(defs[kKontor], w.buildings[k].level) == "Kontor II");
+    CHECK(sim::worldHash(w) != before);
+
+    // Stufe III braucht Ziegel, keine Bevoelkerung mehr; Karren bleiben bei 3
+    CHECK(sim::canUpgrade(w, defs, k, kP1) == sim::UpgradeError::NoMaterials);
+    w.city(1, kP1).stock[2] = 6;
+    sim::applyCommands(w, sd, up, kP1);
+    CHECK(w.buildings[k].level == 2);
+    CHECK(cartsHome(w, k) == 3);
+    CHECK(sim::islandCapacity(w, defs, 1, kP1) == 250);
+    CHECK(w.city(1, kP1).stock[2] == 0);
+    CHECK(sim::canUpgrade(w, defs, k, kP1) == sim::UpgradeError::MaxLevel);
+    sim::applyCommands(w, sd, up, kP1);
+    CHECK(w.buildings[k].level == 2);
+
+    // Ein Gebaeude ohne Stufen ist nicht ausbaubar
+    CHECK(sim::canUpgrade(w, defs, house, kP1) == sim::UpgradeError::BadBuilding);
+
+    // Die Sim laeuft mit den neuen Karren weiter, das Lager haelt die neue Grenze
+    w.city(1, kP1).stock[gFood] = 240;
+    run(w, sd, 50);
+    CHECK(w.city(1, kP1).stock[gFood] <= 250);
+}
+
+TEST_CASE("ausbau: markthaus — karren und unterhalt der stufe, abriss nimmt alle karren mit, save behaelt die stufe (Devlog 065)") {
+    const std::vector<sim::BuildingDef> defs = makeUpgradeDefs();
+    const sim::PopulationDef pop = makeTestPop();
+    const sim::SimDefs sd{defs, &pop};
+    sim::World w = makeFlatWorld(40, 12);
+    w.player(1).kind = sim::PlayerKind::Human;
+    w.player(1).money = 1000;
+    const sim::BuildingHandle k = sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, kP1);
+    const sim::BuildingHandle m = sim::placeBuilding(w, defs, kMarkthaus, {8, 2}, 1, kP1);
+    REQUIRE(k != 0);
+    REQUIRE(m != 0);
+    CHECK(cartsHome(w, m) == 1);
+    CHECK(sim::upkeepPerMinuteH(w, defs, kP1) == 1000);
+    // Ein Altstand ohne Stufe: Speichern schreibt kein "level"
+    const data::SaveDefs saveDefs = makeTestSaveDefs(defs, {}, &pop);
+    nlohmann::json doc = data::worldToJson(w, saveDefs, data::SaveMeta{});
+    CHECK_FALSE(doc["world"]["buildings"][m].contains("level"));
+
+    const sim::Command up[1] = {sim::UpgradeBuilding{{9, 3}}};
+    sim::applyCommands(w, sd, up, kP1);
+    REQUIRE(w.buildings[m].level == 1);
+    CHECK(w.player(1).money == 900);
+    CHECK(cartsHome(w, m) == 3);
+    CHECK(sim::upkeepPerMinuteH(w, defs, kP1) == 1200);
+    CHECK(sim::islandCapacity(w, defs, 1, kP1) == 100); // Markthaus bringt kein Lager
+
+    // Save/Load: Stufe und Karren reisen mit, Hash bleibt gleich
+    doc = data::worldToJson(w, saveDefs, data::SaveMeta{});
+    CHECK(doc["world"]["buildings"][m]["level"] == 1);
+    sim::World back;
+    data::SaveMeta meta;
+    REQUIRE(data::worldFromJson(doc, saveDefs, back, meta) == data::LoadError::None);
+    CHECK(back.buildings[m].level == 1);
+    CHECK(cartsHome(back, m) == 3);
+    CHECK(sim::worldHash(back) == sim::worldHash(w));
+    // Bekommt die Stufe spaeter mehr Karren (Def angehoben), ergaenzt der Loader sie nach der **Stufe**, nicht nach der Grundstufe
+    std::vector<sim::BuildingDef> more = defs;
+    more[kMarkthaus].upgrades[0].carts = 4;
+    sim::World grown;
+    REQUIRE(data::worldFromJson(doc, makeTestSaveDefs(more, {}, &pop), grown, meta) == data::LoadError::None);
+    CHECK(cartsHome(grown, m) == 4);
+    CHECK(cartsHome(grown, k) == 2);
+
+    // Abriss nimmt alle Karren des ausgebauten Markthauses mit
+    REQUIRE(sim::demolish(w, defs, m));
+    CHECK(cartsHome(w, m) == 0);
+}
+
+TEST_CASE("ausbau: zwei karren je verarbeiter fuellen den eingangspuffer nicht ueber (Devlog 065)") {
+    std::vector<sim::BuildingDef> defs = makeTestDefs();
+    defs[kMill].carts = 2;
+    defs[kMill].inputBuffer = 4;
+    defs[kMill].production.cycleTicks = 4000; // die Muehle verbraucht im Test praktisch nichts
+    sim::World w = makeFlatWorld(40, 12);
+    w.player(1).kind = sim::PlayerKind::Human;
+    const sim::BuildingHandle k = sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, kP1);
+    const sim::BuildingHandle mill = sim::placeBuilding(w, defs, kMill, {6, 3}, 1, kP1);
+    REQUIRE(k != 0);
+    REQUIRE(mill != 0);
+    for (i32 x = 2; x < 10; ++x) REQUIRE(sim::placeRoad(w, {x, 5}, kP1)); // unter Kontor (y 2..4) und Muehle (y 3..4)
+    w.city(1, kP1).stock[gGrain] = 50;
+    i32 maxIn = 0;
+    for (int t = 0; t < 600; ++t) {
+        sim::step(w, defs, sim::kNoCommands);
+        maxIn = std::max(maxIn, w.buildings[mill].inStock[0]);
+    }
+    CHECK(maxIn > 0);
+    CHECK(maxIn <= defs[kMill].inputBuffer + defs[kMill].production.inputs[0].second); // nie mehr als Puffer (+ der Zyklus, der schon laeuft)
+}

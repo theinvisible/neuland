@@ -26,7 +26,7 @@ void updateEconomy(World& w, const SimDefs& defs) {
         Player& p = w.player(b.owner);
         if (!p.economic()) continue; // Neutrale (Eingeborene) zahlen keinen Unterhalt und ziehen keine Steuern
         const BuildingDef& d = bd[b.def];
-        p.moneyAcc -= static_cast<i64>(d.upkeepH) * 100;
+        p.moneyAcc -= static_cast<i64>(upkeepAt(d, b.level)) * 100; // Ausbaustufe (Devlog 065)
         if (d.residence && b.tier < pop.tiers.size() && b.island != 0)
             p.moneyAcc += static_cast<i64>(b.residents) * pop.tiers[b.tier].taxH * w.taxRateOf(b.island, b.owner, b.tier);
     }
@@ -57,7 +57,7 @@ i64 upkeepPerMinuteH(const World& w, BuildingDefs defs, u8 player) {
         const Building& b = w.buildings[i];
         if (!b.alive || b.def >= defs.size()) continue;
         if (player != 0 && b.owner != player) continue;
-        sum += defs[b.def].upkeepH;
+        sum += upkeepAt(defs[b.def], b.level);
     }
     return sum;
 }

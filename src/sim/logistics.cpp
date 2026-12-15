@@ -22,10 +22,17 @@ i32 available(const Building& b) { return b.outStock - b.outReserved; }
 // unter der Schwelle lag. Aus 5 + 4 werden dann 9 bei houseBuffer 6: genau der Wert, den das Panel als
 // "Vorrat 9/6" zeigt und den README als unmoeglich beschreibt. Geklemmt wird beim **Beladen** und nicht beim
 // Abladen: was gar nicht erst aus dem Lager genommen wird, kann auch nicht verfallen.
-i32 roomFor(const SimDefs& sd, const Building& home, const BuildingDef& hd, i32 slot) {
+//
+// Seit Devlog 065 haben Muehle, Baeckerei und Brennerei **zwei** Karren auf denselben Slot. Dann zaehlt auch, was die
+// anderen Karren schon bringen: `ProduceScratch::inbound` (Devlog 043) traegt je (Handle, Slot) die gebuchte Menge aller
+// Karren, `own` ist der Anteil dieses Karrens daran (beim Losfahren 0, beim Beladen am Produzenten seine Reservierung).
+// Bei genau einem Karren ist `inbound - own` immer 0 — bitgleich zum Verhalten davor.
+i32 roomFor(const SimDefs& sd, const ProduceScratch& s, const Building& home, BuildingHandle h, const BuildingDef& hd, i32 slot,
+            i32 own = 0) {
     if (slot < 0 || static_cast<usize>(slot) >= kMaxInputs) return hd.cartCapacity; // Hub/Handel: kein Slot-Puffer
     const i32 buffer = hd.residence ? sd.pop().houseBuffer : hd.inputBuffer;
-    return std::max(0, buffer - home.inStock[static_cast<usize>(slot)]);
+    const i32 others = hd.residence ? 0 : std::max(0, s.inboundOf(h, slot) - own);
+    return std::max(0, buffer - home.inStock[static_cast<usize>(slot)] - others);
 }
 
 // Ist im Insel-Lager noch eine Einheit frei, auf die nicht schon ein Karren zufaehrt? Jeder anspruchende
@@ -222,7 +229,10 @@ Pick pickForProcessor(const World& w, BuildingDefs defs, ProduceScratch& s, cons
     if (n == 2 && home.inStock[1] < home.inStock[0]) std::swap(order[0], order[1]);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
-        if (home.inStock[slot] >= hd.inputBuffer) continue;
+        // Was andere Karren dieses Verarbeiters schon bringen, zaehlt mit (Devlog 065, zwei Karren je Slot); mit einem
+        // Karren ist inbound hier 0 — der Karren, der gerade sucht, steht still und hat nichts gebucht.
+        const BuildingHandle self = static_cast<BuildingHandle>(&home - w.buildings.data());
+        if (home.inStock[slot] + s.inboundOf(self, static_cast<i32>(slot)) >= hd.inputBuffer) continue;
         const i32 good = hd.production.inputs[slot].first;
         if (const BuildingHandle src = pickProducer(w, defs, s, home, hd.fetchRadius, good, false))
             return {src, false, static_cast<i32>(slot), good}; // `good` auch hier: dispatch braucht es fuer den Lager-Rueckfall
@@ -475,15 +485,16 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
     if (!p.fromStock) {
         // Nur reservieren, was auch mitgenommen werden darf — sonst blockiert der Karren fremden Ausgangspuffer
         // fuer eine Menge, die zu Hause gar nicht mehr in den Puffer passt.
-        c.reserved = std::min({available(src), hd.cartCapacity, roomFor(sd, home, hd, p.slot)});
+        c.reserved = std::min({available(src), hd.cartCapacity, roomFor(sd, s, home, c.home, hd, p.slot)});
         w.buildings[p.source].outReserved += c.reserved;
+        if (p.slot >= 0) s.bookInbound(c.home, p.slot, c.reserved); // der naechste Karren desselben Hauses sieht es schon
     } else if (p.slot >= 0) {
         // Lager-Anspruch (Devlog 043): genau die Menge, die load() nehmen wird. Traeger ist Cart::reserved — das
         // Feld war bei fromStock bisher immer 0, wird aber schon gehasht (world.cpp) und gespeichert (save.cpp):
         // kein neues Feld, keine Save-Version, und ein geladener Stand bringt seine Ansprueche selbst mit.
         // Ein Idle-Karren hat kein eigenes inbound, `level` ist also der reine Hausvorrat.
         const i32 level = home.inStock[static_cast<usize>(p.slot)];
-        const i32 room = std::min(hd.cartCapacity, roomFor(sd, home, hd, p.slot));
+        const i32 room = std::min(hd.cartCapacity, roomFor(sd, s, home, c.home, hd, p.slot));
         const i32 share = sharedNeed(sd, hd, home, p.slot) ? shareRoom(sd, s, home, level, c.good) : kNoShareLimit;
         if (share < room) ++simStats().cartBlockedShare; // die Stufe bindet, nicht der Puffer: hier wirkt sie
         c.reserved = std::max(0, std::min(room, share));
@@ -509,7 +520,7 @@ void load(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c, const Buildin
             const i32 level = c.inputSlot >= 0 && static_cast<usize>(c.inputSlot) < kMaxInputs
                                   ? home.inStock[static_cast<usize>(c.inputSlot)] + s.inboundOf(c.home, c.inputSlot)
                                   : 0;
-            const i32 want = std::max(0, std::min({hd.cartCapacity, roomFor(sd, home, hd, c.inputSlot),
+            const i32 want = std::max(0, std::min({hd.cartCapacity, roomFor(sd, s, home, c.home, hd, c.inputSlot),
                                                    sharedNeed(sd, hd, home, c.inputSlot) ? shareRoom(sd, s, home, level, c.good) : kNoShareLimit}));
             c.amount = ration(st, s.claimOf(home.island, home.owner, c.good), want);
             st -= c.amount;
@@ -521,7 +532,8 @@ void load(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c, const Buildin
         }
     } else if (valid && defs[src->def].production.outputGood == c.good) {
         // Platz neu lesen: seit der Reservierung kann zu Hause verbraucht *und* geliefert worden sein.
-        const i32 take = std::min({c.reserved, src->outStock, roomFor(sd, home, hd, c.inputSlot)});
+        const i32 take = std::min({c.reserved, src->outStock, roomFor(sd, s, home, c.home, hd, c.inputSlot, c.reserved)});
+        if (c.inputSlot >= 0) s.bookInbound(c.home, c.inputSlot, take - c.reserved); // statt der Reservierung zaehlt die Ladung
         src->outStock -= take;
         src->outReserved = std::max(0, src->outReserved - c.reserved);
         c.amount = take;
@@ -536,10 +548,9 @@ void load(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c, const Buildin
 //
 // Hier wird **nicht** auf `inputBuffer`/`houseBuffer` geklemmt, obwohl es die naheliegende Stelle waere: die Ware
 // ist beim Beladen schon aus dem Lager genommen (und beim Handel bezahlt), ein Clamp wuerde sie also vernichten.
-// Die Grenze zieht deshalb `roomFor` beim Beladen, und sie ist exakt, solange ein Verarbeiter/Wohnhaus genau
-// **einen** Karren hat (data/defs.cpp: Default 1). Mit mehreren Karren auf denselben Slot waere sie nur noch
-// naeherungsweise — dafuer braeuchte es eine Ziel-Reservierung analog zu Building::outReserved, und die kostet
-// ein Feld in Building (sizeof == 72 ist per static_assert festgenagelt, also eine Save-Aenderung).
+// Die Grenze zieht deshalb `roomFor` beim Beladen. Seit Devlog 065 zaehlt sie auch die Ladung der **anderen** Karren
+// desselben Verarbeiters mit (ProduceScratch::inbound) — Muehle, Baeckerei und Brennerei haben zwei. Ein Feld in
+// Building braucht das nicht: der Anspruch steht schon in Cart::reserved/amount und wird je Tick neu gezaehlt.
 void unload(World& w, ProduceScratch& s, Cart& c, Building& home, const BuildingDef& hd) {
     if (c.inputSlot >= 0) s.bookInbound(c.home, c.inputSlot, -c.amount); // ist da, zaehlt nicht mehr als unterwegs
     if (c.amount > 0 && c.good >= 0) {

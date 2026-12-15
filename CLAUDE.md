@@ -34,7 +34,8 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Licht. Netze aus Blender (Devlog 060–062: Karren, Einwohner, Schoner, Kontor, Markthaus) nennt ein Modell dort mit `"mesh"`: Quelle
    `art/models/*.blend`, Export **nur** mit `tools/blender/export_glb.py` nach `assets/models/*.glb`; +x ist vorn,
    1 Tile = 5 m, animiert werden starre Teile (kein Skinning). Gibt es ein Bauskript (`tools/blender/build_*.py`),
-   ist das Skript die Quelle.
+   ist das Skript die Quelle. Ausbaustufen (Devlog 065) haben je ein Modell `<id>@<stufe>` (z. B. `kontor@3`); die
+   Bauskripte von Kontor und Markthaus bauen sie mit `LEVEL` (`kontor_3.blend` → `kontor_3.glb`).
    `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,

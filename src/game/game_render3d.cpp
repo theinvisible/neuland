@@ -144,6 +144,19 @@ void Game::buildModels3d() {
         }
         S.buildingModel.push_back(modelFor(d.id, d.village.active ? "village" : "", static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), "Gebaeude"));
     }
+    // Ausbaustufen (Devlog 065): "<id>@2", "<id>@3", ... je Stufe der Def. Fehlt eines, gilt das der Stufe darunter —
+    // ein Ausbau ohne eigenes Modell sieht also aus wie zuvor, statt als lila Ersatzquader aufzufallen.
+    S.levelModel.assign(defs_.buildings().size(), {});
+    for (usize i = 0; i < defs_.buildings().size(); ++i) {
+        const sim::BuildingDef& d = defs_.buildings()[i];
+        if (d.residence || i >= S.buildingModel.size()) continue;
+        u32 below = S.buildingModel[i];
+        for (usize k = 0; k < d.upgrades.size(); ++k) {
+            const std::string key = d.id + "@" + std::to_string(k + 2);
+            below = md.find(key) ? modelFor(key, {}, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), "Ausbaustufe") : below;
+            S.levelModel[i].push_back(below);
+        }
+    }
     S.tierModel.clear();
     for (const sim::PopulationDef::Tier& t : defs_.population().tiers) S.tierModel.push_back(modelFor("tier:" + t.id, {}, 2.f, 2.f, "Wohnstufe"));
     S.shipModel.clear();
@@ -180,10 +193,12 @@ void Game::buildModels3d() {
 }
 
 // Modell eines Gebaeudes: Wohnhaeuser nach Stufe, alles andere nach Def. kNoPart = keins (Strasse).
-u32 Game::modelOf3d(u16 def, u8 tier) const {
+u32 Game::modelOf3d(u16 def, u8 tier, u8 level) const {
     const sim::BuildingDefs bd = defs_.buildingDefs();
     if (def >= bd.size() || def >= s3_.buildingModel.size()) return gfx::kNoPart;
     if (bd[def].residence && !s3_.tierModel.empty()) return s3_.tierModel[std::min<usize>(tier, s3_.tierModel.size() - 1)];
+    if (level > 0 && def < s3_.levelModel.size() && !s3_.levelModel[def].empty()) // Ausbaustufe (Devlog 065)
+        return s3_.levelModel[def][std::min<usize>(level, s3_.levelModel[def].size()) - 1];
     return s3_.buildingModel[def];
 }
 
@@ -298,7 +313,7 @@ void Game::buildingInstances3d(const sim::Building& b, usize index, u32 tint, st
     const sim::BuildingDef& d = bd[b.def];
     const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
     const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
-    emitModel3d(out, modelOf3d(b.def, b.tier), m, tint, partyRgb(b.owner), [&](const gfx::AnimSource& r) {
+    emitModel3d(out, modelOf3d(b.def, b.tier, b.level), m, tint, partyRgb(b.owner), [&](const gfx::AnimSource& r) {
         return buildingPhase(r.drive, r.cycles, r.period, b, d, index, tickAlpha_, realTime_); // Antriebe: game/anim.h
     });
 }
@@ -343,7 +358,7 @@ sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) const {
         if (!b.alive || b.def >= bd.size()) continue;
         const IVec2 fp = sim::footprintOf(bd, b);
         const Vec3 lo{static_cast<f32>(b.origin.x), kPlinthBottom, static_cast<f32>(b.origin.y)};
-        const Vec3 hi{static_cast<f32>(b.origin.x + fp.x), modelTop3d(b.def, b.tier), static_cast<f32>(b.origin.y + fp.y)};
+        const Vec3 hi{static_cast<f32>(b.origin.x + fp.x), modelTop3d(b.def, b.tier, b.level), static_cast<f32>(b.origin.y + fp.y)};
         f32 t = 0.f;
         if (!rayBox(ray, lo, hi, t) || t >= bestT) continue; // der Quader liegt schon hinter dem besten Treffer
         insts.clear();
@@ -358,8 +373,8 @@ sim::BuildingHandle Game::pickBuilding(Vec2 screenPx, f32* outDepth) const {
 }
 
 // Oberkante des Modells (Huellbox) — Treffertest, Culling-Box, Lage des Status-Icons. Ohne Modell eine halbe Kachel.
-f32 Game::modelTop3d(u16 def, u8 tier) const {
-    const u32 m = modelOf3d(def, tier);
+f32 Game::modelTop3d(u16 def, u8 tier, u8 level) const {
+    const u32 m = modelOf3d(def, tier, level);
     return m < s3_.modelSet.models.size() ? std::max(0.15f, s3_.modelSet.models[m].hi.y) : 0.5f;
 }
 
@@ -641,7 +656,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         if (!b.alive || b.def >= bd.size()) continue;
         const sim::BuildingDef& d = bd[b.def];
         const IVec2 fp = sim::footprintOf(bd, b);
-        const f32 top = modelTop3d(b.def, b.tier);
+        const f32 top = modelTop3d(b.def, b.tier, b.level);
         const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
         const Vec3 boxLo{origin.x, terrain3d::kShallowY, origin.z}, boxHi{origin.x + static_cast<f32>(fp.x), top + 0.4f, origin.z + static_cast<f32>(fp.y)};
         if (!frustum.intersectsBox(boxLo, boxHi)) {

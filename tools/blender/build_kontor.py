@@ -1,6 +1,13 @@
 # Kontor (3x3 Tiles = 15 x 15 m) fuer art/models/kontor.blend (Devlog 062). Ausfuehren in Blender mit geoeffneter
 # kontor.blend, z.B. ueber das Blender-MCP:  exec(open("tools/blender/build_kontor.py").read(), {"__name__": "build"})
 #
+# Ausbaustufen (Devlog 065): LEVEL 1..4 = Kontor I..IV, uebergeben als {"LEVEL": n} im exec-Namensraum oder ueber die
+# Umgebungsvariable NEULAND_LEVEL (Vorgabe 1). Stufe 1 ist das Modell aus Devlog 062, jede hoehere baut dazu:
+#   II  Schuppen mit Bretterwaenden, mehr Kisten und Faesser im Hof      -> art/models/kontor_2.blend, kontor_2.glb
+#   III Turm an der hinteren rechten Ecke mit Walmhaube in Parteifarbe   -> kontor_3
+#   IV  steinerner Seitenfluegel statt des Schuppens, Wimpel am Turm     -> kontor_4
+# Die bewegten Teile (Kran, Flagge, Banner) und der Umlauf "wehen" sind auf allen Stufen dieselben.
+#
 # Gebaeude-Konvention: der Footprint liegt bei x in [0, W], y in [-H, 0]; die Vorderseite (Tor) zeigt nach -y.
 # Der glTF-Export dreht y-oben (Spiel-z = -Blender-y): das Tor zeigt im Spiel nach +z, wie bei allen Gebaeuden.
 import math
@@ -9,6 +16,7 @@ import os
 import bpy
 
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
+LEVEL = int(globals().get("LEVEL", os.environ.get("NEULAND_LEVEL", 1)))
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 Part, material, empty, animate = kit["Part"], kit["material"], kit["empty"], kit["animate"]
@@ -172,6 +180,50 @@ B((9.4, -14.64, 2.7), (10.05, -14.56, 2.78), "eisen")
 # Fahnenstange auf dem First
 body.prism((8.0, -6.0, 11.35), "Z", 0.08, 1.75, 8, "holz_dunkel", r1=0.05)
 body.prism((8.0, -6.0, 13.15), "Z", 0.12, 0.08, 8, "licht")
+
+# --- Ausbaustufen (Devlog 065) ------------------------------------------------------------------------------
+if LEVEL >= 2:  # Kontor II: Schuppen geschlossen, mehr Ware im Hof
+    B((0.78, -10.0, ZG), (0.92, -2.0, 3.0), "holz")                     # Rueckwand aus Brettern
+    for y0, y1 in ((-10.0, -9.86), (-2.14, -2.0)):                      # Seitenwaende
+        B((0.78, y0, ZG), (XL, y1, 3.0), "holz")
+    for y in (-8.0, -6.0, -4.0):                                         # Deckleisten
+        B((0.72, y - 0.05, ZG), (0.78, y + 0.05, 3.0), "holz_dunkel")
+    for lo, hi in (((1.3, -11.9, ZG), (2.1, -11.1, 0.85)), ((2.2, -11.9, ZG), (3.0, -11.1, 0.85)),
+                   ((1.7, -11.85, 0.85), (2.6, -11.15, 1.55))):
+        B(lo, hi, "kiste")
+        B((lo[0] - 0.02, lo[1] - 0.02, hi[2] - 0.08), (hi[0] + 0.02, hi[1] + 0.02, hi[2]), "holz_dunkel")
+    for x, y in ((11.0, -11.3), (11.65, -11.3), (12.3, -11.3)):
+        body.prism((x, y, ZG + 0.45), "Z", 0.3, 0.45, 8, "fass")
+        body.prism((x, y, ZG + 0.45), "Z", 0.32, 0.05, 8, "eisen")
+    body.prism((11.33, -11.3, ZG + 1.35), "Z", 0.3, 0.45, 8, "fass")
+if LEVEL >= 3:  # Kontor III: Turm an der hinteren rechten Ecke, ragt durchs Dach
+    TX0, TX1, TY0, TY1, TZ = 11.9, 13.7, -3.3, -1.0, 11.0
+    B((TX0 - 0.1, TY0 - 0.1, ZG), (TX1 + 0.1, TY1 + 0.1, ZP), "sockel")
+    B((TX0, TY0, ZP), (TX1, TY1, TZ), "stein")
+    B((TX0 - 0.12, TY0 - 0.12, TZ - 0.2), (TX1 + 0.12, TY1 + 0.12, TZ + 0.1), "stein_hell")
+    for z in (3.4, 6.3):
+        B((TX0 - 0.06, TY0 - 0.06, z), (TX1 + 0.06, TY1 + 0.06, z + 0.2), "stein_hell")
+    for zb in (7.2, 9.0):
+        for wall_lo, wall_hi in ((((TX0 + TX1) / 2 - 0.3, TY0 - 0.03, zb), ((TX0 + TX1) / 2 + 0.3, TY0 + 0.02, zb + 1.1)),
+                                 ((TX1 - 0.02, (TY0 + TY1) / 2 - 0.3, zb), (TX1 + 0.03, (TY0 + TY1) / 2 + 0.3, zb + 1.1)),
+                                 (((TX0 + TX1) / 2 - 0.3, TY1 - 0.02, zb), ((TX0 + TX1) / 2 + 0.3, TY1 + 0.03, zb + 1.1))):
+            B(wall_lo, wall_hi, "glas")
+        B(((TX0 + TX1) / 2 - 0.4, TY0 - 0.1, zb - 0.1), ((TX0 + TX1) / 2 + 0.4, TY0, zb), "stein_hell")
+    body.frustum(((TX0 + TX1) / 2, (TY0 + TY1) / 2, TZ + 0.1), ((TX1 - TX0) / 2 + 0.25, (TY1 - TY0) / 2 + 0.25),
+                 ((TX0 + TX1) / 2, (TY0 + TY1) / 2, TZ + 1.9), (0.08, 0.08), "dach")
+    body.prism(((TX0 + TX1) / 2, (TY0 + TY1) / 2, TZ + 2.05), "Z", 0.12, 0.12, 8, "licht")
+if LEVEL >= 4:  # Kontor IV: steinerner Seitenfluegel an Stelle des Schuppens, Wimpel am Turm
+    B((0.75, -10.25, ZG), (XL, -1.75, 0.8), "sockel")
+    B((0.85, -10.15, 0.8), (XL, -1.85, 4.6), "stein")
+    B((0.8, -10.2, 4.5), (XL, -1.8, 4.7), "stein_hell")
+    body.gable(0.6, -10.4, XL + 0.05, -1.6, 4.7, 6.2, "dach", along="Y", end="stein")
+    for yc in (-8.6, -6.0, -3.4):
+        B((0.82, yc - 0.35, 1.5), (0.87, yc + 0.35, 2.7), "glas")
+        B((0.8, yc - 0.45, 1.4), (0.88, yc + 0.45, 1.5), "stein_hell")
+        B((0.8, yc - 0.45, 2.7), (0.88, yc + 0.45, 2.85), "stein_hell")
+    B((1.4, -10.22, ZG), (2.4, -10.15, 2.2), "tor")                      # Tor zum Hof
+    body.prism((12.8, -2.15, 13.45), "Z", 0.04, 0.35, 6, "holz_dunkel")   # Stange auf der Turmspitze
+    body.frustum((12.85, -2.15, 13.6), (0.01, 0.2), (13.85, -2.15, 13.6), (0.01, 0.08), "party", axis="X")
 
 root = empty("kontor", (0, 0, 0), col)
 kontor = body.finish("haus", (0, 0, 0), col, root)

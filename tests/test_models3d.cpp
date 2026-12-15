@@ -186,7 +186,7 @@ TEST_CASE("models: Affine — Drehung um einen Punkt laesst ihn liegen, Footprin
 }
 
 // Die echte Datei gegen die echten Defs: was hier fehlt, erschiene im Spiel als lila Ersatzquader.
-TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Wohnstufen, Schiffe und Einheiten") {
+TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wohnstufen, Schiffe und Einheiten") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     std::ifstream f(kDefsDir + "/models.json", std::ios::binary);
@@ -220,6 +220,8 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Wohnstufen, Schi
     for (const sim::BuildingDef& d : defs.buildings()) {
         if (d.road || d.residence) continue; // Strasse ist Gelaende, Wohnhaeuser nehmen das Modell ihrer Stufe
         inside(md.find(d.id) || !d.village.active ? d.id : std::string("village"), d.footprint);
+        // Ausbaustufen (Devlog 065): jede Stufe hat ein eigenes Modell "<id>@<stufe>" (Stufe 2 = erster Ausbau)
+        for (usize k = 0; k < d.upgrades.size(); ++k) inside(d.id + "@" + std::to_string(k + 2), d.footprint);
     }
     IVec2 houseFp{2, 2};
     for (const sim::BuildingDef& d : defs.buildings())

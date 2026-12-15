@@ -4,12 +4,18 @@
 # Konvention wie beim Kontor: Footprint x in [0, W], y in [-H, 0], die Vorderseite zeigt nach -y (im Spiel +z).
 # Fachwerkhaus mit vorkragendem Obergeschoss, darunter ein offener Laubengang; davor drei Marktstaende mit
 # Markisen in Parteifarbe.
+#
+# Ausbaustufen (Devlog 065): LEVEL 1..3 = Markthaus I..III, uebergeben als {"LEVEL": n} im exec-Namensraum oder ueber
+# NEULAND_LEVEL (Vorgabe 1). Stufe 1 ist das Modell aus Devlog 062:
+#   II  Seitenstand links unter einem Schleppdach, Wimpelketten ueber den Marktstaenden  -> markthaus_2.blend/.glb
+#   III Dachreiter mit Haube in Parteifarbe, steinerne Arkade um die Laubengang-Pfosten   -> markthaus_3
 import math
 import os
 
 import bpy
 
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
+LEVEL = int(globals().get("LEVEL", os.environ.get("NEULAND_LEVEL", 1)))
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 Part, material, empty, animate = kit["Part"], kit["material"], kit["empty"], kit["animate"]
@@ -186,6 +192,38 @@ for i, xc in enumerate(STALLS):
 # Fahnenmast auf dem First ueber dem Zwerchhaus
 body.prism((5.0, -3.65, 9.65), "Z", 0.06, 0.85, 8, "holz_dunkel", r1=0.04)
 body.prism((5.0, -3.65, 10.55), "Z", 0.09, 0.06, 8, "licht")
+
+# --- Ausbaustufen (Devlog 065) ------------------------------------------------------------------------------
+if LEVEL >= 2:  # Markthaus II: Seitenstand links, Wimpelketten
+    for y in (-2.2, -0.9):
+        B((0.35, y - 0.05, ZG), (0.45, y + 0.05, 2.0), "holz_dunkel")
+    body.loft([[(0.3, y, 1.95), (GX0, y, 2.55), (GX0, y, 2.65), (0.3, y, 2.05)] for y in (-2.45, -0.65)],
+              ["holz"] * 4, cap0="holz", cap1="holz")
+    B((0.45, -2.3, ZG), (1.3, -0.8, 0.85), "holz_dunkel")
+    B((0.4, -2.35, 0.85), (1.35, -0.75, 0.93), "holz")
+    for y, m in ((-2.0, "tuch_rot"), (-1.55, "tuch_gelb"), (-1.1, "tuch_blau")):
+        body.prism((0.85, y, 1.05), "X", 0.11, 0.38, 8, m)
+    for x0, x1 in ((1.15, 3.05), (3.05, 5.95), (5.95, 8.85)):  # Wimpelketten zwischen den hinteren Pfosten
+        body.beam((x0, -7.85, 2.42), (x1, -7.85, 2.42), 0.012, "fachwerk")
+        n = 4
+        for k in range(n):
+            xa = x0 + (x1 - x0) * (k + 0.2) / n
+            xb = x0 + (x1 - x0) * (k + 0.8) / n
+            body.frustum(((xa + xb) / 2, -7.85, 2.4), ((xb - xa) / 2, 0.012), ((xa + xb) / 2, -7.85, 2.12), (0.01, 0.012),
+                         "party" if k % 2 == 0 else "tuch_gelb")
+if LEVEL >= 3:  # Markthaus III: Dachreiter auf dem First, steinerne Arkade
+    DX, DY = 2.7, -3.65
+    B((DX - 0.5, DY - 0.5, 8.3), (DX + 0.5, DY + 0.5, 9.9), "putz")
+    for sx in (-1, 1):
+        B((DX + sx * 0.5 - 0.06, DY - 0.52, 8.3), (DX + sx * 0.5 + 0.06, DY + 0.52, 9.9), "fachwerk")
+    B((DX - 0.2, DY - 0.53, 9.0), (DX + 0.2, DY - 0.5, 9.6), "glas")
+    B((DX - 0.2, DY + 0.5, 9.0), (DX + 0.2, DY + 0.53, 9.6), "glas")
+    B((DX - 0.58, DY - 0.58, 9.9), (DX + 0.58, DY + 0.58, 10.02), "fachwerk")
+    body.frustum((DX, DY, 10.02), (0.62, 0.62), (DX, DY, 11.3), (0.05, 0.05), "party")
+    body.prism((DX, DY, 11.42), "Z", 0.09, 0.09, 8, "licht")
+    for x in (3.2, 5.0, 6.8):
+        B((x - 0.24, -6.34, ZG), (x + 0.24, -5.86, GZ - 0.85), "sockel")
+        B((x - 0.28, -6.38, GZ - 0.85), (x + 0.28, -5.82, GZ - 0.7), "putz")
 
 root = empty("markthaus", (0, 0, 0), col)
 body.finish("haus", (0, 0, 0), col, root)

@@ -183,6 +183,7 @@ void Defs::loadAi(const std::string& file) {
         else if (where == "colony") rule.where = sim::AiRule::Where::Colony;
         else if (where != "any") log::warn("ai.json: unbekanntes where '{}' bei '{}'", where, r.value("id", ""));
         rule.needsInputOnIsland = r.value("needsInputOnIsland", false);
+        rule.needsResourceOnIsland = r.value("needsResourceOnIsland", false); // Devlog 065
         rule.expand = r.value("expand", false); // Devlog 033: Baugebiet erweitern (Phase 2c)
         rule.minGain = std::max(0, r.value("minGain", rule.minGain));
         rule.minRelief = std::max(0, r.value("minRelief", rule.minRelief));
@@ -193,6 +194,15 @@ void Defs::loadAi(const std::string& file) {
         rule.holdRounds = std::max(0, r.value("holdRounds", rule.holdRounds));
         rule.holdCycle = std::max(0, r.value("holdCycle", rule.holdCycle));
         ai_.rules.push_back(rule);
+    }
+
+    // Ausbau von Kontor/Markthaus (Devlog 065). Ohne Block baut die KI nichts aus.
+    if (j.contains("upgrade") && j["upgrade"].is_object()) {
+        const json& u = j["upgrade"];
+        ai_.upgrade.on = u.value("on", true);
+        ai_.upgrade.maxHubLoad = std::clamp(u.value("maxHubLoad", ai_.upgrade.maxHubLoad), 0, 100);
+        ai_.upgrade.minHubJam = std::max(0, u.value("minHubJam", ai_.upgrade.minHubJam)); // 0 = Auslastung allein reicht
+        ai_.upgrade.fillPercent = std::clamp(u.value("fillPercent", ai_.upgrade.fillPercent), 0, 100);
     }
 
     // Stufen: jede startet als Kopie der Grundwerte, der Block "economy": [{...},{...},{...}] ueberschreibt je Stufe.
@@ -534,6 +544,15 @@ void Defs::resolveDefs() {
             buildings_[idx].production.ship = si;
         }
     }
+    for (const PendingUpgradeTier& p : pendingUpgradeTiers_) {
+        if (p.building >= buildings_.size() || p.upgrade >= buildings_[p.building].upgrades.size()) continue;
+        sim::BuildingDef::Upgrade& u = buildings_[p.building].upgrades[p.upgrade];
+        u.reqTier = -1;
+        for (usize t = 0; t < population_.tiers.size(); ++t)
+            if (population_.tiers[t].id == p.tier) u.reqTier = static_cast<i32>(t);
+        if (u.reqTier < 0) log::warn("defs: Ausbaustufe '{}' von '{}': unbekannte Bevoelkerungsstufe '{}' — keine Bedingung", u.name,
+                                     buildings_[p.building].id, p.tier);
+    }
     for (sim::IslandGenDef& isl : mapgen_.islands) {
         isl.villageDef = -1;
         if (isl.village.empty()) continue;
@@ -554,6 +573,7 @@ bool Defs::loadBuildings(const std::string& file) {
     buildings_.clear();
     categories_.clear();
     pendingShipyards_.clear();
+    pendingUpgradeTiers_.clear();
     for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
 
     // Logistik-Defaults (Pull-Modell): werden in jede Def kopiert, damit die Sim keine zweite Def-Quelle braucht
@@ -711,6 +731,35 @@ bool Defs::loadBuildings(const std::string& file) {
         def.carts = std::max(0, b.value("carts", def.hub || def.production.processor() || def.residence ? 1 : 0));
         if (def.carts > 0 && !def.hub && !def.production.processor() && !def.residence)
             log::warn("defs: '{}' hat Karren, ist aber weder Hub, Verarbeiter noch Wohnhaus", def.id);
+        // Ausbaustufen (Devlog 065): jede Stufe ersetzt Lager/Karren/Unterhalt; was fehlt, erbt sie von der Stufe davor.
+        if (b.contains("upgrades") && b["upgrades"].is_array()) {
+            if (!def.hub) log::warn("defs: '{}' hat upgrades, ist aber kein hub — Stufen wirken nur an Kontor/Markthaus", def.id);
+            i32 storage = def.storage, carts = def.carts, upkeepH = def.upkeepH;
+            for (const json& u : b["upgrades"]) {
+                if (!u.is_object()) continue;
+                if (def.upgrades.size() >= 255) {
+                    log::warn("defs: '{}' hat mehr als 255 Ausbaustufen — Rest ignoriert", def.id);
+                    break;
+                }
+                sim::BuildingDef::Upgrade up;
+                up.name = u.value("name", def.name + " " + std::to_string(def.upgrades.size() + 2));
+                if (u.contains("cost") && u["cost"].is_object()) {
+                    const json& c = u["cost"];
+                    up.cost.money = std::max(0, c.value("money", 0));
+                    parseGoodAmounts(c, *this, "upgrades.cost", def.id, up.cost.materials, "money");
+                }
+                storage = up.storage = std::max(0, u.value("storage", storage));
+                carts = up.carts = std::max(0, u.value("carts", carts));
+                upkeepH = up.upkeepH = u.contains("upkeep") ? static_cast<i32>(u["upkeep"].get<f64>() * 100.0 + 0.5) : upkeepH;
+                if (u.contains("requires") && u["requires"].is_object()) {
+                    const json& r = u["requires"];
+                    up.reqResidents = std::max(0, r.value("residents", 0));
+                    if (r.contains("tier") && r["tier"].is_string())
+                        pendingUpgradeTiers_.push_back({buildings_.size(), def.upgrades.size(), r["tier"].get<std::string>()});
+                }
+                def.upgrades.push_back(std::move(up));
+            }
+        }
         // Strassen (M19) sind keine Gebaeude-Instanzen, sondern ein Byte im Tile: alles, was eine Instanz braeuchte,
         // waere still wirkungslos. Deshalb hier laut und erzwungen (wie die 1x1-Regel fuer Felder).
         if (def.road) {
@@ -725,6 +774,7 @@ bool Defs::loadBuildings(const std::string& file) {
             def.upkeepH = 0;
             def.storage = 0;
             def.radius = 0;
+            def.upgrades.clear();
             def.hub = def.kontor = def.pier = def.field = def.residence = false;
             def.fieldFor = -1;
         }

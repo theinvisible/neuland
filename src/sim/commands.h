@@ -97,8 +97,14 @@ struct BuildShip {
 };
 constexpr u16 kMaxShipOrders = 9;
 
+// Ausbau (Devlog 065): ein eigenes Kontor/Markthaus um eine Stufe ausbauen (sim/buildings.h: canUpgrade). Bezahlt wie ein
+// Bau (Geld sofort, Material aus dem Lager der Stadt), wirkt sofort: mehr Lager, mehr Karren, Unterhalt der neuen Stufe.
+struct UpgradeBuilding {
+    IVec2 tile{}; // ein Tile des Gebaeudes
+};
+
 using Command = std::variant<PlaceBuilding, Demolish, PlantForest, ClearForest, SetTax, MoveShip, Transfer, FoundKontor, SetRoute, ClearRoute,
-                             SetTrade, BuildShip>;
+                             SetTrade, BuildShip, UpgradeBuilding>;
 
 // Leere Command-Liste. `{}` waere zwischen den Span-Ueberladungen von step() mehrdeutig.
 inline constexpr std::span<const Command> kNoCommands{};

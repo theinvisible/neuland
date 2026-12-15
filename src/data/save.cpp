@@ -373,6 +373,9 @@ json buildingJson(const SaveDefs& d, const sim::Building& b) {
     j["unmet"] = b.unmet;
     j["advance"] = b.advance;
     j["needAcc"] = json::array({b.needAcc[0], b.needAcc[1], b.needAcc[2]});
+    // Ausbaustufe (Devlog 065): optional wie camera.rot — nur geschrieben, wenn gesetzt. Damit bleibt jeder Stand ohne
+    // Ausbau Zeichen fuer Zeichen wie vorher, und aeltere Staende laden ohne Save-Version mit Stufe 0.
+    if (b.level != 0) j["level"] = b.level;
     return j;
 }
 sim::Building readBuilding(const SaveDefs& d, const json& j) {
@@ -407,6 +410,7 @@ sim::Building readBuilding(const SaveDefs& d, const json& j) {
     b.residents = num<u16>(j, "residents", "building");
     b.unmet = num<u16>(j, "unmet", "building");
     b.advance = num<u32>(j, "advance", "building");
+    if (j.contains("level")) b.level = num<u8>(j, "level", "building"); // Devlog 065, optional
     return b;
 }
 
@@ -1070,7 +1074,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
         for (usize i = 1; i < loaded.buildings.size(); ++i) {
             const sim::Building& b = loaded.buildings[i];
             if (!b.alive || b.def >= d.buildings.size()) continue;
-            for (i32 k = have[i]; k < d.buildings[b.def].carts; ++k) {
+            for (i32 k = have[i]; k < sim::cartsAt(d.buildings[b.def], b.level); ++k) { // Ausbaustufe (Devlog 065)
                 sim::Cart c;
                 c.home = static_cast<sim::BuildingHandle>(i);
                 loaded.carts.push_back(std::move(c));

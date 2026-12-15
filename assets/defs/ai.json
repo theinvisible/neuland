@@ -8,6 +8,9 @@
 
   "opponents": [3],
 
+  "_upgrade": "Ausbau von Kontor und Markthaus (Devlog 065), fuer alle Stufen gleich. Karren: ein eigener Hub ist ueberlastet (Auslastung >= maxHubLoad %; mit minHubJam > 0 zusaetzlich so viele wartende Betriebe im Radius wie bei der Markthaus-Regel) und die naechste Stufe hat mehr Karren — der Ausbau geht dann vor einem Entlastungs-Markthaus. minHubJam 0: ein Ausbau kostet kein Land, und der Stau zeigt sich mit den 1602-Ketten oft als 'Rohstoff fehlt' beim Verarbeiter statt als voller Puffer beim Erzeuger. Lager: eine Ware steht bei >= fillPercent % der Inselkapazitaet und die naechste Stufe hat mehr Lager. Bezahlt wird ueber reserveMoney, die Bevoelkerungsbedingung steht in buildings.json.",
+  "upgrade": { "maxHubLoad": 85, "minHubJam": 0, "fillPercent": 90 },
+
   "presets": {
     "easy":   { "name": "Leicht", "economy": 1, "expansion": 1, "combat": 1 },
     "normal": { "name": "Normal", "economy": 2, "expansion": 2, "combat": 2 },
@@ -27,15 +30,16 @@
   "combat": [ {}, {}, {} ],
 
   "build": [
-    { "id": "woodcutter", "atLeast": 1, "perHouses": 6, "atMost": 3, "where": "home" },
+    { "id": "woodcutter", "atLeast": 1, "perHouses": 6, "atMost": 4, "where": "home" },
     { "id": "fisher",     "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
     { "id": "fisher",     "atLeast": 2, "perHouses": 3, "atMost": 6, "where": "home", "belowStock": { "food": 60 } },
     { "id": "house",      "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
-    { "id": "farm_grain", "atLeast": 1, "perHouses": 5, "atMost": 4, "where": "home" },
-    { "id": "mill",       "atLeast": 1, "perHouses": 8, "atMost": 3, "where": "home", "needsInputOnIsland": true },
-    { "id": "bakery",     "atLeast": 1, "perHouses": 8, "atMost": 3, "where": "home", "needsInputOnIsland": true },
-    { "id": "farm_sheep", "atLeast": 1, "perHouses": 5, "atMost": 4, "where": "home" },
-    { "id": "weaver",     "atLeast": 1, "perHouses": 6, "atMost": 3, "where": "home", "needsInputOnIsland": true },
+    { "id": "farm_grain", "atLeast": 1, "perHouses": 8, "atMost": 4, "where": "home" },
+    { "id": "mill",       "atLeast": 1, "perHouses": 16, "atMost": 2, "where": "home", "needsInputOnIsland": true },
+    { "id": "bakery",     "atLeast": 1, "perHouses": 32, "atMost": 2, "where": "home", "needsInputOnIsland": true },
+    { "id": "farm_sheep", "atLeast": 1, "perHouses": 10, "atMost": 4, "where": "home" },
+    { "id": "weaver",     "atLeast": 1, "perHouses": 20, "atMost": 2, "where": "home", "needsInputOnIsland": true },
+    { "id": "stonemason", "atLeast": 0, "perHouses": 10, "atMost": 1, "where": "home", "needsResourceOnIsland": true },
     { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minRelief": 3, "reliefWeight": 40, "maxHubLoad": 85, "minHubJam": 3, "minLoadRelief": 4, "holdRounds": 0, "holdCycle": 48, "minEconomy": 1 },
     { "id": "house",      "atLeast": 1, "perHouses": 1, "where": "home" },
 

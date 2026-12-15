@@ -121,7 +121,7 @@ private:
     void loadAi(const std::string& file);
     void loadAudio(const std::string& file);
     void loadTrade(const std::string& file);
-    void resolveDefs(); // Werft -> Schiffstyp, Insel -> Dorf-Def (nach loadShips/loadTrade)
+    void resolveDefs(); // Werft -> Schiffstyp, Insel -> Dorf-Def, Ausbaustufe -> Bevoelkerungsstufe (nach loadShips/loadTrade/loadPopulation)
 
     std::vector<GoodDef> goods_;
     sim::MapGenConfig mapgen_;
@@ -134,6 +134,11 @@ private:
     bool aiValid_ = false;
     sim::TradeDef trade_;
     std::vector<std::pair<usize, std::string>> pendingShipyards_; // Werft-Def -> Schiffs-ID, aufgeloest in resolveDefs
+    struct PendingUpgradeTier {
+        usize building = 0, upgrade = 0;
+        std::string tier;
+    };
+    std::vector<PendingUpgradeTier> pendingUpgradeTiers_; // Ausbaustufe -> requires.tier (Devlog 065), aufgeloest in resolveDefs
     AudioDefs audio_;
     ModelDefs models_;
 };

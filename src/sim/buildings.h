@@ -3,6 +3,7 @@
 #include "core/types.h"
 #include "sim/world.h"
 
+#include <algorithm>
 #include <span>
 #include <string>
 #include <utility>
@@ -71,6 +72,20 @@ struct BuildingDef {
     // eigener Zustand — sie ist eine Strasse (Tile::roadOwner) auf einem Fluss-Tile; Ufer-Regel: hasBank.
     bool bridge = false;
     Cost bridgeCost;
+    // Ausbaustufen (Devlog 065): Stufe k (Building::level, 1-basiert) ist upgrades[k-1] und **ersetzt** Lager, Karren und
+    // Unterhalt der Grundstufe — der Loader fuellt fehlende Werte aus der Stufe davor. Bauradius und Gebiet bleiben auf
+    // allen Stufen gleich (wie im Vorbild): ein Ausbau verschiebt keine Grenze. Zugriff nur ueber storageAt/cartsAt/
+    // upkeepAt unten, nie ueber `storage`/`carts`/`upkeepH` direkt, sonst zaehlt ein ausgebautes Kontor wie ein neues.
+    struct Upgrade {
+        std::string name;      // Anzeigename der Stufe, z. B. "Kontor II"
+        Cost cost;             // Geld + Material aus dem Lager der eigenen Stadt auf der Insel des Gebaeudes
+        i32 storage = 0;       // Lagerkapazitaet je Ware, die das Gebaeude auf dieser Stufe der Insel gibt
+        i32 carts = 0;         // Karren auf dieser Stufe
+        i32 upkeepH = 0;       // Unterhalt in Hundertstel Gold pro Minute
+        i32 reqTier = -1;      // Index in PopulationDef::tiers; -1 = keine Bedingung
+        i32 reqResidents = 0;  // so viele Einwohner der Partei (alle Inseln) in Haeusern dieser oder einer hoeheren Stufe
+    };
+    std::vector<Upgrade> upgrades;
     struct Production {
         std::vector<GoodAmount> inputs; // pro Zyklus aus dem eigenen Eingangspuffer (max kMaxInputs Eintraege)
         i32 outputGood = -1;            // -1 = keine Produktion
@@ -93,6 +108,34 @@ struct BuildingDef {
 };
 
 using BuildingDefs = std::span<const BuildingDef>;
+
+// --- Ausbaustufen (Devlog 065) -------------------------------------------------------------------------
+// Steht `level` hoeher als die Def Stufen hat (Def nachtraeglich gekuerzt), gilt die hoechste vorhandene.
+inline i32 maxLevel(const BuildingDef& d) { return static_cast<i32>(std::min<usize>(d.upgrades.size(), 255)); }
+inline const BuildingDef::Upgrade* upgradeAt(const BuildingDef& d, u8 level) {
+    const usize k = std::min<usize>(level, d.upgrades.size());
+    return k ? &d.upgrades[k - 1] : nullptr;
+}
+// Die Stufe nach `level`, nullptr auf der hoechsten.
+inline const BuildingDef::Upgrade* nextUpgrade(const BuildingDef& d, u8 level) {
+    return static_cast<usize>(level) < d.upgrades.size() ? &d.upgrades[level] : nullptr;
+}
+inline i32 storageAt(const BuildingDef& d, u8 level) {
+    const BuildingDef::Upgrade* u = upgradeAt(d, level);
+    return u ? u->storage : d.storage;
+}
+inline i32 cartsAt(const BuildingDef& d, u8 level) {
+    const BuildingDef::Upgrade* u = upgradeAt(d, level);
+    return u ? u->carts : d.carts;
+}
+inline i32 upkeepAt(const BuildingDef& d, u8 level) {
+    const BuildingDef::Upgrade* u = upgradeAt(d, level);
+    return u ? u->upkeepH : d.upkeepH;
+}
+inline const std::string& levelName(const BuildingDef& d, u8 level) {
+    const BuildingDef::Upgrade* u = upgradeAt(d, level);
+    return u && !u->name.empty() ? u->name : d.name;
+}
 
 constexpr u32 terrainBit(Terrain t) { return 1u << static_cast<u32>(t); }
 
@@ -329,5 +372,28 @@ PlaceError canClearForest(const World& w, BuildingDefs defs, IVec2 tile, u8 play
 const BuildingDef::Cost& costAt(const World& w, const BuildingDef& d, IVec2 origin);
 bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin = {-1, -1});
 void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin = {-1, -1});
+// Dieselben Regeln fuer einen beliebigen Kostensatz (Ausbaustufe).
+bool hasMaterials(const World& w, const BuildingDef::Cost& cost, u8 island, u8 player);
+void payCost(World& w, const BuildingDef::Cost& cost, u8 island, u8 player);
+
+// --- Ausbau (Devlog 065) -----------------------------------------------------------------------------------
+//
+// Ein Gebaeude mit `upgrades` (Kontor, Markthaus) laesst sich Stufe fuer Stufe ausbauen: Command UpgradeBuilding.
+// Die Regel steht hier, damit Command, HUD-Knopf und KI dieselbe Antwort bekommen. Bezahlt wird wie beim Bauen:
+// Material muss im Lager der eigenen Stadt auf der Insel des Gebaeudes liegen, Geld darf ins Minus gehen.
+enum class UpgradeError : u8 {
+    None,
+    BadBuilding, // kein lebendes Gebaeude oder Def ohne Stufen
+    NotOwner,
+    MaxLevel,    // schon auf der hoechsten Stufe
+    NeedsTier,   // Upgrade::reqResidents in Upgrade::reqTier (oder hoeher) fehlen
+    NoMaterials,
+};
+const char* upgradeErrorName(UpgradeError e);
+// Einwohner von `player` (alle Inseln) in Wohnhaeusern der Stufe `tier` oder hoeher.
+i32 residentsAtLeast(const World& w, BuildingDefs defs, u8 player, i32 tier);
+UpgradeError canUpgrade(const World& w, BuildingDefs defs, BuildingHandle h, u8 player);
+// Setzt ohne Pruefung (vorher canUpgrade + payCost): level + 1, die zusaetzlichen Karren hinten an World::carts.
+void applyUpgrade(World& w, BuildingDefs defs, BuildingHandle h);
 
 } // namespace neuland::sim

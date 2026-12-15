@@ -2,7 +2,7 @@
   "_": "Modelle des 3D-Renderpfads (Devlog 053). Reine Ansichtsdaten: die Sim liest diese Datei nie, Aenderungen beruehren weder worldHash noch Spielstand — im Spiel mit F1 -> \"Modelle neu laden\" ohne Neustart ansehen, alle auf einmal mit --model-sheet.",
   "_einheiten": "1 = 1 Tile, y nach oben. Gebaeude: x in [0, w], z in [0, h] des ungedrehten Footprints (die Tuer zeigt ueblicherweise nach +z). Einheiten, Schiffe, Baeume: um den Ursprung, +x = Fahrtrichtung.",
   "_netze": "Statt (oder neben) parts darf ein Modell ein in Blender gebautes Netz nennen (Devlog 060): mesh = Dateiname einer .glb in assets/models · scale = Tiles je Meter der Datei (0.2: 1 Tile = 5 m) · clip { name, drive work|distance|time, period, cycles } = die Animation der Datei und ihr Antrieb, ein Umlauf je period (ohne clip steht das Modell in seiner Ruhelage) · colors { Materialname aus Blender: Farbe oder { color, tex } } faerbt um; ohne Eintrag gilt die Grundfarbe aus Blender, ein Material namens party / party_dark traegt die Parteifarbe.",
-  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · Baum = tree. Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
+  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · Baum = tree. Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Ausbaustufen (Devlog 065): <id>@2, <id>@3, ... = Stufe II, III, ... einer Def mit upgrades; fehlt eine, gilt das Modell der Stufe darunter. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
   "_teile": "box [x0,z0,x1,z1] + y [unten,oben] (+ top, taper) · gable [..] + y [Traufe,First] + end (+ axis x|z) · hip [..] + y · cone [x,z] + r (Zahl oder [unten,oben]) + y (+ sides, top) · quad [[x,y,z] x4] · decal \"+x|-x|+z|-z\" + u [von,bis] + y (+ of: Index des Quaders, sonst der letzte davor) · blade <Anzahl> + r [innen,aussen] + width (+ at, axis) · disc [x,y,z] + axis + r + width.",
   "_farben": "#rrggbb, ein Name aus palette, oder \"party\" / \"party_dark\" = Parteifarbe der Instanz. Ein Paletteneintrag darf auch { color, tex } sein und bringt dann sein Material mit.",
   "_texturen": "tex am Teil: Name aus materials (\"none\" = ausdruecklich keine). Als [\"a\", \"b\"] traegt die Zweitfarbe (top beim Quader, end beim Satteldach) das zweite Material; ohne eigene Zweitfarbe gilt das erste fuer alles.",
@@ -63,6 +63,27 @@
       }
     },
 
+    "kontor@2": {
+      "_": "Kontor II (Devlog 065), tools/blender/build_kontor.py mit LEVEL 2: Schuppen mit Bretterwaenden, mehr Kisten und Faesser. Farben wie kontor.",
+      "mesh": "kontor_2.glb", "scale": 0.2,
+      "clip": {"name": "wehen", "drive": "time", "period": 8},
+      "colors": {"sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"}, "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}}
+    },
+
+    "kontor@3": {
+      "_": "Kontor III (Devlog 065), LEVEL 3: dazu ein Turm an der hinteren rechten Ecke mit Haube in Parteifarbe.",
+      "mesh": "kontor_3.glb", "scale": 0.2,
+      "clip": {"name": "wehen", "drive": "time", "period": 8},
+      "colors": {"sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"}, "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}}
+    },
+
+    "kontor@4": {
+      "_": "Kontor IV (Devlog 065), LEVEL 4: dazu ein steinerner Seitenfluegel statt des Schuppens und ein Wimpel am Turm.",
+      "mesh": "kontor_4.glb", "scale": 0.2,
+      "clip": {"name": "wehen", "drive": "time", "period": 8},
+      "colors": {"sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"}, "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}}
+    },
+
     "markthaus": {
       "_": "2x2, aus Blender (art/models/markthaus.blend, gebaut von tools/blender/build_markthaus.py). Fachwerkhaus mit Laubengang, davor drei Marktstaende mit Markisen in Parteifarbe. 'wehen': Wimpel, Schild, Markisen.",
       "mesh": "markthaus.glb", "scale": 0.2,
@@ -74,6 +95,45 @@
         "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"},
         "party": {"color": "party", "tex": "cloth"}
       }
+    },
+
+    "markthaus@2": {
+      "_": "Markthaus II (Devlog 065), tools/blender/build_markthaus.py mit LEVEL 2: Seitenstand links unter einem Schleppdach, Wimpelketten ueber den Staenden. Farben wie markthaus.",
+      "mesh": "markthaus_2.glb", "scale": 0.2,
+      "clip": {"name": "wehen", "drive": "time", "period": 6},
+      "colors": {"sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e6d8b8", "tex": "plaster"}, "dach": {"color": "#4f6d8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"}, "party": {"color": "party", "tex": "cloth"}}
+    },
+
+    "markthaus@3": {
+      "_": "Markthaus III (Devlog 065), LEVEL 3: dazu ein Dachreiter mit Haube in Parteifarbe und eine steinerne Arkade.",
+      "mesh": "markthaus_3.glb", "scale": 0.2,
+      "clip": {"name": "wehen", "drive": "time", "period": 6},
+      "colors": {"sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e6d8b8", "tex": "plaster"}, "dach": {"color": "#4f6d8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"}, "party": {"color": "party", "tex": "cloth"}}
+    },
+
+    "stonemason": {
+      "_": "2x2 (Devlog 065). Steinmetz: Bruchsteinhuette mit Ziegeldach, offener Werkschuppen mit Werkbank, Quaderstapel und ein Stapel fertiger Ziegel. Der Steinbruch des Vorbilds steckt im Arbeitsradius (Berg-Tiles).",
+      "parts": [
+        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#9a9480", "tex": "terrain:sand"},
+        {"box": [0.25, 0.3, 1.15, 1.25], "y": [0, 0.56], "color": "#b8b0a0", "tex": "stone"},
+        {"decal": "+z", "u": [0.55, 0.82], "y": [0, 0.4], "color": "door_dark"},
+        {"decal": "+x", "u": [0.65, 0.92], "y": [0.22, 0.42], "color": "glass"},
+        {"decal": "-x", "u": [0.65, 0.92], "y": [0.22, 0.42], "color": "glass"},
+        {"gable": [0.17, 0.22, 1.23, 1.33], "y": [0.54, 0.98], "color": "#a4553a", "end": "#b8b0a0", "axis": "x", "tex": ["shingles", "stone"]},
+        {"box": [0.92, 0.55, 1.0, 0.63], "y": [0.7, 1.1], "color": "#7a6a5a", "tex": "brick"},
+        {"box": [1.3, 0.3, 1.36, 0.36], "y": [0, 0.5], "color": "timber"},
+        {"box": [1.84, 0.3, 1.9, 0.36], "y": [0, 0.5], "color": "timber"},
+        {"box": [1.3, 1.0, 1.36, 1.06], "y": [0, 0.5], "color": "timber"},
+        {"box": [1.84, 1.0, 1.9, 1.06], "y": [0, 0.5], "color": "timber"},
+        {"box": [1.26, 0.26, 1.94, 1.1], "y": [0.5, 0.56], "color": "#6b4a2b", "tex": "planks"},
+        {"box": [1.42, 0.5, 1.78, 0.72], "y": [0, 0.26], "color": "#6b4a2b", "top": "#a07f52"},
+        {"box": [1.5, 0.55, 1.7, 0.67], "y": [0.26, 0.36], "color": "#c8c0ae", "tex": "stone"},
+        {"box": [0.3, 1.45, 0.62, 1.75], "y": [0.02, 0.24], "color": "#c8c0ae", "tex": "stone"},
+        {"box": [0.66, 1.45, 0.98, 1.75], "y": [0.02, 0.24], "color": "#bdb5a2", "tex": "stone"},
+        {"box": [0.46, 1.5, 0.8, 1.72], "y": [0.24, 0.44], "color": "#c8c0ae", "tex": "stone"},
+        {"box": [1.25, 1.38, 1.85, 1.82], "y": [0.02, 0.2], "color": "#9a5a40", "tex": "brick"},
+        {"box": [1.32, 1.45, 1.78, 1.75], "y": [0.2, 0.34], "color": "#a8644a", "tex": "brick"}
+      ]
     },
 
     "road": {

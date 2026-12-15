@@ -135,6 +135,7 @@ private:
         bool modelsDirty = true;           // neu bauen: erster Frame, "Modelle neu laden" (F1)
         std::vector<u32> buildingModel;    // Def-Index -> Modell (kNoPart: Strasse, Wohnhaus)
         std::vector<u32> tierModel;        // Bevoelkerungsstufe -> Modell
+        std::vector<std::vector<u32>> levelModel; // Def-Index -> Modell je Ausbaustufe 1..n (Devlog 065), leer = Grundmodell
         std::vector<u32> shipModel;        // ShipDef-Index -> Modell
         std::vector<u32> cartModels, walkerModels; // Varianten, je Einheit eine
         std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
@@ -191,8 +192,8 @@ private:
     void applyGraphics3d();
     void resetChunks3d();                 // Weltwechsel: alle Gelaendenetze verwerfen
     void buildModels3d();                 // models.json -> ein Netz + Tabellen; verwirft die Chunks (Baeume)
-    u32 modelOf3d(u16 def, u8 tier) const;
-    f32 modelTop3d(u16 def, u8 tier) const;
+    u32 modelOf3d(u16 def, u8 tier, u8 level = 0) const;
+    f32 modelTop3d(u16 def, u8 tier, u8 level = 0) const;
     template <class Phase>
     void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const;
     void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);

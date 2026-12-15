@@ -162,6 +162,19 @@ struct Applier {
         ++b->residents;
     }
 
+    void operator()(const UpgradeBuilding& c) const {
+        if (!w.inBounds(c.tile.x, c.tile.y)) return;
+        const BuildingHandle h = w.at(c.tile.x, c.tile.y).building;
+        const UpgradeError e = canUpgrade(w, defs, h, player);
+        if (e != UpgradeError::None) {
+            log::debug("cmd UpgradeBuilding @ {}/{} abgelehnt: {}", c.tile.x, c.tile.y, upgradeErrorName(e));
+            return;
+        }
+        const Building& b = w.buildings[h];
+        payCost(w, nextUpgrade(defs[b.def], b.level)->cost, b.island, player);
+        applyUpgrade(w, defs, h);
+    }
+
     void operator()(const ClearRoute& c) const {
         Ship* s = ownShip(c.ship, "ClearRoute");
         if (!s) return;

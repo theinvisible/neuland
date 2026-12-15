@@ -166,12 +166,14 @@ struct Building {
     u16 def = 0;    // Index in den BuildingDefs (KEIN Handle)
     u8 island = 0;  // Island::id (bei Wasser-Gebaeuden die des angrenzenden Landes)
     u8 owner = 0;   // Partei, der das Gebaeude gehoert (1-basiert); 0 nur in toten Slots
-    u8 rot = 0;     // Rotation, ungenutzt
+    u8 rot = 0;     // Drehung 0..3 (M23.5, sim/buildings.h: rotFootprint)
     u8 tier = 0;    // Bevoelkerung (sim/population.h), nur fuer BuildingDef::residence: Index in PopulationDef::tiers
     bool alive = false;
     u8 efficiency = 100;     // Produktionseffizienz in % aus BuildingDef::resource (Terrain statisch -> beim Setzen berechnet)
     IVec2 origin{}; // oben-links des Footprints
     WorkStatus status = WorkStatus::None;
+    u8 level = 0;            // Ausbaustufe (Devlog 065), 0 = Grundstufe; Index+1 in BuildingDef::upgrades. Lag vorher als
+                             // Padding hinter `status` — das Feld kostet keinen Speicher.
     u16 residents = 0;       // Einwohner (residence); Zuzugs-/Abwanderungs-Timer laeuft in `progress`. Werft (M21): offene Auftraege
     u32 progress = 0;        // Produktionsfortschritt in 1/kProgressScale Ticks (0 = wartet auf Inputs)
     u32 builtTick = 0;       // World::tick beim Setzen (M20): entscheidet bei ueberlappenden Baugebieten ("wer zuerst da war")
@@ -185,8 +187,10 @@ struct Building {
     std::array<u32, kMaxInputs> needAcc{}; // Verbrauchs-Akkumulator je Bedarf (1 Ware bei kNeedScale)
     BuildingHandle next = 0;               // Free-List-Verkettung (nur wenn !alive)
 };
-// 72 Byte ohne Luecke (M20; wie vor M20, damals mit 7 Byte Padding); ein neues Feld kostet, was es wiegt — der Assert macht das sichtbar.
+// 72 Byte (M20; vor M20 mit 7 Byte Padding mehr). Uebrig sind 2 Byte hinter `unmet`; `level` (Devlog 065) fuellt das Byte
+// hinter `status`. Ein neues Feld kostet, was es wiegt — der Assert macht das sichtbar.
 static_assert(sizeof(Building) == 72, "Building: Feldreihenfolge verschenkt Padding");
+static_assert(offsetof(Building, level) == offsetof(Building, status) + 1, "Building: level muss im Padding hinter status liegen");
 
 // Auslastung der Karren eines Hubs (Kontor, Markthaus, Dorf; Devlog 059): welcher Anteil seiner Karren unterwegs ist,
 // gleitend ueber knapp eine Spielminute gemittelt. 0 = alle warten, kCartLoadOne = alle fahren ununterbrochen.

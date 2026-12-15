@@ -48,6 +48,13 @@ u64 worldHash(const World& w) {
         h = fnv1a(&b.unmet, sizeof b.unmet, h);
         h = fnv1a(&b.advance, sizeof b.advance, h);
         h = fnv1a(b.needAcc.data(), sizeof(u32) * kMaxInputs, h);
+        // Ausbaustufe (Devlog 065) nur, wenn gesetzt: aeltere Spielstaende tragen ihren worldHash mit, und der Loader
+        // prueft ihn — mit einem bedingungslosen Feld waere jeder Altstand ein HashMismatch. Stufe 0 hasht wie vorher.
+        if (b.level != 0) {
+            static constexpr u8 kLevelTag = 0x4C; // 'L': trennt die Stufe von den Feldern davor
+            h = fnv1a(&kLevelTag, sizeof kLevelTag, h);
+            h = fnv1a(&b.level, sizeof b.level, h);
+        }
     }
     // Parteien: feste Zahl Slots, damit der Hash-Umfang nicht von der Spielerzahl abhaengt.
     for (const Player& p : w.players) {

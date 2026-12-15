@@ -67,7 +67,7 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     const sim::BuildingDefs bd = defs.buildingDefs();
     if (b.def >= bd.size()) return out;
     const sim::BuildingDef& d = bd[b.def];
-    add(out, Tone::Title, d.name);
+    add(out, Tone::Title, sim::levelName(d, b.level)); // Ausbaustufe (Devlog 065): "Kontor II"
     const IVec2 fp = sim::footprintOf(bd, b); // gedrehtes Gebaeude (M23.5): 3x2 wird 2x3
     add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", fp.x, fp.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
     if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, b.owner));
@@ -108,7 +108,19 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             if (!d.kontor) add(out, Tone::Ok, "Straße zum Kontor: ja");
             add(out, Tone::Normal, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
         }
-        add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", d.storage, sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive)));
+        add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", sim::storageAt(d, b.level), sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive)));
+        // Naechste Ausbaustufe (Devlog 065): was sie bringt und was sie verlangt. Ob es reicht, sagt der Knopf darunter.
+        if (const sim::BuildingDef::Upgrade* next = sim::nextUpgrade(d, b.level)) {
+            std::string gain;
+            if (next->storage != sim::storageAt(d, b.level)) gain += fmt("Lager %d", next->storage);
+            if (next->carts != sim::cartsAt(d, b.level)) gain += fmt("%s%d Karren", gain.empty() ? "" : ", ", next->carts);
+            add(out, Tone::Dim, fmt("Nächste Stufe: %s%s%s", next->name.c_str(), gain.empty() ? "" : " – ", gain.c_str()));
+            if (next->reqTier >= 0 && next->reqResidents > 0 && static_cast<usize>(next->reqTier) < defs.population().tiers.size())
+                add(out, Tone::Dim, fmt("  verlangt %d %s (hast %d)", next->reqResidents, defs.population().tiers[static_cast<usize>(next->reqTier)].name.c_str(),
+                                        sim::residentsAtLeast(snap.world, bd, b.owner, next->reqTier)));
+        } else if (!d.upgrades.empty()) {
+            add(out, Tone::Dim, "Höchste Ausbaustufe");
+        }
         // Auslastung (Devlog 059): wie viel der Zeit die Karren unterwegs sind (sim/world.h: hubCartLoad, gleitend ueber knapp eine
         // Spielminute) — und ob dabei Arbeit liegen bleibt. Die Auslastung allein sagt das nicht: ein Karren faehrt
         // auch fuer eine einzelne Einheit los. Erst volle Puffer trotz Platz im Lager heissen, dass er nicht nachkommt.
@@ -222,11 +234,13 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
         add(out, Tone::Dim, fmt("Wohnhaus: %s, bis %d Einwohner", defs.population().tiers[0].name.c_str(), defs.population().tiers[0].maxResidents));
     if (d.production.active()) add(out, Tone::Normal, productionText(defs, d));
     if (d.hub) add(out, Tone::Dim, fmt("Hub: Bauradius %d, Lager +%d, %d Karren%s", d.radius, d.storage, d.carts, d.kontor ? "" : " – braucht Straße zum Kontor"));
+    if (!d.upgrades.empty()) add(out, Tone::Dim, fmt("Ausbaubar bis %s", d.upgrades.back().name.c_str()));
     if (d.production.active()) add(out, Tone::Dim, fmt("Puffer %d, wird von Karren abgeholt", d.buffer));
     if (d.carts > 0) add(out, Tone::Dim, fmt("Karren: %d (Kapazität %d)%s", d.carts, d.cartCapacity, d.production.processor() ? " – holt Inputs beim Produzenten" : ""));
     if (d.resource.active()) {
         std::string what;
         if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = "Wald-Tiles";
+        else if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) what = "Berg-Tiles";
         else if (d.resource.terrainMask) what = "Wasser-Tiles";
         for (const u16 fd : d.resource.buildingDefs) {
             if (!what.empty()) what += "/";

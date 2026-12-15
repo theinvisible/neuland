@@ -805,8 +805,7 @@ const BuildingDef::Cost& costAt(const World& w, const BuildingDef& d, IVec2 orig
     return d.bridge && w.inBounds(origin.x, origin.y) && isRiver(w.at(origin.x, origin.y).terrain) ? d.bridgeCost : d.cost;
 }
 
-bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin) {
-    const BuildingDef::Cost& cost = costAt(w, d, origin);
+bool hasMaterials(const World& w, const BuildingDef::Cost& cost, u8 island, u8 player) {
     if (island == 0 || island > w.islands.size() || !validPlayer(player)) return cost.materials.empty();
     const IslandCity& c = w.city(island, player);
     for (const GoodAmount& m : cost.materials)
@@ -814,15 +813,73 @@ bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IV
     return true;
 }
 
-void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin) {
+bool hasMaterials(const World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin) {
+    return hasMaterials(w, costAt(w, d, origin), island, player);
+}
+
+void payCost(World& w, const BuildingDef::Cost& cost, u8 island, u8 player) {
     if (!validPlayer(player)) return;
-    const BuildingDef::Cost& cost = costAt(w, d, origin);
     w.player(player).money -= cost.money;
     if (island == 0 || island > w.islands.size()) return;
     IslandCity& c = w.city(island, player);
     for (const GoodAmount& m : cost.materials)
         if (m.first >= 0 && static_cast<usize>(m.first) < kMaxGoods)
             c.stock[static_cast<usize>(m.first)] = std::max(0, c.stock[static_cast<usize>(m.first)] - m.second);
+}
+
+void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin) { payCost(w, costAt(w, d, origin), island, player); }
+
+// --- Ausbaustufen (Devlog 065) ------------------------------------------------------------------------
+
+const char* upgradeErrorName(UpgradeError e) {
+    switch (e) {
+    case UpgradeError::None: return "ok";
+    case UpgradeError::BadBuilding: return "nicht ausbaubar";
+    case UpgradeError::NotOwner: return "gehört einer anderen Partei";
+    case UpgradeError::MaxLevel: return "höchste Stufe erreicht";
+    case UpgradeError::NeedsTier: return "zu wenige Einwohner der verlangten Stufe";
+    case UpgradeError::NoMaterials: return "Material fehlt";
+    }
+    return "?";
+}
+
+i32 residentsAtLeast(const World& w, BuildingDefs defs, u8 player, i32 tier) {
+    i32 n = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || b.owner != player || b.def >= defs.size() || !defs[b.def].residence) continue;
+        if (static_cast<i32>(b.tier) >= tier) n += b.residents;
+    }
+    return n;
+}
+
+UpgradeError canUpgrade(const World& w, BuildingDefs defs, BuildingHandle h, u8 player) {
+    const Building* b = w.building(h);
+    if (!b || b->def >= defs.size() || defs[b->def].upgrades.empty()) return UpgradeError::BadBuilding;
+    if (b->owner != player) return UpgradeError::NotOwner;
+    const BuildingDef& d = defs[b->def];
+    const BuildingDef::Upgrade* next = nextUpgrade(d, b->level);
+    if (!next) return UpgradeError::MaxLevel;
+    if (next->reqTier >= 0 && next->reqResidents > 0 && residentsAtLeast(w, defs, player, next->reqTier) < next->reqResidents)
+        return UpgradeError::NeedsTier;
+    if (!hasMaterials(w, next->cost, b->island, player)) return UpgradeError::NoMaterials;
+    return UpgradeError::None;
+}
+
+void applyUpgrade(World& w, BuildingDefs defs, BuildingHandle h) {
+    if (h == 0 || h >= w.buildings.size() || !w.buildings[h].alive || w.buildings[h].def >= defs.size()) return;
+    Building& b = w.buildings[h];
+    const BuildingDef& d = defs[b.def];
+    if (static_cast<i32>(b.level) >= maxLevel(d)) return;
+    const i32 before = cartsAt(d, b.level);
+    ++b.level;
+    // Neue Karren hinten anhaengen, wie placeBuilding: die Reihenfolge in w.carts ist Erzeugungsreihenfolge und
+    // damit deterministisch. Weniger Karren als vorher sieht keine Def vor — es wird dann nichts entfernt.
+    for (i32 k = before; k < cartsAt(d, b.level); ++k) {
+        Cart c;
+        c.home = h;
+        w.carts.push_back(std::move(c));
+    }
 }
 
 bool footprintOnOwnForest(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u8 player) {

@@ -275,7 +275,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("woodcutter").resource.radius == 3);
     CHECK(def("woodcutter").production.active());
     CHECK(def("woodcutter").production.outputGood == defs.goodIndex("wood"));
-    CHECK(def("woodcutter").production.cycleTicks == 300);
+    CHECK(def("woodcutter").production.cycleTicks == 214); // Devlog 065: 2,8/min wie im Vorbild (Baumaterial, k = 1)
     CHECK(def("woodcutter").production.inputs.empty());
     // Logistik-Defaults aus dem "logistics"-Block + Overrides
     CHECK(def("kontor").carts == 2);
@@ -294,9 +294,10 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     REQUIRE(def("mill").production.inputs.size() == 1);
     CHECK(def("mill").production.inputs[0].first == defs.goodIndex("grain"));
     CHECK(def("mill").production.inputs[0].second == 1);
-    CHECK(def("mill").production.cycleTicks == 150);
-    CHECK(def("bakery").production.cycleTicks == 100);
-    CHECK(def("farm_grain").production.cycleTicks == 150); // M9-Tuning: Getreidekette war der Nahrungs-Flaschenhals
+    // Devlog 065: Gebaeudeverhaeltnis des Vorbilds 4 Hoefe : 2 Muehlen : 1 Baeckerei bei 1:1-Umwandlung, Kette = 10 Nahrung/min
+    CHECK(def("mill").production.cycleTicks == 120);
+    CHECK(def("bakery").production.cycleTicks == 60);
+    CHECK(def("farm_grain").production.cycleTicks == 240);
     // Felder/Weiden: flache 1x1-Defs, an ihren Hof gebunden, zaehlen fuer dessen Effizienz
     CHECK(def("field_grain").field);
     CHECK(def("field_grain").footprint == IVec2{1, 1});
@@ -309,7 +310,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("farm_grain").resource.tiles == 12);
     CHECK(def("farm_sheep").resource.buildingDefs[0] == static_cast<u16>(defs.buildingIndex("pasture")));
     CHECK_FALSE(def("field_grain").production.active());
-    CHECK(def("bakery").production.outputAmount == 2);
+    CHECK(def("bakery").production.outputAmount == 1); // Devlog 065: 1 Mehl -> 1 Nahrung
     CHECK_FALSE(def("house").production.active());
     CHECK(def("house").cost.money == 50);
     REQUIRE(def("house").cost.materials.size() == 1);

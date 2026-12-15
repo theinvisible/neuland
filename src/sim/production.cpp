@@ -22,7 +22,7 @@ i32 islandCapacity(const World& w, BuildingDefs defs, u8 island, u8 player, std:
         const Building& b = w.buildings[i];
         if (!b.alive || b.island != island || b.owner != player || b.def >= defs.size()) continue;
         if (i >= hubActive.size() || !hubActive[i]) continue;
-        if (defs[b.def].hub) cap += defs[b.def].storage;
+        if (defs[b.def].hub) cap += storageAt(defs[b.def], b.level); // Ausbaustufe (Devlog 065)
     }
     return cap;
 }
@@ -92,7 +92,7 @@ void buildIndex(const World& w, BuildingDefs defs, ProduceScratch& s) {
             if (const usize k = hubKey(b); k < hubKeys) ++s.hubStart[k + 1];
             if (validPlayer(b.owner)) {
                 const usize ci = static_cast<usize>(b.island) * kMaxPlayers + b.owner - 1;
-                if (ci < s.capacity.size()) s.capacity[ci] += d.storage;
+                if (ci < s.capacity.size()) s.capacity[ci] += storageAt(d, b.level);
             }
         }
         if (d.production.active() && cells) ++g.cellStart[cellOf(b) + 1];

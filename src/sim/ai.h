@@ -36,6 +36,9 @@ struct AiRule {
     enum class Where : u8 { Any, Home, Colony };
     Where where = Where::Any;         // nur auf der Heimatinsel / nur auf Kolonien
     bool needsInputOnIsland = false;  // Verarbeiter nur, wo ein eigener Betrieb einen seiner Inputs erzeugt
+    // Devlog 065: Betrieb mit Terrain-Ressource (Steinmetz: Berg) nur auf einer Insel, die dieses Terrain hat. Ohne die
+    // Bedingung scheitert die Platzsuche dort jede Runde (resourceCheck) und haelt die Wachstumsphase fest.
+    bool needsResourceOnIsland = false;
     // --- Markthaeuser (Devlog 033) ---
     // Diese Regel erweitert das Baugebiet. Sie laeuft in Phase 2c statt in der Wachstumsphase: gesetzt wird
     // nach **Landgewinn** (an die Grenze, nicht ans Kontor), und ein erfolgloser Versuch zaehlt nicht als
@@ -124,12 +127,26 @@ struct AiExpansionDef {
     i32 tradeTarget = 50;    // Kaufauftrag: Lager bis dahin fuellen
 };
 
+// Ausbau von Kontor und Markthaus (Devlog 065), fuer alle Stufen gleich — die Schwierigkeit steckt wie beim Bauen im
+// Takt und in reserveMoney. Ein Hub wird ausgebaut, wenn die naechste Stufe etwas bringt, das gerade fehlt:
+//  * Karren: der Hub ist ueberlastet (dieselbe Zaehlung wie fuer ein Entlastungs-Markthaus, buildings.h: HubLoadRule —
+//    Auslastung >= maxHubLoad % und >= minHubJam wartende Betriebe in seinem Radius). Ausbau geht dann **vor** einem
+//    neuen Markthaus: er kostet kein Land und keine Strasse.
+//  * Lager: eine Ware steht bei mindestens fillPercent % der Kapazitaet der Insel.
+struct AiUpgradeDef {
+    bool on = false;
+    i32 maxHubLoad = 85;  // 0 = Karren-Ausloeser aus
+    i32 minHubJam = 3;    // 0 = die Auslastung allein reicht (ein Ausbau kostet kein Land, anders als ein Markthaus)
+    i32 fillPercent = 90; // 0 = Lager-Ausloeser aus
+};
+
 // Kampf-Achse: M20 nur Platzhalter — geparst, gespeichert, angezeigt, ohne Wirkung.
 struct AiCombatDef {};
 
 struct AiDef {
     std::vector<AiRule> rules;
     std::vector<u8> opponents; // Insel-IDs, auf denen beim Weltbau je eine KI-Partei entsteht (Default-Partie)
+    AiUpgradeDef upgrade;      // Devlog 065
 
     // M20: je Achse drei Stufen (Index = Stufe - 1) und benannte Voreinstellungen. Die Werte von M14 (thinkTicks,
     // maxCommands, ...) stehen nur noch hier — in ai.json auf oberster Ebene als Grundlage aller drei Stufen.

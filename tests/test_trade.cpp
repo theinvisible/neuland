@@ -255,7 +255,6 @@ TEST_CASE("m21: echter v8-spielstand (tests/fixtures/v8_demo.sav) laedt migriert
     // Devlog 044: markthaus.carts ging 1 -> 2. Karren entstehen nur beim Bauen, ein laufender Spielstand
     // behielte seine alte Zahl also fuer immer — der Abgleich beim Laden gibt bestehenden Hubs den zweiten.
     auto cartsOfDef = [&](const sim::World& world, const char* id) {
-        const sim::BuildingDefs bd = defs.buildingDefs();
         const u16 want = static_cast<u16>(defs.buildingIndex(id));
         int hubs = 0, carts = 0;
         for (usize i = 1; i < world.buildings.size(); ++i)

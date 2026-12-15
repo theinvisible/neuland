@@ -232,6 +232,21 @@ bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, 
     if (r.belowGood >= 0 && r.belowGood < static_cast<i32>(kMaxGoods) &&
         w.city(island, player).stock[static_cast<usize>(r.belowGood)] >= r.belowAmount)
         return false;
+    // Devlog 065: Betrieb mit Terrain-Ressource (Steinmetz: Berg) nur, wenn das Terrain in Reichweite des eigenen Gebiets
+    // liegt — Baugebiet eines eigenen Hubs plus Ressourcenradius. Liegt der Berg weiter weg, koennte kein Bauplatz ihn
+    // erreichen; die Platzsuche scheiterte jede Runde und hielte die Wachstumsphase fest (fails/failsBeforeGiveUp).
+    if (r.needsResourceOnIsland && d.resource.terrainMask != 0) {
+        bool found = false;
+        for (usize i = 1; i < w.buildings.size() && !found; ++i) {
+            const Building& h = w.buildings[i];
+            if (!h.alive || h.owner != player || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
+            const IRect area = reachRect(h.origin, footprintOf(defs, h), defs[h.def].radius + d.resource.radius);
+            for (i32 y = std::max(0, area.y); y < std::min(w.size.y, area.bottom()) && !found; ++y)
+                for (i32 x = std::max(0, area.x); x < std::min(w.size.x, area.right()) && !found; ++x)
+                    if (w.at(x, y).island == island && (d.resource.terrainMask & terrainBit(w.at(x, y).terrain))) found = true;
+        }
+        if (!found) return false;
+    }
     if (r.needsInputOnIsland && d.production.processor()) {
         bool found = false;
         for (usize i = 1; i < w.buildings.size() && !found; ++i) {
@@ -295,6 +310,7 @@ struct AiRound {
         HubLoadRule load; // minLoad 0 = aus
     } relief;
     bool holdGrowth = false; // diese Runde: Phase 2c spart auf einen Entlastungs-Hub, die Wachstumsphase setzt aus (Devlog 059)
+    u64 upgradedForLoad = 0; // Bit = Insel-ID: dort hat Phase 2b' in dieser Runde einen ueberlasteten Hub ausgebaut (Devlog 065)
     bool spotDirect = false;
     IVec2 lastPlaced{-1, -1}; // Ursprung des zuletzt von place() gesetzten Gebaeudes (Devlog 041)
     u32 fieldsLeft = 0;       // Feldbudget der Runde: gesetzt in Phase 2, auch Phase 3 zehrt davon (Devlog 041)
@@ -1043,6 +1059,50 @@ struct AiRound {
         return found;
     }
 
+    // --- 2b'. Ausbau von Kontor und Markthaus (Devlog 065) -------------------------------------------------------
+    // Je Insel hoechstens ein Ausbau pro Runde, aeltester Hub (kleinster Handle) zuerst. Ausgebaut wird, wenn die naechste
+    // Stufe etwas bringt, das gerade fehlt (ai.h: AiUpgradeDef) — mehr Karren fuer einen ueberlasteten Hub, mehr Lager fuer
+    // eine Ware am Anschlag. Bezahlbar heisst wie beim Bauen: Material im Lager, Geld ueber reserveMoney. Der Ausbau
+    // laeuft im Sandkasten mit, damit Phase 2c und 3 das ausgegebene Geld und Material schon nicht mehr sehen.
+    // Hat er einen ueberlasteten Hub entlastet, setzt Phase 2c auf dieser Insel in dieser Runde kein Entlastungs-
+    // Markthaus — die gleitende Auslastung braucht eine knappe Minute, bis sie die neuen Karren zeigt.
+    void phaseUpgrade() {
+        const AiUpgradeDef& up = ai.upgrade;
+        if (!up.on) return;
+        for (const u8 island : s.islands) {
+            if (emitted >= eco.maxCommands) break;
+            if (!w.building(w.city(island, player).kontor)) continue;
+            const i32 cap = islandCapacity(s.sandbox, defs, island, player, s.layout.roads.hubActive);
+            bool full = false;
+            if (up.fillPercent > 0 && cap > 0) {
+                const IslandCity& c = s.sandbox.city(island, player);
+                for (usize g = 0; g < kMaxGoods && !full; ++g) full = static_cast<i64>(c.stock[g]) * 100 >= static_cast<i64>(cap) * up.fillPercent;
+            }
+            for (usize i = 1; i < w.buildings.size(); ++i) {
+                const Building& b = w.buildings[i];
+                if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
+                const BuildingDef& bd = defs[b.def];
+                const BuildingDef::Upgrade* next = nextUpgrade(bd, b.level);
+                if (!next || !s.sandbox.building(static_cast<BuildingHandle>(i))) continue;
+                const bool moreStorage = full && next->storage > storageAt(bd, b.level);
+                bool moreCarts = false;
+                if (up.maxHubLoad > 0 && next->carts > cartsAt(bd, b.level) && b.status != WorkStatus::NoRoad &&
+                    hubCartLoad(b) >= cartLoadFromPercent(up.maxHubLoad))
+                    moreCarts = up.minHubJam <= 0 || hubJam(s.sandbox, defs, b, s.layout.roads.reach, cap) >= up.minHubJam;
+                if (!moreStorage && !moreCarts) continue;
+                const BuildingHandle h = static_cast<BuildingHandle>(i);
+                if (canUpgrade(s.sandbox, defs, h, player) != UpgradeError::None) continue;
+                if (s.sandbox.player(player).money - next->cost.money < eco.reserveMoney) continue;
+                out.push_back(UpgradeBuilding{b.origin});
+                ++emitted;
+                payCost(s.sandbox, next->cost, island, player);
+                applyUpgrade(s.sandbox, defs, h);
+                if (moreCarts && island < 64) upgradedForLoad |= u64{1} << island;
+                break; // eine Stufe je Insel und Runde
+            }
+        }
+    }
+
     // --- 2c. Baugebiet erweitern (Devlog 033): Markthaeuser --------------------------------------------------
     // Vor der Wachstumsphase, damit der Platz da ist, bevor er gebraucht wird. Regeln mit `expand` laufen
     // *nur* hier. Die Zielzahl kommt wie ueberall aus atLeast/perHouses (ein Markthaus je N Haeusern), die
@@ -1090,7 +1150,9 @@ struct AiRound {
                     load.minJam = r.minHubJam;
                     load.islandCap = islandCapacity(s.sandbox, defs, island, player, s.layout.roads.hubActive);
                 }
-                const bool loaded = load.minLoad > 0 && hubOverloaded(s.sandbox, defs, island, player, s.layout.roads.reach, s.layout.roads.hubActive, load);
+                const bool upgraded = island < 64 && (upgradedForLoad >> island) & 1u; // Phase 2b' hat gerade Karren nachgelegt
+                const bool loaded = !upgraded && load.minLoad > 0 &&
+                                    hubOverloaded(s.sandbox, defs, island, player, s.layout.roads.reach, s.layout.roads.hubActive, load);
                 if (have >= target && !(loaded && (r.atMost <= 0 || have < r.atMost))) continue;
                 // Sparen (Devlog 059): ein Hub ist ueberlastet, und fuer die Entlastung fehlt nur Geld oder Holz. Dann
                 // baut die Wachstumsphase nichts — sie wuerde genau das Holz verbauen, auf das hier gewartet wird, und
@@ -1260,6 +1322,7 @@ struct AiRound {
         phaseVillageTrade();
         phaseEfficiency();
         phaseSea();
+        phaseUpgrade();
         phaseExpand();
         phaseGrowth();
         phaseTaxes();

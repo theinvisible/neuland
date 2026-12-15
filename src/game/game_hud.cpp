@@ -842,6 +842,28 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
         }
         hud_.spacing(4);
     }
+    // Ausbau (Devlog 065): Kontor/Markthaus eine Stufe hoeher — die Sim prueft dieselbe Regel (sim::canUpgrade) noch einmal.
+    if (const sim::BuildingDef::Upgrade* next = sim::nextUpgrade(d, b.level); next && b.owner == localPlayer_) {
+        const sim::UpgradeError err = sim::canUpgrade(world(), bd, handle, localPlayer_);
+        const Rect r = hud_.row(hud_.metrics().buttonH);
+        if (hud_.button("b-upgrade", fmt("Ausbauen zu %s (%d Gold)", next->name.c_str(), next->cost.money), {r.x, r.y, content.w, bh},
+                        err == sim::UpgradeError::None))
+            commands_.push_back(sim::UpgradeBuilding{b.origin});
+        ui::InfoLines tip;
+        std::string mats;
+        for (const sim::GoodAmount& m : next->cost.materials) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, defs_.goodName(m.first));
+        if (!mats.empty()) tip.push_back({"Material: " + mats, ui::Tone::Normal});
+        if (next->storage != sim::storageAt(d, b.level)) tip.push_back({fmt("Lager je Ware %d → %d", sim::storageAt(d, b.level), next->storage), ui::Tone::Dim});
+        if (next->carts != sim::cartsAt(d, b.level)) tip.push_back({fmt("Karren %d → %d", sim::cartsAt(d, b.level), next->carts), ui::Tone::Dim});
+        if (next->upkeepH != sim::upkeepAt(d, b.level))
+            tip.push_back({fmt("Unterhalt %.1f → %.1f Gold / min", static_cast<f64>(sim::upkeepAt(d, b.level)) / 100.0, static_cast<f64>(next->upkeepH) / 100.0), ui::Tone::Dim});
+        if (next->reqTier >= 0 && next->reqResidents > 0 && static_cast<usize>(next->reqTier) < defs_.population().tiers.size())
+            tip.push_back({fmt("Verlangt %d %s", next->reqResidents, defs_.population().tiers[static_cast<usize>(next->reqTier)].name.c_str()),
+                           err == sim::UpgradeError::NeedsTier ? ui::Tone::Warn : ui::Tone::Dim});
+        if (err != sim::UpgradeError::None && err != sim::UpgradeError::NeedsTier) tip.push_back({sim::upgradeErrorName(err), ui::Tone::Warn});
+        hud_.tooltip(tip);
+        hud_.spacing(4);
+    }
     // Werft (M21): Schiffsauftrag — Geld sofort, Material holen die Werft-Karren, Stapellauf nach cycleTicks
     if (d.production.ship >= 0 && b.owner == localPlayer_ && static_cast<usize>(d.production.ship) < defs_.ships().size()) {
         const sim::ShipDef& sd = defs_.ships()[static_cast<usize>(d.production.ship)];

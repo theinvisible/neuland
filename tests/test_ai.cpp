@@ -358,18 +358,24 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.presetFor(sim::AiProfile{1, 2, 3}) == nullptr);
     CHECK(&a.eco(sim::AiProfile{0, 0, 0}) == &a.economy[1]);
     CHECK(&a.eco(sim::AiProfile{3, 1, 1}) == &a.economy[2]);
-    REQUIRE(a.rules.size() == 17);
+    REQUIRE(a.rules.size() == 18); // Devlog 065: + Steinmetz
     CHECK(a.rules[0].where == sim::AiRule::Where::Home);       // Kette der Heimat
     CHECK(a.rules[2].belowGood == real.goodIndex("food"));       // weitere Fischer nur bei knapper Nahrung
     CHECK(a.rules[2].belowAmount == 60);
     CHECK(a.rules[5].needsInputOnIsland);                        // Muehle erst mit Getreide vor Ort
-    CHECK(a.rules[9].expand);                                    // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
-    CHECK(a.rules[9].minEconomy == 1);                           // ... und zwar fuer jede Stufe, auch die leichte
-    CHECK(a.rules[9].where == sim::AiRule::Where::Any);          // Heimat und Kolonie
-    CHECK(a.rules[9].atMost == 0);                               // kein Deckel: die Insel begrenzt ueber minGain
-    CHECK(a.rules[9].minGain == 40);
-    CHECK(a.rules[11].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
-    CHECK(a.rules[11].def == real.buildingIndex("farm_tobacco"));
+    CHECK(a.rules[9].def == real.buildingIndex("stonemason"));   // Devlog 065: Ziegel fuer die Ausbaustufen
+    CHECK(a.rules[9].needsResourceOnIsland);                     // ... nur, wo ein Berg in Reichweite liegt
+    CHECK(a.rules[10].expand);                                   // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
+    CHECK(a.rules[10].minEconomy == 1);                          // ... und zwar fuer jede Stufe, auch die leichte
+    CHECK(a.rules[10].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
+    CHECK(a.rules[10].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
+    CHECK(a.rules[10].minGain == 40);
+    CHECK(a.rules[12].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
+    CHECK(a.rules[12].def == real.buildingIndex("farm_tobacco"));
+    CHECK(a.upgrade.on);                                         // Devlog 065: Ausbau von Kontor und Markthaus
+    CHECK(a.upgrade.maxHubLoad == 85);
+    CHECK(a.upgrade.minHubJam == 0);
+    CHECK(a.upgrade.fillPercent == 90);
 
     // Kopie mit Stufenbloecken, Presets und Regel-Bedingungen — geladen ueber denselben Pfad wie das Spiel
     namespace fs = std::filesystem;
@@ -2191,3 +2197,75 @@ TEST_CASE("felder: fieldRoom setzt den hof dorthin, wo seine felder passen") {
     CHECK(roomy != hollow); // im Kessel kaeme der Hof nie ueber ein Viertel Ausstoss
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Devlog 065: Steinmetz nur mit Berg in Reichweite, Ausbau von Kontor und Markthaus
+// ---------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("ausbau: ki-regel needsResourceOnIsland — steinmetz nur mit berg in reichweite des eigenen gebiets (Devlog 065)") {
+    std::vector<sim::BuildingDef> defs = makeTestDefs();
+    sim::BuildingDef mason;
+    mason.id = "stonemason";
+    mason.footprint = {2, 2};
+    mason.terrainMask = sim::terrainBit(sim::Terrain::Grass);
+    mason.resource.terrainMask = sim::terrainBit(sim::Terrain::Mountain);
+    mason.resource.radius = 3;
+    mason.resource.tiles = 6;
+    mason.production.outputGood = 2;
+    mason.production.outputAmount = 1;
+    mason.production.cycleTicks = 207;
+    defs.push_back(mason);
+    const u16 masonDef = static_cast<u16>(defs.size() - 1);
+    sim::World w = makeFlatWorld(60, 20);
+    w.player(1).kind = sim::PlayerKind::Ai;
+    REQUIRE(sim::placeBuilding(w, defs, kKontor, {2, 2}, 1, kP1) != 0);
+    sim::AiRule r;
+    r.def = masonDef;
+    r.atLeast = 1;
+    r.needsResourceOnIsland = true;
+    const sim::AiProfile prof{};
+    CHECK_FALSE(sim::ruleApplies(w, defs, r, 1, kP1, true, prof)); // kein Berg
+    // Berg auf der Insel, aber ausserhalb von Baugebiet (12) + Ressourcenradius (3) des Kontors
+    w.at(25, 10).terrain = sim::Terrain::Mountain;
+    CHECK_FALSE(sim::ruleApplies(w, defs, r, 1, kP1, true, prof));
+    // Berg in Reichweite
+    w.at(17, 4).terrain = sim::Terrain::Mountain;
+    CHECK(sim::ruleApplies(w, defs, r, 1, kP1, true, prof));
+    // Ohne die Bedingung gilt die Regel immer (altes Verhalten)
+    w.at(17, 4).terrain = sim::Terrain::Grass;
+    r.needsResourceOnIsland = false;
+    CHECK(sim::ruleApplies(w, defs, r, 1, kP1, true, prof));
+}
+
+TEST_CASE("ausbau: abnahme — die ki baut kontor und markthaus aus und setzt einen steinmetz (160er-karte, 30 min, Devlog 065)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
+    const sim::World& w = r.world;
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const u8 ai = 2;
+    REQUIRE(w.player(ai).kind == sim::PlayerKind::Ai);
+    int kontorLevel = -1, markthausUp = 0, masons = 0, masonIdle = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        if (!b.alive || b.owner != ai || b.def >= bd.size()) continue;
+        const sim::BuildingDef& d = bd[b.def];
+        if (d.kontor && b.island == sim::homeIslandOf(w, ai)) kontorLevel = b.level;
+        if (d.id == "markthaus" && b.level > 0) ++markthausUp;
+        if (d.id == "stonemason") {
+            ++masons;
+            if (b.efficiency == 0) ++masonIdle;
+        }
+        // Karren passen zur Stufe — der Ausbau hat sie angelegt, keiner fehlt, keiner zu viel
+        if (d.hub && !d.upgrades.empty()) {
+            int carts = 0;
+            for (const sim::Cart& c : w.carts) carts += c.home == i ? 1 : 0;
+            CHECK(carts == sim::cartsAt(d, b.level));
+        }
+    }
+    MESSAGE("ausbau: Kontor-Stufe " << kontorLevel << ", ausgebaute Markthaeuser " << markthausUp << ", Steinmetze " << masons);
+    CHECK(kontorLevel >= 1);
+    CHECK(markthausUp >= 1);
+    CHECK(masons >= 1);
+    CHECK(masonIdle == 0);
+}

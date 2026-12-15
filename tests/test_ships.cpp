@@ -362,11 +362,11 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     REQUIRE(b[static_cast<usize>(tf)].resource.buildingDefs.size() == 1);
     CHECK(b[static_cast<usize>(tf)].resource.buildingDefs[0] == static_cast<u16>(tfield));
     CHECK(b[static_cast<usize>(tf)].production.outputGood == defs.goodIndex("tobacco"));
-    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 200); // M9-Tuning
+    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 190); // Devlog 065: 3,2/min (halbe Tabakwaren-Rate des Vorbilds)
     REQUIRE(b[static_cast<usize>(di)].production.inputs.size() == 1);
     CHECK(b[static_cast<usize>(di)].production.inputs[0].first == defs.goodIndex("sugar"));
     CHECK(b[static_cast<usize>(di)].production.outputGood == defs.goodIndex("alcohol"));
-    CHECK(b[static_cast<usize>(di)].production.cycleTicks == 150);
+    CHECK(b[static_cast<usize>(di)].production.cycleTicks == 72); // Devlog 065: 8,3 Alkohol/min, 2,2 Zuckerfarmen je Brennerei
     CHECK(b[static_cast<usize>(di)].carts == 1);
     CHECK(b[static_cast<usize>(k)].cost.money == 500);
     REQUIRE(b[static_cast<usize>(k)].cost.materials.size() == 2);

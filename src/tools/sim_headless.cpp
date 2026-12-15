@@ -40,6 +40,13 @@ using namespace neuland;
 
 namespace {
 
+// Ausbaustufe fuer die Hub-Zeile (Devlog 065): Stufe 1 = "+1" (Kontor II).
+const char* fmtLevel(u8 level) {
+    static thread_local char buf[8];
+    std::snprintf(buf, sizeof buf, "+%u", static_cast<unsigned>(level));
+    return buf;
+}
+
 void usage() {
     std::puts("sim_headless [--defs <dir>] [--map <islands.json>] [--map-size WxH] [--scenario <json>|--no-scenario]\n"
               "             [--minutes N | --ticks N] [--csv <file>] [--every N] [--list] [--quiet]\n"
@@ -397,6 +404,7 @@ int main(int argc, char** argv) {
                         static_cast<unsigned long long>(ps.spotSamples), static_cast<unsigned long long>(ps.demolishes), static_cast<unsigned long long>(ps.seaCommands),
                         static_cast<unsigned long long>(ps.forestSpared), static_cast<unsigned long long>(ps.chainSearches),
                         static_cast<unsigned long long>(ps.chainHits), static_cast<unsigned long long>(ps.chainDirect));
+            std::printf("  Ziel: %s %s (Fehlversuche %u)\n", sim::aiGoalName(st.goal), st.goalDef < bd.size() ? bd[st.goalDef].id.c_str() : "-", st.fails);
             // Produktionsketten (Devlog 037): wie nah stehen die Verarbeiter der Partei an ihren Produzenten? "direkt" heisst,
             // was der Karren braucht: ein eigener Produzent des (ersten) Inputs im fetchRadius **und** ein Strassenweg dorthin.
             {
@@ -531,7 +539,8 @@ int main(int argc, char** argv) {
                         if (!any) std::printf("    Hub-Last Insel %u:", isl.id);
                         any = true;
                         // Dazu die gemessene Auslastung der Karren (Devlog 059, world.h: hubCartLoad).
-                        std::printf("  %s @%d/%d %d Betriebe/%d Karren %d%%", hd.id.c_str(), hb.origin.x, hb.origin.y, served, hd.carts,
+                        std::printf("  %s%s @%d/%d %d Betriebe/%d Karren %d%%", hd.id.c_str(), hb.level ? fmtLevel(hb.level) : "", hb.origin.x, hb.origin.y, served,
+                                    sim::cartsAt(hd, hb.level),
                                     sim::hubCartLoadPercent(hb));
                     }
                     if (any) std::printf("\n");
