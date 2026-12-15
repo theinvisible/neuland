@@ -50,10 +50,10 @@ gebracht, ohne dass das je das Ziel war.
 ## 2. Zielbild
 
 ```
-┌─ Main-/Render-Thread ──────────────────────────────────────────┐   ┌─ Raster-Worker (M23.2) ─┐
-│  SDL_PollEvent · ImGui · GPU · HUD · Ton nachfüllen · Atlas    │◀─▶│ SVG → Bitmap, Disk-Cache│
-│  liest: Snapshot(N)            schreibt: Spieler-Commands      │   │ kein SDL, keine Sim     │
-└────────────────────────────────────────────────────────────────┘   └─────────────────────────┘
+┌─ Main-/Render-Thread ──────────────────────────────────────────┐
+│  SDL_PollEvent · ImGui · GPU · HUD · Ton nachfüllen · Atlas    │
+│  liest: Snapshot(N)            schreibt: Spieler-Commands      │
+└────────────────────────────────────────────────────────────────┘
             ↑ Snapshot(N)                  ↓ Commands (Slot 0)
 ┌─ Sim-Thread ───────────────────────────────────────────────────┐
 │  besitzt die World · führt sim::step() bei 10 Hz               │
@@ -702,6 +702,10 @@ ein weiterer Slot; offen bleibt allein die Latenzfrage oben. Weitergebaut wird a
 ([PLAN.md](PLAN.md) „Weiterer Fahrplan"), von denen nur einer überhaupt einen Thread anfasst — der
 Rasterizer-Thread als M23.
 
+**Entfallen mit [Devlog 070](docs/devlog/070-hud-grafik-verkleinert.md):** den Rasterizer-Thread gibt es nicht mehr. Seit
+Devlog 054 sind nur noch 38 kleine HUD-Grafiken zu rastern, das dauert 4 ms und läuft wieder im Main-Thread. Die beiden
+folgenden Absätze beschreiben den früheren Stand.
+
 Der Rasterizer-Thread aus Devlog 017 (gegen Zoom-Ruckler) war von dieser Kette unabhängig und ist als
 **M23.2 gebaut** ([Devlog 036](docs/devlog/036-rasterizer-thread.md), `gfx/raster_worker.*`): ein
 Worker-Thread macht aus SVG-Dateien Bitmaps (Disk-Cache lesen, sonst plutosvg), der Main-Thread packt sie
@@ -768,7 +772,7 @@ Sim-Thread + 4 KI-Threads bei 1024×1024:
 
 | Posten | ca. |
 |---|---|
-| Sprite-Atlanten, Font, Audio (**kartengrößen-unabhängig**) | 600 MB |
+| Sprite-Atlanten, Font, Audio (**kartengrößen-unabhängig**, Stand vor Devlog 054) | 600 MB |
 | Main-Thread: `overlay_` + `Game::roads_` | 10 MB |
 | Sim-Thread: Scratch | 62 MB |
 | 4 × KI-Thread: Scratch + je eine Sandbox-Weltkopie | ~270 MB |
@@ -804,6 +808,10 @@ allein kostet nur ~+10 %** — die Threads kosten mehr als die Karte.
 Sprite-Atlanten, Font-Atlas und Audio hängen an Zoomstufen, Sprite-Anzahl und Assets — **nicht** an
 der Kartenfläche und **nicht** an der Threadzahl. Sie sind der größte Posten (siehe „Offene Punkte" in
 [PLAN.md](PLAN.md)), aber für dieses Dokument eine Konstante.
+
+**Überholt seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) und
+[070](docs/devlog/070-hud-grafik-verkleinert.md):** die Atlanten der Zoomstufen sind weg, die HUD-Grafik braucht noch 4 MB
+auf der GPU und nichts auf der CPU. Der folgende Absatz und die 600 MB in der Hochrechnung beschreiben den Stand davor.
 
 **Diese Konstante ist seit [Devlog 046](docs/devlog/046-vorwaermen.md) größer:** beim Start werden alle acht
 Zoomstufen vorgewärmt, also acht 4096²-Atlanten statt der früheren drei — gemessen **631 MB Working Set /

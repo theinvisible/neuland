@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// Das eine ImGui-Debug-Fenster hinter F1 (M8): Frametime, Render-/Atlas-Statistik, Sim-Tick/Tempo, Kamera,
+// Das eine ImGui-Debug-Fenster hinter F1 (M8): Frametime, Render-Statistik, Sim-Tick/Tempo, Kamera,
 // Zusammenfassung von Tile/Insel/Gebaeude unter der Maus, Platzierungstext. ASCII-only (ImGui-Default-Font) —
 // Zeilen aus dem Textmodell laufen durch asciiFold.
 namespace neuland {
@@ -63,19 +63,8 @@ struct DebugInfo {
     // laufenden Stand pruefen.
     u64 journalTicks = 0, journalCommands = 0;
     std::string replayText; // Ergebnis der letzten Replay-Pruefung (leer = noch keine)
-    u32 libSprites = 0, libLevels = 0, libRasterized = 0, libCacheHits = 0, atlasPages = 0, fontGlyphs = 0, fontPages = 0;
-    u32 atlasPagesTotal = 0; // ueber *alle* Stufen — daran haengt das Speicherbudget, nicht an atlasPages
-    u32 atlasGpuMb = 0;      // GPU-Texturen aller Seiten (RGBA, 4x so gross)
-    bool prewarmDone = false;
-    // Optionale Pipelines (die Shader-Blobs liegen eingecheckt in shaders/compiled). Fehlt eine, faellt sie
-    // still zurueck — Wasser wird statisch, die Auswahl zeigt nur die Grundriss-Rauten statt der Kontur.
-    // Rasterizer-Thread (M23.2): laeuft der Worker nebenlaeufig, wie viele Jobs warten (davon dringend = sichtbar
-    // gebraucht), wie viele Sprites endgueltig fehlgeschlagen sind, Arbeitszeit des letzten Jobs.
-    bool rasterThreaded = false;
-    u32 rasterThreads = 0;  // Groesse des Pools (0 = inline)
-    u32 rasterDone = 0;     // fertige Jobs — der Fortschritt des Vorwaermens
-    u32 rasterQueued = 0, rasterUrgent = 0, rasterFailed = 0;
-    f64 rasterLastMs = 0;
+    u32 hudSprites = 0, hudPages = 0, fontGlyphs = 0, fontPages = 0; // SVGs of the HUD and their atlas (gfx/sprite_library.h)
+    f32 hudGpuMb = 0;
     IVec2 hoverTile{-1, -1};
     InfoLines hoverLines;    // Insel + Gebaeude unter der Maus
     std::string placeText;   // Platzierungs-Feedback im Baumodus (leer = keins)

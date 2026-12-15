@@ -175,7 +175,7 @@ void Game::hudGhostEfficiency() {
 }
 
 void Game::buildHud(const gfx::Frame& f) {
-    hud_.beginFrame(f.width, f.height, uiScale(), uiScale(), static_cast<f32>(frameDt_));
+    hud_.beginFrame(f.width, f.height, uiScale(), static_cast<f32>(frameDt_));
     fbSize_ = {static_cast<f32>(f.width), static_cast<f32>(f.height)};
     if (screen_ == Screen::Game) {
         hudGhostEfficiency(); // vor der Seitenleiste: deren Tooltips liegen darueber

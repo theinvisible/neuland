@@ -83,18 +83,8 @@ DebugAction drawDebugPanel(const DebugInfo& info) {
             ImGui::SameLine();
             ImGui::TextUnformatted(asciiFold(info.replayText).c_str());
         }
-        ImGui::Text("SpriteLib: %u Sprites, %u Stufen, %u gerastert, %u Cache-Hits  |  Font: %u Glyphen, %u Seiten", info.libSprites,
-                    info.libLevels, info.libRasterized, info.libCacheHits, info.fontGlyphs, info.fontPages);
-        // Je 4096er-Seite 64 MB GPU-Textur. Seit Devlog 054 gibt es nur noch die Stufe des HUD — die acht Zoomstufen
-        // der Welt-Sprites und die Alpha-Kopien auf der CPU sind mit dem Sprite-Renderer entfallen.
-        ImGui::Text("Atlas: %u Seiten gesamt (%u davon in dieser Stufe)  |  %u MB GPU  |  Vorwaermen %s", info.atlasPagesTotal,
-                    info.atlasPages, info.atlasGpuMb, info.prewarmDone ? "fertig" : "laeuft");
-        // M23.2: SVGs rastert ein eigener Worker-Thread; der Main-Thread packt nur noch fertige Bitmaps in den Atlas.
-        char rasterMode[64];
-        if (info.rasterThreaded) std::snprintf(rasterMode, sizeof rasterMode, "%u Threads", info.rasterThreads);
-        else std::snprintf(rasterMode, sizeof rasterMode, "inline (--sync-raster)");
-        ImGui::Text("Raster: %s  |  %u fertig, Warteschlange %u (%u dringend)  |  %u fehlgeschlagen  |  letzter Job %.2f ms",
-                    rasterMode, info.rasterDone, info.rasterQueued, info.rasterUrgent, info.rasterFailed, info.rasterLastMs);
+        ImGui::Text("HUD-Grafik: %u SVGs, %u Seite(n), %.0f MB GPU  |  Font: %u Glyphen, %u Seiten", info.hudSprites, info.hudPages,
+                    info.hudGpuMb, info.fontGlyphs, info.fontPages);
         ImGui::Separator();
         if (info.hoverTile.x >= 0) {
             ImGui::Text("Maus: Tile %d/%d", info.hoverTile.x, info.hoverTile.y);

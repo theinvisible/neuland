@@ -35,12 +35,12 @@ inline SpriteRegion sliceRect(const SpriteRegion& r, u32 px0, u32 py0, u32 px1, 
     return s;
 }
 
-// Mehrseitiger Textur-Atlas mit Shelf-Packer. Auf der CPU bleibt nichts liegen: neue Pixel warten als eigene
-// Bloecke bis zum naechsten flush() und werden einzeln hochgeladen, der Debug-Dump liest die GPU. (Bis Devlog 054
-// hielt jede Seite eine Alpha-Kopie fuer den Treffertest gegen Sprite-Silhouetten — 16 MB je 4096er-Seite.)
+// Texture atlas with a shelf packer and as many pages as needed: HUD graphics (gfx/sprite_library.h), glyphs
+// (gfx/font.h) and the minimap. Nothing stays on the CPU: new pixels wait as blocks of their own until the next
+// flush() and are uploaded one by one, the debug dump reads them back from the GPU.
 class SpriteAtlas {
 public:
-    bool init(SDL_GPUDevice* dev, u32 pageSize = 4096, u32 padding = 2);
+    bool init(SDL_GPUDevice* dev, u32 pageSize, u32 padding = 2);
     void shutdown();
 
     bool add(const Bitmap& bmp, SpriteRegion& out);
@@ -81,7 +81,7 @@ private:
     void stage(Page& page, IRect rect, const Bitmap& bmp, u32 x, u32 y);
 
     SDL_GPUDevice* dev_ = nullptr;
-    u32 pageSize_ = 4096;
+    u32 pageSize_ = 0;
     u32 padding_ = 2;
     std::vector<Page> pages_;
 };

@@ -48,15 +48,8 @@ std::string shader(std::string_view rel) { return join(join(g_root, "shaders/com
 
 std::string cache(std::string_view rel) {
     const fs::path p = fs::path(g_cache) / fs::path(rel);
-    // cache() laeuft bei jedem Atlas-Zugriff; create_directories ginge sonst jedes Mal auf die Platte.
-    // Das zuletzt angelegte Elternverzeichnis merken — in der Praxis immer dasselbe.
-    static fs::path lastDir;
-    const fs::path dir = p.parent_path();
-    if (dir != lastDir) {
-        std::error_code ec;
-        fs::create_directories(dir, ec);
-        lastDir = dir;
-    }
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
     return p.generic_string();
 }
 

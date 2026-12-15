@@ -13,8 +13,6 @@
 
 #include "data/defs.h"
 #include "data/save.h"
-#include "gfx/sprite_library.h"
-#include "gfx/raster_worker.h"
 #include "gfx/sprite_sort.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
@@ -755,46 +753,6 @@ sim::World indexWorld(sim::BuildingDefs defs, Rng& rng, int wanted) {
 namespace {
 const std::string kV5Fixture = std::string(NEULAND_SOURCE_DIR) + "/tests/fixtures/v5_demo.sav";
 }
-
-// --- M23.2: Rasterizer-Thread (gfx/raster_worker.*) — SDL-frei, mit einem Fake-Rasterizer ---------------------------
-namespace {
-// Deterministische Bitmap aus (Datei, Scale): Breite = Dateinamenlaenge, Hoehe = round(scale*4), Pixel aus einem Hash
-// der Position. Protokolliert die Reihenfolge der Aufrufe (fuer "dringend vor Hintergrund").
-struct FakeRasterizer final : gfx::ISvgRasterizer {
-    std::vector<std::string>* order = nullptr;
-    std::mutex mx;
-    std::chrono::microseconds delay{0};
-    bool rasterize(const std::string& file, f32 scale, gfx::Bitmap& out) override {
-        if (file == "kaputt") return false;
-        if (delay.count() > 0) std::this_thread::sleep_for(delay);
-        {
-            std::lock_guard<std::mutex> lk(mx);
-            if (order) order->push_back(file);
-        }
-        out.width = static_cast<u32>(file.size());
-        out.height = static_cast<u32>(std::lround(scale * 4.f));
-        out.pixels.resize(static_cast<usize>(out.width) * out.height * 4);
-        for (usize i = 0; i < out.pixels.size(); ++i) out.pixels[i] = static_cast<u8>((i * 31u + file.size() * 7u) & 0xFF);
-        return true;
-    }
-};
-
-// Fabrik fuer den Pool: jeder Thread bekommt seine eigene Instanz, alle protokollieren aber in dasselbe
-// `order` (FakeRasterizer sperrt das selbst) — sonst saehe man mit N Threads nur einen Bruchteil.
-std::function<std::unique_ptr<gfx::ISvgRasterizer>()> makeFake(std::vector<std::string>* order,
-                                                              std::chrono::microseconds delay = {}) {
-    return [order, delay] {
-        auto f = std::make_unique<FakeRasterizer>();
-        f->order = order;
-        f->delay = delay;
-        return std::unique_ptr<gfx::ISvgRasterizer>(std::move(f));
-    };
-}
-
-gfx::RasterJob job(u16 id, u32 key, const char* file, bool urgent = false, std::string cache = {}) {
-    return gfx::RasterJob{id, key, static_cast<f32>(key) / 256.f, file, std::move(cache), urgent};
-}
-} // namespace
 
 // --- 20.3: Verhalten -------------------------------------------------------------------------------------------
 

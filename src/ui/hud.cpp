@@ -181,9 +181,8 @@ bool Hud::wantsMouse() const { return contains(in_.pos) || active_ != 0 || captu
 
 // --- Frame -------------------------------------------------------------------------------------------------------
 
-void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale, f32 dt) {
+void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 dt) {
     setViewport(fbW, fbH, uiScale);
-    spriteScale_ = spriteScale;
     caretBlink_ = std::fmod(caretBlink_ + std::max(0.f, dt), 1.f); // Caret blinkt im Sekundentakt
     blockersPrev_.swap(blockers_);
     blockers_.clear();
@@ -256,12 +255,12 @@ void Hud::endFrame() {
 void Hud::nineSlice(gfx::SpriteId id, u32 borderLp, Rect dst, u32 tint, Layer l) {
     dst = rounded(dst);
     if (dst.w <= 0.f || dst.h <= 0.f) return;
-    const gfx::SpriteRegion& r = id != gfx::kInvalidSprite ? lib_->get(id, spriteScale_) : gfx::SpriteRegion{};
+    const gfx::SpriteRegion& r = id != gfx::kInvalidSprite ? lib_->get(id) : gfx::SpriteRegion{};
     if (!r.valid()) { // Fallback: flache Flaeche
         fill(dst, dim(tint, 90), l);
         return;
     }
-    const u32 border = static_cast<u32>(std::lround(static_cast<f32>(borderLp) * spriteScale_));
+    const u32 border = static_cast<u32>(std::lround(static_cast<f32>(borderLp) * lay_.uiScale));
     const NineSlice n = nineSliceRects(dst, r.w, r.h, border);
     for (int k = 0; k < 9; ++k) {
         const Rect& d = n.dst[k];
@@ -278,7 +277,7 @@ void Hud::inset(Rect r, u32 tint, Layer l) { nineSlice(sp_.panelInset, kInsetBor
 void Hud::fill(Rect r, u32 color, Layer l) {
     r = rounded(r);
     if (r.w <= 0.f || r.h <= 0.f || sp_.pixel == gfx::kInvalidSprite) return;
-    const gfx::SpriteRegion& p = lib_->get(sp_.pixel, spriteScale_);
+    const gfx::SpriteRegion& p = lib_->get(sp_.pixel);
     if (!p.valid()) return;
     // Nur den Kern des Pixel-Sprites nehmen (Rand ist durch Padding/Antialias weich)
     const gfx::SpriteRegion core = p.w > 2 && p.h > 2 ? gfx::sliceRect(p, 1, 1, p.w - 1, p.h - 1) : p;
@@ -287,7 +286,7 @@ void Hud::fill(Rect r, u32 color, Layer l) {
 
 void Hud::icon(gfx::SpriteId id, Rect dst, u32 tint, Layer l) {
     if (id == gfx::kInvalidSprite) return;
-    icon(lib_->get(id, spriteScale_), dst, tint, l);
+    icon(lib_->get(id), dst, tint, l);
 }
 
 void Hud::icon(const gfx::SpriteRegion& r, Rect dst, u32 tint, Layer l) {

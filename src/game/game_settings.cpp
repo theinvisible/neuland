@@ -117,14 +117,17 @@ void Game::hudSettingsGeneral() {
     const f32 labelW = hud_.s(120), valueW = hud_.s(90);
     bool changed = false;
 
-    // Eine Zeile: Label links, Regler in der Mitte, Wert rechts.
-    auto sliderRow = [&](const char* id, const char* label, int& value, int min, int max, int step, const std::string& text) {
+    // One row: label on the left, slider in the middle, value on the right. `text` turns the value under the mouse into
+    // its label. Returns true once the slider is released at a new value (or moved by a key).
+    auto sliderRow = [&](const char* id, const char* label, int& value, int min, int max, int step, const auto& text) {
         const Rect r = hud_.row(30);
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f);
         hud_.text(label, r.x, ty, body, ui::col::text);
         const f32 sx = r.x + labelW, sw = std::max(hud_.s(40), r.w - labelW - valueW);
-        if (hud_.sliderInt(id, {sx, r.y, sw, r.h}, value, min, max, step)) changed = true;
-        hud_.text(text, sx + sw + hud_.s(10), ty, small, ui::col::textDim);
+        const bool fired = hud_.sliderInt(id, {sx, r.y, sw, r.h}, value, min, max, step);
+        if (fired) changed = true;
+        hud_.text(text(value), sx + sw + hud_.s(10), ty, small, ui::col::textDim);
+        return fired;
     };
 
     { // Language: "Automatic" follows the operating system. No beginScroll around this, it would clip the open list.
@@ -147,9 +150,10 @@ void Game::hudSettingsGeneral() {
 
     // Autosave laeuft ueber den Stufen-Index, damit der Regler nur sinnvolle Werte trifft.
     int idx = settings::autosaveIndex(g.autosaveMinutes);
-    const int shown = settings::autosaveMinutes(idx);
-    sliderRow("set-autosave", tr("Autosave"), idx, 0, settings::kAutosaveStepCount - 1, 1,
-              shown > 0 ? fmt(tr("every %d min"), shown) : std::string(tr("off")));
+    sliderRow("set-autosave", tr("Autosave"), idx, 0, settings::kAutosaveStepCount - 1, 1, [](int step) {
+        const int minutes = settings::autosaveMinutes(step);
+        return minutes > 0 ? fmt(tr("every %d min"), minutes) : std::string(tr("off"));
+    });
     g.autosaveMinutes = settings::autosaveMinutes(idx);
     // Die Schwelle prueft die Sim (der Main-Thread sieht nicht mehr jeden Tick, `tick % n == 0` waere
     // sonst ueberspringbar).
@@ -164,13 +168,14 @@ void Game::hudSettingsGeneral() {
     }
 
     sliderRow("set-speed", tr("Scroll speed"), g.scrollSpeed, settings::kScrollSpeedMin, settings::kScrollSpeedMax,
-              settings::kScrollSpeedStep, fmt(tr("%d px/s"), g.scrollSpeed));
+              settings::kScrollSpeedStep, [](int v) { return fmt(tr("%d px/s"), v); });
 
-    // 0 = der Anzeige folgen; der Regler beginnt eine Stufe unter dem Minimum.
+    // 0 = follow the display; the slider starts one step below the minimum. Applied on release only: the size moves the
+    // slider itself, so applying it while dragging made the HUD flip between two sizes under a resting mouse.
     int uiPct = g.uiScalePct == 0 ? settings::kUiScaleMin - settings::kUiScaleStep : g.uiScalePct;
-    sliderRow("set-uiscale", tr("HUD size"), uiPct, settings::kUiScaleMin - settings::kUiScaleStep, settings::kUiScaleMax,
-              settings::kUiScaleStep, uiPct < settings::kUiScaleMin ? std::string(tr("Automatic")) : fmt("%d %%", uiPct));
-    g.uiScalePct = uiPct < settings::kUiScaleMin ? 0 : uiPct;
+    if (sliderRow("set-uiscale", tr("HUD size"), uiPct, settings::kUiScaleMin - settings::kUiScaleStep, settings::kUiScaleMax,
+                  settings::kUiScaleStep, [](int v) { return v < settings::kUiScaleMin ? std::string(tr("Automatic")) : fmt("%d %%", v); }))
+        g.uiScalePct = uiPct < settings::kUiScaleMin ? 0 : uiPct;
     if (opts_.uiScale > 0.f) hud_.text(tr("(--uiscale is set and overrides this)"), hud_.content().x, hud_.row(18).y, small, ui::col::textWarn);
 
     if (changed) settingsDirty_ = true;

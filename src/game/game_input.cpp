@@ -74,7 +74,7 @@ void Game::event(const SDL_Event& e) {
         }
         if (e.key.key == SDLK_F2) { // Atlas-/Font-Dump: Entwicklerwerkzeug, nicht belegbar
             const std::string p = paths::cache("atlas_dump.png");
-            log::info("atlas dump -> {} ({})", p, sprites_.dumpAtlas(uiScale(), 0, p) ? "ok" : "fehlgeschlagen");
+            log::info("atlas dump -> {} ({})", p, sprites_.dumpAtlas(0, p) ? "ok" : "fehlgeschlagen");
             const std::string q = paths::cache("font_dump.png");
             log::info("font dump -> {} ({})", q, font_.dumpPage(0, q) ? "ok" : "fehlgeschlagen");
             break;

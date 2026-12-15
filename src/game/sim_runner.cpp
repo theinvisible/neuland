@@ -382,7 +382,12 @@ void SimRunner::plannerLoop(usize i) {
 void SimRunner::stopPlanners() {
     if (plannerCount_ == 0) return;
     collectPlans();
-    aiStop_.store(true, std::memory_order_relaxed);
+    {
+        // Under aiMx_, as in stop(): a planner that has checked the predicate but does not sleep yet would otherwise
+        // miss the signal, and join() would wait forever (seen once in sim_tests, devlog 070).
+        std::lock_guard<std::mutex> lk(aiMx_);
+        aiStop_.store(true, std::memory_order_relaxed);
+    }
     aiWork_.notify_all();
     for (usize i = 0; i < plannerCount_; ++i)
         if (planners_[i].th.joinable()) planners_[i].th.join();

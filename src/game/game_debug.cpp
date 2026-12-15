@@ -99,25 +99,9 @@ void Game::gui() {
     d.audioMs = timings_.audio;
     d.sortMs = batch_.sortMs();
     d.uploadMs = batch_.uploadMs();
-    const auto& st = sprites_.stats();
-    d.libSprites = st.sprites;
-    d.libLevels = st.levels;
-    d.libRasterized = st.rasterized;
-    d.libCacheHits = st.cacheHits;
-    {
-        const gfx::RasterWorker::Stats rs = raster_.stats();
-        d.rasterThreaded = rs.threaded;
-        d.rasterQueued = rs.queuedUrgent + rs.queuedBackground;
-        d.rasterUrgent = rs.queuedUrgent;
-        d.rasterFailed = st.failed;
-        d.rasterLastMs = rs.lastMs;
-        d.rasterThreads = rs.threads;
-        d.rasterDone = rs.done;
-    }
-    d.atlasPages = sprites_.pageCount(uiScale());
-    d.atlasPagesTotal = sprites_.pageCountTotal();
-    d.atlasGpuMb = static_cast<u32>(sprites_.atlasGpuBytes() / (1024 * 1024));
-    d.prewarmDone = sprites_.prewarmDone();
+    d.hudSprites = sprites_.count();
+    d.hudPages = sprites_.pageCount();
+    d.hudGpuMb = static_cast<f32>(sprites_.gpuBytes()) / (1024.f * 1024.f);
     d.fontGlyphs = font_.glyphCount();
     d.fontPages = font_.pageCount();
     d.audioReady = audio_.ready();

@@ -54,16 +54,7 @@ bool Game::init(App& app) {
     mapName_ = defs_.mapgen().name;
     scanMaps();
 
-    // Rasterizer-Thread (M23.2): der Worker liefert Bitmaps, die Library packt sie in den Atlas. Er startet
-    // sofort — bis warmBlocking() unten laufen nur Jobs ein, die er ohnehin abarbeiten soll.
-    // Fabrik statt Instanz: der Pool baut einen Rasterizer je Thread (THREADING.md R7). 0 Threads =
-    // --sync-raster, also inline im Main-Thread als A/B-Referenz.
-    const int rasterThreads = opts_.syncRaster ? 0
-                              : opts_.rasterThreads > 0 ? opts_.rasterThreads
-                                                        : gfx::RasterWorker::defaultThreads();
-    raster_.init(&gfx::createPlutoSvgRasterizer, rasterThreads);
-    raster_.start();
-    if (!sprites_.init(app.gpu().handle(), &raster_, paths::asset("svg"))) return false;
+    if (!sprites_.init(app.gpu().handle(), paths::asset("svg"))) return false;
     if (!batch_.init(app.gpu().handle(), app.gpu().swapchainFormat())) return false;
     // Die Welt wird als 3D-Szene gezeichnet (Devlog 052-054); ohne Tiefenformat oder Mesh-Shader gibt es kein Bild.
     if (!init3d()) {
@@ -173,9 +164,7 @@ bool Game::init(App& app) {
         sim_.setTimeScale(0.f);
         centerOnTile({static_cast<f32>(world().size.x) * 0.5f, static_cast<f32>(world().size.y) * 0.5f});
     }
-    // Start-Aufwaermen (M23.2): die HUD-Sprites synchron abwarten, damit Menue und erster Frame nicht ploppen.
-    // Danach rastert nur noch der Worker im Hintergrund (eine andere HUD-Groesse in den Einstellungen).
-    sprites_.warmBlocking(uiScale());
+    sprites_.setScale(uiScale()); // part of the loading time; prepare() follows later changes of the HUD size
     // Sichtpruefung ohne Maus: --select waehlt das Gebaeude auf einem Tile aus, --demolish-at schaltet den
     // Abriss-Modus ein (frame() haelt die Maus dann ueber dem Tile). Beides laeuft durch dieselben Wege wie ein Klick.
     if (opts_.selectTile.x >= 0) {
@@ -205,7 +194,6 @@ const sim::Snapshot Game::kEmptySnapshot{};
 
 void Game::shutdown() {
     sim_.stop(); // Sim-Thread zuerst anhalten: danach ruehrt sich an der Welt nichts mehr
-    raster_.stop(); // dann der Rasterizer: offene Jobs verfallen, die Atlanten unten sind danach unbeobachtet
     log::info("Game shutdown after {} ticks", world().tick);
     if (settingsDirty_) settings::save(settings_);
     audio_.shutdown();

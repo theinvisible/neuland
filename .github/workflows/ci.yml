@@ -2,7 +2,7 @@
 # Drei Jobs:
 #  - windows-msvc: das ganze Spiel + sim_tests, Warnungen als Fehler (/WX) — die Referenzplattform.
 #  - linux-gcc:    sim_tests + sim_headless mit GCC; dieselben Golden-Hashes muessen auch hier halten (Regel 2).
-#  - linux-tsan:   sim_tests unter ThreadSanitizer (Sim-Thread, KI-Planer, Rasterizer; THREADING.md §9).
+#  - linux-tsan:   sim_tests unter ThreadSanitizer (Sim-Thread, KI-Planer; THREADING.md §9).
 # Die Linux-Jobs bauen nur die headless Targets. SDL wird dafuer zwar konfiguriert (sim_tests nimmt dessen
 # Include-Pfade fuer SDL_keycode.h), aber nicht gebaut — SDL_UNIX_CONSOLE_BUILD spart die X11/Wayland-Pakete.
 name: ci

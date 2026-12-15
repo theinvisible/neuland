@@ -91,7 +91,7 @@ public:
     const HudLayout& layout() const { return lay_; }
 
     // --- Frame-Seite (Game::prepare) ---
-    void beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 spriteScale, f32 dt);
+    void beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 dt);
     void endFrame(); // Tooltip zeichnen, Flanken loeschen
     // Overlay (schwebende Panels wie Hilfe/Spielstaende): hebt alle Baender um 10 an, damit Panel + Widgets ueber der
     // Seitenleiste liegen; Tooltips liegen nochmal darueber (+20).
@@ -196,7 +196,6 @@ private:
     HudSprites sp_;
     HudMetrics m_;
     HudLayout lay_;
-    f32 spriteScale_ = 1.f;
 
     struct Mouse {
         Vec2 pos;

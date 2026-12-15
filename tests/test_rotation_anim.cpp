@@ -276,39 +276,6 @@ TEST_CASE("anim: muehlenphase steht still, wenn die muehle nicht mahlt") {
     CHECK(workPhase(w.buildings[mill], defs[kMill].production.cycleTicks, 1.f, 0.f) == doctest::Approx(0.75f));
 }
 
-TEST_CASE("m23: budgetCount deckelt, was ein frame in die atlanten kopiert") {
-    // Ergebnisse mit bekannter Nutzlast bauen: budgetCount zaehlt nur bmp.pixels.size().
-    auto res = [](u16 id, usize bytes) {
-        gfx::RasterResult r;
-        r.id = id;
-        r.ok = true;
-        r.bmp.pixels.resize(bytes);
-        return r;
-    };
-    std::vector<gfx::RasterResult> p;
-    p.push_back(res(0, 100));
-    p.push_back(res(1, 100));
-    p.push_back(res(2, 100));
-    p.push_back(res(3, 100));
-
-    CHECK(gfx::budgetCount(p, 0) == 4);   // kein Deckel: alles
-    CHECK(gfx::budgetCount(p, 1000) == 4); // Budget groesser als der Stapel
-    CHECK(gfx::budgetCount(p, 400) == 4);  // exakt der ganze Stapel
-    CHECK(gfx::budgetCount(p, 250) == 3);  // 100+100+100 erreicht/ueberschreitet 250
-    CHECK(gfx::budgetCount(p, 200) == 2);
-    CHECK(gfx::budgetCount(p, 100) == 1);
-    // Immer mindestens eines: ein einzelnes Bild, das groesser als das ganze Budget ist, bliebe sonst
-    // fuer immer liegen und der Sprite waere nie zu sehen.
-    CHECK(gfx::budgetCount(p, 1) == 1);
-    std::vector<gfx::RasterResult> big;
-    big.push_back(res(0, 64u * 1024 * 1024));
-    CHECK(gfx::budgetCount(big, 1024) == 1);
-    // Leerer Stapel: nichts zu tun, kein Unterlauf
-    CHECK(gfx::budgetCount({}, 0) == 0);
-    CHECK(gfx::budgetCount({}, 4096) == 0);
-}
-
-
 TEST_CASE("anim: arbeiter geht hin, arbeitet und ist genau dann zurueck, wenn der puffer hochzaehlt (Devlog 067)") {
     // Reine Weg-Rechnung: Hinweg bis out, am Ziel bis back, Rueckweg bis 1.
     WorkerTrip t;

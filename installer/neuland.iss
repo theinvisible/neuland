@@ -84,5 +84,5 @@ Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgra
 Filename: "{app}\LIESMICH.txt"; Description: "{cm:ShowReadme}"; Flags: postinstall shellexec unchecked skipifsilent runasoriginaluser
 
 [UninstallDelete]
-; Nur den Grafik-Cache (wird beim naechsten Start neu gebaut). Spielstaende und settings.json bleiben liegen.
+; The graphics cache of versions up to 0.1.0; newer ones do not write it (devlog 070). Savegames and settings.json stay.
 Type: filesandordirs; Name: "{userappdata}\neuland\atlas"

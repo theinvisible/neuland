@@ -29,9 +29,6 @@ namespace neuland {
 namespace {
 
 // Overlay-Bits pro Tile: Game::kOvReach / kOvArea / kOvHit (game.h)
-// Wie viel je Frame aus dem Rasterizer in die Atlanten kopiert werden darf (SpriteLibrary::integrate).
-constexpr usize kIntegrateBudgetBytes = 8u * 1024 * 1024;
-
 // Misst CPU-Abschnitte fuer das F1-Panel und mittelt exponentiell: Einzelframes schwanken zu stark zum Ablesen.
 // addMs fuer Abschnitte ohne eigenen Block (spart das Einruecken langer Schleifen), ScopeMs sonst.
 void addMs(f64& out, std::chrono::steady_clock::time_point t0) {
@@ -145,10 +142,9 @@ void Game::buildOverlayMask() {
 
 void Game::prepare(gfx::Frame& f) {
     const auto t0 = std::chrono::steady_clock::now();
-    // Fertige Bitmaps des Rasterizers in den Atlas, bevor der Frame Regionen aufloest. Mit Byte-Deckel: nach einem
-    // Wechsel der HUD-Groesse treffen sonst alle Sprites auf einmal ein, und flush() zieht danach je Seite die
-    // Huellbox aller Blits hoch.
-    sprites_.integrate(uiScale(), kIntegrateBudgetBytes);
+    // A new HUD size (setting, or the window moved to another display) takes effect here and nowhere else: from
+    // begin() on the batch refers to textures of the current atlas.
+    sprites_.setScale(uiScale());
     batch_.begin();
     {
         const ScopeMs tmr{timings_.overlay};

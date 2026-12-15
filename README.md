@@ -76,9 +76,8 @@ applies.
 
 The setup EXE installs for the current user without admin rights; "for all users" can be chosen in the dialog. Its
 language is German or English. It adds a start menu entry and, if wanted, a desktop shortcut. On the final page
-**"Launch Neuland"** is ticked, so "Finish" starts the game right away. Uninstalling removes the program folder and the
-graphics cache `%APPDATA%\neuland\atlas`. Savegames and `settings.json` stay. It has no icon of its own yet (there is no
-`.ico` in the repo).
+**"Launch Neuland"** is ticked, so "Finish" starts the game right away. Uninstalling removes the program folder and
+`%APPDATA%\neuland\atlas`, the graphics cache of versions up to 0.1.0. Savegames and `settings.json` stay.
 
 #### Linux packages (.deb, Flatpak)
 
@@ -157,7 +156,7 @@ the carts by state; the header shows gold, taxes/upkeep per minute and the popul
 | `src/core` | Types, math, log; `i18n.*` translation, `text_format.*` type-safe printf (devlog 069) |
 | `src/sim` | Simulation — headless, no SDL, deterministic; `snapshot.*` = what the readers see (M13), `ai.*` = opponent AI, `layout.*` = search for building sites and roads (M14) |
 | `src/platform` | App loop (pure rendering, without a sim accumulator since M15), window, input, ImGui integration |
-| `src/gfx` | SDL_GPU device with scene pass (depth + MSAA); 3D: `math3d.h`, `camera3d.h`, `mesh_builder.h`, `model_mesh.*`, `mesh_renderer.*` (meshes, instancing), `icon_atlas.*` (preview images of the models); HUD: sprite batcher (with clip stack), atlas, SVG rasterizer (`raster_worker.*`: own thread, SDL-free, tested), TTF font (stb_truetype) |
+| `src/gfx` | SDL_GPU device with scene pass (depth + MSAA); 3D: `math3d.h`, `camera3d.h`, `mesh_builder.h`, `model_mesh.*`, `mesh_renderer.*` (meshes, instancing), `icon_atlas.*` (preview images of the models); HUD: sprite batcher (with clip stack), atlas, SVG rasterizer, TTF font (stb_truetype) |
 | `src/audio` | Sound — SDL audio voices, OGG decoder (stb_vorbis), music playlist, `soundscape.*` (SDL-free, tested) |
 | `src/game` | Game logic on top of the sim (BuildMode, picking, cart/ship renderer, HUD construction `game_hud.cpp`, quick save/load); `sim_host.*` is the **only** owner of the live world and answers *what* a tick is, `sim_runner.*` *when* and *on which thread* (sim thread, buffer ring, AI planner threads, command journal). Everyone else reads a `sim::Snapshot` |
 | `src/ui` | Sprite HUD (`hud.*` immediate-mode widgets, `ui_layout.h` layout math, `info_model.*` text model), an ImGui debug panel behind F1 |
@@ -265,8 +264,9 @@ that for one start.
 ### HUD graphics & font
 
 The HUD is a sprite layer above the scene. Its graphics are SVGs under `assets/svg/<category>/<name>.svg`; at run time
-plutosvg rasterizes them on a thread of their own at the pixel size needed (HUD scaling), and they are packed into a
-4096² atlas; the result is kept in the disk cache (`%APPDATA%\neuland\atlas\`, key = hash(SVG) + scale).
+plutosvg rasterizes them at the pixel size needed (HUD scaling) and they are packed into a 1024² atlas (4 MB). That
+happens at start and whenever the HUD size changes, takes about 4 ms for all of them and replaces the previous atlas
+([devlog 070](docs/devlog/070-hud-grafik-verkleinert.md)).
 
 `assets/svg/ui/`: 9-slice frames `panel` (48×48, border 12), `panel_inset` (24×24, border 6), `button` (32×32, border
 8), `pixel` (4×4 white, fills through tint), `slider_knob`, icons 24×24 (`icon_coin`, `icon_people`, `icon_clock`,
@@ -599,7 +599,7 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 | `F1` | Debug panel (ImGui) on/off — off by default |
 | `F2` | Dump atlas page 0 and the glyph atlas as PNG to the cache folder |
 
-`neuland.exe --size 1920x1080 --overview --demo --skip N --load <file.sav> --map <islands.json> --scenario <scenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,distance[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <group> --gfx-cycle --lang <code> --new-lang <code> --check-lang <code|file> --version` —
+`neuland.exe --size 1920x1080 --overview --demo --skip N --load <file.sav> --map <islands.json> --scenario <scenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,distance[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <group> --gfx-cycle --lang <code> --new-lang <code> --check-lang <code|file> --version` —
 `--map` starts on a different map (instead of through the main menu), `--human-island`/`--opponent` (repeatable) set up the match without the menu (M20), `--village N[:profile]`/`--no-villages` the native villages (M21), `--no-rivers` leaves out the rivers (devlog 029), `--scenario` chooses the scenario file for `--demo` (e.g. `demo_512.json`);
 **`--version`** prints the version and exits before SDL starts (devlog 068);
 **`--lang de`** chooses the language for this start, `--lang pseudo` shows every translatable text in [brackets];
@@ -623,9 +623,7 @@ applies. **`--lowpower`** renders on the integrated GPU (see "Graphics card" bel
 **`--sync-sim`** (M15) runs the sim inline in the main thread instead of on its own — the A/B reference whenever
 determinism is in doubt: if `--sync-sim` gives the same `worldHash` and the normal run does not, concurrency is to blame.
 **`--sync-ai`** (M16) does the same one level down: the opponents then plan inline on the sim thread instead of each on a
-thread of its own. Together the two switches narrow down any doubt about determinism in two runs. **`--sync-raster`**
-(M23.2) is not about the sim but about the picture: SVGs are then rasterized inline in the main thread instead of on the
-rasterizer thread — the comparison for when a sprite is missing or appears too late.
+thread of its own. Together the two switches narrow down any doubt about determinism in two runs.
 
 **HUD** (M8, a sprite UI of our own, no ImGui): a bar at the top with gold (±gold/min), residents in total and per tier,
 game clock, pause/speed buttons, save/load and a message line (toast, 3 s). On the right the side bar with four tabs:
@@ -646,8 +644,7 @@ centres (Tab/N/start) on the middle of the free viewport to the left of the bar.
 panel (FPS/frame time, render/atlas/font statistics, tick/speed, `worldHash`, camera, tile/island/building under the mouse,
 placement text). Since M15 it also shows the state of the sim thread (own thread or `--sync-sim`, how far the sim clock
 lags behind, skipped publications, size of the command journal), since M16 the AI planners (number of threads, thinking
-time, waiting time at the barrier), since M23.2 the rasterizer thread (own thread or `--sync-raster`, queue, how many of
-those are urgent, failures, duration of the last job) and the button **"Replay pruefen"** (verify replay): it re-runs the
+time, waiting time at the barrier) and the button **"Replay pruefen"** (verify replay): it re-runs the
 current session from its origin and compares the hashes — so a match played by hand is reproducible too, not only a
 scripted run.
 
@@ -725,7 +722,7 @@ M13 snapshot layer ✅ · M14 opponent AI ✅ · M15 sim thread ✅ · M16 AI th
 M19 roads in the tile ✅ · M20 AI with depth ✅ · clearing forest ✅ (intermediate step, devlog 027) · M21 trade & prices ✅ ·
 rivers and bridges ✅ (intermediate step, devlog 029) · AI pace ✅ (devlog 030) · working radius ✅ (devlog 031) ·
 M22 controls ✅ · AI market houses ✅ (devlog 033) · map rotation ✅ (intermediate step, devlog 034) ·
-building rotation ✅ (M23.5, devlog 035) · rasterizer thread ✅ (M23.2, devlog 036) ·
+building rotation ✅ (M23.5, devlog 035) · rasterizer thread ✅ (M23.2, devlog 036, removed in devlog 070) ·
 AI production chains ✅ (intermediate step, devlog 037) · 3D scene ✅ (devlog 052) · 3D models ✅ (devlog 053) ·
 sprite renderer removed, 3D is the renderer ✅ (devlog 054) · interaction: outline, hits on the shape,
 ground hits ✅ (devlog 055) · animated models from Blender: carts, residents ✅ (devlog 060), schooner ✅ (devlog 061),

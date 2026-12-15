@@ -91,10 +91,8 @@ bool SpriteAtlas::add(const Bitmap& bmp, SpriteRegion& out) {
             u32 cx = 0, cy = 0;
             if (!packInto(pages_[i], cellW, cellH, cx, cy)) continue;
             const u32 x = cx + padding_, y = cy + padding_;
-            // Die ganze Zelle hochladen, nicht nur das Sprite: die Textur kommt uninitialisiert von der GPU, und
-            // der transparente Rand wird gelesen, sobald ein Shader ausserhalb der Region abtastet (Auswahl-Kontur,
-            // gfx/sprite_batch.h kFlagOutline). Ohne das staende dort Muell — sichtbar an jedem Sprite, das in
-            // seiner Seite ganz links oder oben liegt.
+            // Upload the whole cell, not only the sprite: the texture comes uninitialised from the GPU, and linear
+            // filtering reads the transparent border as soon as a sprite is drawn scaled.
             stage(pages_[i], {static_cast<i32>(cx), static_cast<i32>(cy), static_cast<i32>(cellW), static_cast<i32>(cellH)}, bmp, x, y);
             out.texture = pages_[i].tex;
             out.page = i;

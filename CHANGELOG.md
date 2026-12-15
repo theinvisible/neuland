@@ -14,9 +14,16 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   `neuland --new-lang fr` creates a template, `neuland --check-lang fr` checks it. The guide is in
   `assets/lang/README.md`.
 
+### Changed
+
+- The interface needs 60 MB less graphics memory, and changing the HUD size no longer adds 64 MB each time.
+
 ### Fixed
 
 - Windows: the game and its setup now have an icon (start menu, desktop, taskbar and window).
+- The interface no longer flickers between two sizes while you drag the *HUD size* slider; the new size applies when you
+  let go.
+- In rare cases the game could hang when quitting.
 
 ## [0.1.0] - 2026-12-15
 

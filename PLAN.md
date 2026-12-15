@@ -48,8 +48,8 @@ src/sim       World, Tile, Island, MapGen, ab M3: Buildings, Production,
 src/data      JSON-Defs → Structs (goods, islands, buildings, ...), Save/Load — core + nlohmann
 src/platform  App-Loop (10-Hz-Accumulator + freies Rendering), Fenster,
               Input, Pfade, ImGui-Integration                               — SDL
-src/gfx       GpuDevice, Shader-Loader, SvgRasterizer (Interface+plutosvg),
-              Atlas (Shelf-Packer), SpriteLibrary, SpriteBatch, Iso/Camera  — SDL_GPU
+src/gfx       GpuDevice, Shader-Loader, Szene-Renderer (Netze, Schatten), fürs HUD:
+              SVG-Rasterizer (plutosvg), Atlas, SpriteLibrary, SpriteBatch   — SDL_GPU
 src/game      Game (IGame-Impl), BuildMode, Picking, Karren-/Schiff-Renderer,
               HUD-Aufbau (game_hud.cpp), Quick-Save/-Load, SimHost (einziger
               Besitzer der Welt, ab M13)                                    — alles darüber
@@ -779,7 +779,8 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Sichtbare Arbeiter + Effizienz-Schild** | [Devlog 067](docs/devlog/067-arbeiter-und-effizienz-schild.md): solange ein Holzfäller arbeitet, geht ein Holzfäller zu einem Baum seines Radius, fällt ihn und trägt den Stamm heim; der Fischer rudert hinaus, angelt und rudert zurück. Der Weg ist der Produktionsfortschritt (hin bis 25 %, Arbeit, zurück ab 75 %): bei Phase 1 ist er am Haus, genau wenn der Puffer hochzählt. Zustandslos (`game/workers.h`: Ziel je Zyklus aus `tick - progress / efficiency`), Modelle `worker:<id>`/`workspot:<id>` mit `trip`/`reach`. Beim Bauen steht die Effizienz als Schild über dem Geisterbild (`ui::ghostEfficiency`); `--place-at id,x,y` für die Sichtprüfung | nein | unverändert | unverändert |
 | ✅ **GitHub-Releases** | [Devlog 068](docs/devlog/068-github-releases.md): ein Tag `vX.Y.Z` baut über `.github/workflows/release.yml` Setup-EXE (Windows), `.deb` (Ubuntu 26.04, im Container) und Flatpak und veröffentlicht sie als Release, Vorbild proton-forge: Tag = `project(neuland VERSION …)`, Notizen aus `CHANGELOG.md` (Pflicht), Metainfo-`<release>` (Pflicht), Probelauf auf einem Branch ohne `publish`. Dafür: `paths::init` kennt `<exe>/../share/neuland`, Linux-`install()` in der Komponente `neuland`, libstdc++ statisch, `neuland --version`, App-Icon. Ablauf in [RELEASE.md](RELEASE.md) | nein | unverändert | unverändert |
 | ✅ **Übersetzung** | [Devlog 069](docs/devlog/069-uebersetzung.md): das ganze Spiel ist übersetzbar — der englische Text im Code ist der Schlüssel (`tr`, Hash zur Kompilierzeit, flache Tabelle), Deutsch liegt in `assets/lang/de.json`. Vorgabe ist die Sprache des Betriebssystems, Rückfall Englisch. Weitere Sprachen als JSON-Datei im Benutzerordner, ohne Neubau (`--new-lang`, `--check-lang`) |
-| ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
+| ✅ **HUD-Grafik verkleinert** | [Devlog 070](docs/devlog/070-hud-grafik-verkleinert.md): SpriteLib und Atlas dienen seit 054 nur noch dem HUD, waren aber noch für die Iso-Welt bemessen. Jetzt eine 1024²-Seite (4 MB) statt einer 4096²-Seite (64 MB) **je HUD-Größe**; Rasterizer-Pool, Disk-Cache, Vorwärmen und `--sync-raster`/`--raster-threads` entfallen. Dazu ein verlorenes Aufwecken beim Beenden der KI-Planer behoben. | ja (Pool entfällt) | **unverändert** | **unverändert** |
+| ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), ~~Rasterizer-Thread~~ (gebaut in 036, entfallen mit 070), Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
 **Kartenziel:** 512×512 wird jetzt eingeführt — groß genug, dass die Skalierungsposten sichtbar
@@ -2288,7 +2289,9 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Land. Offen aus M21: KI baut keine Werft und setzt keine Verkaufsaufträge; auf den Standardkarten kauft die KI selten,
   weil ihre Kolonie neben dem Dorf dieselben Waren anbaut; mehrere Schiffe je Route (Route als Weltobjekt) bleibt ein
   eigener Schnitt; dynamische Preise bewusst nicht.
-- **Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.** (→ **M18.7**) Gemessen (Release, Demo,
+- ~~**Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.**~~ **Erledigt** mit
+  [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) und [070](docs/devlog/070-hud-grafik-verkleinert.md): heute 4 MB GPU,
+  0 CPU. Der Stand davor (→ **M18.7**): Gemessen (Release, Demo,
   160×160): 319 MB Working Set / 600 MB Private Bytes. Jede Zoomstufe legt einen 4096²-RGBA-Atlas an,
   dessen CPU-Schattenkopie sofort in voller Größe alloziert wird (`gfx/atlas.cpp:41`) — **64 MB je
   Seite**, plus die GPU-Textur; bei 3 aktiven Stufen ~192 MB CPU + ~192 MB GPU.
