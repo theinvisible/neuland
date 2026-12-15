@@ -65,6 +65,9 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    ([RELEASE.md](RELEASE.md)). Er muss zu `project(neuland VERSION …)` passen, und `CHANGELOG.md` sowie die Metainfo
    (`packaging/linux/*.metainfo.xml`) brauchen einen Eintrag für die Version. Neues für Spieler kommt unter
    `[Unreleased]` in `CHANGELOG.md`.
+9. **Sprache:** README.md, RELEASE.md, CHANGELOG.md, der Text der GitHub-Releases und Code-Kommentare sind **englisch**
+   (auch in Skripten, CMake und Workflows). Der Bestand an deutschen Kommentaren wird nicht auf einen Schlag übersetzt,
+   sondern Datei für Datei, wenn sie ohnehin geändert wird. PLAN, THREADING, Devlogs und Spieltexte bleiben deutsch.
 
 ## Build & Test (Windows)
 

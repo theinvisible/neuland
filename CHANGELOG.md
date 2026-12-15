@@ -1,39 +1,37 @@
 # Changelog
 
-Was sich zwischen den Releases geändert hat, das Neueste oben. Der Release-Workflow veröffentlicht den Abschnitt
-der Version, die er baut, und lehnt eine Version ohne Abschnitt ab (siehe `RELEASE.md`). Wer an etwas arbeitet,
-das noch nicht veröffentlicht ist, schreibt es unter `[Unreleased]`. Die technischen Details stehen in den
-Devlogs (`docs/devlog/`); hier steht, was ein Spieler merkt.
+What changed between releases, newest first. The release workflow publishes the section of the version it builds and
+refuses a version that has no section here (see `RELEASE.md`). Unreleased work goes under `[Unreleased]`. The
+technical details are in the devlogs (`docs/devlog/`, German); this file says what a player notices.
 
 ## [Unreleased]
 
 ## [0.1.0] - 2026-12-15
 
-Die erste Testversion, für Windows (Setup) und Linux (Flatpak, Paket für Ubuntu 26.04).
+The first test version, for Windows (setup) and Linux (Flatpak, package for Ubuntu 26.04).
 
-### Spiel
+### Game
 
-- **Inseln besiedeln.** Mit einem Schiff und einem Kontor beginnt die Siedlung. Wald, Berge, Flüsse und
-  Fischgründe bestimmen, was wo wächst. Mehrere Inseln, wahlweise auf einer großen Karte (512²).
-- **Produktionsketten** nach dem Vorbild von Anno 1602: Holz, Fisch, Getreide → Mehl → Nahrung, Wolle → Stoff,
-  Tabak, Zuckerrohr → Alkohol, Ziegel vom Steinmetz. Karren holen die Waren über Straßen und Brücken ab.
-- **Drei Bevölkerungsstufen:** Pionier, Siedler, Bürger. Jede Stufe will neue Waren und zahlt mehr Steuern.
-- **Ausbaustufen:** Kontor I–IV (mehr Lager, mehr Karren) und Markthaus I–III, freigeschaltet über die
-  Bevölkerung.
-- **Computergegner** in drei Stärken, die nach denselben Regeln bauen, roden, handeln und ausbauen.
-- **Handel:** Schiffe mit Handelsrouten (2 bis 8 Stops), eine kleine Werft und Eingeborenendörfer, die über Land
-  handeln.
-- **Spielstände** mit freien Namen; F5 speichert schnell, F9 lädt.
+- **Settle islands.** A settlement starts with a ship and a trading post (Kontor). Forest, mountains, rivers and
+  fishing grounds decide what can be produced where. Several islands, optionally on a large map (512²).
+- **Production chains** modelled on Anno 1602: wood, fish, grain → flour → food, wool → cloth, tobacco, sugar cane →
+  alcohol, bricks from the stonemason. Carts collect the goods over roads and bridges.
+- **Three population tiers:** pioneers, settlers, citizens. Each tier wants new goods and pays more taxes.
+- **Upgrades:** trading post I–IV (more storage, more carts) and market house I–III, unlocked by your population.
+- **Computer opponents** in three strengths that build, clear forest, trade and upgrade by the same rules as you.
+- **Trade:** ships with trade routes (2 to 8 stops), a small shipyard, and native villages that trade over land.
+- **Savegames** with names of your choice; F5 saves quickly, F9 loads.
 
-### Ansicht und Bedienung
+### View and controls
 
-- Frei dreh- und zoombare 3D-Ansicht mit Schatten, Wasser und Küste.
-- Alle Gebäude als Modelle mit einer verspielten Animation. Holzfäller und Fischer sieht man bei der Arbeit.
-- Beim Bauen zeigt ein Schild, wie effizient Holzfäller, Fischer und Steinmetz an dieser Stelle arbeiten würden.
-- Einstellungen für Grafik, Ton und Tasten (frei belegbar); `H` blendet die Tastenübersicht ein.
+- 3D view you can rotate and zoom freely, with shadows, water and coastline.
+- Every building is a model with a playful animation. You can watch woodcutters and fishers at work.
+- While you place a woodcutter, fisher or stonemason, a sign shows how efficient it would be at that spot.
+- Settings for graphics, sound and keys (freely assignable); `H` shows the key overview.
 
-### Bekannt
+### Known limitations
 
-- Es ist ein Prototyp: kein Spielende, keine Kampagne, kein Tutorial.
-- Werkzeug lässt sich noch nicht herstellen; es gibt nur den Vorrat aus dem Startlager.
-- Setup und Spiel sind nicht signiert. Windows warnt deshalb beim ersten Start (siehe Installationshinweise).
+- This is a prototype: no ending, no campaign, no tutorial.
+- The game's interface is in German only.
+- Tools cannot be produced yet; there is only the supply you start with.
+- The setup and the game are not signed, so Windows warns you on the first start (see the installation notes).

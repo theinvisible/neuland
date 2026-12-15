@@ -1,23 +1,26 @@
 # Neuland
 
-Aufbauspiel-Proof-of-Concept mit eigener Engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12), die Welt als
-3D-Szene mit frei dreh- und zoombarer Kamera (Modelle aus `assets/defs/models.json`), das HUD aus SVG-Sprites,
-Windows + Linux, Single Binary.
+City-builder proof of concept with its own engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12), the world as a 3D scene with
+a camera you can rotate and zoom freely (models from `assets/defs/models.json`), the HUD made of SVG sprites,
+Windows + Linux, single binary.
 
-Inspiriert von Anno 1602. Wo PLAN, Devlogs und Defs vom **Vorbild** sprechen, ist dieses Spiel gemeint
-(etwa beim Nahrungsverbrauch, Devlog 042). Neuland übernimmt davon nur Spielideen und Verhältniszahlen, keine
-Namen, Grafiken oder Daten.
+Inspired by Anno 1602. Where PLAN, the devlogs and the defs speak of the **Vorbild** (the model), they mean this game
+(for food consumption, for example, devlog 042). Neuland takes only game ideas and ratios from it, no names, graphics
+or data.
+
+The game's interface is in German. This file quotes its labels as they appear on screen. PLAN.md, THREADING.md and the
+devlogs are written in German as well.
 
 ## Build
 
-Alle Dependencies kommen per CMake FetchContent (SDL3, Dear ImGui, plutosvg, nlohmann/json, doctest, stb).
-Erster Build zieht ~150 MB und dauert ein paar Minuten.
+All dependencies come through CMake FetchContent (SDL3, Dear ImGui, plutosvg, nlohmann/json, doctest, stb).
+The first build downloads about 150 MB and takes a few minutes.
 
 ```
-# Windows (MSVC 2022, CMake/Ninja aus CLion)
+# Windows (MSVC 2022, CMake/Ninja from CLion)
 tools\build-win.cmd            # debug
 tools\build-win.cmd release
-tools\build-win.cmd setup      # release + Setup-EXE (Inno Setup), siehe "Weitergabe"
+tools\build-win.cmd setup      # release + setup EXE (Inno Setup), see "Distribution"
 
 # Linux
 sudo apt install build-essential ninja-build libx11-dev libxext-dev libwayland-dev libxkbcommon-dev \
@@ -25,699 +28,695 @@ sudo apt install build-essential ninja-build libx11-dev libxext-dev libwayland-d
 cmake --preset linux-gcc-debug && cmake --build --preset linux-gcc-debug && ctest --preset linux-gcc-debug
 ```
 
-Binaries landen in `build/<preset>/bin/`.
+The binaries end up in `build/<preset>/bin/`.
 
-Sanitizer (Linux, Devlog 047): `linux-gcc-asan` (ASan+UBSan, ganzes Spiel), `linux-clang-asan` (dasselbe mit clang),
-`linux-gcc-tsan` (ThreadSanitizer, `sim_tests` + `sim_headless`) und `linux-gcc-tsan-game` (das Spiel unter TSan —
-**nur** auf dem Mesa-Treiber lauffähig, `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json`; der NVIDIA-Treiber
-lässt die TSan-Laufzeit abstürzen). Suppressions für fremden Code liegen in `tools/sanitizers/`:
+Sanitizers (Linux, devlog 047): `linux-gcc-asan` (ASan+UBSan, the whole game), `linux-clang-asan` (the same with
+clang), `linux-gcc-tsan` (ThreadSanitizer, `sim_tests` + `sim_headless`) and `linux-gcc-tsan-game` (the game under
+TSan — this runs **only** on the Mesa driver, `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json`; the NVIDIA
+driver crashes the TSan runtime). Suppressions for third-party code are in `tools/sanitizers/`:
 `LSAN_OPTIONS=suppressions=tools/sanitizers/lsan.supp`, `TSAN_OPTIONS=suppressions=tools/sanitizers/tsan.supp`.
-Zeitbudgets in `sim_tests` sind unter einem Sanitizer um Faktor 10 gelockert (`kTimeBudgetScale`).
+Time budgets in `sim_tests` are relaxed by a factor of 10 under a sanitizer (`kTimeBudgetScale`).
 
-### Weitergabe (Testpaket)
+### Distribution (test package)
 
-Alles ist statisch gelinkt — SDL3, Dear ImGui, plutosvg **und** die Visual-C++-Laufzeit
-(`CMAKE_MSVC_RUNTIME_LIBRARY` = `/MT` bzw. `/MTd`, gesetzt im `if(MSVC)`-Block der `CMakeLists.txt`,
-zwingend **vor** `include(cmake/Deps.cmake)`, sonst bekommen die FetchContent-Targets eine andere
-Runtime als `neuland` → `LNK2038`). Neben `neuland.exe` liegt keine einzige DLL, und der Zielrechner
-braucht kein VC++-Redistributable.
+Everything is linked statically — SDL3, Dear ImGui, plutosvg **and** the Visual C++ runtime
+(`CMAKE_MSVC_RUNTIME_LIBRARY` = `/MT` or `/MTd`, set in the `if(MSVC)` block of `CMakeLists.txt`, which has to come
+**before** `include(cmake/Deps.cmake)`; otherwise the FetchContent targets get a different runtime than `neuland` →
+`LNK2038`). There is not a single DLL next to `neuland.exe`, and the target machine needs no VC++ redistributable.
 
-Eigenständig ist die Exe damit trotzdem nicht: `paths::init` (`src/platform/paths.cpp`) sucht
-`assets/` neben der Exe, dann unter `<exe>/../share/neuland` (installiert unter Linux, s. u.) und fällt sonst auf
-den einkompilierten `NEULAND_SOURCE_DIR` zurück — auf einem fremden Rechner findet sie dort nichts. Das
-`dist`-Target packt beides zusammen:
+The EXE still does not stand alone: `paths::init` (`src/platform/paths.cpp`) looks for `assets/` next to the EXE, then
+under `<exe>/../share/neuland` (installed on Linux, see below), and otherwise falls back to the compiled-in
+`NEULAND_SOURCE_DIR` — on someone else's machine it finds nothing there. The `dist` target packs both together:
 
 ```
 cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64.zip
 cmake --build --preset linux-gcc-dist      # -> .../neuland-0.1.0-linux64.zip
 ```
 
-Im ZIP: `neuland.exe`, `assets/`, `shaders/compiled/` und ein `LIESMICH.txt` für den Tester (Vorlage
-`cmake/LIESMICH.txt.in` — Steuerung, `%APPDATA%\neuland\`, und der Hinweis auf **Smart App Control**,
-das unsignierte EXEs unter Windows 11 hart blockiert). Das PDB bleibt bewusst draußen (61 MB gegen
-8 MB Exe).
+The ZIP contains `neuland.exe`, `assets/`, `shaders/compiled/` and a `LIESMICH.txt` for the tester (template
+`cmake/LIESMICH.txt.in` — controls, `%APPDATA%\neuland\`, and the note about **Smart App Control**, which hard-blocks
+unsigned EXEs on Windows 11). The PDB is left out on purpose (61 MB against an 8 MB EXE).
 
-Die Assets werden **nicht** nach `bin/` kopiert: sobald dort ein `assets/` liegt, gewinnt es gegen den
-Source-Tree und Änderungen an SVGs oder Defs wirken erst nach dem nächsten Build. `dist` staged
-deshalb in `build/<preset>/dist/` und hängt nicht an ALL.
+The assets are **not** copied to `bin/`: as soon as there is an `assets/` there, it wins over the source tree, and
+changes to SVGs or defs only take effect after the next build. That is why `dist` stages in `build/<preset>/dist/` and
+is not part of ALL.
 
-#### Setup-EXE (Windows, Inno Setup 6)
+#### Setup EXE (Windows, Inno Setup 6)
 
 ```
-tools\build-win.cmd setup                   # release bauen + testen, dann:
+tools\build-win.cmd setup                   # build + test release, then:
 cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64-setup.exe
 ```
 
-Das Target `setup` (`cmake/Dist.cmake`) nutzt denselben Stage-Ordner wie das ZIP (`dist-stage`) und
-übergibt ihn mit Version und Ausgabeort per `/D` an `installer/neuland.iss`. CMake sucht `ISCC.exe` in
-`%NEULAND_INNO_DIR%`, unter `%LOCALAPPDATA%\Programs\Inno Setup 6` (Inno als Benutzer installiert) und in
-`Program Files (x86)/Inno Setup 6`. Findet es nichts, gibt es kein Target `setup`. Das Configure-Log sagt,
-welcher Fall eingetreten ist.
+The `setup` target (`cmake/Dist.cmake`) uses the same stage folder as the ZIP (`dist-stage`) and passes it to
+`installer/neuland.iss` with `/D`, along with the version and the output location. CMake looks for `ISCC.exe` in
+`%NEULAND_INNO_DIR%`, under `%LOCALAPPDATA%\Programs\Inno Setup 6` (Inno installed per user) and in
+`Program Files (x86)/Inno Setup 6`. If it finds nothing, there is no `setup` target. The configure log says which case
+applies.
 
-Die Setup-EXE installiert ohne Admin für den aktuellen Benutzer, „für alle Benutzer“ lässt sich im Dialog
-wählen. Sprache ist Deutsch oder Englisch. Sie legt einen Startmenü-Eintrag an, auf Wunsch auch eine
-Desktop-Verknüpfung. Auf der Abschlussseite ist **„neuland starten“** angehakt, „Fertig stellen“ startet
-das Spiel also gleich. Die Deinstallation entfernt den Programmordner und den Grafik-Cache
-`%APPDATA%\neuland\atlas`. Spielstände und `settings.json` bleiben liegen. Ein eigenes Icon gibt es noch
-nicht (kein `.ico` im Repo).
+The setup EXE installs for the current user without admin rights; "for all users" can be chosen in the dialog. Its
+language is German or English. It adds a start menu entry and, if wanted, a desktop shortcut. On the final page
+**"Launch Neuland"** is ticked, so "Finish" starts the game right away. Uninstalling removes the program folder and the
+graphics cache `%APPDATA%\neuland\atlas`. Savegames and `settings.json` stay. It has no icon of its own yet (there is no
+`.ico` in the repo).
 
-#### Linux-Pakete (.deb, Flatpak)
+#### Linux packages (.deb, Flatpak)
 
-`neuland --version` gibt die Version aus `project(neuland VERSION …)` aus, ohne SDL zu starten (Rauchtest der
-Paket-Jobs). Unter Linux installiert CMake die Komponente `neuland` im üblichen Layout: `bin/neuland`,
-`share/neuland/{assets,shaders/compiled}` (nur SPIR-V), dazu `.desktop`, AppStream-Metainfo und Icon aus
-`packaging/linux/` (App-ID `io.github.theinvisible.Neuland`). Andere Komponenten kommen nicht ins Paket:
-plutovg/plutosvg bringen eigene `install()`-Regeln mit. libstdc++ ist statisch gelinkt, die Exe hängt fest nur an
-glibc; X11, Wayland, Vulkan und Ton lädt SDL zur Laufzeit.
+`neuland --version` prints the version from `project(neuland VERSION …)` without starting SDL (the smoke test of the
+package jobs). On Linux, CMake installs the component `neuland` in the usual layout: `bin/neuland`,
+`share/neuland/{assets,shaders/compiled}` (SPIR-V only), plus the `.desktop` file, AppStream metainfo and icon from
+`packaging/linux/` (app ID `io.github.theinvisible.Neuland`). Other components do not go into the package:
+plutovg/plutosvg bring `install()` rules of their own. libstdc++ is linked statically, so the binary's only hard
+dependency is glibc; SDL loads X11, Wayland, Vulkan and audio at run time.
 
 ```
-bash packaging/build-deb.sh . build/deb      # Paket für die laufende Distribution (Abhängigkeiten: packaging/build-depends.txt)
+bash packaging/build-deb.sh . build/deb      # package for the running distribution (dependencies: packaging/build-depends.txt)
 flatpak-builder --user --install-deps-from=flathub --force-clean --install \
     build/flatpak packaging/flatpak/io.github.theinvisible.Neuland.yml
 ```
 
-Das .deb läuft nur auf der glibc, gegen die es gebaut wurde, oder einer neueren; das Release baut es deshalb in
-`ubuntu:26.04`. Das Flatpak baut aus dem Arbeitsstand (das Repo ist privat, ein Tag-Archiv gäbe es nur mit Token)
-und darf dafür beim Bauen ins Netz (FetchContent). Spielstände liegen unter `~/.local/share/neuland/`, im Flatpak
-unter `~/.var/app/io.github.theinvisible.Neuland/data/neuland/`.
+The .deb only runs on the glibc it was built against or a newer one, which is why the release builds it in
+`ubuntu:26.04`. The Flatpak is built from the working tree (the repo is private, so a tag archive would need a token)
+and may use the network while building (FetchContent). Savegames are in `~/.local/share/neuland/`, for the Flatpak in
+`~/.var/app/io.github.theinvisible.Neuland/data/neuland/`.
 
-#### GitHub-Release
+#### GitHub release
 
-Ein Tag `vX.Y.Z` baut über `.github/workflows/release.yml` Setup-EXE, .deb (Ubuntu 26.04) und Flatpak und
-veröffentlicht sie als Release. Der Tag muss zu `project(neuland VERSION …)` passen, `CHANGELOG.md` braucht einen
-Abschnitt `[X.Y.Z]` und die Metainfo einen `<release>`. Ablauf und Checkliste: [RELEASE.md](RELEASE.md).
+A tag `vX.Y.Z` makes `.github/workflows/release.yml` build the setup EXE, the .deb (Ubuntu 26.04) and the Flatpak and
+publish them as a release. The tag has to match `project(neuland VERSION …)`, `CHANGELOG.md` needs a section `[X.Y.Z]`
+and the metainfo a `<release>`. Process and checklist: [RELEASE.md](RELEASE.md).
 
-### sim_headless (Balancing-CLI, ohne SDL)
+### sim_headless (balancing CLI, without SDL)
 
 ```
 bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.json | --no-scenario]
                  [--map assets/defs/islands_512.json] [--map-size WxH]
                  [--csv out.csv] [--every 100] [--defs <dir>] [--list] [--report] [--fill-roads] [--sail X,Y] [--save f.sav] [--load f.sav] [--quiet]
                  [--human-island N] [--opponent N[:easy|normal|hard]]... [--ai-profile <id>] [--report-all] [--csv-all out.csv] [--ai-timing]
-                 [--village N[:profil]]... [--no-villages] [--no-rivers]
+                 [--village N[:profile]]... [--no-villages] [--no-rivers]
 ```
 
-Seit M21 setzt `--village N[:profil]` Eingeborenendörfer statt der Dörfer der Karte (`islands*.json` `village`), `--no-villages`
-lässt sie weg (Kontrollkarte ohne Handel). Die Endtabelle zeigt je Dorf Vorrat und angeschlossene Parteien, „Handel gesamt"
-und je Schiff die Route mit allen Stops.
-`--no-rivers` (Devlog 029) lässt die Flüsse der Karte weg — die Kontrollkarte, die alle Referenzhashes bis M21 reproduziert;
-der Report zählt je Insel Fluss-Tiles und Brücken.
+Since M21, `--village N[:profile]` places native villages instead of the map's own (`islands*.json` `village`), and
+`--no-villages` leaves them out (control map without trade). The final table shows each village's stock and connected
+parties, "Handel gesamt" (total trade), and for each ship its route with all stops.
+`--no-rivers` (devlog 029) leaves out the map's rivers — the control map that reproduces all reference hashes up to
+M21; the report counts river tiles and bridges per island.
 
-Seit M20 setzt `--human-island`/`--opponent` die Partie (Startinsel, Gegner je Insel mit Preset; ersetzt `ai.json`
-`opponents`), `--ai-profile` gibt allen Gegnern ohne eigenes Preset eines. `--report-all` druckt je Spielminute eine Zeile je
-wirtschaftender Partei (Spalte `P`), `--csv-all` je (Insel, Partei mit Kontor) eine Zeile mit Spalte `player` (das alte
-`--csv` bleibt für Vergleiche unverändert), `--ai-timing` lässt die Parteien getrennt planen wie im Spiel und misst die
-Denkzeit je Partei (bitgleich zum normalen Lauf). Die Endtabelle zeigt je KI Profil, See-Phase und Zähler.
+Since M20, `--human-island`/`--opponent` set up the match (starting island, opponents per island with a preset;
+replaces `ai.json` `opponents`), and `--ai-profile` gives one to every opponent without a preset of its own.
+`--report-all` prints one line per game minute for each economically active party (column `P`), `--csv-all` one line per
+(island, party with a Kontor) with a `player` column (the old `--csv` stays unchanged for comparisons), and
+`--ai-timing` lets the parties plan separately as in the game and measures each party's thinking time (bit-identical to
+the normal run). The final table shows each AI's profile, sea phase and counters.
 
-Seit M18 endet jeder Lauf mit einem Zählerblock (`sim/stats.h`: `roadReach`/`roadPath`-Aufrufe, Wasser-A*-Knoten,
-Kandidaten-Scans der Logistik), dem teuersten einzelnen Tick, dem Peak Working Set und seit M19 den belegten
-`Building`-Slots, Straßen-Tiles, `sizeof(Tile)`/`sizeof(Building)` sowie bei `--save` der Dateigröße. `--fill-roads` macht
-nach Tick 1 jedes freie Land-Tile der Startinsel zur eigenen Straße (Stresskarte für die Straßen-Läufe; das Verhalten
-ändert sich bewusst, verglichen wird vorher/nachher mit demselben Schalter). `--map` lädt eine andere
-Inseldefinition (gleiche übrigen Defs), `--map-size` überschreibt nur die Kartengröße (Inselzentren sind relativ).
-Die 512²-Karte misst man mit `--map assets/defs/islands_512.json --scenario assets/scenarios/demo_512.json`.
+Since M18, every run ends with a block of counters (`sim/stats.h`: `roadReach`/`roadPath` calls, water A* nodes,
+candidate scans of the logistics), the most expensive single tick, the peak working set and, since M19, the occupied
+`Building` slots, road tiles, `sizeof(Tile)`/`sizeof(Building)` and, with `--save`, the file size. After tick 1,
+`--fill-roads` turns every free land tile of the starting island into a road of your own (a stress map for the road
+passes; the behaviour changes on purpose, so compare before/after with the same switch). `--map` loads a different
+island definition (other defs unchanged), `--map-size` only overrides the map size (island centres are relative).
+Measure the 512² map with `--map assets/defs/islands_512.json --scenario assets/scenarios/demo_512.json`.
 
-Lädt Defs + Karte, setzt Startkontor + Startschiff und das Szenario (Command-Liste), simuliert N Ticks
-(600 Ticks = 1 Spielminute) und druckt pro Insel die Lagertabelle, ein Status-Histogramm der Betriebe,
-Ticks/s und den `worldHash` (zwei Läufe müssen denselben Hash liefern). `--csv` schreibt alle `--every`
-Ticks eine Zeile `tick,island,capacity,money,residents,houses,working,idle,<waren...>` — zum Tunen von
-`buildings.json`/`population.json`; `--report` druckt je Spielminute Gold, Bilanz, Einwohner je Stufe, Häuser und aktive
-Betriebe. Szenarien: `demo.json` (kompletter Loop mit Handelsroute ab Tick 4500), `start.json` (Startlayout ohne
-Zeitleiste), `bis_buerger.json` (Demo ohne Seehandel — bleibt bei Siedlern).
-`--sail X,Y` schickt das Startschiff bei Tick 1 dorthin (Land → nächstes Wasser); die Endausgabe zeigt je Schiff
-Zustand, Position, Heading, offene Wegpunkte und Laderaum, dazu „erster Buerger bei Tick N" und die Lager aller
-besiedelten Inseln. Die Zeitleiste des Szenarios (s. u.) wird pro Tick abgespielt. `--list` listet alle Gebäude mit Handle, Ursprung, Effizienz, Puffer (`in`/`out`; Häuser
-`T<Stufe> <Einwohner>E <Vorrat>`) und Status sowie die Karren nach Zustand; die Kopfzeile zeigt Gold, Steuern/Unterhalt
-je Minute und die Bevölkerung je Stufe.
+It loads defs + map, places the starting Kontor + starting ship and the scenario (a list of commands), simulates N
+ticks (600 ticks = 1 game minute) and prints, per island, the storage table, a status histogram of the producers,
+ticks/s and the `worldHash` (two runs must give the same hash). `--csv` writes a line
+`tick,island,capacity,money,residents,houses,working,idle,<goods...>` every `--every` ticks — for tuning
+`buildings.json`/`population.json`; `--report` prints gold, balance, residents per tier, houses and active producers
+per game minute. Scenarios: `demo.json` (complete loop with a trade route from tick 4500), `start.json` (starting
+layout without a timeline), `bis_buerger.json` (the demo without sea trade — stays at settlers).
+`--sail X,Y` sends the starting ship there at tick 1 (land → nearest water); the final output shows each ship's state,
+position, heading, remaining waypoints and hold, plus "erster Buerger bei Tick N" (first citizen at tick N) and the
+storage of all settled islands. The scenario's timeline (see below) is played back tick by tick. `--list` lists all
+buildings with handle, origin, efficiency, buffers (`in`/`out`; houses `T<tier> <residents>E <stock>`) and status, and
+the carts by state; the header shows gold, taxes/upkeep per minute and the population per tier.
 
-## Struktur
+## Structure
 
-| Verzeichnis | Inhalt |
+| Directory | Contents |
 |---|---|
-| `src/core` | Typen, Math, Log |
-| `src/sim` | Simulation — headless, kein SDL, deterministisch; `snapshot.*` = was die Leser sehen (M13), `ai.*` = Gegner-KI, `layout.*` = Bauplatz-/Strassensuche (M14) |
-| `src/data` | JSON-Defs → Structs |
-| `src/platform` | App-Loop (reines Rendering, seit M15 ohne Sim-Akkumulator), Fenster, Input, ImGui-Integration |
-| `src/gfx` | SDL_GPU-Device mit Szene-Pass (Tiefe + MSAA); 3D: `math3d.h`, `camera3d.h`, `mesh_builder.h`, `model_mesh.*`, `mesh_renderer.*` (Netze, Instancing), `icon_atlas.*` (Vorschaubilder der Modelle); HUD: Sprite-Batcher (mit Clip-Stack), Atlas, SVG-Rasterizer (`raster_worker.*`: eigener Thread, SDL-frei, getestet), TTF-Font (stb_truetype) |
-| `src/audio` | Ton — SDL-Audio-Stimmen, OGG-Dekoder (stb_vorbis), Musik-Playlist, `soundscape.*` (SDL-frei, getestet) |
-| `src/game` | Spiel-Logik über der Sim (BuildMode, Picking, Karren-/Schiff-Renderer, HUD-Aufbau `game_hud.cpp`, Quick-Save/-Load); `sim_host.*` besitzt als **einziger** die lebende Welt und beantwortet, *was* ein Tick ist, `sim_runner.*` *wann* und *auf welchem Thread* (Sim-Thread, Puffer-Ring, KI-Planer-Threads, Command-Journal). Alle anderen lesen einen `sim::Snapshot` |
-| `src/ui` | Sprite-HUD (`hud.*` Immediate-Mode-Widgets, `ui_layout.h` Layout-Mathe, `info_model.*` Textmodell), ein ImGui-Debug-Panel hinter F1 |
-| `src/data` | JSON-Defs → Structs, `save.*` Spielstand (binärer Container + CBOR) |
-| `src/tools` | `sim_headless` (Balancing-CLI) |
-| `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
-| `assets/svg` | HUD-Sprites und Waren-Icons (SVG) — die Welt kommt aus `assets/defs/models.json` |
-| `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen, **3D-Modelle** (`models.json`) (JSON) |
-| `assets/models` | Netze aus Blender als `.glb` — seit Devlog 066 alle Modelle außer der Straße (Gebäude, Wohnstufen, Felder, Bäume, Karren, Einwohner, Schoner), von `models.json` per `"mesh"` benannt (Ausbaustufen unter `<id>@<stufe>`) |
-| `art/models`, `tools/blender` | Blender-Quellen der Netze; Bausteine und Export-Skript |
-| `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
-| `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
-| `tools/gen-audio` | Erzeugt `assets/audio` mit ACE-Step und Stable Audio 3 (Pinokio) |
-| `shaders` | HLSL + kompilierte SPIR-V/DXIL-Blobs: `mesh`/`model`/`water3d` für die 3D-Szene (gemeinsam: `scene.hlsli`, `shadow.hlsli`), `depth` für die Schattenkarte, `fullscreen`/`mask`/`outline` für die Auswahl-Kontur, `sprite` fürs HUD |
-| `tests` | doctest Sim-Tests |
+| `src/core` | Types, math, log |
+| `src/sim` | Simulation — headless, no SDL, deterministic; `snapshot.*` = what the readers see (M13), `ai.*` = opponent AI, `layout.*` = search for building sites and roads (M14) |
+| `src/platform` | App loop (pure rendering, without a sim accumulator since M15), window, input, ImGui integration |
+| `src/gfx` | SDL_GPU device with scene pass (depth + MSAA); 3D: `math3d.h`, `camera3d.h`, `mesh_builder.h`, `model_mesh.*`, `mesh_renderer.*` (meshes, instancing), `icon_atlas.*` (preview images of the models); HUD: sprite batcher (with clip stack), atlas, SVG rasterizer (`raster_worker.*`: own thread, SDL-free, tested), TTF font (stb_truetype) |
+| `src/audio` | Sound — SDL audio voices, OGG decoder (stb_vorbis), music playlist, `soundscape.*` (SDL-free, tested) |
+| `src/game` | Game logic on top of the sim (BuildMode, picking, cart/ship renderer, HUD construction `game_hud.cpp`, quick save/load); `sim_host.*` is the **only** owner of the live world and answers *what* a tick is, `sim_runner.*` *when* and *on which thread* (sim thread, buffer ring, AI planner threads, command journal). Everyone else reads a `sim::Snapshot` |
+| `src/ui` | Sprite HUD (`hud.*` immediate-mode widgets, `ui_layout.h` layout math, `info_model.*` text model), an ImGui debug panel behind F1 |
+| `src/data` | JSON defs → structs, `save.*` savegame (binary container + CBOR) |
+| `src/tools` | `sim_headless` (balancing CLI) |
+| `assets/scenarios` | Settlement scenarios (JSON) for `--demo` / `sim_headless` |
+| `assets/svg` | HUD sprites and goods icons (SVG) — the world comes from `assets/defs/models.json` |
+| `assets/defs` | Buildings, goods, population, sound, **3D models** (`models.json`) (JSON) |
+| `assets/models` | Meshes from Blender as `.glb` — since devlog 066 all models except the road (buildings, house tiers, fields, trees, carts, residents, schooner), named by `models.json` through `"mesh"` (upgrade levels under `<id>@<level>`) |
+| `art/models`, `tools/blender` | Blender sources of the meshes; building blocks and export script |
+| `assets/audio` | Music, ambient loops, one-shots (OGG) |
+| `src/platform/settings.*` | Player settings (`settings.json` in the pref path), settings window |
+| `tools/gen-audio` | Generates `assets/audio` with ACE-Step and Stable Audio 3 (Pinokio) |
+| `shaders` | HLSL + compiled SPIR-V/DXIL blobs: `mesh`/`model`/`water3d` for the 3D scene (shared: `scene.hlsli`, `shadow.hlsli`), `depth` for the shadow map, `fullscreen`/`mask`/`outline` for the selection outline, `sprite` for the HUD |
+| `packaging`, `debian`, `installer` | Linux packages (.deb, Flatpak), Windows setup |
+| `tests` | doctest sim tests |
 
-### Shader
+### Shaders
 
-HLSL in `shaders/` wird per **dxc** nach SPIR-V (Vulkan) und DXIL (D3D12) kompiliert; die Blobs in
-`shaders/compiled/` sind eingecheckt, der Build funktioniert also auch ohne dxc. Wird dxc gefunden
-(`tools/dxc/bin/x64`, unter Linux `tools/dxc/bin`, `H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` oder `NEULAND_DXC_DIR`), kompiliert CMake
-bei Änderungen automatisch neu — ins Build-Verzeichnis (`<build>/shaders`). Nach `shaders/compiled/` kommt ein Blob nur,
-wenn sich sein Code geändert hat (`cmake/ShaderSync.cmake`: SPIR-V Byte für Byte, DXIL per `dxc -dumpbin` ohne die
-Compiler-Kennung und den Hash). Eine andere dxc-Version auf einem anderen Rechner ändert die eingecheckten Dateien also
-nicht mehr. **Achtung:** der dxc aus dem Windows SDK kann kein SPIR-V — den Release von
-[DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases) nehmen.
-CMake filtert `Windows Kits`-Pfade aus und macht einen Probe-Compile (`-spirv`); ein untauglicher dxc wird
-ignoriert und die eingecheckten Blobs werden benutzt. **Neuer PC:** Release-Zip nach `tools/dxc/` entpacken
-(gitignored), sodass `tools/dxc/bin/x64/dxc.exe` existiert.
+HLSL in `shaders/` is compiled with **dxc** to SPIR-V (Vulkan) and DXIL (D3D12); the blobs in `shaders/compiled/` are
+checked in, so the build also works without dxc. If dxc is found (`tools/dxc/bin/x64`, on Linux `tools/dxc/bin`,
+`H:\DEV\tools\dxc\bin\x64`, `$VULKAN_SDK/bin` or `NEULAND_DXC_DIR`), CMake recompiles automatically on changes — into
+the build directory (`<build>/shaders`). A blob only goes to `shaders/compiled/` if its code has changed
+(`cmake/ShaderSync.cmake`: SPIR-V byte by byte, DXIL through `dxc -dumpbin` without the compiler ident and the hash).
+A different dxc version on another machine therefore no longer changes the checked-in files. **Careful:** the dxc from
+the Windows SDK cannot produce SPIR-V — use the release from
+[DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases).
+CMake filters out `Windows Kits` paths and does a trial compile (`-spirv`); an unsuitable dxc is ignored and the
+checked-in blobs are used. **New PC:** unpack the release ZIP into `tools/dxc/` (gitignored) so that
+`tools/dxc/bin/x64/dxc.exe` exists.
 
-**Windows 11 Smart App Control** blockiert frisch gebaute, unsignierte EXEs (`neuland.exe`, `sim_tests.exe`:
-"Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity-Event 3077). Fuer die
-Entwicklung muss SAC aus sein (Windows-Sicherheit → App- & Browsersteuerung → Smart App Control).
+**Windows 11 Smart App Control** blocks freshly built, unsigned EXEs (`neuland.exe`, `sim_tests.exe`: German message
+"Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity event 3077). SAC has to be off for
+development (Windows Security → App & browser control → Smart App Control).
 
-### 3D-Modelle
+### 3D models
 
-Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/defs/models.json`**
-([Devlog 053](docs/devlog/053-modelle-und-instancing.md)). Der Kopf der Datei erklärt das Format; kurz:
+Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/models.json`**
+([devlog 053](docs/devlog/053-modelle-und-instancing.md)). The head of the file explains the format; in short:
 
-- **Bausteine:** `box`, `gable`, `hip`, `cone`, `quad`, `decal` (Tür/Fenster an einer Wand), `blade`, `disc`.
-  Einheiten: 1 = 1 Tile, y nach oben, Gebäude im ungedrehten Footprint.
-- **Farben:** `#rrggbb`, ein Name aus `palette`, oder `party` / `party_dark` (Parteifarbe).
-- **Rotoren** drehen ein Teilnetz um eine Achse: `work` folgt dem Produktionsfortschritt (Mühle), `distance` der
-  gefahrenen Strecke (Karrenräder), `time` läuft frei. Kein Zustand — Pause und Tempo stimmen von selbst.
-- **Schlüssel:** Def-ID des Gebäudes, `tier:<stufe>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; Varianten als
-  `<id>#2`, `<id>#3`, … Die Straße ist Gelände; ihr Modell `road` ist nur das Bild im Bau-Menü.
-- **Materialien** ([Devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` beschreibt Texturen als
-  Zahlen — `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`), `size` (Tiles je Wiederholung),
-  `count` (Zellen), `strength`. Daraus entsteht beim Laden eine nahtlose Graustufenkachel, die die Farbe der Fläche
-  nur moduliert; Bilddateien gibt es nicht. Ein Teil nennt sein Material mit `"tex"` (als `["a", "b"]` auch das der
-  Zweitfarbe), oder die Palettenfarbe bringt es mit. Texturkoordinaten braucht es keine: Mauerwerk liegt waagerecht,
-  Schindeln laufen das Dach hinauf.
-- **Netze aus Blender** ([Devlog 060](docs/devlog/060-modelle-aus-blender.md)): statt (oder neben) `parts` nennt ein
-  Modell `"mesh": "cart.glb"` — eine glTF-Binärdatei aus `assets/models`. `scale` sind Tiles je Meter (0.2: 1 Tile =
-  5 m), `clip { name, drive, period }` wählt die Animation der Datei und ihren Antrieb (wie bei den Rotoren; ein
-  Umlauf je `period`), `colors { Materialname: Farbe }` färbt um; ein Material namens `party` trägt die Parteifarbe.
-  `clip` darf auch eine Liste sein (Devlog 066): jeder bewegte Knoten gehört dem Clip, der ihn bewegt — so läuft die
-  Arbeit (`drive: work`) getrennt vom Verspielten (`spiel`, `drive: time`), das jedes Gebäude hat.
-  **Arbeiter** (Devlog 067): `worker:<id>` geht, solange der Betrieb arbeitet, zu einem seiner Ressourcen-Tiles und
-  zurück — bis `trip[0]` des Zyklus hin, ab `trip[1]` zurück, bei Phase 1 wieder am Haus, genau wenn der Puffer
-  hochzählt; `reach` = so viele Tiles bleibt er vor dem Ziel stehen. `workspot:<id>` steht am Ziel (der Baum, der fällt).
-  Geh-/Ruder-Clip mit `drive: distance` (ganze Schritte je Weg), Arbeit mit `drive: work, cycles: 1`.
-  Seit Devlog 066 sind alle Modelle außer der Straße solche Netze; Gebäude, Felder und Bäume entstehen aus
-  Bauskripten (`tools/blender/build_<id>.py`, Varianten über `LEVEL`/`TIER`/`KIND`/`VARIANT`). Bäume werden mit
-  ihren stillen Teilen ins Gelände gebacken. Animiert werden starre Teile (je Blender-Objekt eines), keine Knochen.
-  Die Quellen liegen in `art/models/*.blend` (Meter, z oben, +x vorn, Sammlung `modell`); exportiert wird mit
+- **Building blocks:** `box`, `gable`, `hip`, `cone`, `quad`, `decal` (door/window on a wall), `blade`, `disc`.
+  Units: 1 = 1 tile, y up, buildings in their unrotated footprint.
+- **Colours:** `#rrggbb`, a name from `palette`, or `party` / `party_dark` (party colour).
+- **Rotors** turn a part of the mesh around an axis: `work` follows the production progress (mill), `distance` the
+  distance travelled (cart wheels), `time` runs freely. No state — pause and speed come out right by themselves.
+- **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; variants as
+  `<id>#2`, `<id>#3`, … The road is terrain; its model `road` is only the picture in the build menu.
+- **Materials** ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` describes textures as numbers —
+  `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`), `size` (tiles per repetition), `count` (cells),
+  `strength`. On loading, this becomes a seamless greyscale tile that only modulates the colour of the surface; there
+  are no image files. A part names its material with `"tex"` (as `["a", "b"]` also that of the second colour), or the
+  palette colour brings it along. No texture coordinates are needed: masonry lies level, shingles run up the roof.
+- **Meshes from Blender** ([devlog 060](docs/devlog/060-modelle-aus-blender.md)): instead of (or next to) `parts`, a
+  model names `"mesh": "cart.glb"` — a glTF binary from `assets/models`. `scale` is tiles per metre (0.2: 1 tile = 5 m),
+  `clip { name, drive, period }` picks the file's animation and its drive (as for the rotors; one cycle per `period`),
+  `colors { material name: colour }` recolours; a material named `party` carries the party colour.
+  `clip` may also be a list (devlog 066): every moving node belongs to the clip that moves it — so the work
+  (`drive: work`) runs separately from the playful part (`spiel`, `drive: time`) that every building has.
+  **Workers** (devlog 067): while the producer is working, `worker:<id>` walks to one of its resource tiles and back —
+  out until `trip[0]` of the cycle, back from `trip[1]`, at the house again at phase 1, exactly when the buffer counts
+  up; `reach` = how many tiles short of the target it stops. `workspot:<id>` stands at the target (the tree being
+  felled). Walking/rowing clip with `drive: distance` (whole steps per trip), work with `drive: work, cycles: 1`.
+  Since devlog 066 all models except the road are such meshes; buildings, fields and trees come from build scripts
+  (`tools/blender/build_<id>.py`, variants through `LEVEL`/`TIER`/`KIND`/`VARIANT`). Trees are baked into the terrain
+  with their static parts. Rigid parts are animated (one per Blender object), there are no bones.
+  The sources are in `art/models/*.blend` (metres, z up, +x forward, collection `modell`); export with
   `blender -b art/models/cart.blend --python tools/blender/export_glb.py -- assets/models/cart.glb`.
-- **Licht:** `light` setzt Sonnenrichtung, Sonnen-, Himmels- und Bodenlicht und die Stärke der Schatten.
-- **Bau-Menü:** die Kacheln zeigen das Modell selbst — Vorschaubilder werden beim Start und nach „Modelle neu laden"
-  aus den Modellen gezeichnet (`gfx/icon_atlas.h`).
+- **Light:** `light` sets the sun's direction, sun, sky and ground light, and the strength of the shadows.
+- **Build menu:** the tiles show the model itself — preview images are drawn from the models at start-up and after
+  "Modelle neu laden" (`gfx/icon_atlas.h`).
 
-Ein neues Gebäude braucht dort einen Eintrag — sonst erscheint ein lila Ersatzquader, und `sim_tests` schlägt an.
-Zum Abstimmen: `neuland --model-sheet` zeigt alle Modelle, **F1 → „Modelle neu laden"** übernimmt Änderungen ohne Neustart —
-auch an Materialien und Licht.
+A new building needs an entry there — otherwise a purple placeholder box appears and `sim_tests` complains.
+For tuning: `neuland --model-sheet` shows all models, and **F1 → "Modelle neu laden"** (reload models) applies changes
+without a restart — to materials and light as well.
 
-### Gelände
+### Terrain
 
-Die Sim kennt sieben Terrain-Typen und keine Höhen. Das Gelände der Szene ist daraus abgeleitet (`game/terrain3d.*`):
-Land liegt auf 0, Wasserkacheln bilden den Meeresboden unter einer halbtransparenten Wasserebene; Flüsse sind Rinnen,
-Brücken ein Deck darüber, Berge ein Gipfel je Kachel. Gebaut wird in 32×32-Chunks, sobald sie ins Bild kommen; ein
-Chunk entsteht neu, wenn sich sein Terrain oder seine Straßen ändern.
+The sim knows seven terrain types and no heights. The scene's terrain is derived from that (`game/terrain3d.*`): land
+lies at 0, water tiles form the sea floor below a translucent water plane; rivers are channels, bridges a deck above
+them, mountains one peak per tile. It is built in 32×32 chunks as soon as they come into view; a chunk is rebuilt when
+its terrain or its roads change.
 
-**Die Küste folgt nicht den Kachelkanten** ([Devlog 058](docs/devlog/058-wasser-und-kueste.md)). „Land oder Wasser"
-wird als Feld gelesen — 1 bzw. 0 in jeder Kachelmitte, dazwischen interpoliert —, die Uferlinie ist dessen
-0,5-Linie: gerade Küsten liegen auf der Kante, Ecken werden rund, Treppen zu Schrägen. Das ist reine Darstellung; für
-die Sim bleibt eine Kachel ganz Land oder ganz Wasser. Küstenkacheln sind dafür feiner vernetzt, und
-`terrain3d::tileSurface` ist die eine Quelle für Netz, Fahrhöhe und Mausstrahl.
+**The coast does not follow the tile edges** ([devlog 058](docs/devlog/058-wasser-und-kueste.md)). "Land or water" is
+read as a field — 1 or 0 at each tile centre, interpolated in between — and the shoreline is its 0.5 line: straight
+coasts lie on the edge, corners become round, staircases become diagonals. This is display only; for the sim a tile
+remains all land or all water. Coastal tiles have a finer mesh for this, and `terrain3d::tileSurface` is the one source
+for the mesh, the driving height and the mouse ray.
 
-Tiefenverlauf, Schaumsaum und Brandung rechnet `shaders/mesh.frag.hlsl` am Meeresboden, die Wellen
-`shaders/water3d.frag.hlsl` — gebogen und in der Ferne ausgeblendet, damit sie nicht als Streifen erscheinen.
+`shaders/mesh.frag.hlsl` computes the depth gradient, the foam edge and the surf on the sea floor,
+`shaders/water3d.frag.hlsl` the waves — curved, and faded out in the distance so that they do not show up as stripes.
 
-Der Boden trägt vier Texturen — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` aus `models.json` —,
-je Ecke gewichtet aus den vier Kacheln, die sie teilen: sie gehen ineinander über wie die Farben. Straßen nehmen
-`terrain:road`, Brücken `terrain:bridge`.
+The ground carries four textures — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` from
+`models.json` — weighted at each corner by the four tiles that share it: they blend into each other as the colours do.
+Roads take `terrain:road`, bridges `terrain:bridge`.
 
-### Licht und Schatten
+### Light and shadow
 
-Die Sonne wirft Schatten über eine Tiefenkarte, die jedes Bild neu aus ihrer Sicht gezeichnet wird
-([Devlog 056](docs/devlog/056-licht-schatten-texturen.md)). Sie deckt genau den sichtbaren Ausschnitt
-(`gfx/shadow_fit.h`) und blendet in der Ferne aus. Schatten, Kantenglättung und Texturen stellt man im Spiel unter
-**Einstellungen → Grafik** ([Devlog 057](docs/devlog/057-grafik-einstellungen.md)); `--shadows N` und `--msaa N`
-überschreiben das für einen Start.
+The sun casts shadows through a depth map that is drawn anew from its point of view every frame
+([devlog 056](docs/devlog/056-licht-schatten-texturen.md)). It covers exactly the visible section (`gfx/shadow_fit.h`)
+and fades out in the distance. Shadows, anti-aliasing and textures are set in the game under **Einstellungen → Grafik**
+(settings → graphics, [devlog 057](docs/devlog/057-grafik-einstellungen.md)); `--shadows N` and `--msaa N` override
+that for one start.
 
-### HUD-Grafik & Font
+### HUD graphics & font
 
-Das HUD ist eine Sprite-Schicht über der Szene. Seine Grafiken liegen als SVG unter `assets/svg/<kategorie>/<name>.svg`,
-werden zur Laufzeit mit plutosvg in der benötigten Pixelgröße (HUD-Skalierung) auf einem eigenen Thread gerastert und in
-einen 4096²-Atlas gepackt; das Ergebnis liegt im Disk-Cache (`%APPDATA%\neuland\atlas\`, Key = Hash(SVG) + Scale).
+The HUD is a sprite layer above the scene. Its graphics are SVGs under `assets/svg/<category>/<name>.svg`; at run time
+plutosvg rasterizes them on a thread of their own at the pixel size needed (HUD scaling), and they are packed into a
+4096² atlas; the result is kept in the disk cache (`%APPDATA%\neuland\atlas\`, key = hash(SVG) + scale).
 
-`assets/svg/ui/`: 9-Slice-Rahmen `panel` (48×48, Rand 12), `panel_inset` (24×24, Rand 6), `button` (32×32, Rand 8),
-`pixel` (4×4 weiß, Füllungen per Tint), `slider_knob`, Icons 24×24 (`icon_coin`, `icon_people`, `icon_clock`,
-`icon_pause`, `icon_play`, `icon_save`, `icon_load`, `icon_close`, `icon_tab_*`). `assets/svg/goods/<id>.svg` (32×32)
-ist das Waren-Icon (fehlt es, steht nur der Name). UI-SVGs sind in logischen Pixeln gezeichnet und werden mit der
-HUD-Skalierung gerastert. Schrift: `assets/fonts/Inter-Regular.ttf` (SIL Open Font License, `OFL-Inter.txt`), per
-stb_truetype in einen eigenen 1024²-Glyph-Atlas gerastert (12/14/18 logische px × Skalierung).
+`assets/svg/ui/`: 9-slice frames `panel` (48×48, border 12), `panel_inset` (24×24, border 6), `button` (32×32, border
+8), `pixel` (4×4 white, fills through tint), `slider_knob`, icons 24×24 (`icon_coin`, `icon_people`, `icon_clock`,
+`icon_pause`, `icon_play`, `icon_save`, `icon_load`, `icon_close`, `icon_tab_*`). `assets/svg/goods/<id>.svg` (32×32) is
+the goods icon (without it, only the name is shown). UI SVGs are drawn in logical pixels and rasterized with the HUD
+scaling. Font: `assets/fonts/Inter-Regular.ttf` (SIL Open Font License, `OFL-Inter.txt`), rasterized with stb_truetype
+into a 1024² glyph atlas of its own (12/14/18 logical px × scaling).
 
-### Ton (`assets/audio`, `assets/defs/audio.json`)
+### Sound (`assets/audio`, `assets/defs/audio.json`)
 
-Alle Klänge sind **OGG Vorbis**, dekodiert mit `stb_vorbis` (kommt mit dem `stb`-Target, keine neue Dependency).
-Gemischt wird nicht selbst: jede Stimme ist ein eigener `SDL_AudioStream` an einem Logical Device — SDL mischt,
-rechnet die Samplerate um und regelt den Pegel je Stimme. Nachgefüllt wird einmal pro Frame aus dem Main-Thread,
-kein Callback, kein Thread.
+All sounds are **OGG Vorbis**, decoded with `stb_vorbis` (comes with the `stb` target, no new dependency). We do not
+mix ourselves: every voice is its own `SDL_AudioStream` on a logical device — SDL mixes, converts the sample rate and
+controls the level per voice. Refills happen once per frame from the main thread, no callback, no thread.
 
-| Ordner | Inhalt | Format |
+| Folder | Contents | Format |
 |---|---|---|
-| `music/` | Titel der Playlist, **gestreamt** (voll dekodiert wären es ~50 MB je Titel) | 48 kHz stereo |
-| `amb/` | Ambiente-Schleifen (Terrain-Betten und Gebäude-Punktquellen) | 44,1 kHz, Betten stereo, Punktquellen mono |
-| `sfx/` | One-Shots (Bauen, Abriss, Fehler, Aufstieg), komplett im Speicher | 44,1 kHz mono, Fanfare 48 kHz stereo |
+| `music/` | Playlist tracks, **streamed** (fully decoded they would take ~50 MB each) | 48 kHz stereo |
+| `amb/` | Ambient loops (terrain beds and point sources for buildings) | 44.1 kHz, beds stereo, point sources mono |
+| `sfx/` | One-shots (build, demolish, error, advancement), entirely in memory | 44.1 kHz mono, fanfare 48 kHz stereo |
 
-**Schleifen müssen nahtlos sein.** `tools/gen-audio/post.py` erledigt das per *Loop-Fold*: aus einem Clip der Länge
-`T` mit Crossfade `X` wird `concat(acrossfade(tail[T-X..T], head[0..X]), body[X..T-X])` — das Ergebnis ist `T-X` lang
-und blendet sein Ende in seinen eigenen Anfang. Punktquellen bleiben **mono**, weil sie zur Laufzeit geschwenkt
-werden (Stereo-Dateien lassen sich nicht mehr panoramieren).
+**Loops have to be seamless.** `tools/gen-audio/post.py` takes care of that with a *loop fold*: a clip of length `T`
+with crossfade `X` becomes `concat(acrossfade(tail[T-X..T], head[0..X]), body[X..T-X])` — the result is `T-X` long and
+fades its end into its own beginning. Point sources stay **mono** because they are panned at run time (stereo files
+can no longer be panned).
 
-`assets/defs/audio.json` hält alles Einstellbare: Playlist mit Überblendzeit und Pausenlänge, Vorgabe-Lautstärken
-und die Ambiente-Layer. Jeder Layer wird zu genau einer Schleifen-Stimme und zieht seinen Pegel aus einer von vier
-Quellen:
+`assets/defs/audio.json` holds everything that can be tuned: the playlist with crossfade time and pause length, default
+volumes and the ambient layers. Each layer becomes exactly one loop voice and takes its level from one of four sources:
 
-| `source` | Rohwert | Beispiel |
+| `source` | Raw value | Example |
 |---|---|---|
-| `terrain` | Anteil der sichtbaren Kacheln mit den genannten Terrains | `sea`, `coast`, `forest`, `grass` |
-| `residents` | Summe der Einwohner sichtbarer Wohnhäuser | `town` |
-| `buildings` | sichtbare Gebäude der genannten Typen, nach Abstand gewichtet | `woodcutter`, `mill`, `weaver` … |
-| `ships` | sichtbare **fahrende** Schiffe | `ship` |
+| `terrain` | Share of visible tiles with the named terrains | `sea`, `coast`, `forest`, `grass` |
+| `residents` | Sum of the residents of visible houses | `town` |
+| `buildings` | Visible buildings of the named types, weighted by distance | `woodcutter`, `mill`, `weaver` … |
+| `ships` | Visible ships **under way** | `ship` |
 
-Der Rohwert läuft durch `curve` (`min` = ab hier hörbar, `max` = ab hier voll, `exp` < 1 lässt den Layer früher
-aufgehen) und wird mit `gain` skaliert — `gain` ist damit auch der Höchstpegel des Layers. Die Flächenbetten
-(`sea`, `coast`, `forest`, `grass`, `town`, `harbor`) liegen bewusst unter den Arbeitsgeräuschen und deutlich
-unter der Musik: sie sollen tragen, nicht auffallen. Punktquellen bekommen
-zusätzlich `radius` (Abstandsabfall in Kacheln) und werden quer zur Blickrichtung geschwenkt (in Vierteln: das
-Panorama folgt der nächsten Vierteldrehung der Kamera).
-`requireWorking: false` schaltet die Bedingung „das Gebäude produziert gerade" ab (nötig fürs Kontor, das keine
-Produktion hat).
+The raw value runs through `curve` (`min` = audible from here, `max` = full from here, `exp` < 1 lets the layer open up
+earlier) and is scaled with `gain` — so `gain` is also the layer's maximum level. The area beds (`sea`, `coast`,
+`forest`, `grass`, `town`, `harbor`) are deliberately quieter than the working noises and clearly quieter than the
+music: they should carry, not stand out. Point sources also have a `radius` (distance falloff in tiles) and are panned
+across the viewing direction (in quarters: the panorama follows the camera's nearest quarter turn).
+`requireWorking: false` switches off the condition "the building is currently producing" (needed for the Kontor, which
+has no production).
 
-Ein Gebäude klingt nur, wenn es tatsächlich arbeitet (`sim::WorkStatus::Working`) — ein Holzfäller ohne Wald oder
-ohne Straßenanschluss verstummt, das ist gratis akustisches Feedback. Unterhalb `buildingMinZoom` schweigen alle
-Gebäude-Layer, die Terrain-Betten bleiben. Alle Pegel gleiten mit `slewPerSecond` auf ihr Ziel zu, damit Scrollen
-überblendet statt zu knacken.
+A building only makes a sound when it is actually working (`sim::WorkStatus::Working`) — a woodcutter without forest or
+without a road connection falls silent, which is free acoustic feedback. Below `buildingMinZoom` all building layers
+are silent, the terrain beds remain. All levels glide towards their target with `slewPerSecond`, so that scrolling
+fades instead of clicking.
 
-**Der Zoom bestimmt den Gesamtpegel des Ambientes** (`zoomVolume`): ganz herausgezoomt ist die Welt leise, beim
-Hineinzoomen wird sie voll. `minVolume` gilt bei `minZoom` und darunter, ab `maxZoom` ist voller Pegel; dazwischen
-läuft es über dieselbe Kurvenform wie die Layer (`exp`). „Zoom" ist dabei Vorgabe-Abstand der Kamera geteilt durch
-den aktuellen (1 = Startansicht, größer = näher). Mit den Vorgaben (20 % bei 0,5×, voll ab 2×) ergibt das bei
-0,5 / 0,75 / 1 / 1,25 / 1,5 / 2× 20 / 33 / 47 / 60 / 73 / 100 %. **Nur das Ambiente** ist betroffen — Musik und
-die Rückmeldungs-Klänge unter `sfx` (Bauen, Abriss, Fehler, Aufstieg) bleiben immer gleich laut, sonst wäre die
-Rückmeldung ausgerechnet in der Übersicht nicht mehr zu hören. Da die Pegel ohnehin durch `slew()` laufen, blendet
-ein Zoomwechsel über, statt zu springen. Das Debug-Panel (`F1`) zeigt den aktuellen Faktor als „Zoom-Pegel".
+**The zoom sets the overall level of the ambience** (`zoomVolume`): zoomed all the way out the world is quiet, zooming
+in fills it up. `minVolume` applies at `minZoom` and below, full level from `maxZoom`; in between it follows the same
+curve shape as the layers (`exp`). "Zoom" here is the camera's default distance divided by the current one (1 =
+starting view, larger = closer). With the defaults (20 % at 0.5×, full from 2×) this gives 20 / 33 / 47 / 60 / 73 /
+100 % at 0.5 / 0.75 / 1 / 1.25 / 1.5 / 2×. **Only the ambience** is affected — music and the feedback sounds under
+`sfx` (build, demolish, error, advancement) always stay equally loud, otherwise the feedback would become inaudible in
+the overview of all places. Since the levels run through `slew()` anyway, a zoom change fades rather than jumps. The
+debug panel (`F1`) shows the current factor as "Zoom-Pegel".
 
-`src/audio/soundscape.*` (Blick → Ziel-Pegel) enthält **kein SDL** und wird wie `src/ui/info_model.cpp` zusätzlich in
-`sim_tests` mitkompiliert und headless geprüft. Die Sim wird dabei nur gelesen — der `worldHash` ändert sich nicht.
+`src/audio/soundscape.*` (view → target levels) contains **no SDL** and, like `src/ui/info_model.cpp`, is also compiled
+into `sim_tests` and checked headless. It only reads the sim — the `worldHash` does not change.
 
-#### Assets erzeugen (`tools/gen-audio`)
+#### Generating the assets (`tools/gen-audio`)
 
-Die Klänge entstehen lokal unter Pinokio aus **zwei** Apps — je Clip wählt das Feld `backend` in `clips.json`:
+The sounds are generated locally under Pinokio with **two** apps — the field `backend` in `clips.json` chooses per clip:
 
-| `backend` | App | Modell | wofür |
+| `backend` | App | Model | Used for |
 |---|---|---|---|
-| `acestep` | ACE-Step UI | ACE-Step 1.5 turbo | die 4 Titel und die Aufstiegs-Fanfare |
-| `sa3` | Stable Audio 3 | `small-sfx` | die 15 Ambiente-Schleifen und die 3 Rückmeldungs-Klänge |
+| `acestep` | ACE-Step UI | ACE-Step 1.5 turbo | the 4 tracks and the advancement fanfare |
+| `sa3` | Stable Audio 3 | `small-sfx` | the 15 ambient loops and the 3 feedback sounds |
 
-Die beiden Skripte brauchen nur die Python-Standardbibliothek plus `ffmpeg` mit `libvorbis`; unter Windows liegt
-beides bei Pinokio (`H:\pinokio\bin\miniforge\python.exe`, `H:\pinokio\bin\miniforge\Library\bin\ffmpeg.exe`).
+The two scripts only need the Python standard library plus `ffmpeg` with `libvorbis`; on Windows both come with Pinokio
+(`H:\pinokio\bin\miniforge\python.exe`, `H:\pinokio\bin\miniforge\Library\bin\ffmpeg.exe`).
 
 ```
-# In Pinokio starten: ACE-Step UI  bzw.  Stable Audio 3 -> "Start Small SFX"
+# Start in Pinokio: ACE-Step UI  or  Stable Audio 3 -> "Start Small SFX"
 python tools\gen-audio\gen.py --backend acestep  # -> tools/gen-audio/raw/*.wav
 python tools\gen-audio\gen.py --backend sa3
 python tools\gen-audio\post.py --force           # -> assets/audio/**/*.ogg
 
-python tools\gen-audio\gen.py --only wrk_mill --seed 4711 --force   # einen Clip neu würfeln
+python tools\gen-audio\gen.py --only wrk_mill --seed 4711 --force   # re-roll a single clip
 python tools\gen-audio\post.py --only wrk_mill --force
 ```
 
-Stable Audio hängt fest auf `127.0.0.1:7860`; ACE-Steps API-Port vergibt Pinokio dynamisch, `gen.py` sucht ihn
-über `/v1/models` ab (`--acestep-url` überschreibt das). Die Argumentliste für Stable Audio wird nicht hart
-verdrahtet, sondern aus `/gradio_api/info` aufgebaut und über Parameternamen überschrieben — plus der versteckten
-`gr.State`-Eingänge, die nur `/config` kennt.
+Stable Audio always listens on `127.0.0.1:7860`; Pinokio assigns ACE-Step's API port dynamically, and `gen.py` finds it
+by probing `/v1/models` (`--acestep-url` overrides that). The argument list for Stable Audio is not hard-wired but built
+from `/gradio_api/info` and overridden by parameter name — plus the hidden `gr.State` inputs that only `/config` knows.
 
-`tools/gen-audio/clips.json` beschreibt jeden Clip (Prompt, Dauer, fester Seed, Backend, Samplerate, Kanäle,
-Crossfade, OGG-Qualität) — damit ist die ganze Tonspur reproduzierbar. `raw/` ist gitignoriert, nur die fertigen
-OGGs liegen im Repo.
+`tools/gen-audio/clips.json` describes every clip (prompt, duration, fixed seed, backend, sample rate, channels,
+crossfade, OGG quality) — that makes the whole soundtrack reproducible. `raw/` is gitignored, only the finished OGGs are
+in the repo.
 
-Nach dem Kodieren misst `post.py` den Spitzenwert der fertigen Datei und zieht sie nötigenfalls einmal unter
-−1 dBFS. Das ist keine Kosmetik: libvorbis schießt bei transientem Mono-Material bis zu 3,4 dB über den
-Eingangspegel hinaus, und die Schleifen und One-Shots gehen im Spiel durch `stb_vorbis_decode_filename()`, also
-durch int16 — alles über Vollaussteuerung würde dort hart abgeschnitten.
+After encoding, `post.py` measures the peak of the finished file and, if necessary, pulls it below −1 dBFS once. That is
+not cosmetic: with transient mono material libvorbis overshoots the input level by up to 3.4 dB, and in the game the
+loops and one-shots go through `stb_vorbis_decode_filename()`, that is through int16 — anything above full scale would be
+clipped hard there.
 
-**Lizenzen.** ACE-Step 1.5 steht unter der MIT-Lizenz, ohne Auflagen. Stable Audio 3 Small SFX steht unter der
-[Stability AI Community License](https://stability.ai/community-license-agreement): die Ausgaben gehören dem
-Erzeuger, kommerziell frei bis 1 Mio. USD Jahresumsatz, beim Vertrieb ist ein Hinweis gefordert —
-**Powered by Stability AI**. Einzelheiten in [`assets/audio/LICENSE-audio.md`](assets/audio/LICENSE-audio.md).
+**Licences.** ACE-Step 1.5 is under the MIT licence, without conditions. Stable Audio 3 Small SFX is under the
+[Stability AI Community License](https://stability.ai/community-license-agreement): the outputs belong to whoever
+generates them, commercial use is free up to USD 1 million of annual revenue, and distribution requires a notice —
+**Powered by Stability AI**. Details in [`assets/audio/LICENSE-audio.md`](assets/audio/LICENSE-audio.md).
 
-### Gebäude-Definitionen (`assets/defs/buildings.json`)
+### Building definitions (`assets/defs/buildings.json`)
 
-| Feld | Bedeutung |
+Terms used below: the **Kontor** is the trading post, the main building of a settlement; the **Markthaus** is the market
+house that extends its reach. Both are *hubs*.
+
+| Field | Meaning |
 |---|---|
-| `footprint [w,h]`, `category`, `name` | Grundfläche, Baumenü-Kategorie, Anzeigename (das Aussehen steht unter der Def-ID in `models.json`) |
-| `terrain [...]` | bebaubares Terrain (Default `grass`, `beach`; Namen `deep_water`, `water`, `beach`, `grass`, `forest`, `mountain`, `river`) · `coast: true` = braucht Wasser-Nachbar (Fluss zählt nicht). Wald zählt als Gras und wird beim Setzen gerodet (Devlog 027) |
-| `bridge { money, <ware>: n }` | nur an der Straße (`road`): die Straße darf auf `river` und kostet dort diese Brückenkosten statt `cost` (Devlog 029); Ufer-Regel `hasBank` |
-| `fertility "grain"` | Insel muss diese Fruchtbarkeit haben |
-| `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` ist **Bau- und Anbindungsradius** (Chebyshev, Footprint zu Footprint) — gebaut werden darf nur im Radius eines Hubs derselben Insel, auch Straßen und Markthäuser (der Bauradius wächst also nur über weitere Markthäuser); `storage` addiert Lagerkapazität je Ware |
-| `resource { terrain [...], buildings [...], radius, tiles }` | Effizienz: Anzahl passender Tiles im Radius ÷ `tiles` (geclampt 1–100 %; 0 Tiles = „Kein Rohstoff"); zählen Terrain (Holzfäller: 20 Wald-Tiles in r3, Fischer: 12 Wasser-Tiles in r3) **oder** lebende Gebäude der genannten Defs (Getreidefarm: 12 `field_grain` in r3, Schaffarm: 12 `pasture`). Wird pro Tick neu berechnet |
-| `field: true`, `for: "<hof>"` | Feld/Weide: flaches 1×1-Nutztile ohne Produktion, nur im `resource`-Radius eines lebenden Hofs der Def `for` baubar („kein passender Betrieb im Radius"); im Szenario ohne Abstand/Straße |
-| `production { input {ware: n}, output "ware", outputAmount, cycleTicks }` | ein Zyklus = `cycleTicks` Ticks (0,1 s); Inputs kommen am Zyklusstart aus dem eigenen Eingangspuffer (max. 2 Inputs), Output geht am Ende in den eigenen Ausgangspuffer (voll ⇒ „Lager voll") |
-| `upgrades` | Ausbaustufen eines Hubs (Devlog 065): Liste `{ name, cost, requires { tier, residents }, storage, carts, upkeep }` — Stufe II, III, …; jede ersetzt Lager/Karren/Unterhalt der Stufe davor (fehlende Werte erbt sie). `requires`: so viele Einwohner der Partei in Häusern dieser oder einer höheren Stufe. Ausgebaut wird im Info-Panel („Ausbauen zu …", Command `UpgradeBuilding`); Bauradius bleibt gleich |
-| `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistik pro Def: Karren (Kontor 2, Markthaus 2, Verarbeiter Default 1), Ausgangspuffer, Eingangspuffer je Input, Abhol-Radius des Verarbeiters. Globale Defaults im Top-level-Block `logistics { cartSpeed (Tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
-| `cost { money, <ware>: n }` | Baukosten: Geld wird beim Setzen abgezogen (darf negativ werden), Waren müssen im Insel-Lager liegen („Material fehlt") |
-| `residence: true`, `upkeep` | Wohnhaus (Stufen aus `population.json`, Einwohner-Karren) · Unterhalt in Gold/min |
-| `kontor`, `pier`, `indestructible`, `buildable`, `road` | Flags (`pier`: Anleger — Schiffe docken im Abstand ≤ 1 an; `road`: Straße — seit M19 keine Gebäude-Instanz, sondern `Tile::roadOwner`; die Def trägt nur Kosten, Terrain, Sprite, Kategorie, alles andere — Footprint ≠ 1×1, Produktion, Karren, Unterhalt, Hub … — wird beim Laden mit Warnung verworfen) |
+| `footprint [w,h]`, `category`, `name` | Floor area, build menu category, display name (the look is under the def ID in `models.json`) |
+| `terrain [...]` | Terrain it can be built on (default `grass`, `beach`; names `deep_water`, `water`, `beach`, `grass`, `forest`, `mountain`, `river`) · `coast: true` = needs a water neighbour (a river does not count). Forest counts as grass and is cleared on placement (devlog 027) |
+| `bridge { money, <good>: n }` | Only on the road (`road`): the road may go on `river`, where it costs this bridge price instead of `cost` (devlog 029); bank rule `hasBank` |
+| `fertility "grain"` | The island must have this fertility |
+| `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` is the **building and connection radius** (Chebyshev, footprint to footprint) — you can only build within the radius of a hub on the same island, roads and market houses included (so the building radius only grows through further market houses); `storage` adds storage capacity per good |
+| `resource { terrain [...], buildings [...], radius, tiles }` | Efficiency: number of matching tiles in the radius ÷ `tiles` (clamped to 1–100 %; 0 tiles = "Kein Rohstoff"); what counts is terrain (woodcutter: 20 forest tiles in r3, fisher: 12 water tiles in r3) **or** living buildings of the named defs (grain farm: 12 `field_grain` in r3, sheep farm: 12 `pasture`). Recomputed every tick |
+| `field: true`, `for: "<farm>"` | Field/pasture: a flat 1×1 tile without production, only buildable within the `resource` radius of a living farm of the def `for` ("kein passender Betrieb im Radius"); in a scenario without spacing/road |
+| `production { input {good: n}, output "good", outputAmount, cycleTicks }` | One cycle = `cycleTicks` ticks (0.1 s); inputs are taken from the building's own input buffer at the start of the cycle (max. 2 inputs), output goes to its own output buffer at the end (full ⇒ "Lager voll") |
+| `upgrades` | Upgrade levels of a hub (devlog 065): list `{ name, cost, requires { tier, residents }, storage, carts, upkeep }` — level II, III, …; each replaces the storage/carts/upkeep of the level before (missing values are inherited). `requires`: this many residents of the party in houses of this tier or a higher one. Upgrading happens in the info panel ("Ausbauen zu …", command `UpgradeBuilding`); the building radius stays the same |
+| `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistics per def: carts (Kontor 2, Markthaus 2, processors default 1), output buffer, input buffer per input, pick-up radius of the processor. Global defaults in the top-level block `logistics { cartSpeed (tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
+| `cost { money, <good>: n }` | Building cost: money is deducted on placement (may go negative), goods have to be in the island's storage ("Material fehlt") |
+| `residence: true`, `upkeep` | House (tiers from `population.json`, residents' cart) · upkeep in gold/min |
+| `kontor`, `pier`, `indestructible`, `buildable`, `road` | Flags (`pier`: landing stage — ships dock at a distance ≤ 1; `road`: road — since M19 not a building instance but `Tile::roadOwner`; the def only carries cost, terrain, sprite, category, and everything else — footprint ≠ 1×1, production, carts, upkeep, hub … — is dropped with a warning on loading) |
 
-### Schiffe (`assets/defs/ships.json`)
+### Ships (`assets/defs/ships.json`)
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `nav { coastPenalty }` | Kostenfaktor für Wasser-Tiles neben Land/Kartenrand in der Pfadsuche (3 = Schiff hält sich in offenem Wasser, enge Kanäle bleiben befahrbar) |
-| `nav { maxNodes, waterSearchRadius }` | M18: Knotengrenze je A\*-Suche (danach „kein Seeweg" statt Vollsuche über den Ozean; 160² braucht max. ~1 500, 512² ~7 300) und Ringe der Suche nach dem nächsten Wasser-Tile um ein Landziel |
-| `ships[] { id, name, speed, turnTicks, holdSlots, slotCapacity }` | Schiffstyp (Modell `ship:<id>` in `models.json`): Tempo in Tiles/s, Ticks je 45°-Drehschritt, Laderaum (ab M7) |
+| `nav { coastPenalty }` | Cost factor for water tiles next to land/the map edge in path finding (3 = ships keep to open water, narrow channels remain navigable) |
+| `nav { maxNodes, waterSearchRadius }` | M18: node limit per A\* search (then "kein Seeweg", no sea route, instead of a full search across the ocean; 160² needs at most ~1,500, 512² ~7,300) and rings of the search for the nearest water tile around a target on land |
+| `ships[] { id, name, speed, turnTicks, holdSlots, slotCapacity }` | Ship type (model `ship:<id>` in `models.json`): speed in tiles/s, ticks per 45° turning step, hold (from M7) |
 
-Das Startschiff (erster Typ) liegt am Anleger des Kontors (`Docked`). `MoveShip` plant per A\* (8 Richtungen, kein
-Eckenschneiden) einen Wegpunktpfad; Ziel auf Land ⇒ nächstes Wasser-Tile, eigenes Tile ⇒ Stopp. Position ist
-Festkomma (1/1000 Tile), das Rendering interpoliert zwischen den Ticks; am Ziel neben einem Anleger ⇒ `Docked`.
+The starting ship (first type) lies at the Kontor's landing stage (`Docked`). `MoveShip` plans a waypoint path with A\*
+(8 directions, no corner cutting); target on land ⇒ nearest water tile, own tile ⇒ stop. The position is fixed-point
+(1/1000 tile), rendering interpolates between the ticks; at a target next to a landing stage ⇒ `Docked`.
 
-**Seehandel (M7):** Am Anleger einer Insel mit Kontor lädt `Transfer{ship, good, ±amount}` zwischen Insel-Lager und
-Laderaum um (`holdSlots` Slots × `slotCapacity`; eine Ware darf mehrere Slots belegen; begrenzt durch Bestand, Platz
-und Lagerkapazität, der Rest verfällt). **Kontor gründen** (`FoundKontor{ship, origin}`): Schiff liegt im
-`nav.foundRadius` vor einer unbesiedelten Insel, das Kontor-`cost` (`buildings.json`: 500 Gold, 20 Holz, 5 Werkzeug)
-ist an Bord ⇒ Kontor + Anleger entstehen, die Insel bekommt ein eigenes Lager (leer — Baumaterial kommt per Schiff).
-Insel B (Suedgold) hat die Fruchtbarkeiten Tabak/Zuckerrohr: `farm_tobacco`/`field_tobacco`, `farm_sugar`/`field_sugar`,
-`distillery` (Zuckerrohr → Alkohol) — Siedler brauchen Alkohol **oder** Tabak für den Aufstieg zum Bürger.
-Insel C (Ostwacht) hat wie Nordland Getreide/Wolle und ist seit M14 die Heimat des KI-Gegners der Default-Partie
-(`assets/defs/ai.json`, Feld `opponents`). Seit M20 hat die KI ein Startschiff und einen See-Automaten: fehlt der
-höchsten bewohnten Stufe eine Aufstiegsware, die auf keiner eigenen Insel herstellbar ist, lädt sie Holz und Werkzeug,
-gründet ein Kontor auf einer Insel mit neuen Fruchtbarkeiten (Südgold), baut dort über die `where: colony`-Regeln und
-setzt eine Handelsroute — und erreicht Bürger. Ihr **Profil** (Wirtschaft/Expansion/Kampf, Stufen 1..3) kommt aus dem
-Hauptmenü oder `--opponent N:preset`; die Zahlen je Stufe stehen in `ai.json` (`economy[]`, `expansion[]`, `presets`);
-`build`-Regeln kennen `belowStock`, `minEconomy`, `where` (home/colony) und `needsInputOnIsland`. Bei überlappenden
-Baugebieten gehört das Gebiet seit M20 dem, der zuerst da war (ältester Hub). Wald ist seit Devlog 027 **rodbar**: Werkzeug
-„Roden" oder einfach darauf bauen (das Tile wird Gras) — nur im eigenen Baugebiet, kostenlos. Die Bauplatzsuche von
-Szenario und KI nimmt Wald erst, wenn es ohne ihn keinen Platz gibt; normal/schwer schonen dabei den Wald ihrer
-Holzfäller (`ai.json economy[].keepForest`), leicht rodet ihn zu und pflanzt später nach. **Produktionsketten
-(Devlog 037):** normal und schwer setzen Kettengebäude (Hof ↔ Mühle, Mühle ↔ Bäckerei, Schaffarm ↔ Weberei, Zuckerfarm ↔
-Brennerei) zuerst in Fenstern um den Kettenpartner (`economy[].chainRadii`, normal `[10]` = Karrenradius, schwer `[5, 10]`)
-und bewerten den Platz nach dem **Transportweg** (neue Straße plus Straßenweg zum Partner, wie ihn der Karren fährt) statt
-nach Kontornähe; leicht (`chainRadii` leer) wählt wie bisher. `sim_headless --list` zeigt je KI-Partei unter „Ketten:",
-wie viele Verarbeiter ihren Produzenten direkt erreichen. **Ressourcenfelder (Devlog 041):** Höfe bekommen ihre Felder
-gebündelt statt eins je Denkrunde — `economy[].fieldsPerRound` (leicht 2, normal 6, schwer 12) ist ein **eigenes**
-Rundenbudget neben `maxCommands`, `fieldTarget` sagt weiter, *bis wohin* gefüllt wird (leicht 60 %). Ein Hof, der neu
-entsteht, bringt seine Felder in derselben Runde mit; gelegt werden sie ringweise um den Hof, aber nie auf die acht
-Tiles, die ihn direkt berühren — dieser Straßenkragen bleibt für Straße und Karrenweg frei. Mit
-`economy[].fieldRoom` (ab normal) schlägt bei der **Hof**-Platzsuche die freie Feldfläche jedes andere Kriterium.
+**Sea trade (M7):** At the landing stage of an island with a Kontor, `Transfer{ship, good, ±amount}` moves goods between
+the island's storage and the hold (`holdSlots` slots × `slotCapacity`; one good may occupy several slots; limited by
+stock, space and storage capacity, the rest is dropped). **Founding a Kontor** (`FoundKontor{ship, origin}`): the ship
+lies within `nav.foundRadius` of an unsettled island and the Kontor's `cost` (`buildings.json`: 500 gold, 20 wood, 5
+tools) is on board ⇒ Kontor + landing stage appear and the island gets a storage of its own (empty — building material
+comes by ship). Island B (Suedgold) has the fertilities tobacco/sugar cane: `farm_tobacco`/`field_tobacco`,
+`farm_sugar`/`field_sugar`, `distillery` (sugar cane → alcohol) — settlers need alcohol **or** tobacco to advance to
+citizens. Island C (Ostwacht) has grain/wool like Nordland and has been the home of the AI opponent in the default match
+since M14 (`assets/defs/ai.json`, field `opponents`). Since M20 the AI has a starting ship and a sea automaton: if the
+highest inhabited tier lacks a good for advancing that cannot be made on any of its own islands, it loads wood and
+tools, founds a Kontor on an island with new fertilities (Suedgold), builds there through the `where: colony` rules and
+sets up a trade route — and reaches citizens. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
+menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
+`build` rules know `belowStock`, `minEconomy`, `where` (home/colony) and `needsInputOnIsland`. Where building areas
+overlap, the area has belonged since M20 to whoever was there first (oldest hub). Forest has been **clearable** since
+devlog 027: with the tool "Roden" or simply by building on it (the tile becomes grass) — only in your own building area,
+free of charge. The site search of scenario and AI only takes forest when there is no room without it; normal/hard spare
+their woodcutters' forest in doing so (`ai.json economy[].keepForest`), easy clears it away and replants later.
+**Production chains (devlog 037):** normal and hard first place chain buildings (farm ↔ mill, mill ↔ bakery, sheep farm ↔
+weaver, sugar farm ↔ distillery) in windows around the chain partner (`economy[].chainRadii`, normal `[10]` = cart
+radius, hard `[5, 10]`) and rate the site by the **transport route** (new road plus road distance to the partner, as the
+cart drives it) instead of closeness to the Kontor; easy (`chainRadii` empty) chooses as before. `sim_headless --list`
+shows for each AI party under "Ketten:" how many processors reach their producer directly. **Resource fields (devlog
+041):** farms get their fields in bundles instead of one per thinking round — `economy[].fieldsPerRound` (easy 2, normal
+6, hard 12) is a round budget **of its own** next to `maxCommands`, and `fieldTarget` still says *how far* to fill up
+(easy 60 %). A newly built farm brings its fields along in the same round; they are laid in rings around the farm, but
+never on the eight tiles that touch it directly — this road collar stays free for the road and the carts. With
+`economy[].fieldRoom` (from normal) the free field area beats every other criterion in the site search for a **farm**.
 
-**Flüsse und Brücken (Devlog 029):** Jede Insel hat Flüsse (`islands*.json`: `twoRiversRadius` 25 — große Inseln zwei,
-kleine einen; je Insel `rivers` überschreibbar). Sie entspringen einem Berg, laufen 1–2 Tiles breit zur Küste und münden ins
-Meer; schiffbar sind sie nicht, als Küste zählen sie nicht, bebaubar nur als **Brücke**: eine Straße über den Fluss ziehen
-setzt auf den Flusstiles Brücken (`buildings.json` Straße `bridge {money 40, wood 3}`, Statuszeile „Brücke möglich · …").
-Brücken brauchen ein Ufer in Reichweite, lassen sich wie Straßen abreißen, und die Wegsuche von Szenario und KI brückt
-erst, wenn es ohne Fluss keinen Weg gibt. Kontore meiden Mündungen im Umkreis von 5 Tiles.
+**Rivers and bridges (devlog 029):** Every island has rivers (`islands*.json`: `twoRiversRadius` 25 — large islands two,
+small ones one; can be overridden per island with `rivers`). They rise from a mountain, run 1–2 tiles wide to the coast
+and flow into the sea; they are not navigable, do not count as coast and can only be built on as a **bridge**: dragging a
+road across the river places bridges on the river tiles (`buildings.json` road `bridge {money 40, wood 3}`, status line
+"Brücke möglich · …"). Bridges need a bank within reach and can be demolished like roads, and the path search of scenario
+and AI only bridges when there is no way without a river. Kontore keep away from river mouths within 5 tiles.
 
-**Handel & Preise (M21):** Auf Suedgold steht ein **Eingeborenendorf** (`assets/defs/trade.json`, Profil `village_south`;
-auf der 512er-Karte dazu das Hügeldorf auf Westkap). Es gehört einer neutralen Partei, verkauft und kauft feste Waren
-(Limit, Nachwuchs/Verbrauch je Minute) zu **statischen Preisen** (`goods.json` `price`, Ankauf `sellPercent` 50 %). Handel
-läuft **nur über Land**: eigenes Kontor auf der Dorfinsel (Koexistenz erlaubt, das Dorfgebiet blockiert nur sein eigenes
-Baugebiet) und eine eigene Straße bis an einen der vier Dorfstraßen-Arme. Im Dorfpanel setzt man je Ware einen Auftrag
-(„Kaufen bis Lagerstand", „Verkaufen, N behalten", Command `SetTrade`); die eigenen Hub-Karren holen die Ware am Dorf ab
-und zahlen beim Aufladen (kein Kredit), die Dorf-Karren holen Verkäufe am Kontor. Die KI (normal/schwer, `ai.json
-expansion[].trade`) baut die Anschlussstraße und kauft, was keine eigene Insel herstellt — über dieselben Commands. Die
-**Kleine Werft** (`shipyard`, Küste) baut aus 12 Holz + 8 Stoff in 300 s einen Schoner (200 Gold je Auftrag, Command
-`BuildShip`); das Material holen ihre Karren, das Schiff läuft am Wasser-Nachbarn vom Stapel.
+**Trade & prices (M21):** On Suedgold there is a **native village** (`assets/defs/trade.json`, profile `village_south`;
+on the 512 map also the hill village on Westkap). It belongs to a neutral party and sells and buys fixed goods (limit,
+replenishment/consumption per minute) at **static prices** (`goods.json` `price`, buying `sellPercent` 50 %). Trade runs
+**over land only**: a Kontor of your own on the village's island (coexistence is allowed, the village area only blocks
+its own building area) and a road of your own up to one of the village's four road arms. In the village panel you set an
+order per good ("Kaufen bis Lagerstand", buy up to a stock level; "Verkaufen, N behalten", sell but keep N; command
+`SetTrade`); your own hub carts fetch the goods at the village and pay when loading (no credit), the village's carts
+collect sales at the Kontor. The AI (normal/hard, `ai.json expansion[].trade`) builds the connecting road and buys what
+none of its own islands makes — through the same commands. The **Kleine Werft** (small shipyard, `shipyard`, coast) builds
+a schooner from 12 wood + 8 cloth in 300 s (200 gold per order, command `BuildShip`); its carts fetch the material, and
+the ship is launched at the neighbouring water tile.
 
-**Ausbau & Ziegel (Devlog 065):** Kontor (I–IV) und Markthaus (I–III) lassen sich im Info-Panel ausbauen
-(„Ausbauen zu Kontor II", Command `UpgradeBuilding`). Jede Stufe bringt Karren, das Kontor zusätzlich Lager je Ware
-für die ganze Insel (100/170/250/330); freigeschaltet über die Bevölkerung (30 Siedler, 100 bzw. 250 Bürger, alle
-Inseln, höhere Stufen zählen mit), bezahlt mit Gold, Holz und ab Kontor III/Markthaus II mit **Ziegeln**. Das Kontor kostet auf jeder Stufe 15 Gold
-Unterhalt pro Minute; jede Partei startet mit 20 Holz, 20 Werkzeug und 30 Nahrung (`population.json`, alle Karten). Die
-macht der **Steinmetz** (`stonemason`, 2,9/min) aus den Berg-Tiles in seinem Radius — Ziegel gibt es also nur auf
-Inseln mit Bergen. Die Produktionsraten folgen den Gebäudeverhältnissen des Vorbilds (4 Höfe : 2 Mühlen : 1
-Bäckerei, 2 Schaffarmen : 1 Weberei, gut 2 Zuckerfarmen : 1 Brennerei), Umwandlung jeweils 1:1.
+**Upgrades & bricks (devlog 065):** Kontor (I–IV) and Markthaus (I–III) can be upgraded in the info panel ("Ausbauen zu
+Kontor II", command `UpgradeBuilding`). Every level adds carts, and the Kontor also storage per good for the whole island
+(100/170/250/330); unlocked by population (30 settlers, 100 or 250 citizens, all islands, higher tiers count as well),
+paid with gold, wood and, from Kontor III/Markthaus II, with **bricks**. The Kontor costs 15 gold of upkeep per minute at
+every level; every party starts with 20 wood, 20 tools and 30 food (`population.json`, all maps). Bricks are made by the
+**Steinmetz** (stonemason, `stonemason`, 2.9/min) from the mountain tiles in its radius — so bricks are only available on
+islands with mountains. The production rates follow the building ratios of the Vorbild (4 farms : 2 mills : 1 bakery, 2
+sheep farms : 1 weaver, a good 2 sugar farms : 1 distillery), conversion always 1:1.
 
-**Szenario-Zeitleiste** (`assets/scenarios/*.json`, optional `timeline`): Schritte zu festen Sim-Ticks für Schiff 1 —
+**Scenario timeline** (`assets/scenarios/*.json`, optional `timeline`): steps at fixed sim ticks for ship 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
-`"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Insel-Ziele werden erst beim Ausführen aufgelöst
-(Anleger der Insel; unbesiedelt: prospektiver Anleger neben dem besten Kontor-Platz). `--demo`, `sim_headless` und der
-Abnahmetest spielen dieselbe Zeitleiste ab; `demo.json` erreicht den ersten Bürger nach ~23 Spielminuten. Seit Devlog 065
-startet jede Partei mit 20 Holz: die Demo baut ihre Siedlung deshalb in `build`-Etappen auf Insel 1 (jede so groß, wie das
-bis dahin geschlagene Holz reicht) und gründet die Kolonie erst bei Minute 17.
+`"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Island targets are only resolved on execution (the
+island's landing stage; unsettled: the prospective landing stage next to the best Kontor site). `--demo`,
+`sim_headless` and the acceptance test play the same timeline; `demo.json` reaches its first citizen after ~23 game
+minutes. Since devlog 065 every party starts with 20 wood, so the demo builds its settlement on island 1 in `build`
+stages (each as large as the wood cut by then allows) and only founds the colony at minute 17.
 
-**Bauplatz-Fenster** (M18): `"window": { "x": -10, "y": -8, "w": 21, "h": 19 }` (Default = das alte feste Fenster) legt
-fest, wo `buildSettlement` relativ zum Kontor Plätze sucht — auf großen Inseln mit Küsten-Kontor braucht es mehr,
-und ein `build`-Schritt darf ein eigenes `window` haben (Kontor B liegt oft an einer anderen Küste). Fällt ein Posten
-nicht vollständig, warnt die Sim (`szenario: 'markthaus' nur 0/1 gesetzt …`) statt zu schweigen. `demo_512.json` ist die
-Demo für `islands_512.json` (Zeitleiste auf die längere Überfahrt gestreckt).
+**Site window** (M18): `"window": { "x": -10, "y": -8, "w": 21, "h": 19 }` (default = the old fixed window) sets where
+`buildSettlement` looks for sites relative to the Kontor — large islands with a coastal Kontor need more, and a `build`
+step may have a `window` of its own (Kontor B often lies on a different coast). If an item cannot be placed completely,
+the sim warns (`szenario: 'markthaus' nur 0/1 gesetzt …`) instead of keeping quiet. `demo_512.json` is the demo for
+`islands_512.json` (timeline stretched to the longer crossing).
 
-### Bevölkerung & Geld (`assets/defs/population.json`)
+### Population & money (`assets/defs/population.json`)
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Startgeld; Zuzug/Abwanderung-Intervalle; Ticks bis Auf-/Abstieg; Hausvorrat je Bedarf; Nachbestellschwelle (0 = houseBuffer) und Stufenplan je Insel (0 = aus, siehe Logistik); Tempo/Kapazität der Einwohner; Steuer-Schwellen in % (Zuzug bis `growthMaxTax`, Abwanderung ab `stayMaxTax`+1) |
-| `tiers[] { id, name, maxResidents, taxPerResidentPerMinute, needs[] }` | Stufen (Pioniere → Siedler → Bürger; Modell `tier:<id>` in `models.json`), Steuer je Einwohner |
-| `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Bedarf: Alternativliste (Bürger: Alkohol **oder** Tabak), Verbrauch je Einwohner und Minute, in **Tausendstel-Schritten** geladen (0,008 ist darstellbar, 0,0004 wird zu 0); `forAdvance` zählt nur für den Aufstieg, nicht für die Grundzufriedenheit |
+| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Starting money; intervals for moving in/out; ticks until advancing/declining; house stock per need; reorder threshold (0 = houseBuffer) and step plan per island (0 = off, see Logistics); speed/capacity of the residents; tax thresholds in % (moving in up to `growthMaxTax`, moving out from `stayMaxTax`+1) |
+| `tiers[] { id, name, maxResidents, taxPerResidentPerMinute, needs[] }` | Tiers (pioneers → settlers → citizens; model `tier:<id>` in `models.json`), tax per resident |
+| `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Need: list of alternatives (citizens: alcohol **or** tobacco), consumption per resident and minute, loaded in steps of **one thousandth** (0.008 can be represented, 0.0004 becomes 0); `forAdvance` only counts for advancing, not for basic satisfaction |
 
-Häuser (`residence: true` in `buildings.json`) haben einen **Einwohner-Karren**, der beim aktiven Kontor/Markthaus
-im Radius (Straße nötig) Waren aus dem Insel-Lager holt (`walkerSpeed`, `walkerCapacity`) und im Hausvorrat
-(`inStock`, max `houseBuffer`) ablegt — er lädt nur, was dort noch hineinpasst, `houseBuffer` ist also Schwelle
-und Obergrenze zugleich (dasselbe gilt für `inputBuffer` der Verarbeiter). Verbrauch läuft pro Tick aus dem Vorrat. Grundbedürfnisse erfüllt und
-Steuer ≤ `growthMaxTax` ⇒ Zuzug; ein Grundbedürfnis fehlt oder Steuer > `stayMaxTax` ⇒ Abwanderung; volles Haus mit
-**allen** Bedürfnissen für `advanceTicks` ⇒ nächste Stufe (Modell wechselt, Einwohner bleiben); Grundbedarf
-`declineTicks` lang unerfüllt ⇒ eine Stufe zurück. Steuern: `residents × taxPerResidentPerMinute ×
-Island::taxRate[tier]` — der Satz gilt **je Stadt/Insel** (Command `SetTax{island, tier, percent}`, HUD-Slider je
-Stufe); Unterhalt: `upkeep` (Gold/min) je Gebäude in `buildings.json`; Baukosten beim Setzen (`cost.money` — Geld
-darf negativ werden; `cost.<ware>` muss im Insel-Lager liegen, sonst „Material fehlt").
+Houses (`residence: true` in `buildings.json`) have a **residents' cart** that fetches goods from the island's storage at
+the active Kontor/Markthaus within the radius (road required; `walkerSpeed`, `walkerCapacity`) and puts them into the
+house stock (`inStock`, max `houseBuffer`) — it only loads what still fits there, so `houseBuffer` is threshold and upper
+limit at once (the same goes for the processors' `inputBuffer`). Consumption is taken from the stock every tick. Basic
+needs met and tax ≤ `growthMaxTax` ⇒ residents move in; a basic need missing or tax > `stayMaxTax` ⇒ they move out; a
+full house with **all** needs met for `advanceTicks` ⇒ next tier (the model changes, the residents stay); basic needs
+unmet for `declineTicks` ⇒ one tier back. Taxes: `residents × taxPerResidentPerMinute × Island::taxRate[tier]` — the rate
+applies **per city/island** (command `SetTax{island, tier, percent}`, one HUD slider per tier); upkeep: `upkeep`
+(gold/min) per building in `buildings.json`; building cost on placement (`cost.money` — money may go negative;
+`cost.<good>` has to be in the island's storage, otherwise "Material fehlt").
 
-### Logistik (Pull-Modell)
+### Logistics (pull model)
 
-Nichts wird geliefert, alles wird **abgeholt** (`sim/logistics.h`, Karren sind Sim-Zustand und im `worldHash`):
+Nothing is delivered, everything is **fetched** (`sim/logistics.h`, carts are sim state and part of the `worldHash`):
 
-- **Hub-Karren** (Kontor/Markthaus) holen bei Betrieben im Hub-Radius mit Straßenzugang ab — bevorzugt den mit dem
-  größten Puffer, bei Gleichstand den **nächstgelegenen** ([Devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md);
-  volle Puffer sind alle gleich groß, vorher gewann dann immer der älteste Betrieb) — und bringen die Ware ins
-  Insel-Lager, solange dort Platz ist. Die Sim misst je Hub mit, welcher Anteil seiner Karren unterwegs ist; das
-  Info-Panel von Kontor und Markthaus zeigt diese **Auslastung** und wie viele Betriebe mit vollem Puffer warten. **Verarbeiter haben Vorrang:**
-  kann ein Verarbeiter dieser Ware den Betrieb direkt per Straße erreichen, holt der Hub dort erst ab, wenn der
-  Puffer des Betriebs voll ist. Die Menge wird beim Losfahren reserviert (kein Doppel-Abholen). Was beim Abladen
-  nicht mehr passt, verfällt.
-  Führt zum gewählten Betrieb **kein Straßenweg**, geht der Karren zum nächstbesten weiter (Devlog 044) — vorher
-  gab er auf und traf, weil die Wahl deterministisch ist, im nächsten Versuch dieselbe: ein einziger
-  unerreichbarer Betrieb legte die ganze Abholung eines Hubs still. „Angebunden" schützt davor nicht, denn
-  `roadReach` kettet über Hub-Footprints und `roadPath` nicht.
-- **Verarbeiter-Karren** (Mühle, Bäckerei, Weberei) holen ihre Inputs direkt beim Produzenten im `fetchRadius`,
-  ersatzweise beim Insel-Lager eines aktiven Hubs, in dessen Radius sie stehen — auch dann, wenn ein Produzent
-  zwar im Radius liegt, aber **kein Straßenweg** zu ihm führt (Devlog 033).
-- Karren fahren mit `cartSpeed` über den Straßenpfad; Entfernung kostet Zeit. Es zählt nur eine **direkte**
-  Straßenverbindung — trennt ein Kontor/Markthaus zwei Straßenäste, holt der Hub ab und der Verarbeiter bedient
-  sich aus dem Lager. Freie Karren suchen alle `retryTicks` Ticks ein Ziel.
-- Ein Betrieb ohne Abholung füllt seinen Puffer (`buffer`) und stoppt („Lager voll"). Abriss löscht Puffer und
-  eigene Karren; Karren, die zu einem abgerissenen Ziel unterwegs sind, kehren leer zurück.
+- **Hub carts** (Kontor/Markthaus) collect from producers with road access within the hub radius — preferably the one
+  with the largest buffer, on a tie the **nearest** one ([devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md);
+  full buffers are all the same size, and before that the oldest producer always won) — and bring the goods to the
+  island's storage as long as there is room. The sim also measures, per hub, what share of its carts is under way; the
+  info panel of Kontor and Markthaus shows this **utilisation** ("Auslastung") and how many producers are waiting with a
+  full buffer. **Processors have priority:** if a processor of this good can reach the producer directly by road, the hub
+  only collects there once the producer's buffer is full. The amount is reserved on departure (no double pick-up). What
+  no longer fits when unloading is dropped.
+  If there is **no road** to the chosen producer, the cart moves on to the next best one (devlog 044) — before, it gave
+  up and, because the choice is deterministic, made the same one on the next attempt: a single unreachable producer
+  brought a hub's entire collection to a halt. "Connected" does not protect against that, because `roadReach` chains
+  across hub footprints and `roadPath` does not.
+- **Processor carts** (mill, bakery, weaver) fetch their inputs directly from the producer within `fetchRadius`, or
+  failing that from the island's storage at an active hub whose radius they are in — also when a producer is within the
+  radius but there is **no road** to it (devlog 033).
+- Carts travel along the road path at `cartSpeed`; distance costs time. Only a **direct** road connection counts — if a
+  Kontor/Markthaus separates two road branches, the hub collects and the processor helps itself from the storage. Free
+  carts look for a target every `retryTicks` ticks.
+- A producer that nobody collects from fills its buffer (`buffer`) and stops ("Lager voll"). Demolition deletes buffers
+  and the building's own carts; carts on their way to a demolished target return empty.
 
-**Das Insel-Lager ist geteilt und knapp** — daran hängen alle eigenen Hubs einer Stadt gleichermaßen. Drei Regeln
-verteilen es fair auf die Wohnhäuser, statt es zum Wettrennen zu machen (vorher stand ein Haus auf 6/6, während
-eines daneben bei 0 abstieg):
+**The island's storage is shared and scarce** — all of a city's own hubs depend on it equally. Three rules distribute it
+fairly among the houses instead of turning it into a race (before, one house had 6/6 while the one next to it declined at
+0):
 
-- **Anspruch:** Wer losfährt, bucht die Menge, die er nehmen wird; die Auswahl prüft den *freien* Bestand statt
-  „ist überhaupt etwas da". Ohne das fahren mehrere Karren auf dieselbe Einheit los und alle bis auf einen kommen
-  leer zurück — gemessen 218 Leerfahrten in 30 Spielminuten, danach 0.
-- **Rationierung:** Reicht der Bestand nicht für alle Ansprüche, wird beim Beladen aufgeteilt (mindestens 1 je
-  Karren) statt „wer zuerst kommt, nimmt alles".
-- **Stufenplan je Insel** (`houseShareStep` in `population.json`): Kein Haus läuft dem ärmsten *bedienbaren* Haus
-  derselben Stadt um mehr als eine Stufe voraus. Der Wert begrenzt zugleich die Lademenge je Fahrt und ist damit
-  ein Durchsatz-Limit — 1 hieße wörtlich „niemand die zweite, bevor nicht jeder die erste hat", würgt aber ferne
-  Häuser ab. Ausgenommen sind Aufstiegswaren (`forAdvance`): die gleichmäßig zu streuen hieße, dass gar **kein**
-  Haus lange genug welche hält, um aufzusteigen. `houseReorder` ist die Hysterese dazu — erst unter diesem Stand
-  wird nachbestellt, sonst fährt der Karren ständig für einzelne Einheiten.
+- **Claim:** Whoever sets off books the amount it will take; the choice checks the *free* stock instead of "is there
+  anything at all". Without that, several carts set off for the same unit and all but one come back empty — measured 218
+  empty trips in 30 game minutes, 0 afterwards.
+- **Rationing:** If the stock is not enough for all claims, it is divided when loading (at least 1 per cart) instead of
+  "first come, takes all".
+- **Step plan per island** (`houseShareStep` in `population.json`): No house gets more than one step ahead of the poorest
+  *serviceable* house of the same city. The value also limits the load per trip and is therefore a throughput limit — 1
+  would literally mean "nobody gets a second before everyone has a first", but it starves distant houses. Goods for
+  advancing (`forAdvance`) are exempt: spreading them evenly would mean that **no** house ever holds enough for long
+  enough to advance. `houseReorder` is the hysteresis for it — reordering only starts below this level, otherwise the cart
+  keeps driving for single units.
 
-Ein Haus kann im Radius eines Hubs liegen und trotzdem keinen Karrenweg dorthin haben (`roadReach` kettet über
-Markthaus-Footprints, `roadPath` nicht). Der Karren geht deshalb zum nächsten Hub weiter und zuletzt zu jedem per
-Straße erreichbaren eigenen Hub — der Radius entscheidet, wo gebaut werden darf, der Weg, woher die Ware kommt.
-`sim_headless --list` meldet Häuser, die gar keinen Hub erreichen, als „ohne Karrenweg zum Hub".
+A house can lie within a hub's radius and still have no cart route to it (`roadReach` chains across Markthaus footprints,
+`roadPath` does not). The cart therefore moves on to the next hub and finally to any hub of its own it can reach by road —
+the radius decides where you may build, the route decides where the goods come from. `sim_headless --list` reports houses
+that reach no hub at all as "ohne Karrenweg zum Hub".
 
-Bauregel: jede baubare Def braucht einen lebenden **aktiven** Hub derselben Insel, in dessen `radius` der Footprint
-liegt (`PlaceError::OutOfReach`, „ausserhalb des Bauradius"); Kontor und Anleger (`buildable: false`) sind
-ausgenommen. Aktiv ist das Kontor immer; ein **Markthaus nur, wenn eine Straße es mit dem Kontor verbindet**
-(auch über andere angebundene Markthäuser, `sim/roads.h: roadReach -> hubActive`). Ein Markthaus ohne
-Straßenanschluss ist inaktiv: kein Bauradius, keine Anbindung, keine Lagerkapazität, Status „Keine Strasse"
-(rotes Icon, Panel-Zeile „Strasse zum Kontor: nein").
-Ein Produktionsgebäude arbeitet nur, wenn ein aktiver Hub im Radius liegt **und** eine Straße (4er-Nachbar des
-Footprints) über das Straßennetz zum Kontor führt — sonst Status „Keine Strasse". Die
-Effizienz skaliert den Fortschritt pro Tick (`progress += efficiency`, Zyklus fertig bei
-`cycleTicks × 100`). Das Insel-Lager ist ganzzahlig pro Ware (`Island::stock`), Kapazität = Summe
-`storage` aller aktiven Hubs der Insel; befüllt wird es ausschließlich von Karren (siehe Logistik).
-Das Startpaket je Partei (Holz, Werkzeug, Nahrung) steht seit M20 in `assets/defs/population.json`
-(`economy.startStock`) und kommt beim Startkontor ins Lager der Startinsel — jede Insel ist als Start gleichwertig; eine
-Kartendatei darf es kartenweit überschreiben (`islands_512.json`: 130 Holz), `startStock` je Insel gibt es nicht mehr.
-`assets/scenarios/*.json` beschreibt Siedlungen für `--demo` und `sim_headless`. Eine Kartendatei trägt seit M18 einen
-`"name"`; jede `assets/defs/islands*.json` erscheint im **Hauptmenü** unter „Neues Spiel" (M20): links die Karte, rechts je
-Insel die Rolle — „Spieler" (genau eine), „frei" oder „KI Leicht/Normal/Schwer" (Klick wechselt), darunter die drei Achsen
-der fokussierten KI. Das Menü ist beim Start offen (die Welt der Standardkarte steht pausiert dahinter), Esc im Spiel
-öffnet es wieder (Weiter/Neues Spiel/Laden/Optionen/Beenden); `--demo`, `--load`, `--map`, `--skip`, `--human-island` und
-`--opponent` überspringen es. Die letzte Belegung merkt sich `settings.json` (`newGame`). Heute: `islands.json` („Kleine
-See", 160², Standard) und `islands_512.json` („Neuland", 512², 6 Inseln).
+Building rule: every buildable def needs a living **active** hub on the same island whose `radius` contains the footprint
+(`PlaceError::OutOfReach`, "ausserhalb des Bauradius"); Kontor and landing stage (`buildable: false`) are exempt. The
+Kontor is always active; a **Markthaus only if a road connects it to the Kontor** (also through other connected market
+houses, `sim/roads.h: roadReach -> hubActive`). A Markthaus without a road connection is inactive: no building radius, no
+connection, no storage capacity, status "Keine Strasse" (red icon, panel line "Strasse zum Kontor: nein").
+A production building only works if there is an active hub within the radius **and** a road (4-neighbour of the footprint)
+leads to the Kontor through the road network — otherwise status "Keine Strasse". Efficiency scales the progress per tick
+(`progress += efficiency`, cycle complete at `cycleTicks × 100`). The island's storage is an integer per good
+(`Island::stock`), capacity = sum of the `storage` of all active hubs on the island; only carts fill it (see Logistics).
+Each party's starting package (wood, tools, food) has been in `assets/defs/population.json` (`economy.startStock`) since
+M20 and goes into the storage of the starting island along with the starting Kontor — every island is an equal start; a
+map file may override it for the whole map (no shipped map does), `startStock` per island no longer exists.
+`assets/scenarios/*.json` describes settlements for `--demo` and `sim_headless`. Since M18 a map file carries a `"name"`;
+every `assets/defs/islands*.json` appears in the **main menu** under "Neues Spiel" (new game, M20): the map on the left,
+and on the right the role per island — "Spieler" (player, exactly one), "frei" (free) or "KI Leicht/Normal/Schwer" (AI
+easy/normal/hard; click to change), with the three axes of the focused AI below. The menu is open at start-up (the world
+of the standard map is paused behind it), and Esc in the game opens it again (continue/new game/load/options/quit);
+`--demo`, `--load`, `--map`, `--skip`, `--human-island` and `--opponent` skip it. `settings.json` remembers the last setup
+(`newGame`). Today: `islands.json` ("Kleine See", 160², standard) and `islands_512.json` ("Neuland", 512², 6 islands).
 
-## Tasten & Argumente
+## Keys & arguments
 
-Die Tabelle ist die **Standardbelegung**; alles außer `Esc`, `F1` und `F2` lässt sich unter `O` → „Tasten" ändern (gespeichert in `settings.json`).
+The table is the **default assignment**; everything except `Esc`, `F1` and `F2` can be changed under `O` → "Tasten"
+(keys; stored in `settings.json`).
 
-| Eingabe | Aktion |
+| Input | Action |
 |---|---|
-| `WASD` / Pfeile (+`Shift`) | Kamera schwenken |
-| Mausrad / `+` `-` | stufenlos zoomen; das Rad hält den Bodenpunkt unter dem Cursor fest |
-| `Q` / `E` | Ansicht weich um 90° links/rechts drehen, um den Punkt unter der Viewport-Mitte (nur Darstellung — Sim, `worldHash` und Spielstand-Format bleiben gleich) |
-| Rechte Maustaste + Ziehen | Kamera schieben — der gegriffene Bodenpunkt bleibt unter der Maus |
-| Mittlere Maustaste + Ziehen (oder `Strg` + rechte) | Kamera **frei drehen und neigen** (Neigung 22°–85°) |
-| Baumenü (Tab „Bauen", Raster) / `1`–`9` | Gebäude wählen, Ghost folgt der Maus (grün = baubar, rot = nicht); Tooltip = Datenblatt; Buttons „Wald pflanzen" (Gras → Wald im Radius eines Holzfällers), „Roden" (Wald → Gras im eigenen Baugebiet, kostenlos; Bauen auf Wald rodet von selbst), „Abreißen", „Abbrechen" |
-| Linke Maustaste | im Baumodus: Gebäude setzen (Straßen: Ziehen = L-Linie; Felder/Weiden/Wald pflanzen/Roden: Ziehen = alle überfahrenen Tiles); sonst: Schiff oder Gebäude auswählen → Tab „Info" + Radius-Anzeige (Klick auf Straße/frei hebt die Auswahl auf). Getroffen wird das Modell selbst, nicht sein Quader; die Auswahl trägt einen weißen Ring um die Silhouette (Devlog 055) |
-| `,` / `.` | Im Baumodus: **Gebäude** links/rechts drehen (Devlog 035) — vier Stufen, der Ghost zeigt sie sofort; nicht quadratische Gebäude (Werft 3×2) belegen gedreht eine andere Fläche. Straße und Feld sind richtungslos und drehen nicht. |
-| `X` | Abriss-Modus (Klick auf Gebäude; Kontor/Anleger sind unzerstörbar) |
-| Rechtsklick (ohne Ziehen) | Baumodus aktiv: abbrechen · Schiff gewählt: dorthin fahren (Land → nächste Küste, eigenes Tile = Stopp) · sonst Auswahl aufheben · auf dem HUD: nichts |
-| `Tab` / `N` | nächstes **eigenes** Schiff auswählen und Kamera darauf zentrieren / Kamera auf das Kontor der nächsten besiedelten Insel. Fremde Schiffe (Wimpel in Parteifarbe) lassen sich anklicken und ansehen, aber nicht befehlen (M20) |
-| `Space` / `Bild ↓` `Bild ↑` | Pause an/aus / Tempo langsamer/schneller (1×, 2×, 4× — auch als Buttons in der oberen Leiste). Das Tempo lag bis Devlog 035 auf `,`/`.`; eine ältere `settings.json` wird beim Laden einmalig mit umgezogen |
-| `F5` / `F9` / `F3` | Quick-Save / Quick-Load (`%APPDATA%\neuland\saves\quick.sav`) / Spielstand-Panel (auch die Speichern-/Laden-Buttons oben rechts). Dort stehen die zwei festen Stände (Quick, Autosave) und darunter **frei benannte** — Name eintippen, `Eingabe` oder „Speichern"; Laden und Löschen je Zeile (M22) |
-| `O` | Einstellungen (Schraubenschlüssel oben rechts) — Gruppen „Allgemein", „Anzeige" (Fenstergröße, Vollbild, VSync, Grafikkarte, unter Linux auch Videotreiber), „Grafik" (Schatten, Kantenglättung, Texturen — wirkt sofort), „Tasten" (Belegung ändern) und „Sound" |
-| `H` / `?` | Tastenübersicht ein/aus (wird aus der Belegung erzeugt, zeigt also immer die eigenen Tasten) |
-| `Tab` / `Shift+Tab` (im Fenster) | Fokus zum nächsten/vorigen Widget; `Space`/`Eingabe` löst aus, Pfeile ← → bewegen einen Regler, `Pos1`/`Ende` an die Enden (M22) |
-| Rechtsklick auf Kontor/Anleger | Schiff gewählt: fährt zum Anleger dieser Insel und legt an |
-| Minimap (Seitenleiste unten) | Klick oder Ziehen springt mit der Kamera dorthin |
-| Kompass-Leiste (über der Minimap) | Pfeil-Knöpfe drehen die Ansicht links/rechts, die Rose zeigt die nächste Vierteldrehung der freien Kamera (Tooltip nennt sie); Klick auf die Rose dreht zurück auf Norden |
-| Mausrand des Spielfelds | Kamera scrollt (Edge-Scroll), nicht während eines Drags; abschaltbar in den Einstellungen |
-| `Esc` | Offenes Fenster schließen → sonst Baumodus abbrechen → sonst Auswahl aufheben → sonst **Hauptmenü** (Pause; beenden nur dort, M20) |
-| `F1` | Debug-Panel (ImGui) an/aus — standardmäßig aus |
-| `F2` | Atlas-Seite 0 und Glyph-Atlas als PNG in den Cache-Ordner dumpen |
+| `WASD` / arrows (+`Shift`) | Pan the camera |
+| Mouse wheel / `+` `-` | Zoom continuously; the wheel keeps the ground point under the cursor in place |
+| `Q` / `E` | Turn the view smoothly by 90° left/right around the point below the viewport centre (display only — sim, `worldHash` and savegame format stay the same) |
+| Right mouse button + drag | Move the camera — the ground point you grabbed stays under the mouse |
+| Middle mouse button + drag (or `Ctrl` + right) | **Rotate and tilt** the camera freely (tilt 22°–85°) |
+| Build menu (tab "Bauen", grid) / `1`–`9` | Choose a building, the ghost follows the mouse (green = buildable, red = not); tooltip = data sheet; buttons "Wald pflanzen" (plant forest: grass → forest within a woodcutter's radius), "Roden" (clear: forest → grass in your own building area, free of charge; building on forest clears it by itself), "Abreißen" (demolish), "Abbrechen" (cancel) |
+| Left mouse button | In build mode: place the building (roads: drag = L-shaped line; fields/pastures/planting/clearing: drag = all tiles passed over); otherwise: select a ship or building → tab "Info" + radius display (a click on a road/free ground clears the selection). What is hit is the model itself, not its box; the selection has a white ring around its silhouette (devlog 055) |
+| `,` / `.` | In build mode: turn the **building** left/right (devlog 035) — four steps, shown by the ghost at once; buildings that are not square (shipyard 3×2) cover a different area when turned. Roads and fields have no direction and do not turn. |
+| `X` | Demolition mode (click on a building; Kontor/landing stage are indestructible) |
+| Right click (without dragging) | Build mode active: cancel · ship selected: sail there (land → nearest coast, own tile = stop) · otherwise clear the selection · on the HUD: nothing |
+| `Tab` / `N` | Select the next ship **of your own** and centre the camera on it / camera to the Kontor of the next settled island. You can click and inspect other parties' ships (pennant in party colour), but not command them (M20) |
+| `Space` / `PgDn` `PgUp` | Pause on/off / speed slower/faster (1×, 2×, 4× — also as buttons in the top bar). Until devlog 035 the speed was on `,`/`.`; an older `settings.json` is converted once on loading |
+| `F5` / `F9` / `F3` | Quick save / quick load (`%APPDATA%\neuland\saves\quick.sav`) / savegame panel (also the save/load buttons at the top right). It holds the two fixed saves (quick, autosave) and below them **freely named** ones — type a name, `Enter` or "Speichern" (save); load and delete per row (M22) |
+| `O` | Settings (wrench at the top right) — groups "Allgemein" (general), "Anzeige" (display: window size, fullscreen, VSync, graphics card, on Linux also the video driver), "Grafik" (graphics: shadows, anti-aliasing, textures — takes effect at once), "Tasten" (change keys) and "Sound" |
+| `H` / `?` | Key overview on/off (generated from the assignment, so it always shows your own keys) |
+| `Tab` / `Shift+Tab` (in a window) | Focus the next/previous widget; `Space`/`Enter` triggers it, the arrows ← → move a slider, `Home`/`End` to its ends (M22) |
+| Right click on Kontor/landing stage | Ship selected: sails to that island's landing stage and docks |
+| Minimap (bottom of the side bar) | Click or drag moves the camera there |
+| Compass bar (above the minimap) | The arrow buttons turn the view left/right, the rose shows the free camera's nearest quarter turn (named in the tooltip); a click on the rose turns back to north |
+| Mouse at the edge of the playing field | Camera scrolls (edge scrolling), not during a drag; can be switched off in the settings |
+| `Esc` | Close the open window → otherwise leave build mode → otherwise clear the selection → otherwise **main menu** (pause; you can only quit from there, M20) |
+| `F1` | Debug panel (ImGui) on/off — off by default |
+| `F2` | Dump atlas page 0 and the glyph atlas as PNG to the cache folder |
 
-`neuland.exe --size 1920x1080 --overview --demo --skip N --load <datei.sav> --map <islands.json> --scenario <szenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,abstand[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <gruppe> --gfx-cycle` —
-`--map` startet auf einer anderen Karte (statt über das Hauptmenü), `--human-island`/`--opponent` (mehrfach) setzen die Partie ohne Menü (M20), `--village N[:profil]`/`--no-villages` die Eingeborenendörfer (M21), `--no-rivers` lässt die Flüsse weg (Devlog 029), `--scenario` wählt die Szenario-Datei für `--demo` (z. B. `demo_512.json`);
-**`--msaa 1|2|4|8`** stellt die Kantenglättung der Szene, **`--shadows 0|2048|4096|…`** die Kantenlänge
-der Schattenkarte (0 = keine Schatten) — beide für diesen Start, statt der Werte aus Einstellungen → Grafik;
-**`--settings grafik`** öffnet das Einstellungen-Fenster beim Start in einer Gruppe, **`--gfx-cycle`** schaltet alle
-zwei Sekunden die nächste Grafik-Kombination durch (beides für Sichtprüfungen ohne Maus, Devlog 057); **`--cam3d 125,27,60`** setzt die Startansicht
-(Yaw und Neigung in Grad, Abstand in Tiles) für Sichtprüfungen ohne Maus; mit `,x,z` dahinter schaut sie auf dieses
-Tile (wo gerade Karren fahren, sagt `sim_headless --list`). `--render3d` wird noch angenommen und tut
-nichts mehr — die 3D-Szene ist seit [Devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) der einzige Renderer.
-**`--model-sheet`** zeigt statt der Welt alle Modelle aus `assets/defs/models.json` in einem Raster (Devlog 053).
-**`--select x,y`** wählt beim Start das Gebäude auf diesem Tile aus, **`--demolish-at x,y`** schaltet den Abriss-Modus
-ein und hält die Maus über dem Tile — beide für Sichtprüfungen ohne Maus (Kontur, Treffertest; Devlog 055).
-**`--place-at id,x,y`** wählt die Def `id` im Baumodus und hält die Maus über dem Tile (Effizienz-Schild, Devlog 067).
-`--demo` setzt per Commands die Siedlung aus `assets/scenarios/demo.json` um das Kontor und spielt deren Zeitleiste
-(Schiff, Kontor B, Handel) ab; `--skip N` spult N Sim-Ticks beim Start vor (z. B. `--demo --skip 2600` zeigt Kontor B
-im Aufbau); `--load` startet aus einem Spielstand; `--uiscale 2` erzwingt die HUD-Skalierung (4K-Sichtprüfung auf
-einem 1080p-Monitor) und geht damit der Einstellung „HUD-Größe" vor, sonst gilt diese bzw. die
-Display-Skalierung des Fensters. **`--lowpower`** rendert auf der integrierten GPU (siehe „Grafikkarte" unten) und
-geht der Einstellung vor. **`--sync-sim`** (M15) lässt die Sim inline im Main-Thread laufen
-statt auf ihrem eigenen — die A/B-Referenz, wenn ein Determinismusverdacht im Raum steht: liefert
-`--sync-sim` denselben `worldHash` und der normale Lauf nicht, liegt es an der Nebenläufigkeit.
-**`--sync-ai`** (M16) macht dasselbe eine Ebene tiefer: die Gegner planen dann inline auf dem
-Sim-Thread statt auf je einem eigenen. Zusammen grenzen die beiden Schalter jeden
-Determinismusverdacht in zwei Läufen ein. **`--sync-raster`** (M23.2) betrifft nicht die Sim, sondern das
-Bild: SVGs werden dann inline im Main-Thread gerastert statt auf dem Rasterizer-Thread — der Vergleich, wenn
-ein Sprite fehlt oder zu spät erscheint.
+`neuland.exe --size 1920x1080 --overview --demo --skip N --load <file.sav> --map <islands.json> --scenario <scenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,distance[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <group> --gfx-cycle --version` —
+`--map` starts on a different map (instead of through the main menu), `--human-island`/`--opponent` (repeatable) set up the match without the menu (M20), `--village N[:profile]`/`--no-villages` the native villages (M21), `--no-rivers` leaves out the rivers (devlog 029), `--scenario` chooses the scenario file for `--demo` (e.g. `demo_512.json`);
+**`--version`** prints the version and exits before SDL starts (devlog 068);
+**`--msaa 1|2|4|8`** sets the scene's anti-aliasing, **`--shadows 0|2048|4096|…`** the edge length of the shadow map
+(0 = no shadows) — both for this start, instead of the values from Einstellungen → Grafik;
+**`--settings grafik`** opens the settings window in a group at start-up, **`--gfx-cycle`** steps to the next graphics
+combination every two seconds (both for visual checks without a mouse, devlog 057); **`--cam3d 125,27,60`** sets the
+starting view (yaw and tilt in degrees, distance in tiles) for visual checks without a mouse; with `,x,z` after it, the
+camera looks at that tile (`sim_headless --list` tells you where carts are driving). `--render3d` is still accepted and
+no longer does anything — since [devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) the 3D scene is the only renderer.
+**`--model-sheet`** shows all models from `assets/defs/models.json` in a grid instead of the world (devlog 053).
+**`--select x,y`** selects the building on that tile at start-up, **`--demolish-at x,y`** switches on demolition mode and
+holds the mouse over the tile — both for visual checks without a mouse (outline, hit test; devlog 055).
+**`--place-at id,x,y`** chooses the def `id` in build mode and holds the mouse over the tile (efficiency sign, devlog 067).
+`--demo` places the settlement from `assets/scenarios/demo.json` around the Kontor through commands and plays its timeline
+(ship, Kontor B, trade); `--skip N` fast-forwards N sim ticks at start-up (e.g. `--demo --skip 2600` shows Kontor B under
+construction); `--load` starts from a savegame; `--uiscale 2` forces the HUD scaling (4K visual check on a 1080p monitor)
+and so takes precedence over the setting "HUD-Größe" (HUD size), otherwise that setting or the window's display scaling
+applies. **`--lowpower`** renders on the integrated GPU (see "Grafikkarte" below) and takes precedence over the setting.
+**`--sync-sim`** (M15) runs the sim inline in the main thread instead of on its own — the A/B reference whenever
+determinism is in doubt: if `--sync-sim` gives the same `worldHash` and the normal run does not, concurrency is to blame.
+**`--sync-ai`** (M16) does the same one level down: the opponents then plan inline on the sim thread instead of each on a
+thread of its own. Together the two switches narrow down any doubt about determinism in two runs. **`--sync-raster`**
+(M23.2) is not about the sim but about the picture: SVGs are then rasterized inline in the main thread instead of on the
+rasterizer thread — the comparison for when a sprite is missing or appears too late.
 
-**HUD** (M8, eigenes Sprite-UI, kein ImGui): oben eine Leiste mit Gold (±Gold/min), Einwohnern gesamt und je Stufe,
-Spieluhr, Pause/Tempo-Buttons, Speichern/Laden und einer Meldungszeile (Toast, 3 s). Rechts die Seitenleiste mit vier
-Tabs: **Bauen** (Raster je Kategorie mit Hotkey-Badges 1–9, Tooltip-Datenblatt, Aktionen, Modus-Zeile und
-Platzierungs-Feedback zum Tile unter der Maus; bei Holzfäller, Fischer und Steinmetz steht die Effizienz zusätzlich auf
-einem Schild über dem Geisterbild, Devlog 067), **Lager** (Inselwahl sobald zwei Inseln besiedelt sind, Kapazität,
-Betriebe aktiv/wartend, je Ware Icon/Bestand/Füllbalken), **Stadt** (Inselwahl wie im Lager-Tab, vorausgewählt ist die
-Insel unter der Kamera; Gold und eine Gesamtzeile über alle Inseln, darunter für die gewählte Stadt Einwohner, Steuern
-je Minute, je Stufe Häuser/versorgt/Einwohner und Steuer-Slider 0–200 % in Zehnerschritten — wirkt beim Loslassen),
-**Info** (Auswahl: Gebäude mit Footprint, Bauradius/Lager bei Hubs, Produktion, Status, Effizienz,
-Fortschrittsbalken, Puffer, Eingänge, bei Häusern Stufe/Bedürfnisse/Aufstiegsbalken, Karren-Liste und Buttons
-„Wald pflanzen"/„<Feld> anlegen"/„Abreißen"/„Schließen"; Dorf mit Angebot/Nachfrage/Preisen, Anschluss-Status und Kauf-/
-Verkaufsreglern; Werft mit Aufträgen und „Schoner bauen"; Schiff mit Zustand, Laderaum-Slots, Tabelle „Umladen" am
-Kontor-Anleger mit +10/+50 (Lager → Schiff) und −10/alle (Schiff → Lager), Block „Unbesiedelte Insel" mit
-Materialliste und „Kontor gründen" → Ghost an der Küste, Buttons Stopp / Zum Anleger / Schließen; ohne Auswahl die
-Insel unter der Maus). Eine Auswahl wechselt auf „Info", Abwahl zurück; Hotkeys 1–9/X wechseln auf „Bauen". Der
-Inhalt jedes Tabs scrollt per Mausrad. Die Kamera zentriert (Tab/N/Start) auf die Mitte des freien Viewports links
-neben der Leiste. Hinter `F1` ein einzelnes ImGui-Debug-Panel (FPS/Frametime, Render-/Atlas-/Font-Statistik,
-Tick/Tempo, `worldHash`, Kamera, Tile/Insel/Gebäude unter der Maus, Platzierungstext). Seit M15 steht
-dort auch der Zustand des Sim-Threads (eigener Thread oder `--sync-sim`, Rückstand der Sim-Uhr,
-übersprungene Veröffentlichungen, Umfang des Command-Journals), seit M16 die KI-Planer (Zahl der
-Threads, Denkzeit, Wartezeit an der Barriere), seit M23.2 der Rasterizer-Thread (eigener Thread oder
-`--sync-raster`, Warteschlange, davon dringend, Fehlschläge, Dauer des letzten Jobs) und der Knopf **„Replay pruefen"**: er
-fährt die laufende Sitzung aus ihrem Ursprung nach und vergleicht die Hashes — damit ist auch eine von
-Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
+**HUD** (M8, a sprite UI of our own, no ImGui): a bar at the top with gold (±gold/min), residents in total and per tier,
+game clock, pause/speed buttons, save/load and a message line (toast, 3 s). On the right the side bar with four tabs:
+**Bauen** (build: grid per category with hotkey badges 1–9, tooltip data sheet, actions, mode line and placement feedback
+for the tile under the mouse; for woodcutter, fisher and stonemason the efficiency is also shown on a sign above the
+ghost, devlog 067), **Lager** (storage: island choice once two islands are settled, capacity, producers active/waiting,
+icon/stock/fill bar per good), **Stadt** (city: island choice as in the storage tab, preselected is the island below the
+camera; gold and a total line across all islands, below that for the chosen city residents, taxes per minute, and per tier
+houses/supplied/residents and a tax slider 0–200 % in steps of ten — takes effect on release), **Info** (selection:
+building with footprint, building radius/storage for hubs, production, status, efficiency, progress bar, buffers, inputs,
+for houses tier/needs/advancement bar, cart list and the buttons "Wald pflanzen"/"<Feld> anlegen" (lay a
+field)/"Abreißen"/"Schließen" (close); village with supply/demand/prices, connection status and buy/sell sliders; shipyard
+with orders and "Schoner bauen" (build a schooner); ship with state, hold slots, the table "Umladen" (transfer) at the
+Kontor's landing stage with +10/+50 (storage → ship) and −10/all (ship → storage), the block "Unbesiedelte Insel"
+(unsettled island) with a material list and "Kontor gründen" (found a Kontor) → ghost on the coast, buttons stop / to the
+landing stage / close; without a selection, the island under the mouse). A selection switches to "Info", clearing it
+switches back; the hotkeys 1–9/X switch to "Bauen". The contents of every tab scroll with the mouse wheel. The camera
+centres (Tab/N/start) on the middle of the free viewport to the left of the bar. Behind `F1` there is a single ImGui debug
+panel (FPS/frame time, render/atlas/font statistics, tick/speed, `worldHash`, camera, tile/island/building under the mouse,
+placement text). Since M15 it also shows the state of the sim thread (own thread or `--sync-sim`, how far the sim clock
+lags behind, skipped publications, size of the command journal), since M16 the AI planners (number of threads, thinking
+time, waiting time at the barrier), since M23.2 the rasterizer thread (own thread or `--sync-raster`, queue, how many of
+those are urgent, failures, duration of the last job) and the button **"Replay pruefen"** (verify replay): it re-runs the
+current session from its origin and compares the hashes — so a match played by hand is reproducible too, not only a
+scripted run.
 
-**Szenario laden (F1).** Unter „Szenario laden" liegt je ein Knopf für jede Datei in `assets/scenarios`, dazu ein
-Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
-vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
-Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `e5546846861baa8b` in beiden, Devlog 065 (Start mit 20 Holz), mit und ohne `--sync-sim --sync-ai`; davor `f5ad57089d6dd738` (Ausbaustufen), Devlog 059: `2388e97031de06fc`, `88a0da3e33ea6b87` (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach dem Vorbild, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
-und ohne Sim-Thread; `neuland --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
-Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
-Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).
+**Loading a scenario (F1).** Under "Szenario laden" there is a button for every file in `assets/scenarios`, plus a field
+"Spielminuten vorspulen" (fast-forward game minutes). A click discards the running world, rebuilds it from the scenario and
+fast-forwards — the same chain as `--demo --skip`, only at run time. It is meant for manual testing, so that a developed
+settlement does not have to be built by hand every time. The path is deterministic: the `worldHash` in the panel matches
+`sim_headless --minutes N` (last checked: `demo` + 15 minutes ⇒ `e5546846861baa8b` in both, devlog 065 (start with 20 wood), with and without `--sync-sim --sync-ai`; before that `f5ad57089d6dd738` (upgrade levels), devlog 059: `2388e97031de06fc`, `88a0da3e33ea6b87` (AI market houses for logistics reasons, devlog 044; distribution of goods, devlog 043: `e687813120e35127`; food consumption after the Vorbild, devlog 042: `9c9e40eada07ed22`; AI fields, devlog 041: `2bb7d3587191a7cc`; buffer cap, devlog 040: `c727504e883af865`; AI connection/bridges, devlog 039: `358835ef457d4f3c`; AI production chains, devlog 037: `d82f95beabe8bfb6`; working radius, devlog 031: `25c0d277dc175a44`; AI building pace: `ad9589c38247ee11`; rivers: `04064303312fd940`; M21: `b78bf50b72a28f2b`, clearing: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), with
+and without the sim thread; `neuland --demo --skip N` logs the value at start-up as well). An icon appears above buildings
+with a problem: red = not connected / no road / no raw material, yellow = input good missing / buffer full. The carts
+drawn are the sim's carts (position from path and progress).
 
-**Einstellungen** (`O` oder der Schraubenschlüssel oben rechts): zentriertes Fenster mit zwei Spalten — links die
-Gruppen, rechts deren Werte. **Allgemein**: Autosave-Intervall (feste Stufen aus / 1 / 2 / 5 / 10 / 15 / 30
-Spielminuten; die Beschriftung des Autosave-Slots im Spielstand-Panel folgt), Rand-Scrollen an/aus, Scrolltempo
-(400–1600 px/s, Shift verdoppelt weiterhin), HUD-Größe (Automatik = Display-Skalierung, sonst 100–200 %, wirkt
-sofort). **Anzeige**: Fenstergröße (Dropdown; im Vollbild gesperrt, eine freie Größe steht als Platzhalter darin),
-Vollbild und VSync sowie **Grafikkarte** — „Integrierte GPU bevorzugen" plus die Zeile, auf welcher GPU es gerade
-läuft. Nur unter Linux zusätzlich **Videotreiber** (Automatik / Wayland / X11) mit der Zeile, welcher gerade läuft:
-unter KWin/Wayland bricht das Vollbild auf Notebooks mit Hybrid-Grafik ein, XWayland nicht. Fenstergröße und Vollbild
-wirken sofort, VSync ebenfalls (unter Vulkan, also Linux — unter Direct3D 12 erst nach dem Neustart) und die
-Grafikkarte erst nach dem Neustart (das Fenster sagt es jeweils); der Videotreiber steht mit
-`SDL_Init` fest, dort bietet das Fenster darum einen Knopf „Jetzt neu starten" an (zweiter Klick führt aus —
-ungesicherter Spielstand geht verloren). `SDL_VIDEO_DRIVER=x11` in der Umgebung geht der Einstellung vor.
-**Sound**: die vier Lautstärkeregler. Alles landet in `%APPDATA%\neuland\settings.json` (gehört zum
-Rechner, nicht zum Spielstand) und wird erst beim Loslassen des Reglers geschrieben. `--uiscale` auf der
-Kommandozeile überschreibt die eingestellte HUD-Größe — dafür gibt es einen Hinweis im Fenster.
+**Settings** (`O` or the wrench at the top right): a centred window with two columns — the groups on the left, their values
+on the right. **Allgemein** (general): autosave interval (fixed steps off / 1 / 2 / 5 / 10 / 15 / 30 game minutes; the
+label of the autosave slot in the savegame panel follows), edge scrolling on/off, scroll speed (400–1600 px/s, Shift still
+doubles it), HUD size (automatic = display scaling, otherwise 100–200 %, takes effect at once). **Anzeige** (display):
+window size (dropdown; locked in fullscreen, a free size appears in it as a placeholder), fullscreen and VSync, and
+**Grafikkarte** (graphics card) — "Integrierte GPU bevorzugen" (prefer the integrated GPU) plus the line saying which GPU
+is in use. On Linux only, also **Videotreiber** (video driver: automatic / Wayland / X11) with the line saying which one is
+in use: under KWin/Wayland, fullscreen performance collapses on notebooks with hybrid graphics, under XWayland it does not.
+Window size and fullscreen take effect at once, VSync too (under Vulkan, that is on Linux — under Direct3D 12 only after a
+restart), and the graphics card only after a restart (the window says so in each case); the video driver is fixed with
+`SDL_Init`, so the window offers a button "Jetzt neu starten" (restart now) there (the second click executes it — unsaved
+progress is lost). `SDL_VIDEO_DRIVER=x11` in the environment takes precedence over the setting.
+**Sound**: the four volume sliders. Everything goes to `%APPDATA%\neuland\settings.json` (belongs to the machine, not to
+the savegame) and is only written when a slider is released. `--uiscale` on the command line overrides the HUD size that
+was set — the window shows a note about it.
 
-**Ton** (M10): Die Lautstärken stehen in den Einstellungen unter „Sound" — Gesamt, Musik, Ambiente, Effekte
-(0–100 %, wirken sofort). `--nosound` startet ohne Ausgabegerät; fehlt eines, läuft das Spiel stumm weiter
-und sagt das in der Gruppe. Das Debug-Panel (`F1`) zeigt unter „Ton" die Pegel aller Ambiente-Layer samt Panorama —
-damit lassen sich die Kurven in `audio.json` abstimmen. Musik läuft als Playlist mit Überblendung und Pausen
-dazwischen, das Ambiente folgt der Kamera (Meer, Küste, Wald, Wiese, Stadt, Hafen) und arbeitende Betriebe sind
-als Punktquellen zu hören.
+**Sound** (M10): The volumes are in the settings under "Sound" — overall, music, ambience, effects (0–100 %, take effect at
+once). `--nosound` starts without an output device; if there is none, the game carries on silently and says so in that
+group. Under "Ton", the debug panel (`F1`) shows the levels of all ambient layers including the panorama — use it to tune
+the curves in `audio.json`. Music runs as a playlist with crossfades and pauses in between, the ambience follows the camera
+(sea, coast, forest, meadow, town, harbour), and working producers can be heard as point sources.
 
-**Spielstand** (`data/save.*`): Datei = Header `NEULANDS` + Version + Größe + FNV-1a-Prüfsumme, dahinter der komplette
-`sim::World`-Zustand als CBOR (kein Klartext). Def-Verweise als String-IDs (Gebäude/Waren/Schiffe/Stufen), Terrain als
-RLE über Namen (seit Devlog 029 auch `river`, ohne Versionssprung), Gebäude-Handles inklusive Free-List, Karren und Schiffe (auch mitten auf dem Pfad) 1:1. Beim Laden wird der
-`worldHash` gegen den gespeicherten geprüft — jede Änderung an der Datei fällt als „Prüfsumme"/„Zustands-Hash passt
-nicht" auf. Gespeichert werden außerdem Kamera, gezeigte Lager-Insel, Tempo und ob die Demo-Zeitleiste läuft.
-Speichern passiert an der Tick-Grenze (noch nicht angewendete Commands des laufenden Frames sind nicht enthalten).
-`sim_headless --save a.sav` / `--load a.sav` prüfen den Round-Trip headless (gleicher `worldHash`). Save-Version ist
-**9** (M21: Handelsaufträge je Stadt, Routen mit 2..8 Stops und Wartebedingung); Version 5 (M14–M17), 6 (M18), 7 (M19:
-Straßen als RLE-Feld `world.roads`) und 8 (M20: `builtTick`, KI-Profil/See-Automat) werden über die Migrationskette gelesen
-(`kMinReadableVersion`, `migrate5to6` → … → `migrate8to9`: Straßen-Gebäude werden tote Slots vor der Free-List, `builtTick` 0,
-Profil normal, leere Aufträge, keine Wartebedingung), der
-gespeicherte `worldHash` gilt dort als nicht vergleichbar und wird nur protokolliert; ältere Dateien werden mit
-„Spielstand-Version passt nicht" abgelehnt. Seit v6 stehen Kartenname und -größe im Stand (Slot-Liste zeigt sie, ein
-v5-Stand heißt „unbekannt"), die Slot-Liste wird nur beim Öffnen und nach dem Speichern neu gelesen.
+**Savegame** (`data/save.*`): file = header `NEULANDS` + version + size + FNV-1a checksum, followed by the complete
+`sim::World` state as CBOR (no plain text). Def references as string IDs (buildings/goods/ships/tiers), terrain as RLE over
+names (since devlog 029 also `river`, without a version bump), building handles including the free list, carts and ships
+(even in the middle of their path) 1:1. On loading, the `worldHash` is checked against the stored one — any change to the
+file shows up as "Prüfsumme" (checksum) / "Zustands-Hash passt nicht" (state hash does not match). The camera, the storage
+island shown, the speed and whether the demo timeline is running are saved as well. Saving happens at the tick boundary
+(commands of the current frame that have not been applied yet are not included). `sim_headless --save a.sav` / `--load a.sav`
+check the round trip headless (same `worldHash`). The save version is **9** (M21: trade orders per city, routes with 2..8
+stops and a wait condition); versions 5 (M14–M17), 6 (M18), 7 (M19: roads as the RLE field `world.roads`) and 8 (M20:
+`builtTick`, AI profile/sea automaton) are read through the migration chain (`kMinReadableVersion`, `migrate5to6` → … →
+`migrate8to9`: road buildings become dead slots before the free list, `builtTick` 0, profile normal, empty orders, no wait
+condition); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
+"Spielstand-Version passt nicht" (savegame version does not match). Since v6 the map's name and size are in the savegame
+(the slot list shows them, a v5 save is called "unbekannt", unknown), and the slot list is only re-read on opening and after
+saving.
 
-**Handelsroute** (M9, `sim/route.*`; M21: 2..8 Stops): Im Info-Tab eines Schiffs Abschnitt „Handelsroute" — Stop-Liste
-(Zeile wählt den Stop, `>` schaltet die Insel weiter, `×` entfernt, „+ Stop" bis acht; aufeinanderfolgende Stops auf
-verschiedenen Inseln), je Ware des gewählten Stops „–/Laden/Entladen" mit Mengen-Regler (Fünferschritte: bis dahin auffüllen
-bzw. entladen) und „Warten bis an Bord" (Ware + Menge: das Schiff bleibt liegen und lädt nach), „Route starten/stoppen",
-„Löschen". Das Schiff pendelt selbstständig (Liegezeit 2 s je Stop, Retry nach
-5 s ohne Seeweg); ein manueller Fahrbefehl oder „Kontor gründen" stoppt die Route, die Konfiguration bleibt. Aktive
-Routen erscheinen als gepunkteter Rundkurs in der Minimap. Szenarien können eine Route per Zeitleisten-Schritt
-`{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` setzen —
-`demo.json` nutzt das ab Tick 4500 statt einzelner Fahrten.
+**Trade route** (M9, `sim/route.*`; M21: 2..8 stops): in a ship's info tab, section "Handelsroute" — list of stops (the row
+selects the stop, `>` switches to the next island, `×` removes it, "+ Stop" up to eight; consecutive stops on different
+islands), for each good of the selected stop "–/Laden/Entladen" (–/load/unload) with an amount slider (steps of five: fill
+up or unload to that amount) and "Warten bis an Bord" (wait until on board; good + amount: the ship stays put and keeps
+loading), "Route starten/stoppen" (start/stop route), "Löschen" (delete). The ship shuttles on its own (2 s at each stop,
+retry after 5 s without a sea route); a manual sailing order or "Kontor gründen" stops the route, the configuration stays.
+Active routes appear as a dotted loop on the minimap. Scenarios can set a route with a timeline step
+`{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` —
+`demo.json` uses that from tick 4500 instead of single trips.
 
-**Rückmeldung** (M9): Bauen/Abreißen quittiert ein kurzer Blitz auf dem Footprint, Fehlklicks einen Toast mit Grund;
-Status-Icons schweben leicht über den Gebäuden.
+**Feedback** (M9): building/demolishing is acknowledged by a short flash on the footprint, a wrong click by a toast with the
+reason; status icons hover gently above the buildings.
 
-Radius-Anzeige (Boden-Overlay): ausgewählter Hub → Bauradius blau; ausgewählter Betrieb mit `resource` →
-Rohstoff-Radius gelb, gezählte Tiles (Wald/Wasser/Felder/Weiden) grün getönt. Im Baumodus wird der Bauradius aller
-Hubs blau angezeigt, dazu der Radius des Ghosts (Markthaus: künftiger Bauradius, Holzfäller: Wald-Radius); beim
-Setzen von Feldern die Radien aller passenden Höfe, beim Wald pflanzen und Roden die aller Holzfäller.
+Radius display (ground overlay): selected hub → building radius in blue; selected producer with `resource` → resource
+radius in yellow, counted tiles (forest/water/fields/pastures) tinted green. In build mode the building radius of all hubs
+is shown in blue, plus the ghost's radius (Markthaus: future building radius, woodcutter: forest radius); when placing
+fields the radii of all matching farms, when planting and clearing forest those of all woodcutters.
 
-## Meilensteine
+## Milestones
 
-Detaillierter Plan mit Status: **[PLAN.md](PLAN.md)** — M0 Gerüst ✅ · M1 Iso-Renderer ✅ ·
-M2 Inseln ✅ · M3 Bauen ✅ · M4 Produktion ✅ · M5 Bevölkerung ✅ · M6 Schiff ✅ · M7 Seehandel ✅ ·
-M8 HUD+Save ✅ · M9 Polish ✅ · M10 Ton ✅ · M11 Einstellungen ✅ · M12 Spieler-/Besitzmodell ✅ ·
-M13 Snapshot-Layer ✅ · M14 Gegner-KI ✅ · M15 Sim-Thread ✅ · M16 KI-Threads ✅ · M18 Große Karte ✅ ·
-M19 Straßen im Tile ✅ · M20 KI mit Tiefe ✅ · Rodung ✅ (Zwischenschritt, Devlog 027) · M21 Handel & Preise ✅ ·
-Flüsse und Brücken ✅ (Zwischenschritt, Devlog 029) · KI-Tempo ✅ (Devlog 030) · Arbeitsradius ✅ (Devlog 031) ·
-M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwischenschritt, Devlog 034) ·
-Gebäude-Drehung ✅ (M23.5, Devlog 035) · Rasterizer-Thread ✅ (M23.2, Devlog 036) ·
-KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037) · 3D-Szene ✅ (Devlog 052) · 3D-Modelle ✅ (Devlog 053) ·
-Sprite-Renderer entfernt, 3D ist der Renderer ✅ (Devlog 054) · Interaktion: Kontur, Treffer auf die Form,
-Bodentreffer ✅ (Devlog 055) · Modelle aus Blender mit Animation: Karren, Einwohner ✅ (Devlog 060), Schoner ✅ (Devlog 061), Kontor und Markthaus ✅ (Devlog 062), alle übrigen Modelle mit verspielten Animationen ✅ (Devlog 066).
+Detailed plan with status: **[PLAN.md](PLAN.md)** — M0 scaffolding ✅ · M1 iso renderer ✅ ·
+M2 islands ✅ · M3 building ✅ · M4 production ✅ · M5 population ✅ · M6 ship ✅ · M7 sea trade ✅ ·
+M8 HUD+save ✅ · M9 polish ✅ · M10 sound ✅ · M11 settings ✅ · M12 player/ownership model ✅ ·
+M13 snapshot layer ✅ · M14 opponent AI ✅ · M15 sim thread ✅ · M16 AI threads ✅ · M18 large map ✅ ·
+M19 roads in the tile ✅ · M20 AI with depth ✅ · clearing forest ✅ (intermediate step, devlog 027) · M21 trade & prices ✅ ·
+rivers and bridges ✅ (intermediate step, devlog 029) · AI pace ✅ (devlog 030) · working radius ✅ (devlog 031) ·
+M22 controls ✅ · AI market houses ✅ (devlog 033) · map rotation ✅ (intermediate step, devlog 034) ·
+building rotation ✅ (M23.5, devlog 035) · rasterizer thread ✅ (M23.2, devlog 036) ·
+AI production chains ✅ (intermediate step, devlog 037) · 3D scene ✅ (devlog 052) · 3D models ✅ (devlog 053) ·
+sprite renderer removed, 3D is the renderer ✅ (devlog 054) · interaction: outline, hits on the shape,
+ground hits ✅ (devlog 055) · animated models from Blender: carts, residents ✅ (devlog 060), schooner ✅ (devlog 061),
+Kontor and Markthaus ✅ (devlog 062), all other models with playful animations ✅ (devlog 066) ·
+upgrade levels and bricks ✅ (devlog 065) · visible workers and efficiency sign ✅ (devlog 067) ·
+GitHub releases ✅ (devlog 068).
 
-Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
-(Entscheidungen, Messwerte, Stolpersteine).
+Development diary: **[docs/devlog/](docs/devlog/)** — one entry per step (decisions, measurements, pitfalls), in German.

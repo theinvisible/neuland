@@ -1,20 +1,20 @@
-# Release-Ablauf
+# Release process
 
-Ein Tag `vX.Y.Z` baut über `.github/workflows/release.yml` drei Pakete und veröffentlicht sie als GitHub-Release
-(Devlog 068, Vorbild: proton-forge):
+A tag `vX.Y.Z` makes `.github/workflows/release.yml` build three packages and publish them as a GitHub release
+(devlog 068, modelled on proton-forge):
 
-| Datei | Für | gebaut in |
+| File | For | Built in |
 |---|---|---|
-| `neuland-X.Y.Z-win64-setup.exe` | Windows 10/11, 64 Bit | `windows-latest`, Preset `windows-msvc-release` + Target `setup` (Inno Setup) |
-| `neuland_X.Y.Z.resolute_amd64.deb` (Paketversion `X.Y.Z~resolute`) | Ubuntu 26.04 und neuer | Container `ubuntu:26.04`, `packaging/build-deb.sh` |
-| `Neuland-X.Y.Z-x86_64.flatpak` | jede Linux-Distribution | `ubuntu-24.04`, `flatpak-builder`, Runtime `org.freedesktop.Platform` |
+| `neuland-X.Y.Z-win64-setup.exe` | Windows 10/11, 64-bit | `windows-latest`, preset `windows-msvc-release` + target `setup` (Inno Setup) |
+| `neuland_X.Y.Z.resolute_amd64.deb` (package version `X.Y.Z~resolute`) | Ubuntu 26.04 and newer | container `ubuntu:26.04`, `packaging/build-deb.sh` |
+| `Neuland-X.Y.Z-x86_64.flatpak` | any Linux distribution | `ubuntu-24.04`, `flatpak-builder`, runtime `org.freedesktop.Platform` |
 
-Der Text des Releases besteht aus dem Abschnitt dieser Version in `CHANGELOG.md` und der Installationsanleitung.
-GitHub hängt die Liste der Commits bzw. PRs an.
+The release text is this version's section of `CHANGELOG.md` plus the installation instructions. GitHub appends the
+list of commits or PRs.
 
-## Schritt für Schritt
+## Step by step
 
-### 1. Version anheben
+### 1. Bump the version
 
 In `CMakeLists.txt`:
 
@@ -22,23 +22,24 @@ In `CMakeLists.txt`:
 project(neuland VERSION 0.2.0 LANGUAGES C CXX)
 ```
 
-**Pflicht:** der Tag muss genau diese Version tragen. `prepare` lehnt einen Tag `vX.Y.Z` ab, dessen Commit etwas
-anderes sagt. Nichts schreibt die Datei während des Releases um: was dort steht, melden Setup, Pakete
-(`neuland --version`) und jeder Build aus diesem Stand. Nur nackte Tags `vX.Y.Z` lösen ein Release aus,
-`v0.2.0-rc1` nicht.
+**Required:** the tag has to carry exactly this version. `prepare` refuses a tag `vX.Y.Z` whose commit says anything
+else. Nothing rewrites the file during the release: what it says is what the setup, the packages
+(`neuland --version`) and every build of that commit report. Only plain `vX.Y.Z` tags trigger a release;
+`v0.2.0-rc1` does not.
 
-### 2. Release-Notizen schreiben
+### 2. Write the release notes
 
-An zwei Stellen. `prepare` prüft beide, bevor irgendetwas gebaut wird:
+In two places. `prepare` checks both before anything is built:
 
-- **`CHANGELOG.md`:** `## [Unreleased]` in `## [0.2.0] - JJJJ-MM-TT` umbenennen und darüber ein neues, leeres
-  `## [Unreleased]` anlegen. Geschrieben wird für Spieler, nicht für Entwickler: was man merkt, nicht wie es gebaut
-  ist (dafür gibt es die Devlogs). Was ein Spieler selbst tun muss (z. B. alte Spielstände), steht oben.
-  `packaging/changelog-section.sh 0.2.0` zeigt genau den Text, der veröffentlicht wird.
-- **`packaging/linux/io.github.theinvisible.Neuland.metainfo.xml`:** oben in `<releases>` einen Eintrag
-  `<release version="0.2.0" date="JJJJ-MM-TT">` mit einem Absatz Zusammenfassung. Den zeigen Software-Center an.
+- **`CHANGELOG.md`:** rename `## [Unreleased]` to `## [0.2.0] - YYYY-MM-DD` and start a new, empty
+  `## [Unreleased]` above it. Write it in English and for players, not for developers: what they notice, not how it
+  was built (that is what the devlogs are for). Anything players must do themselves (e.g. about old savegames) goes at
+  the top. `packaging/changelog-section.sh 0.2.0` prints exactly the text that will be published.
+- **`packaging/linux/io.github.theinvisible.Neuland.metainfo.xml`:** add a
+  `<release version="0.2.0" date="YYYY-MM-DD">` entry at the top of `<releases>`, with a one-paragraph summary.
+  Software centres show it.
 
-### 3. Committen und pushen
+### 3. Commit and push
 
 ```bash
 git add CMakeLists.txt CHANGELOG.md packaging/linux/io.github.theinvisible.Neuland.metainfo.xml
@@ -46,84 +47,87 @@ git commit -m "Release Neuland 0.2.0"
 git push origin main
 ```
 
-### 4. Taggen und pushen
+Then wait for the `ci` workflow to turn green on that commit. It treats warnings as errors and the release build does
+not, so a green release run says nothing about it.
+
+### 4. Tag and push
 
 ```bash
 git tag -a v0.2.0 -m "Neuland 0.2.0"
 git push origin v0.2.0
 ```
 
-### 5. Warten
+### 5. Wait
 
-Unter *Actions → release* laufen `prepare`, dann `windows`, `deb` und `flatpak` parallel (je 15–30 min, der erste
-Lauf holt alle Abhängigkeiten per FetchContent), zuletzt `publish`. Danach steht das Release unter *Releases*.
-Den Text kann man dort nachträglich bearbeiten, etwa um Screenshots anzuhängen.
+Under *Actions → release*, `prepare` runs first, then `windows`, `deb` and `flatpak` in parallel, and finally
+`publish`. The whole run takes a good 20 minutes; `deb` is the slowest job. The release then appears under *Releases*.
+You can still edit its text there, for example to add screenshots.
 
-## Probelauf ohne Release
+## Dry run without a release
 
-Auf einem Branch von Hand gestartet, baut der Workflow alle drei Pakete mit der Version aus `CMakeLists.txt`,
-lädt sie als Artefakte des Laufs hoch und überspringt `publish`:
+Started by hand on a branch, the workflow builds all three packages with the version from `CMakeLists.txt`, uploads
+them as artifacts of the run and skips `publish`:
 
 ```bash
 gh workflow run release.yml --ref <branch>
 gh run watch
 ```
 
-GitHub bietet den Knopf „Run workflow" erst an, wenn die Workflow-Datei auf `main` liegt.
+GitHub only offers the "Run workflow" button once the workflow file is on `main`.
 
-## Ein Release neu bauen
+## Rebuilding a release
 
-Schlägt ein Paket-Job fehl (Runner, Netz), reicht *Re-run failed jobs* im Lauf. Ist ein Fehler im Stand selbst, wird
-kein Tag verschoben: Version anheben (`0.2.1`) und neu taggen. Von Hand für einen bestehenden Tag:
-`gh workflow run release.yml --ref v0.2.0`.
+If a package job fails because of the runner or the network, *Re-run failed jobs* in the run is enough. If the commit
+itself is broken, do not move the tag: bump the version (`0.2.1`) and tag again. To start the workflow by hand for an
+existing tag: `gh workflow run release.yml --ref v0.2.0`.
 
-## Lokal bauen
+## Building locally
 
 ```bash
-# .deb für die laufende Distribution (Abhängigkeiten: packaging/build-depends.txt)
+# .deb for the distribution you are running (dependencies: packaging/build-depends.txt)
 NEULAND_RUN_TESTS=1 bash packaging/build-deb.sh . build/deb
 
-# .deb genau wie die CI, in Docker
+# .deb exactly as the release builds it, in Docker
 docker run --rm -v "$PWD":/src:ro -v "$PWD/build/deb":/out ubuntu:26.04 bash -c \
   'apt-get update && grep -vE "^\s*(#|$)" /src/packaging/build-depends.txt | xargs apt-get install -y --no-install-recommends \
    && NEULAND_VERSION_SUFFIX=~resolute bash /src/packaging/build-deb.sh /src /out'
 
-# Flatpak (braucht flatpak-builder)
+# Flatpak (needs flatpak-builder)
 flatpak-builder --user --install-deps-from=flathub --force-clean --install \
     build/flatpak packaging/flatpak/io.github.theinvisible.Neuland.yml
 flatpak run io.github.theinvisible.Neuland
 ```
 
-Windows: `tools\build-win.cmd setup` (siehe README, „Setup-EXE").
+Windows: `tools\build-win.cmd setup` (see "Setup EXE" in the README).
 
-## Checkliste
+## Checklist
 
-- [ ] `sim_tests` grün, CI auf `main` grün
-- [ ] Spiel unter Windows und Linux einmal gestartet, eine Partie angespielt
-- [ ] `CHANGELOG.md`: `[Unreleased]` → `[X.Y.Z] - Datum`, neues leeres `[Unreleased]`
+- [ ] `sim_tests` pass, CI on `main` is green
+- [ ] Game started once on Windows and on Linux, one match played for a while
+- [ ] `CHANGELOG.md`: `[Unreleased]` → `[X.Y.Z] - date`, new empty `[Unreleased]`
 - [ ] Metainfo: `<release version="X.Y.Z">`
 - [ ] `CMakeLists.txt`: `project(neuland VERSION X.Y.Z …)`
-- [ ] Commit auf `main` gepusht
-- [ ] Tag `vX.Y.Z` gepusht
-- [ ] Workflow `release` grün, Release mit drei Dateien
-- [ ] Setup-EXE auf einem Windows-Rechner installiert **und gestartet**
-- [ ] .deb auf Ubuntu 26.04 und Flatpak auf einer anderen Distribution installiert und gestartet
+- [ ] Commit pushed to `main`
+- [ ] Tag `vX.Y.Z` pushed
+- [ ] `release` workflow green, release has three files
+- [ ] Setup EXE installed **and started** on a Windows machine
+- [ ] .deb installed and started on Ubuntu 26.04, Flatpak on another distribution
 
-## Fehlersuche
+## Troubleshooting
 
-- **`prepare` scheitert:** Die Meldung sagt, was fehlt: Tag ≠ CMakeLists, kein CHANGELOG-Abschnitt oder kein
-  `<release>` in der Metainfo.
-- **`windows`: kein Target `setup`:** Inno Setup wurde nicht gefunden. Der Schritt „Inno Setup" installiert es per
-  Chocolatey; das Configure-Log nennt den gefundenen `ISCC`.
-- **`deb`: Paket fehlt im Container:** Paketnamen ändern sich zwischen Ubuntu-Versionen (etwa `t64`-Umbenennungen).
-  `packaging/build-depends.txt` und die `Recommends` in `debian/control` anpassen.
-- **`flatpak`: Netzfehler beim Configure:** FetchContent braucht Netz. Das Manifest erlaubt es mit
-  `build-args: --share=network`, das darf nicht verschwinden.
-- **`flatpak`: Runtime fehlt:** `runtime-version` im Manifest auf eine Version stellen, die Flathub anbietet
+- **`prepare` fails:** the message says what is missing: tag ≠ CMakeLists, no CHANGELOG section, or no `<release>` in
+  the metainfo.
+- **`windows`: no target `setup`:** Inno Setup was not found. The "Inno Setup" step installs it through Chocolatey;
+  the configure log names the `ISCC` it found.
+- **`deb`: package not found in the container:** package names change between Ubuntu releases (the `t64` renames, for
+  example). Adjust `packaging/build-depends.txt` and the `Recommends` in `debian/control`.
+- **`flatpak`: network error during configure:** FetchContent needs the network. The manifest allows it with
+  `build-args: --share=network`, which must stay.
+- **`flatpak`: runtime missing:** set `runtime-version` in the manifest to a version Flathub offers
   (`flatpak remote-ls flathub --runtime | grep freedesktop.Platform`).
 
-## Sichtbarkeit
+## Visibility
 
-Das Repo ist privat. Releases und ihre Dateien sehen deshalb nur Personen mit Zugriff auf das Repo. Wer Tester ohne
-Zugriff beliefern will, lädt die Dateien aus dem Release herunter und gibt sie selbst weiter. Actions-Minuten
-zählen bei privaten Repos aufs Kontingent, Windows-Minuten doppelt.
+The repository is private, so only people with access to it can see releases and their files. To supply testers
+without access, download the files from the release and pass them on yourself. Actions minutes of private repositories
+count against the quota, Windows minutes twice.
