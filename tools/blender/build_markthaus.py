@@ -9,6 +9,8 @@
 # NEULAND_LEVEL (Vorgabe 1). Stufe 1 ist das Modell aus Devlog 062:
 #   II  Seitenstand links unter einem Schleppdach, Wimpelketten ueber den Marktstaenden  -> markthaus_2.blend/.glb
 #   III Dachreiter mit Haube in Parteifarbe, steinerne Arkade um die Laubengang-Pfosten   -> markthaus_3
+# Auf allen Stufen sitzt eine rote Katze oben auf dem Fassstapel rechts am Haus: sie schlaegt mit dem Schwanz, haelt
+# inne, dreht den Kopf zu den Marktstaenden, legt ihn schief und schaut wieder nach vorn (im Umlauf "wehen").
 import math
 import os
 
@@ -28,7 +30,7 @@ COLORS = {
     "eisen": "#3a3632", "glas": "#6f8fb0", "laden": "#7a4a38", "party": "#3060c0", "markise": "#f2ead6",
     "kiste": "#a07f52", "fass": "#8a6238", "sack": "#d8c8a0", "licht": "#f0c860", "ton": "#b0643a",
     "apfel": "#c83a2a", "birne": "#d8c040", "kohl": "#6a9a40", "tuch_rot": "#a0302a", "tuch_blau": "#3a5a9a",
-    "tuch_gelb": "#d0a030",
+    "tuch_gelb": "#d0a030", "katze": "#d0843a", "katze_hell": "#f0e4cc",
 }
 for name, hexc in COLORS.items():
     material(name, hexc)
@@ -256,6 +258,38 @@ p = Part()
 p.frustum((5.85, -3.65, 10.25), (0.01, 0.18), (6.75, -3.65, 10.25), (0.01, 0.02), "party", axis="X")
 pen_b = p.finish("wimpel.ende", (5.85, -3.65, 10.25), col, pen_a)
 
+# Katze oben auf dem Fassstapel an der rechten Hausseite (gut 1,4-fach), schaut nach -y. Der Rumpf sitzt fest, Kopf
+# und Schwanz bewegen sich.
+KX, KY, KZ = 9.0, -4.25, ZG + 0.42 + 0.84 + 0.42
+p = Part()
+p.frustum((KX, KY + 0.04, KZ), (0.15, 0.2), (KX, KY - 0.02, KZ + 0.42), (0.1, 0.11), "katze")
+p.frustum((KX, KY - 0.12, KZ), (0.1, 0.06), (KX, KY - 0.14, KZ + 0.3), (0.07, 0.04), "katze_hell")  # Brust
+for sx in (-1, 1):
+    p.box((KX + sx * 0.07 - 0.04, KY - 0.22, KZ), (KX + sx * 0.07 + 0.04, KY - 0.1, KZ + 0.06), "katze_hell")  # Pfoten
+cat = p.finish("katze", (KX, KY, KZ), col, root)
+p = Part()
+p.box((KX - 0.13, KY - 0.2, KZ + 0.4), (KX + 0.13, KY + 0.04, KZ + 0.62), "katze")
+p.box((KX - 0.07, KY - 0.24, KZ + 0.41), (KX + 0.07, KY - 0.18, KZ + 0.5), "katze_hell")
+for sx in (-1, 1):
+    p.frustum((KX + sx * 0.08, KY - 0.08, KZ + 0.62), (0.05, 0.05), (KX + sx * 0.09, KY - 0.08, KZ + 0.76), (0.005, 0.005), "katze")
+cat_head = p.finish("katze.kopf", (KX, KY - 0.05, KZ + 0.42), col, root)
+p = Part()
+p.beam((KX, KY + 0.16, KZ + 0.05), (KX, KY + 0.28, KZ + 0.08), 0.035, "katze")
+p.beam((KX, KY + 0.28, KZ + 0.06), (KX + 0.04, KY + 0.33, KZ + 0.5), 0.035, "katze")
+p.box((KX + 0.0, KY + 0.29, KZ + 0.48), (KX + 0.08, KY + 0.37, KZ + 0.58), "katze_hell")
+cat_tail = p.finish("katze.schwanz", (KX, KY + 0.16, KZ + 0.06), col, root)
+
+
+def ease(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def window_(ph, a, b, edge=0.05):
+    """1 in [a, b], weich ein- und ausgeblendet."""
+    return ease((ph - a) / edge) * (1 - ease((ph - b + edge) / edge))
+
+
 # Umlauf "wehen" (48 Bilder, im Spiel 6 s)
 tau = 2 * math.pi
 tracks = [
@@ -265,5 +299,11 @@ tracks = [
 ]
 for i, a in enumerate(awnings):
     tracks.append((a, "rotation_euler", 0, (lambda off: lambda ph: math.radians(2.5) * math.sin(tau * 3 * ph + off))(i * 2.1)))
+tracks += [
+    (cat_tail, "rotation_euler", 2, lambda ph: 0.7 * math.sin(2 * math.pi * 3 * ph) * (1 - window_(ph, 0.36, 0.7))
+     + 0.25 * math.sin(2 * math.pi * 12 * ph) * window_(ph, 0.4, 0.66)),          # schlagen, dann nur die Spitze zuckt
+    (cat_head, "rotation_euler", 2, lambda ph: -0.9 * window_(ph, 0.38, 0.68, 0.08)),  # schaut zu den Staenden
+    (cat_head, "rotation_euler", 1, lambda ph: 0.25 * math.sin(math.pi * (ph - 0.5) / 0.12) if 0.5 < ph < 0.62 else 0.0),
+]
 animate("wehen", 48, tracks)
 bpy.context.scene.frame_set(0)

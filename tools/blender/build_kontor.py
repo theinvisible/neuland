@@ -6,7 +6,8 @@
 #   II  Schuppen mit Bretterwaenden, mehr Kisten und Faesser im Hof      -> art/models/kontor_2.blend, kontor_2.glb
 #   III Turm an der hinteren rechten Ecke mit Walmhaube in Parteifarbe   -> kontor_3
 #   IV  steinerner Seitenfluegel statt des Schuppens, Wimpel am Turm     -> kontor_4
-# Die bewegten Teile (Kran, Flagge, Banner) und der Umlauf "wehen" sind auf allen Stufen dieselben.
+# Die bewegten Teile (Kran, Flagge, Banner, Moewe) und der Umlauf "wehen" sind auf allen Stufen dieselben: eine Moewe
+# kreist einmal je Umlauf um die Fahnenstange, wiegt sich in der Kurve und steigt und sinkt dabei sacht.
 #
 # Gebaeude-Konvention: der Footprint liegt bei x in [0, W], y in [-H, 0]; die Vorderseite (Tor) zeigt nach -y.
 # Der glTF-Export dreht y-oben (Spiel-z = -Blender-y): das Tor zeigt im Spiel nach +z, wie bei allen Gebaeuden.
@@ -27,6 +28,7 @@ COLORS = {
     "sand": "#c9b48a", "pflaster": "#b09870", "sockel": "#9a8a70", "stein": "#d8c7a6", "stein_hell": "#e8dcc0",
     "dach": "#7a3a30", "first": "#4a3a30", "ziegel": "#9a5a40", "tor": "#3e2a1a", "holz": "#a07f52",
     "holz_dunkel": "#5c4230", "eisen": "#3a3632", "glas": "#6f8fb0", "laden": "#4a6a50", "party": "#3060c0",
+    "moewe": "#f2f2ee", "moewe_dunkel": "#3a3a3a", "schnabel": "#e0b030",
     "kiste": "#a07f52", "fass": "#8a6238", "sack": "#d8c8a0", "tau": "#4a3a2a", "licht": "#f0c860",
 }
 for name, hexc in COLORS.items():
@@ -259,6 +261,33 @@ for i, x in enumerate((5.35, 9.65)):
     p.box((x - 0.36, -14.65, 2.62), (x + 0.36, -14.55, 2.7), "holz_dunkel")
     banners.append(p.finish("banner.%d" % i, (x, -14.6, 2.66), col, root))
 
+# Moewe (Spannweite 2,5 m, uebertrieben gross), Kopf nach +x; kreist um die Fahnenstange (8, -6) mit Radius 4,5 m
+# ueber der Flagge. In Ruhelage (Bild 0) fliegt sie vorn ueber dem Hof nach +x.
+GULL_C, GULL_R, GULL_Z = (8.0, -6.0), 4.5, 12.9
+p = Part()
+p.frustum((-0.45, 0, 0), (0.06, 0.06), (0.25, 0, 0.02), (0.13, 0.13), "moewe", axis="X")
+p.frustum((0.25, 0, 0.03), (0.12, 0.12), (0.5, 0, 0.08), (0.08, 0.08), "moewe", axis="X")
+p.frustum((0.5, 0, 0.07), (0.03, 0.03), (0.68, 0, 0.05), (0.012, 0.015), "schnabel", axis="X")
+p.frustum((-0.45, 0, 0), (0.06, 0.04), (-0.68, 0, 0.01), (0.15, 0.015), "moewe", axis="X")
+for sd in (-1, 1):
+    p.frustum((0.02, sd * 0.1, 0.05), (0.025, 0.22), (-0.05, sd * 0.75, 0.24), (0.02, 0.2), "moewe", axis="Y")
+    p.frustum((-0.05, sd * 0.75, 0.24), (0.02, 0.2), (-0.22, sd * 1.25, 0.12), (0.012, 0.09), "moewe_dunkel", axis="Y")
+gull = p.finish("moewe", (0, 0, 0), col, root)
+gull.location = (GULL_C[0], GULL_C[1] - GULL_R, GULL_Z)
+
+
+def gull_angle(ph):
+    """Winkel auf dem Kreis (gegen den Uhrzeigersinn), mit leicht wechselndem Tempo; schliesst nach einem Umlauf."""
+    return -math.pi / 2 + 2 * math.pi * (ph + 0.04 * math.sin(4 * math.pi * ph))
+
+
+def gull_pos(ph, i):
+    a = gull_angle(ph)
+    if i == 2:
+        return GULL_Z + 0.35 * math.sin(2 * (a + math.pi / 2))
+    return (GULL_C[0] + GULL_R * math.cos(a), GULL_C[1] + GULL_R * math.sin(a))[i]
+
+
 # Umlauf "wehen" (48 Bilder, im Spiel 8 s): Flagge schlaegt sechsmal, Banner schwingen, Kran schwenkt einmal hin
 # und her, die Last pendelt nach.
 tau = 2 * math.pi
@@ -271,5 +300,11 @@ tracks = [
 ]
 for i, b in enumerate(banners):
     tracks.append((b, "rotation_euler", 0, (lambda off: lambda ph: math.radians(9) * math.sin(tau * 3 * ph + off))(i * 1.7)))
+for i in range(3):
+    tracks.append((gull, "location", i, (lambda i: lambda ph: gull_pos(ph, i) - gull_pos(0, i))(i)))
+tracks += [
+    (gull, "rotation_euler", 2, lambda ph: gull_angle(ph) + math.pi / 2),               # Kurs = Tangente
+    (gull, "rotation_euler", 0, lambda ph: -0.4 - 0.15 * math.sin(tau * 3 * ph)),      # in die Kurve gelegt
+]
 animate("wehen", 48, tracks)
 bpy.context.scene.frame_set(0)

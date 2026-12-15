@@ -7,6 +7,7 @@
 #include "game/terrain3d.h"
 #include "gfx/model_mesh.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -227,6 +228,19 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
     for (const sim::BuildingDef& d : defs.buildings())
         if (d.residence) houseFp = d.footprint;
     for (const sim::PopulationDef::Tier& t : defs.population().tiers) inside("tier:" + t.id, houseFp);
+    // Devlog 066: jedes Gebaeude hat etwas Verspieltes, das nach der Uhr laeuft — auch wenn der Betrieb steht.
+    auto playful = [&](const std::string& id) {
+        const data::ModelDef* def = md.find(id);
+        REQUIRE_MESSAGE(def != nullptr, "kein Modell fuer '" << id << "'");
+        CAPTURE(id);
+        CHECK(std::any_of(def->clips.begin(), def->clips.end(), [](const data::ModelClip& c) { return c.drive == data::AnimDriveDef::Time; }));
+    };
+    for (const sim::BuildingDef& d : defs.buildings()) {
+        if (d.road || d.residence) continue;
+        playful(md.find(d.id) || !d.village.active ? d.id : std::string("village"));
+        for (usize k = 0; k < d.upgrades.size(); ++k) playful(d.id + "@" + std::to_string(k + 2));
+    }
+    for (const sim::PopulationDef::Tier& t : defs.population().tiers) playful("tier:" + t.id);
     for (const sim::ShipDef& d : defs.ships()) {
         const data::ModelDef* def = md.find("ship:" + d.id);
         REQUIRE_MESSAGE(def != nullptr, "kein Modell fuer Schiff '" << d.id << "'");
@@ -246,13 +260,26 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
     // Die Muehle dreht mit der Arbeit, der Karren rollt mit der Strecke
     const data::ModelDef* mill = md.find("mill");
     REQUIRE(mill != nullptr);
-    REQUIRE(mill->rotors.size() == 1);
-    CHECK(mill->rotors[0].drive == data::AnimDriveDef::Work);
-    // (seit Devlog 060 als Clip eines Netzes aus Blender statt als Rotor — Einzelheiten in test_mesh_asset.cpp)
+    // Seit Devlog 066 ist auch die Muehle ein Netz aus Blender: das Fluegelkreuz dreht als Clip statt als Rotor.
+    CHECK(mill->rotors.empty());
+    REQUIRE(!mill->mesh.empty());
+    CHECK(mill->clips.at(0).drive == data::AnimDriveDef::Work);
+    CHECK(mill->clips.at(0).cycles == doctest::Approx(5.f));
+    REQUIRE(mill->clips.size() == 2); // dazu das Huhn nach der Uhr: zwei Clips, getrennte Teile
+    CHECK(mill->clips[1].drive == data::AnimDriveDef::Time);
+    bool work = false, time = false;
+    for (const data::ModelMeshPart& p : mill->mesh) {
+        if (p.frames.empty()) continue;
+        work |= p.clip == 0;
+        time |= p.clip == 1;
+    }
+    CHECK(work);
+    CHECK(time);
+    // (Karren und Einwohner seit Devlog 060 ebenso — Einzelheiten in test_mesh_asset.cpp)
     const data::ModelDef* cart = md.find("unit:cart");
     CHECK(cart->rotors.empty());
     REQUIRE(!cart->mesh.empty());
-    CHECK(cart->clip.drive == data::AnimDriveDef::Distance);
+    CHECK(cart->clips.at(0).drive == data::AnimDriveDef::Distance);
 }
 
 TEST_CASE("models: Ersatzmodell ist ein gueltiger Quader im Footprint") {

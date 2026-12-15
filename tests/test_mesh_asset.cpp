@@ -225,8 +225,8 @@ TEST_CASE("models: mesh macht aus den Knoten einer glb stille und bewegte Teile"
     const data::ModelDef* a = md.find("a");
     REQUIRE(a != nullptr);
     CHECK(a->parts.empty());
-    CHECK(a->clip.drive == data::AnimDriveDef::Distance);
-    CHECK(a->clip.period == doctest::Approx(0.25f));
+    CHECK(a->clips.at(0).drive == data::AnimDriveDef::Distance);
+    CHECK(a->clips.at(0).period == doctest::Approx(0.25f));
     REQUIRE(a->mesh.size() == 2);
 
     // Der stille Knoten: schon in Modellkoordinaten, in Tiles. Sein Material heisst "party".
@@ -298,6 +298,25 @@ TEST_CASE("models: Fehler in einem mesh-Eintrag werden benannt") {
     CHECK(warn[0].find("glTF") != std::string::npos);
 }
 
+TEST_CASE("models: clip darf eine Liste sein; ein fehlender Clip entfaellt, die anderen bleiben (Devlog 066)") {
+    data::ModelDefs md;
+    std::vector<std::string> warn;
+    REQUIRE(data::parseModels(R"({"models": {"a": {"mesh": "test.glb", "clip": [{"drive": "time", "period": 2}, {"name": "huepfen", "drive": "work"}]}}})", md, warn,
+                              loaderFor(testGlb())));
+    REQUIRE(md.models.size() == 1);
+    REQUIRE(md.models[0].clips.size() == 1);
+    CHECK(md.models[0].clips[0].drive == data::AnimDriveDef::Time);
+    REQUIRE(warn.size() == 1);
+    CHECK(warn[0].find("huepfen") != std::string::npos);
+    usize moving = 0;
+    for (const data::ModelMeshPart& p : md.models[0].mesh)
+        if (!p.frames.empty()) {
+            ++moving;
+            CHECK(p.clip == 0);
+        }
+    CHECK(moving == 1);
+}
+
 TEST_CASE("models: ModelSet legt bewegte Netz-Teile als eigene Bereiche an und mischt ihre Stuetzstellen") {
     data::ModelDefs md;
     std::vector<std::string> warn;
@@ -308,8 +327,8 @@ TEST_CASE("models: ModelSet legt bewegte Netz-Teile als eigene Bereiche an und m
     const gfx::CompiledModel& cm = set.models[idx];
     REQUIRE(cm.body != gfx::kNoPart); // der stille Knoten
     REQUIRE(cm.clipParts.size() == 1);
-    CHECK(cm.clip.drive == data::AnimDriveDef::Time);
-    CHECK(cm.clip.period == doctest::Approx(2.f));
+    CHECK(cm.clips.at(0).drive == data::AnimDriveDef::Time);
+    CHECK(cm.clips.at(0).period == doctest::Approx(2.f));
     CHECK(set.parts[cm.body].indexCount == 3);
     const gfx::CompiledClipPart& cp = cm.clipParts[0];
     CHECK(set.parts[cp.part].indexCount == 3);
@@ -371,7 +390,7 @@ TEST_CASE("models: Karren und Einwohner aus Blender — Groesse, Bodenkontakt, g
         CAPTURE(id);
         const data::ModelDef* w = md.find(id);
         REQUIRE(w != nullptr);
-        CHECK(w->clip.drive == data::AnimDriveDef::Distance);
+        CHECK(w->clips.at(0).drive == data::AnimDriveDef::Distance);
         REQUIRE(w->mesh.size() == 5); // Rumpf, zwei Arme, zwei Beine — alle bewegt (der ganze Koerper wippt)
         Vec3 lo, hi;
         box(*w, lo, hi);
@@ -402,7 +421,7 @@ TEST_CASE("models: Karren und Einwohner aus Blender — Groesse, Bodenkontakt, g
 
     const data::ModelDef* cart = md.find("unit:cart");
     REQUIRE(cart != nullptr);
-    CHECK(cart->clip.drive == data::AnimDriveDef::Distance);
+    CHECK(cart->clips.at(0).drive == data::AnimDriveDef::Distance);
     Vec3 lo, hi;
     box(*cart, lo, hi);
     CHECK(hi.x - lo.x > 0.6f);
@@ -428,7 +447,7 @@ TEST_CASE("models: Karren und Einwohner aus Blender — Groesse, Bodenkontakt, g
         CHECK(r == doctest::Approx(0.1f).epsilon(0.01)); // 0,5 m
         CHECK(top1.x - c0.x == doctest::Approx(r).epsilon(0.01));
         CHECK(top1.y - c0.y == doctest::Approx(0.f).epsilon(0.01));
-        CHECK(cart->clip.period == doctest::Approx(2.f * 3.14159265f * r / 4.f).epsilon(0.01));
+        CHECK(cart->clips.at(0).period == doctest::Approx(2.f * 3.14159265f * r / 4.f).epsilon(0.01));
     }
     CHECK(wheels);
     CHECK(party); // die Decke des Ochsen traegt die Parteifarbe
@@ -440,7 +459,7 @@ TEST_CASE("models: der Schoner aus Blender — Wasserlinie, Laenge, Parteifarbe,
     CHECK(warn.empty());
     const data::ModelDef* ship = md.find("ship:schooner");
     REQUIRE(ship != nullptr);
-    CHECK(ship->clip.drive == data::AnimDriveDef::Time); // schaukelt auch, wenn es am Anleger liegt
+    CHECK(ship->clips.at(0).drive == data::AnimDriveDef::Time); // schaukelt auch, wenn es am Anleger liegt
     gfx::ModelSet set;
     const gfx::CompiledModel& cm = set.models[set.add(*ship)];
     CHECK(cm.lo.y < -0.08f);                 // Kiel unter der Wasserlinie

@@ -139,6 +139,24 @@ void buildParts(std::span<const ModelPart> parts, const data::ModelRotor* rotor,
     out.setMaterial(0);
 }
 
+namespace {
+void meshSurfaces(const data::ModelMeshPart& part, MeshBuilder& mesh) {
+    for (const data::ModelMeshSurface& s : part.surfaces) {
+        const u32 col = colorOf(s.color), base = static_cast<u32>(mesh.verts.size());
+        mesh.setMaterial(matLayer(s.color.tex));
+        for (usize i = 0; i + 2 < s.pos.size(); i += 3) mesh.v({s.pos[i], s.pos[i + 1], s.pos[i + 2]}, col);
+        for (const u32 i : s.idx) mesh.indices.push_back(base + i);
+    }
+    mesh.setMaterial(0);
+}
+} // namespace
+
+void buildStatic(const data::ModelDef& def, MeshBuilder& out) {
+    buildParts(def.parts, nullptr, out);
+    for (const data::ModelMeshPart& part : def.mesh)
+        if (part.frames.empty()) meshSurfaces(part, out);
+}
+
 u32 ModelSet::add(const data::ModelDef& def) {
     CompiledModel cm;
     bool any = false;
@@ -182,15 +200,7 @@ u32 ModelSet::add(const data::ModelDef& def) {
     };
     // Netz-Teile (data::ModelMeshPart): die Flaechen eines Teils haengen an `mesh`. Stille Teile wandern in den
     // Rumpf — darum vor dem Abschluss seines Bereichs —, bewegte bekommen je einen eigenen.
-    auto surfaces = [&](const data::ModelMeshPart& part) {
-        for (const data::ModelMeshSurface& s : part.surfaces) {
-            const u32 col = colorOf(s.color), base = static_cast<u32>(mesh.verts.size());
-            mesh.setMaterial(matLayer(s.color.tex));
-            for (usize i = 0; i + 2 < s.pos.size(); i += 3) mesh.v({s.pos[i], s.pos[i + 1], s.pos[i + 2]}, col);
-            for (const u32 i : s.idx) mesh.indices.push_back(base + i);
-        }
-        mesh.setMaterial(0);
-    };
+    auto surfaces = [&](const data::ModelMeshPart& part) { meshSurfaces(part, mesh); };
     {
         const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
         buildParts(def.parts, nullptr, mesh);
@@ -218,7 +228,7 @@ u32 ModelSet::add(const data::ModelDef& def) {
         cr.dir = r.reverse ? -1.f : 1.f;
         cm.rotors.push_back(cr);
     }
-    cm.clip = {def.clip.drive, def.clip.cycles, def.clip.period};
+    for (const data::ModelClip& c : def.clips) cm.clips.push_back({c.drive, c.cycles, c.period});
     for (const data::ModelMeshPart& part : def.mesh) {
         if (part.frames.empty()) continue;
         const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
@@ -226,6 +236,7 @@ u32 ModelSet::add(const data::ModelDef& def) {
         if (mesh.indices.size() == i0) continue;
         CompiledClipPart cp;
         cp.part = static_cast<u32>(parts.size());
+        cp.clip = std::min<u32>(part.clip, static_cast<u32>(cm.clips.empty() ? 0 : cm.clips.size() - 1));
         cp.firstFrame = static_cast<u32>(frames.size());
         cp.frameCount = static_cast<u32>(part.frames.size());
         parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});

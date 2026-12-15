@@ -170,7 +170,7 @@ void Game::buildModels3d() {
     for (int k = 1;; ++k) {
         const data::ModelDef* def = md.find(k == 1 ? std::string("tree") : "tree#" + std::to_string(k));
         if (!def) break;
-        gfx::buildParts(def->parts, nullptr, S.trees.emplace_back());
+        gfx::buildStatic(*def, S.trees.emplace_back()); // Koerper oder Netz aus Blender
         if (opts_.modelSheet) S.modelSet.add(*def); // nur fuer den Musterbogen auch als eigenes Modell
     }
 
@@ -219,9 +219,12 @@ void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::A
     };
     if (cm.body != gfx::kNoPart) put(cm.body, m);
     for (const gfx::CompiledRotor& r : cm.rotors) put(r.part, gfx::mul(m, gfx::rotateAbout(r.pivot, r.axis, r.dir * phase(r) * (2.f * gfx::kPi))));
-    if (!cm.clipParts.empty()) { // Netz-Modell (Devlog 060): alle bewegten Teile laufen im selben Takt
-        const f32 ph = phase(cm.clip);
-        for (const gfx::CompiledClipPart& p : cm.clipParts) put(p.part, gfx::mul(m, s3_.modelSet.pose(p, ph)));
+    if (!cm.clipParts.empty() && !cm.clips.empty()) { // Netz-Modell (Devlog 060): je Clip ein Takt (Devlog 066)
+        constexpr usize kCached = 4;
+        f32 ph[kCached];
+        for (usize c = 0; c < std::min(kCached, cm.clips.size()); ++c) ph[c] = phase(cm.clips[c]);
+        for (const gfx::CompiledClipPart& p : cm.clipParts)
+            put(p.part, gfx::mul(m, s3_.modelSet.pose(p, p.clip < kCached ? ph[p.clip] : phase(cm.clips[p.clip]))));
     }
 }
 

@@ -64,6 +64,7 @@ struct CompiledRotor : AnimSource {
 // Stuetzstellen in ModelSet::frames.
 struct CompiledClipPart {
     u32 part = kNoPart;
+    u32 clip = 0; // Index in CompiledModel::clips
     u32 firstFrame = 0, frameCount = 0;
 };
 
@@ -71,7 +72,7 @@ struct CompiledModel {
     u32 body = kNoPart; // Index in ModelSet::parts; kNoPart, wenn das Modell nur aus bewegten Teilen besteht
     std::vector<CompiledRotor> rotors;
     std::vector<CompiledClipPart> clipParts;
-    AnimSource clip;  // Antrieb aller clipParts
+    std::vector<AnimSource> clips; // Antriebe der clipParts (CompiledClipPart::clip)
     Vec3 lo{}, hi{}; // Huellbox in Modellkoordinaten; bewegte Teile zaehlen mit ihrem ganzen Schwenkbereich
 };
 
@@ -103,5 +104,8 @@ bool rayRange(const MeshBuilder& mesh, ModelRange range, Vec3 origin, Vec3 dir, 
 // Baut die Teile in `out` (Modellkoordinaten). `rotor` liefert Achse und Mittelpunkt fuer Blade/Disc, die keine
 // eigenen nennen. Vertexfarbe: Alpha 255 = eigene Farbe, Alpha 0 = Parteifarbe der Instanz (model.vert.hlsl).
 void buildParts(std::span<const data::ModelPart> parts, const data::ModelRotor* rotor, MeshBuilder& out);
+// Die stillen Teile eines Modells — Koerper aus `parts` und Netz-Teile ohne Umlauf — in `out`, ohne Rotoren und
+// bewegte Teile. Fuer Gebackenes ohne eigene Instanz: die Baeume im Gelaende (terrain3d::buildChunk).
+void buildStatic(const data::ModelDef& def, MeshBuilder& out);
 
 } // namespace neuland::gfx

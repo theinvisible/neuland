@@ -51,41 +51,59 @@
 
   "models": {
     "kontor": {
-      "_": "3x3, aus Blender (art/models/kontor.blend, gebaut von tools/blender/build_kontor.py). Steinernes Lagerhaus mit Walmdach in Parteifarbe, Hof mit Mauer, Schuppen, Ladekran und Waren. 'wehen': Flagge, Banner, Kran schwenkt, Last pendelt.",
+      "_": "3x3, aus Blender (art/models/kontor.blend, gebaut von tools/blender/build_kontor.py). Steinernes Lagerhaus mit Walmdach in Parteifarbe, Hof mit Mauer, Schuppen, Ladekran und Waren. 'wehen': Flagge, Banner, Kran schwenkt, Last pendelt, eine Moewe kreist ums Dach.",
       "mesh": "kontor.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 8},
       "colors": {
         "sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
         "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"},
         "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"},
-        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"},
-        "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood",
+        "kiste": "wood", "party": {"color": "party", "tex": "cloth"}
       }
     },
 
     "kontor@2": {
-      "_": "Kontor II (Devlog 065), tools/blender/build_kontor.py mit LEVEL 2: Schuppen mit Bretterwaenden, mehr Kisten und Faesser. Farben wie kontor.",
+      "_": "Kontor II (Devlog 065), tools/blender/build_kontor.py mit LEVEL 2: Schuppen mit Bretterwaenden, mehr Kisten und Faesser. Farben wie kontor. Moewe wie Stufe I.",
       "mesh": "kontor_2.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 8},
-      "colors": {"sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"}, "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}}
+      "colors": {
+        "sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"},
+        "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"},
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood",
+        "kiste": "wood", "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "kontor@3": {
-      "_": "Kontor III (Devlog 065), LEVEL 3: dazu ein Turm an der hinteren rechten Ecke mit Haube in Parteifarbe.",
+      "_": "Kontor III (Devlog 065), LEVEL 3: dazu ein Turm an der hinteren rechten Ecke mit Haube in Parteifarbe. Moewe wie Stufe I.",
       "mesh": "kontor_3.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 8},
-      "colors": {"sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"}, "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}}
+      "colors": {
+        "sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"},
+        "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"},
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood",
+        "kiste": "wood", "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "kontor@4": {
-      "_": "Kontor IV (Devlog 065), LEVEL 4: dazu ein steinerner Seitenfluegel statt des Schuppens und ein Wimpel am Turm.",
+      "_": "Kontor IV (Devlog 065), LEVEL 4: dazu ein steinerner Seitenfluegel statt des Schuppens und ein Wimpel am Turm. Moewe wie Stufe I.",
       "mesh": "kontor_4.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 8},
-      "colors": {"sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"}, "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood", "kiste": "wood", "party": {"color": "party", "tex": "cloth"}}
+      "colors": {
+        "sand": {"color": "#c9b48a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "stein": {"color": "#d8c7a6", "tex": "stone"},
+        "stein_hell": {"color": "#e8dcc0", "tex": "plaster"}, "dach": {"color": "party_dark", "tex": "shingles"},
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood",
+        "kiste": "wood", "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "markthaus": {
-      "_": "2x2, aus Blender (art/models/markthaus.blend, gebaut von tools/blender/build_markthaus.py). Fachwerkhaus mit Laubengang, davor drei Marktstaende mit Markisen in Parteifarbe. 'wehen': Wimpel, Schild, Markisen.",
+      "_": "2x2, aus Blender (art/models/markthaus.blend, gebaut von tools/blender/build_markthaus.py). Fachwerkhaus mit Laubengang, davor drei Marktstaende mit Markisen in Parteifarbe. 'wehen': Wimpel, Schild, Markisen, eine Katze auf dem Fassstapel schlaegt mit dem Schwanz und schaut sich um.",
       "mesh": "markthaus.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 6},
       "colors": {
@@ -98,42 +116,43 @@
     },
 
     "markthaus@2": {
-      "_": "Markthaus II (Devlog 065), tools/blender/build_markthaus.py mit LEVEL 2: Seitenstand links unter einem Schleppdach, Wimpelketten ueber den Staenden. Farben wie markthaus.",
+      "_": "Markthaus II (Devlog 065), tools/blender/build_markthaus.py mit LEVEL 2: Seitenstand links unter einem Schleppdach, Wimpelketten ueber den Staenden. Farben wie markthaus. Katze wie Stufe I.",
       "mesh": "markthaus_2.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 6},
-      "colors": {"sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e6d8b8", "tex": "plaster"}, "dach": {"color": "#4f6d8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"}, "party": {"color": "party", "tex": "cloth"}}
+      "colors": {
+        "sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e6d8b8", "tex": "plaster"},
+        "dach": {"color": "#4f6d8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"},
+        "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"},
+        "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "markthaus@3": {
-      "_": "Markthaus III (Devlog 065), LEVEL 3: dazu ein Dachreiter mit Haube in Parteifarbe und eine steinerne Arkade.",
+      "_": "Markthaus III (Devlog 065), LEVEL 3: dazu ein Dachreiter mit Haube in Parteifarbe und eine steinerne Arkade. Katze wie Stufe I.",
       "mesh": "markthaus_3.glb", "scale": 0.2,
       "clip": {"name": "wehen", "drive": "time", "period": 6},
-      "colors": {"sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"}, "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e6d8b8", "tex": "plaster"}, "dach": {"color": "#4f6d8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"}, "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"}, "party": {"color": "party", "tex": "cloth"}}
+      "colors": {
+        "sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e6d8b8", "tex": "plaster"},
+        "dach": {"color": "#4f6d8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"},
+        "holz": "wood", "kiste": "wood", "markise": {"color": "#f2ead6", "tex": "cloth"},
+        "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "stonemason": {
-      "_": "2x2 (Devlog 065). Steinmetz: Bruchsteinhuette mit Ziegeldach, offener Werkschuppen mit Werkbank, Quaderstapel und ein Stapel fertiger Ziegel. Der Steinbruch des Vorbilds steckt im Arbeitsradius (Berg-Tiles).",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#9a9480", "tex": "terrain:sand"},
-        {"box": [0.25, 0.3, 1.15, 1.25], "y": [0, 0.56], "color": "#b8b0a0", "tex": "stone"},
-        {"decal": "+z", "u": [0.55, 0.82], "y": [0, 0.4], "color": "door_dark"},
-        {"decal": "+x", "u": [0.65, 0.92], "y": [0.22, 0.42], "color": "glass"},
-        {"decal": "-x", "u": [0.65, 0.92], "y": [0.22, 0.42], "color": "glass"},
-        {"gable": [0.17, 0.22, 1.23, 1.33], "y": [0.54, 0.98], "color": "#a4553a", "end": "#b8b0a0", "axis": "x", "tex": ["shingles", "stone"]},
-        {"box": [0.92, 0.55, 1.0, 0.63], "y": [0.7, 1.1], "color": "#7a6a5a", "tex": "brick"},
-        {"box": [1.3, 0.3, 1.36, 0.36], "y": [0, 0.5], "color": "timber"},
-        {"box": [1.84, 0.3, 1.9, 0.36], "y": [0, 0.5], "color": "timber"},
-        {"box": [1.3, 1.0, 1.36, 1.06], "y": [0, 0.5], "color": "timber"},
-        {"box": [1.84, 1.0, 1.9, 1.06], "y": [0, 0.5], "color": "timber"},
-        {"box": [1.26, 0.26, 1.94, 1.1], "y": [0.5, 0.56], "color": "#6b4a2b", "tex": "planks"},
-        {"box": [1.42, 0.5, 1.78, 0.72], "y": [0, 0.26], "color": "#6b4a2b", "top": "#a07f52"},
-        {"box": [1.5, 0.55, 1.7, 0.67], "y": [0.26, 0.36], "color": "#c8c0ae", "tex": "stone"},
-        {"box": [0.3, 1.45, 0.62, 1.75], "y": [0.02, 0.24], "color": "#c8c0ae", "tex": "stone"},
-        {"box": [0.66, 1.45, 0.98, 1.75], "y": [0.02, 0.24], "color": "#bdb5a2", "tex": "stone"},
-        {"box": [0.46, 1.5, 0.8, 1.72], "y": [0.24, 0.44], "color": "#c8c0ae", "tex": "stone"},
-        {"box": [1.25, 1.38, 1.85, 1.82], "y": [0.02, 0.2], "color": "#9a5a40", "tex": "brick"},
-        {"box": [1.32, 1.45, 1.78, 1.75], "y": [0.2, 0.34], "color": "#a8644a", "tex": "brick"}
-      ]
+      "_": "2x2 (Devlog 065), aus Blender (art/models/stonemason.blend, gebaut von tools/blender/build_stonemason.py). Steinmetz: Bruchsteinhuette mit Eckquadern, Ziegeldach und Ziegelschornstein; offener Werkschuppen mit Pultdach, Werkbank mit Werkstueck und Schleifstein; Quaderstapel vorn links, fertige Ziegel auf Paletten vorn rechts. Der Steinbruch des Vorbilds steckt im Arbeitsradius (Berg-Tiles). 'schleifen' (work): der Schleifstein dreht. 'spiel': drei Rauchwoelkchen puffen aus dem Schornstein, dann Pause.",
+      "mesh": "stonemason.glb", "scale": 0.2,
+      "clip": [{"name": "schleifen", "drive": "work", "cycles": 8}, {"name": "spiel", "drive": "time", "period": 6}],
+      "colors": {
+        "sand": {"color": "#9a9480", "tex": "terrain:sand"}, "splitt": {"color": "#a8a290", "tex": "terrain:sand"},
+        "stein": {"color": "#b8b0a0", "tex": "stone"}, "sockel": {"color": "#8a8272", "tex": "stone"},
+        "stein_hell": {"color": "#d0c8b6", "tex": "plaster"}, "quader": {"color": "#d6ceb8", "tex": "plaster"},
+        "quader_dunkel": {"color": "#c4bca6", "tex": "plaster"}, "dach": {"color": "#a4553a", "tex": "shingles"},
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "ziegel_hell": {"color": "#a8644a", "tex": "brick"},
+        "tuer": {"color": "#3e2a1a", "tex": "planks"}, "holz": "wood"
+      }
     },
 
     "road": {
@@ -146,350 +165,253 @@
     },
 
     "tier:pioneer": {
-      "_": "Wohnhaus, Stufe Pioniere: verputzt, Ziegeldach.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8fae5c", "tex": "terrain:grass"},
-        {"box": [0.32, 0.36, 1.68, 1.64], "y": [0, 0.56], "color": "#e3d6bb", "tex": "plaster"},
-        {"decal": "+z", "u": [0.9, 1.1], "y": [0, 0.38], "color": "door"},
-        {"decal": "+z", "u": [0.48, 0.7], "y": [0.2, 0.42], "color": "glass"},
-        {"decal": "+z", "u": [1.3, 1.52], "y": [0.2, 0.42], "color": "glass"},
-        {"decal": "+x", "u": [0.85, 1.15], "y": [0.2, 0.42], "color": "glass"},
-        {"decal": "-x", "u": [0.85, 1.15], "y": [0.2, 0.42], "color": "glass"},
-        {"decal": "-z", "u": [0.5, 0.72], "y": [0.2, 0.42], "color": "glass"},
-        {"decal": "-z", "u": [1.28, 1.5], "y": [0.2, 0.42], "color": "glass"},
-        {"gable": [0.24, 0.28, 1.76, 1.72], "y": [0.54, 1.02], "color": "#b0603a", "end": "#e3d6bb", "axis": "x", "tex": ["shingles", "plaster"]},
-        {"box": [1.28, 0.72, 1.42, 0.86], "y": [0.7, 1.14], "color": "#7a6a5a", "tex": "brick"}
-      ]
+      "_": "2x2, aus Blender (art/models/house_pioneer.blend, gebaut von tools/blender/build_house.py mit TIER=pioneer). Schlichtes verputztes Haus mit Ziegeldach, Fensterlaeden, Vordach, Blumenkasten, Bank, Regentonne, Langholz und Hackklotz, hinten Beet und Zaun. 'spiel': ein Huhn schaut sich um, trippelt, pickt, flattert und kehrt um.",
+      "mesh": "house_pioneer.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 7},
+      "colors": {
+        "gras": {"color": "#8fae5c", "tex": "terrain:grass"}, "sockel": {"color": "#9a8f80", "tex": "stone"},
+        "putz": {"color": "#e3d6bb", "tex": "plaster"}, "dach": {"color": "#b0603a", "tex": "shingles"},
+        "ziegel": {"color": "#7a6a5a", "tex": "brick"}, "tuer": {"color": "#5a3b25", "tex": "planks"},
+        "laden": {"color": "#5a7a4a", "tex": "planks"}, "holz": "wood",
+        "brennholz": {"color": "#9a7448", "tex": "planks"}, "blumen": {"color": "#c8485a", "tex": "foliage"},
+        "laub": {"color": "#5f8a3a", "tex": "foliage"}, "erde": {"color": "#6a5040", "tex": "soil"}
+      }
     },
 
     "tier:settler": {
-      "_": "Wohnhaus, Stufe Siedler: Steinsockel, Fachwerk-Obergeschoss.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8fae5c", "tex": "terrain:grass"},
-        {"box": [0.3, 0.34, 1.7, 1.66], "y": [0, 0.36], "color": "#c9c2b4", "tex": "stone"},
-        {"decal": "+z", "u": [0.9, 1.12], "y": [0, 0.34], "color": "#4a3020"},
-        {"box": [0.26, 0.3, 1.74, 1.7], "y": [0.36, 0.86], "color": "#efe4c8", "tex": "plaster"},
-        {"decal": "+z", "u": [0.26, 0.31], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+z", "u": [0.72, 0.77], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+z", "u": [1.23, 1.28], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+z", "u": [1.69, 1.74], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-z", "u": [0.26, 0.31], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-z", "u": [0.72, 0.77], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-z", "u": [1.23, 1.28], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-z", "u": [1.69, 1.74], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+x", "u": [0.3, 0.35], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+x", "u": [0.975, 1.025], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+x", "u": [1.65, 1.7], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-x", "u": [0.3, 0.35], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-x", "u": [0.975, 1.025], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "-x", "u": [1.65, 1.7], "y": [0.36, 0.86], "color": "#4a3020"},
-        {"decal": "+z", "u": [0.42, 0.62], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "+z", "u": [1.38, 1.58], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "-z", "u": [0.42, 0.62], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "-z", "u": [1.38, 1.58], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "+x", "u": [0.52, 0.74], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "+x", "u": [1.26, 1.48], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "-x", "u": [0.52, 0.74], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"decal": "-x", "u": [1.26, 1.48], "y": [0.5, 0.72], "color": "#7fa3c4"},
-        {"gable": [0.2, 0.24, 1.8, 1.76], "y": [0.84, 1.36], "color": "#9a4b32", "end": "#efe4c8", "axis": "x", "tex": ["shingles", "plaster"]},
-        {"box": [1.3, 0.74, 1.44, 0.88], "y": [1.0, 1.46], "color": "#6e6258", "tex": "brick"}
-      ]
+      "_": "2x2, aus Blender (art/models/house_settler.blend, gebaut von tools/blender/build_house.py mit TIER=settler). Erdgeschoss aus Bruchstein mit Eckquadern, vorkragendes Fachwerk-Obergeschoss mit Streben und Balkenkoepfen, Fenster mit Laeden und Blumenkaesten, Bank und Faesser. 'spiel': zwei Fensterlaeden klappern im Wind.",
+      "mesh": "house_settler.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 6},
+      "colors": {
+        "gras": {"color": "#8fae5c", "tex": "terrain:grass"}, "stein": {"color": "#c9c2b4", "tex": "stone"},
+        "sockel": {"color": "#9a8f80", "tex": "stone"}, "putz": {"color": "#efe4c8", "tex": "plaster"},
+        "dach": {"color": "#9a4b32", "tex": "shingles"}, "ziegel": {"color": "#6e6258", "tex": "brick"},
+        "tuer": {"color": "#4a3020", "tex": "planks"}, "laden": {"color": "#8a3a2a", "tex": "planks"}, "holz": "wood",
+        "blumen": {"color": "#c8485a", "tex": "foliage"}
+      }
     },
 
     "tier:citizen": {
-      "_": "Wohnhaus, Stufe Buerger: zwei Geschosse Backstein, Schieferdach.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8fae5c", "tex": "terrain:grass"},
-        {"box": [0.28, 0.32, 1.72, 1.68], "y": [0, 1.08], "color": "#b8664a", "tex": "brick"},
-        {"decal": "+z", "u": [0.9, 1.1], "y": [0, 0.42], "color": "#3a2418"},
-        {"decal": "+z", "u": [0.42, 0.62], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "+z", "u": [1.38, 1.58], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "+z", "u": [0.42, 0.62], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "+z", "u": [0.9, 1.1], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "+z", "u": [1.38, 1.58], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "-z", "u": [0.42, 0.62], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "-z", "u": [0.9, 1.1], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "-z", "u": [1.38, 1.58], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "-z", "u": [0.42, 0.62], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "-z", "u": [0.9, 1.1], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "-z", "u": [1.38, 1.58], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "+x", "u": [0.52, 0.74], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "+x", "u": [1.26, 1.48], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "+x", "u": [0.52, 0.74], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "+x", "u": [1.26, 1.48], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "-x", "u": [0.52, 0.74], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "-x", "u": [1.26, 1.48], "y": [0.16, 0.42], "color": "#8ab0d0"},
-        {"decal": "-x", "u": [0.52, 0.74], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"decal": "-x", "u": [1.26, 1.48], "y": [0.64, 0.92], "color": "#8ab0d0"},
-        {"box": [0.25, 0.29, 1.75, 1.71], "y": [0.5, 0.56], "color": "#d9c9b0"},
-        {"gable": [0.2, 0.24, 1.8, 1.76], "y": [1.06, 1.56], "color": "#4d5566", "end": "#b8664a", "axis": "x", "tex": ["shingles", "brick"]},
-        {"box": [0.5, 0.9, 0.64, 1.04], "y": [1.2, 1.7], "color": "#5e5248", "tex": "brick"},
-        {"box": [1.36, 0.9, 1.5, 1.04], "y": [1.2, 1.7], "color": "#5e5248", "tex": "brick"}
-      ]
+      "_": "2x2, aus Blender (art/models/house_citizen.blend, gebaut von tools/blender/build_house.py mit TIER=citizen). Zwei Geschosse Backstein mit Gurt- und Traufgesims, Ecklisenen, Schieferdach mit Gaube und zwei Schornsteinen, Portal mit Oberlicht, Treppe und Laternen, Hecken und Torpfeiler vorn. 'spiel': Rauchwoelkchen aus dem Schornstein.",
+      "mesh": "house_citizen.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 6},
+      "colors": {
+        "gras": {"color": "#8fae5c", "tex": "terrain:grass"}, "backstein": {"color": "#b8664a", "tex": "brick"},
+        "sims": {"color": "#d9c9b0", "tex": "plaster"}, "sockel": {"color": "#8f8678", "tex": "stone"},
+        "dach": {"color": "#4d5566", "tex": "shingles"}, "ziegel": {"color": "#5e5248", "tex": "brick"},
+        "tuer": {"color": "#3a2418", "tex": "planks"}, "holz": "wood",
+        "blumen": {"color": "#c8485a", "tex": "foliage"}, "laub": {"color": "#4f7a34", "tex": "foliage"}
+      }
     },
 
     "woodcutter": {
-      "_": "2x2. Blockhuette, Holzstapel, Hackklotz.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#7f9a4e", "tex": "terrain:grass"},
-        {"box": [0.3, 0.4, 1.25, 1.35], "y": [0, 0.52], "color": "#b0855a", "tex": "planks"},
-        {"decal": "+z", "u": [0.65, 0.9], "y": [0, 0.38], "color": "door_dark"},
-        {"decal": "+x", "u": [0.7, 1.0], "y": [0.2, 0.4], "color": "glass"},
-        {"gable": [0.22, 0.32, 1.33, 1.43], "y": [0.5, 0.95], "color": "#5b4636", "end": "#8a6540", "axis": "x", "tex": ["shingles", "planks"]},
-        {"box": [1.42, 0.45, 1.82, 0.6], "y": [0.02, 0.16], "color": "#a3763f", "top": "#c9a06a"},
-        {"box": [1.42, 0.62, 1.82, 0.77], "y": [0.02, 0.16], "color": "#8f6636", "top": "#c9a06a"},
-        {"box": [1.42, 0.535, 1.82, 0.685], "y": [0.16, 0.29], "color": "#a3763f", "top": "#c9a06a"},
-        {"cone": [1.6, 1.3], "r": [0.11, 0.11], "y": [0.02, 0.2], "color": "#7a5a3a", "top": "#c9a06a"}
-      ]
+      "_": "2x2, aus Blender (art/models/woodcutter.blend, gebaut von tools/blender/build_woodcutter.py). Blockhuette aus Rundhoelzern mit Schindeldach und Bruchsteinschornstein, Brennholzstapel, Hackklotz mit Axt, gefaellte Staemme, Saegebock. 'saegen' (work): die Buegelsaege faehrt hin und her. 'spiel': ein Eichhoernchen huepft auf dem Stamm hin und her, macht Maennchen und schlaegt mit dem Schwanz.",
+      "mesh": "woodcutter.glb", "scale": 0.2,
+      "clip": [{"name": "saegen", "drive": "work", "cycles": 14}, {"name": "spiel", "drive": "time", "period": 8}],
+      "colors": {
+        "gras": {"color": "#7f9a4e", "tex": "terrain:grass"}, "hof": {"color": "#8f7a55", "tex": "terrain:sand"},
+        "giebel": {"color": "#8a6540", "tex": "planks"}, "dach": {"color": "#5b4636", "tex": "shingles"},
+        "tuer": {"color": "#3e2a1a", "tex": "planks"}, "stein": {"color": "#8a8478", "tex": "stone"}
+      }
     },
 
     "fisher": {
-      "_": "2x2. Huette hinten, Netz zum Trocknen zur +x-Seite, Boot an der vorderen Ecke (nach gen_rot.py).",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#d9c58c", "tex": "terrain:sand"},
-        {"box": [0.19, 0.81, 1.19, 1.81], "y": [0, 0.82], "color": "#d4dde0", "tex": "planks"},
-        {"decal": "+z", "u": [0.5, 0.75], "y": [0, 0.41], "color": "timber"},
-        {"decal": "+x", "u": [1.1, 1.3], "y": [0.36, 0.62], "color": "glass"},
-        {"decal": "-z", "u": [0.35, 0.55], "y": [0.36, 0.62], "color": "glass"},
-        {"decal": "-x", "u": [1.2, 1.4], "y": [0.36, 0.62], "color": "glass"},
-        {"gable": [0.11, 0.73, 1.27, 1.89], "y": [0.8, 1.2], "color": "#3f6f8f", "end": "#d4dde0", "axis": "x", "tex": ["shingles", "planks"]},
-        {"box": [1.43, 0.93, 1.47, 0.97], "y": [0, 0.77], "color": "door"},
-        {"box": [1.88, 0.43, 1.92, 0.47], "y": [0, 0.77], "color": "door"},
-        {"quad": [[1.45, 0.2, 0.95], [1.9, 0.2, 0.45], [1.9, 0.67, 0.45], [1.45, 0.67, 0.95]], "color": "#8fa8b8"},
-        {"quad": [[1.35, 0.07, 1.95], [1.95, 0.07, 1.35], [1.85, 0.07, 1.2], [1.2, 0.07, 1.85]], "color": "#7a4e2a"},
-        {"box": [1.58, 1.58, 1.62, 1.62], "y": [0.07, 0.32], "color": "timber"}
-      ]
+      "_": "2x2, aus Blender (art/models/fisher.blend, gebaut von tools/blender/build_fisher.py). Hohe Bretterhuette mit blauem Satteldach, Ladeluke und Fischschild; Trockengestell mit Netz zur +x-Seite, Ruderboot mit Mast quer in der vorderen rechten Ecke, Reusen, Fischfaesser, Schlachttisch, Bohlensteg vor der Tuer. 'wehen': Netz schwingt, Wimpel am Bootsmast. 'spiel': ein Fisch springt aus dem offenen Fass, zappelt im Sand und springt zurueck.",
+      "mesh": "fisher.glb", "scale": 0.2,
+      "clip": [{"name": "wehen", "drive": "time", "period": 6}, {"name": "spiel", "drive": "time", "period": 7}],
+      "colors": {
+        "sand": {"color": "#d9c58c", "tex": "terrain:sand"}, "bretter": {"color": "#d4dde0", "tex": "planks"},
+        "dach": {"color": "#3f6f8f", "tex": "shingles"}, "ziegel": {"color": "#9a5a40", "tex": "brick"},
+        "tuer": {"color": "#4a3a2a", "tex": "planks"}, "boot": {"color": "#7a4e2a", "tex": "planks"}, "holz": "wood",
+        "segel": "sail", "netz": {"color": "#8fa8b8", "tex": "cloth"}, "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "farm_grain": {
-      "_": "2x2. Rote Scheune, Strohballen, Silo.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#c9b35a", "tex": "terrain:sand"},
-        {"box": [0.28, 0.34, 1.5, 1.42], "y": [0, 0.62], "color": "#c0503a", "tex": "planks"},
-        {"decal": "+z", "u": [0.68, 1.1], "y": [0, 0.48], "color": "door"},
-        {"decal": "+x", "u": [0.7, 1.05], "y": [0.25, 0.45], "color": "door_dark"},
-        {"gable": [0.2, 0.26, 1.58, 1.5], "y": [0.6, 1.1], "color": "#6b4a2b", "end": "#963c2c", "axis": "x", "tex": ["shingles", "planks"]},
-        {"box": [1.6, 0.5, 1.85, 0.75], "y": [0.02, 0.22], "color": "#e2cc66", "top": "#f0dc80", "tex": "thatch"},
-        {"box": [1.6, 0.85, 1.85, 1.1], "y": [0.02, 0.22], "color": "#e2cc66", "top": "#f0dc80", "tex": "thatch"},
-        {"cone": [1.72, 1.52], "r": [0.14, 0.14], "y": [0.02, 0.5], "color": "#a68c3a"},
-        {"cone": [1.72, 1.52], "r": 0.18, "y": [0.5, 0.7], "color": "#6b4a2b"}
-      ]
+      "_": "2x2, aus Blender (art/models/farm_grain.blend, gebaut von tools/blender/build_farm_grain.py). Rote Bretterscheune mit hellen Eckleisten und Tor, Heuluke mit Aufzugsbalken rechts, zwei Stapel Strohballen, Silo mit Kegeldach, Kornsaecke und Handkarren. 'wehen': Wetterfahne pendelt. 'spiel': zwei Huehner picken, drehen sich um und huepfen flatternd.",
+      "mesh": "farm_grain.glb", "scale": 0.2,
+      "clip": [{"name": "wehen", "drive": "time", "period": 8}, {"name": "spiel", "drive": "time", "period": 6}],
+      "colors": {
+        "sand": {"color": "#c9b35a", "tex": "terrain:sand"}, "hof": {"color": "#a89458", "tex": "terrain:sand"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "scheune": {"color": "#c0503a", "tex": "planks"},
+        "giebel": {"color": "#963c2c", "tex": "planks"}, "tor": {"color": "#5a3b25", "tex": "planks"},
+        "dach": {"color": "#6b4a2b", "tex": "shingles"}, "stroh": {"color": "#e2cc66", "tex": "thatch"},
+        "silo": {"color": "#a68c3a", "tex": "planks"}, "silodach": {"color": "#6b4a2b", "tex": "shingles"},
+        "sack": {"color": "#d8c8a0", "tex": "cloth"}, "korn": {"color": "#e0c060", "tex": "crop"}, "holz": "wood"
+      }
     },
 
     "farm_sheep": {
-      "_": "2x2. Stall, Pferch mit zwei Schafen.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#86b25a", "tex": "terrain:grass"},
-        {"box": [0.28, 0.3, 1.4, 1.2], "y": [0, 0.5], "color": "#a97c50", "tex": "planks"},
-        {"decal": "+z", "u": [0.7, 1.0], "y": [0, 0.36], "color": "#463427"},
-        {"gable": [0.2, 0.22, 1.48, 1.28], "y": [0.48, 0.92], "color": "#5b4636", "end": "#815c3a", "axis": "x", "tex": ["shingles", "planks"]},
-        {"box": [0.3, 1.38, 1.9, 1.42], "y": [0.02, 0.2], "color": "#7a5a3a"},
-        {"box": [0.3, 1.82, 1.9, 1.86], "y": [0.02, 0.2], "color": "#7a5a3a"},
-        {"box": [0.3, 1.42, 0.34, 1.82], "y": [0.02, 0.2], "color": "#7a5a3a"},
-        {"box": [1.86, 1.42, 1.9, 1.82], "y": [0.02, 0.2], "color": "#7a5a3a"},
-        {"box": [0.6, 1.52, 0.82, 1.66], "y": [0.06, 0.2], "color": "wool"},
-        {"box": [0.82, 1.55, 0.89, 1.63], "y": [0.11, 0.2], "color": "#3a3a3a"},
-        {"box": [1.3, 1.58, 1.52, 1.72], "y": [0.06, 0.2], "color": "wool"},
-        {"box": [1.23, 1.61, 1.3, 1.69], "y": [0.11, 0.2], "color": "#3a3a3a"}
-      ]
+      "_": "2x2, aus Blender (art/models/farm_sheep.blend, gebaut von tools/blender/build_farm_sheep.py). Bretterstall mit geteilter Stalltuer, davor ein Pferch mit Gatter, Futterraufe, Wassertrog und zwei Schafen, Wollsaecke, Heuhaufen hinter dem Stall. 'grasen': die Schafe senken abwechselnd den Kopf. 'spiel': ein Lamm macht Bockspruenge.",
+      "mesh": "farm_sheep.glb", "scale": 0.2,
+      "clip": [{"name": "grasen", "drive": "time", "period": 6}, {"name": "spiel", "drive": "time", "period": 5}],
+      "colors": {
+        "gras": {"color": "#86b25a", "tex": "terrain:grass"}, "erde": {"color": "#9a8458", "tex": "terrain:sand"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "stall": {"color": "#a97c50", "tex": "planks"},
+        "giebel": {"color": "#815c3a", "tex": "planks"}, "dach": {"color": "#5b4636", "tex": "shingles"},
+        "tuer": {"color": "#463427", "tex": "planks"}, "heu": {"color": "#d8c070", "tex": "thatch"},
+        "sack": {"color": "#e8e0cc", "tex": "cloth"}, "wolle": "wool"
+      }
     },
 
     "farm_tobacco": {
-      "_": "2x2. Trockenschuppen mit Lattenwand, Pflanzreihen, Trockengestell.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#7a5a34", "tex": "terrain:sand"},
-        {"box": [0.28, 0.34, 1.5, 1.36], "y": [0, 0.64], "color": "#8a6a3a", "tex": "planks"},
-        {"decal": "+z", "u": [0.7, 1.08], "y": [0, 0.46], "color": "#3e2c20"},
-        {"decal": "+x", "u": [0.5, 0.56], "y": [0.1, 0.56], "color": "#6b4f2c"},
-        {"decal": "+x", "u": [0.8, 0.86], "y": [0.1, 0.56], "color": "#6b4f2c"},
-        {"decal": "+x", "u": [1.1, 1.16], "y": [0.1, 0.56], "color": "#6b4f2c"},
-        {"gable": [0.2, 0.26, 1.58, 1.44], "y": [0.62, 1.1], "color": "#5a4030", "end": "#6b4f2c", "axis": "x", "tex": ["shingles", "planks"]},
-        {"box": [1.62, 0.4, 1.86, 0.56], "y": [0.02, 0.2], "color": "#5f8a3a", "top": "#3f6b28", "tex": "crop"},
-        {"box": [1.62, 0.7, 1.86, 0.86], "y": [0.02, 0.2], "color": "#5f8a3a", "top": "#3f6b28", "tex": "crop"},
-        {"box": [1.62, 1.0, 1.86, 1.16], "y": [0.02, 0.2], "color": "#5f8a3a", "top": "#3f6b28", "tex": "crop"},
-        {"box": [0.4, 1.56, 0.44, 1.6], "y": [0.02, 0.34], "color": "timber"},
-        {"box": [1.46, 1.56, 1.5, 1.6], "y": [0.02, 0.34], "color": "timber"},
-        {"box": [0.4, 1.555, 1.5, 1.605], "y": [0.3, 0.34], "color": "#a86b3a"}
-      ]
+      "_": "2x2, aus Blender (art/models/farm_tobacco.blend, gebaut von tools/blender/build_farm_tobacco.py). Trockenschuppen mit Lattenwand, aufgeklappten Lueftungsbrettern rechts und Lamellen im Giebel, drei Reihen Tabakpflanzen, Tabakballen, vorn ein Trockengestell mit Blattbuendeln. 'wehen': die Buendel schaukeln. 'spiel': eine Katze auf dem Pfosten wedelt, schaut sich um und tatzt nach den Blaettern.",
+      "mesh": "farm_tobacco.glb", "scale": 0.2,
+      "clip": [{"name": "wehen", "drive": "time", "period": 5}, {"name": "spiel", "drive": "time", "period": 7}],
+      "colors": {
+        "sand": {"color": "#7a5a34", "tex": "terrain:sand"}, "erde": {"color": "#6a4a2a", "tex": "soil"},
+        "sockel": {"color": "#8a7a62", "tex": "stone"}, "bretter": {"color": "#8a6a3a", "tex": "planks"},
+        "giebel": {"color": "#6b4f2c", "tex": "planks"}, "dach": {"color": "#5a4030", "tex": "shingles"},
+        "tor": {"color": "#3e2c20", "tex": "planks"}, "blatt": {"color": "#5f8a3a", "tex": "crop"},
+        "tabak": {"color": "#a86b3a", "tex": "foliage"}, "tabak_gelb": {"color": "#b8944a", "tex": "foliage"},
+        "sack": {"color": "#c8b088", "tex": "cloth"}
+      }
     },
 
     "farm_sugar": {
-      "_": "2x2. Helles Haus mit Strohdach, Zuckerrohr, Presse.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#9a8a4a", "tex": "terrain:sand"},
-        {"box": [0.28, 0.34, 1.45, 1.36], "y": [0, 0.58], "color": "#e0cfa0", "tex": "plaster"},
-        {"decal": "+z", "u": [0.72, 0.98], "y": [0, 0.4], "color": "#5a4a2a"},
-        {"decal": "+z", "u": [1.08, 1.28], "y": [0.22, 0.42], "color": "glass"},
-        {"decal": "+x", "u": [0.7, 1.0], "y": [0.22, 0.42], "color": "glass"},
-        {"gable": [0.2, 0.26, 1.53, 1.44], "y": [0.56, 1.08], "color": "#a08a3a", "end": "#c4b184", "axis": "x", "tex": ["thatch", "plaster"]},
-        {"box": [1.6, 0.4, 1.6700000000000002, 0.47000000000000003], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [1.74, 0.5, 1.81, 0.5700000000000001], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [1.62, 0.7, 1.6900000000000002, 0.77], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [1.78, 0.8, 1.85, 0.8700000000000001], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [1.64, 1.0, 1.71, 1.07], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [1.76, 1.12, 1.83, 1.1900000000000002], "y": [0.02, 0.5], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"cone": [1.7, 1.55], "r": [0.13, 0.13], "y": [0.02, 0.26], "color": "#7d6a2a", "top": "#e8e0a0"}
-      ]
+      "_": "2x2, aus Blender (art/models/farm_sugar.blend, gebaut von tools/blender/build_farm_sugar.py). Helles Haus mit dickem Strohdach, Fensterlaeden und Bank, Zuckerrohr rechts, vorn rechts eine Rollenmuehle mit Goepelbalken, Rohrbuendel und Saftfass. 'pressen': der Goepel dreht die mittlere Walze, zwei Umdrehungen je Produktionszyklus. 'spiel': ein Papagei auf dem Fass nickt, huepft flatternd herum und tanzt.",
+      "mesh": "farm_sugar.glb", "scale": 0.2,
+      "clip": [{"name": "pressen", "drive": "work", "cycles": 2}, {"name": "spiel", "drive": "time", "period": 7}],
+      "colors": {
+        "sand": {"color": "#9a8a4a", "tex": "terrain:sand"}, "erde": {"color": "#8a7442", "tex": "terrain:sand"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e0cfa0", "tex": "plaster"},
+        "giebel": {"color": "#c4b184", "tex": "plaster"}, "stroh": {"color": "#a08a3a", "tex": "thatch"},
+        "first": {"color": "#7a6a2a", "tex": "thatch"}, "tuer": {"color": "#5a4a2a", "tex": "planks"},
+        "presse": {"color": "#7d6a2a", "tex": "planks"}, "stein": {"color": "#a89c84", "tex": "stone"},
+        "rohr": {"color": "#b8c95a", "tex": "crop"}, "blatt": {"color": "#8fae48", "tex": "crop"}, "holz": "wood",
+        "glas": "glass"
+      }
     },
 
     "mill": {
-      "_": "2x2. Turm mit Haube; die Fluegel drehen mit dem Produktionsfortschritt (5 Umdrehungen je Zyklus = eine in 3 s).",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#9db35c", "tex": "terrain:grass"},
-        {"box": [0.75, 0.75, 1.5, 1.5], "y": [0, 1.18], "color": "#d8cdb4", "top": "#7a5a3a", "taper": 0.0625, "tex": "stone"},
-        {"decal": "+z", "u": [0.99, 1.26], "y": [0, 0.36], "color": "door_dark"},
-        {"decal": "+x", "u": [0.99, 1.26], "y": [0.51, 0.77], "color": "glass"},
-        {"hip": [0.76, 0.76, 1.49, 1.49], "y": [1.18, 1.62], "color": "#5a4636", "tex": "shingles"}
-      ],
-      "rotors": [
-        { "pivot": [1.125, 1.03, 1.52], "axis": "z", "drive": "work", "cycles": 5, "parts": [
-          {"blade": 4, "r": [0.08, 0.8], "width": 0.17, "color": "#e8e2d0"},
-          {"disc": null, "r": 0.07, "width": 0.08, "color": "#3a2a1a"}
-        ] }
-      ]
+      "_": "2x2, aus Blender (art/models/mill.blend, gebaut von tools/blender/build_mill.py). Achteckiger Steinturm mit Haube und Steert, Bretterschuppen, Mehlsaecke, Muehlstein. 'drehen': das Fluegelkreuz dreht eine Umdrehung je Umlauf um die Welle (-y), 5 Umdrehungen je Produktionszyklus. 'spiel': ein Huhn pickt, stolziert hin und her und flattert.",
+      "mesh": "mill.glb", "scale": 0.2,
+      "clip": [{"name": "drehen", "drive": "work", "cycles": 5}, {"name": "spiel", "drive": "time", "period": 7}],
+      "colors": {
+        "gras": {"color": "#9db35c", "tex": "terrain:grass"}, "weg": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#a89c84", "tex": "stone"}, "stein": {"color": "#d8cdb4", "tex": "stone"},
+        "haube": {"color": "#5a4636", "tex": "shingles"}, "dach": {"color": "#6e5a48", "tex": "shingles"},
+        "schuppen": {"color": "#8a6a48", "tex": "planks"}, "segel": {"color": "#e8e2d0", "tex": "cloth"},
+        "muehlstein": {"color": "#8a8478", "tex": "stone"}, "sack": {"color": "#e0d6bc", "tex": "cloth"},
+        "holz": "wood"
+      }
     },
 
     "bakery": {
-      "_": "2x2. Verputztes Haus mit grossem Ofenschornstein und Ladenschild.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#b9a67a", "tex": "terrain:sand"},
-        {"box": [0.3, 0.34, 1.7, 1.6], "y": [0, 0.64], "color": "#e8ceaa", "tex": "plaster"},
-        {"decal": "+z", "u": [0.62, 0.86], "y": [0, 0.42], "color": "door"},
-        {"decal": "+z", "u": [1.05, 1.45], "y": [0.2, 0.46], "color": "glass"},
-        {"decal": "+z", "u": [0.6, 0.88], "y": [0.46, 0.56], "color": "#d9a441"},
-        {"decal": "+x", "u": [0.7, 1.0], "y": [0.24, 0.46], "color": "glass"},
-        {"decal": "-x", "u": [0.7, 1.0], "y": [0.24, 0.46], "color": "glass"},
-        {"gable": [0.22, 0.26, 1.78, 1.68], "y": [0.62, 1.12], "color": "#8c5a3c", "end": "#c4a682", "axis": "x", "tex": ["shingles", "plaster"]},
-        {"box": [1.22, 0.5, 1.5, 0.78], "y": [0.6, 1.36], "color": "#6a5a4a", "top": "#3a3028", "taper": 0.03, "tex": "brick"}
-      ]
+      "_": "2x2, aus Blender (art/models/bakery.blend, gebaut von tools/blender/build_bakery.py). Verputztes Haus mit Gaube, grossem Ofenschornstein und gemauertem Backofen hinten, Schaufenster mit Broten, goldene Brezel am Ausleger, Ofenholz unter Pultdach. 'schwingen': die Brezel schwingt. 'spiel': drei Rauchwoelkchen aus dem Ofenschornstein, dann Ruhe.",
+      "mesh": "bakery.glb", "scale": 0.2,
+      "clip": [{"name": "schwingen", "drive": "time", "period": 5}, {"name": "spiel", "drive": "time", "period": 7}],
+      "colors": {
+        "sand": {"color": "#b9a67a", "tex": "terrain:sand"}, "pflaster": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8a70", "tex": "stone"}, "putz": {"color": "#e8ceaa", "tex": "plaster"},
+        "putz_giebel": {"color": "#c4a682", "tex": "plaster"}, "dach": {"color": "#8c5a3c", "tex": "shingles"},
+        "ziegel": {"color": "#6a5a4a", "tex": "brick"}, "ofen": {"color": "#9a6448", "tex": "brick"}, "holz": "wood",
+        "sack": {"color": "#e0d6bc", "tex": "cloth"}
+      }
     },
 
     "weaver": {
-      "_": "2x2. Fliederfarbenes Haus mit Zeltdach, Tuchbahnen an der Seite.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#a3b06a", "tex": "terrain:grass"},
-        {"box": [0.3, 0.3, 1.7, 1.7], "y": [0, 0.78], "color": "#dccbe2", "tex": "plaster"},
-        {"decal": "+z", "u": [0.88, 1.12], "y": [0, 0.44], "color": "timber"},
-        {"decal": "+z", "u": [0.45, 0.7], "y": [0.3, 0.56], "color": "#3f6f8f"},
-        {"decal": "+z", "u": [1.3, 1.55], "y": [0.3, 0.56], "color": "#3f6f8f"},
-        {"decal": "+x", "u": [0.6, 0.85], "y": [0.3, 0.56], "color": "#3f6f8f"},
-        {"decal": "+x", "u": [1.15, 1.4], "y": [0.3, 0.56], "color": "#3f6f8f"},
-        {"decal": "-x", "u": [0.7, 0.9], "y": [0.2, 0.62], "color": "#c8362e"},
-        {"decal": "-x", "u": [1.1, 1.3], "y": [0.2, 0.62], "color": "#d9a441"},
-        {"decal": "-z", "u": [0.45, 0.7], "y": [0.3, 0.56], "color": "#3f6f8f"},
-        {"decal": "-z", "u": [1.3, 1.55], "y": [0.3, 0.56], "color": "#3f6f8f"},
-        {"hip": [0.22, 0.22, 1.78, 1.78], "y": [0.76, 1.3], "color": "#5a4a6a", "tex": "shingles"}
-      ]
+      "_": "2x2, aus Blender (art/models/weaver.blend, gebaut von tools/blender/build_weaver.py). Fliederfarbenes Haus mit Zeltdach und Zwerchhaus (Ladeluke, Aufzug mit Wollballen), links Trockengestell mit Tuchbahnen, rechts vorn Webstuhl unter Pultdach. 'wehen': drei Tuchbahnen schwingen. 'spiel': eine Katze spielt mit einem Wollknaeuel.",
+      "mesh": "weaver.glb", "scale": 0.2,
+      "clip": [{"name": "wehen", "drive": "time", "period": 6}, {"name": "spiel", "drive": "time", "period": 8}],
+      "colors": {
+        "gras": {"color": "#a3b06a", "tex": "terrain:grass"}, "weg": {"color": "#b09870", "tex": "terrain:road"},
+        "sockel": {"color": "#9a8f84", "tex": "stone"}, "putz": {"color": "#dccbe2", "tex": "plaster"},
+        "dach": {"color": "#5a4a6a", "tex": "shingles"}, "holz": "wood",
+        "tuch_rot": {"color": "#c8362e", "tex": "cloth"}, "tuch_gelb": {"color": "#d9a441", "tex": "cloth"},
+        "kette": {"color": "#e8e0d0", "tex": "cloth"}, "wolle": {"color": "#f4f1e8", "tex": "cloth"},
+        "garn": {"color": "#8a2420", "tex": "cloth"}, "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "distillery": {
-      "_": "2x2. Steinhaus mit hohem Schornstein, Kupferblase und Faessern.",
-      "parts": [
-        {"box": [0.05, 0.05, 1.95, 1.95], "y": [-0.25, 0.02], "color": "#8c8474", "tex": "terrain:sand"},
-        {"box": [0.28, 0.34, 1.55, 1.56], "y": [0, 0.72], "color": "#b8b0a0", "tex": "stone"},
-        {"decal": "+z", "u": [0.75, 1.05], "y": [0, 0.46], "color": "door_dark"},
-        {"decal": "+z", "u": [1.15, 1.38], "y": [0.3, 0.52], "color": "#2a1c18"},
-        {"decal": "+x", "u": [0.8, 1.1], "y": [0.3, 0.52], "color": "#2a1c18"},
-        {"gable": [0.2, 0.26, 1.63, 1.64], "y": [0.7, 1.2], "color": "#5a3a30", "end": "#8d8474", "axis": "x", "tex": ["shingles", "stone"]},
-        {"box": [1.2, 0.5, 1.42, 0.72], "y": [0.9, 1.62], "color": "#3a2a24", "top": "#2a1c18", "taper": 0.03, "tex": "brick"},
-        {"cone": [1.76, 0.7], "r": [0.14, 0.1], "y": [0.02, 0.42], "color": "#c8783a"},
-        {"cone": [1.76, 0.7], "r": 0.1, "y": [0.42, 0.58], "color": "#c8783a"},
-        {"cone": [1.72, 1.25], "r": [0.11, 0.11], "y": [0.02, 0.26], "color": "#8a5a32", "top": "#a6743f"},
-        {"cone": [1.76, 1.6], "r": [0.11, 0.11], "y": [0.02, 0.26], "color": "#8a5a32", "top": "#a6743f"}
-      ]
+      "_": "2x2, aus Blender (art/models/distillery.blend, gebaut von tools/blender/build_distillery.py). Steinhaus mit Eckquadern und hohem Schlot, rechts Kupferblase auf Feuerkasten mit Geistrohr zum Kuehlfass, Brennholz unter Pultdach, vorn Fasslager, links Kisten und Saecke. 'spiel': der Deckel der Brennblase klappert, springt hoch und Dampfwoelkchen puffen heraus.",
+      "mesh": "distillery.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 7},
+      "colors": {
+        "sand": {"color": "#8c8474", "tex": "terrain:sand"}, "pflaster": {"color": "#a09070", "tex": "terrain:road"},
+        "sockel": {"color": "#8a8274", "tex": "stone"}, "stein": {"color": "#b8b0a0", "tex": "stone"},
+        "eckstein": {"color": "#a39b8a", "tex": "stone"}, "stein_giebel": {"color": "#8d8474", "tex": "stone"},
+        "dach": {"color": "#5a3a30", "tex": "shingles"}, "schlot": {"color": "#3a2a24", "tex": "brick"},
+        "ziegel": {"color": "#8a4a32", "tex": "brick"}, "tor": {"color": "#3e2a1a", "tex": "planks"},
+        "fass": {"color": "#8a5a32", "tex": "planks"}, "holz": "wood", "kiste": "wood",
+        "sack": {"color": "#e6dcc4", "tex": "cloth"}
+      }
     },
 
     "village": {
-      "_": "3x3. Eingeborenendorf (alle Dorf-Profile): drei Rundhuetten, Feuerstelle, Pfahl.",
-      "parts": [
-        {"box": [0.05, 0.05, 2.95, 2.95], "y": [-0.25, 0.02], "color": "#c9b27a", "tex": "terrain:sand"},
-        {"cone": [0.85, 0.9], "r": [0.42, 0.42], "y": [0, 0.5], "color": "#a9843f", "tex": "plaster"},
-        {"cone": [0.85, 0.9], "r": 0.56, "y": [0.46, 1.2], "color": "#c39a4a", "tex": "thatch"},
-        {"cone": [2.1, 1.1], "r": [0.38, 0.38], "y": [0, 0.46], "color": "#a9843f", "tex": "plaster"},
-        {"cone": [2.1, 1.1], "r": 0.5, "y": [0.42, 1.08], "color": "#c39a4a", "tex": "thatch"},
-        {"cone": [1.25, 2.15], "r": [0.36, 0.36], "y": [0, 0.44], "color": "#a9843f", "tex": "plaster"},
-        {"cone": [1.25, 2.15], "r": 0.48, "y": [0.4, 1.02], "color": "#b89f66", "tex": "thatch"},
-        {"cone": [1.55, 1.55], "r": [0.14, 0.1], "y": [0.02, 0.08], "color": "#5a4a3a"},
-        {"cone": [1.55, 1.55], "r": 0.08, "y": [0.08, 0.3], "color": "#e0742a", "sides": 5},
-        {"box": [2.3, 2.3, 2.42, 2.42], "y": [0, 0.9], "color": "#6a4a2a", "top": "#8a2a2a"}
-      ]
+      "_": "3x3, aus Blender (art/models/village.blend, gebaut von tools/blender/build_village.py). Eingeborenendorf fuer alle Dorf-Profile: drei Rundhuetten aus Lehm mit gebauchtem Strohkegel, bemaltem Band und Tuer zum Platz, Feuerstelle mit Steinring und Kochgestell, geschnitzter Pfahl mit Fluegeln und roter Spitze, Vorratsspeicher auf Stelzen, Trockengestell, Beet mit Flechtzaun, Einbaum, Brennholz, Toepfe, Buesche. 'wehen': Wimpel am Pfahl, Feuer flackert. 'spiel': ein Hund wedelt, jagt seinen Schwanz im Kreis und legt den Kopf schief.",
+      "mesh": "village.glb", "scale": 0.2,
+      "clip": [{"name": "wehen", "drive": "time", "period": 6}, {"name": "spiel", "drive": "time", "period": 8}],
+      "colors": {
+        "sand": {"color": "#c9b27a", "tex": "terrain:sand"}, "platz": {"color": "#b39a68", "tex": "terrain:sand"},
+        "lehm": {"color": "#a9843f", "tex": "plaster"}, "stroh": {"color": "#c39a4a", "tex": "thatch"},
+        "stroh_hell": {"color": "#b89f66", "tex": "thatch"}, "stroh_dunkel": {"color": "#8a6a30", "tex": "thatch"},
+        "holz": "wood", "erde": {"color": "#7a5a3a", "tex": "soil"}, "laub": {"color": "#5f8a3a", "tex": "foliage"},
+        "fell": {"color": "#b08a60", "tex": "cloth"}
+      }
     },
 
     "field_grain": {
-      "_": "1x1. Vier Saatreihen.",
-      "parts": [
-        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#a8863c", "tex": "soil"},
-        {"box": [0.08, 0.1, 0.92, 0.23], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070", "tex": "crop"},
-        {"box": [0.08, 0.315, 0.92, 0.445], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070", "tex": "crop"},
-        {"box": [0.08, 0.53, 0.92, 0.66], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070", "tex": "crop"},
-        {"box": [0.08, 0.745, 0.92, 0.875], "y": [0.03, 0.14], "color": "#d9b44a", "top": "#f0d070", "tex": "crop"}
-      ]
+      "_": "1x1, aus Blender (art/models/field_grain.blend, gebaut von tools/blender/build_field.py, KIND=grain). Vier Getreidereihen mit spitzen Aehrenbuescheln, Vogelscheuche. 'spiel': eine Kraehe kraechzt, fliegt eine Runde um die Scheuche und landet wieder.",
+      "mesh": "field_grain.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 8},
+      "colors": {
+        "erde": {"color": "#a8863c", "tex": "soil"}, "halm": {"color": "#d9b44a", "tex": "crop"},
+        "aehre": {"color": "#f0d070", "tex": "crop"}, "hemd": {"color": "#b04a30", "tex": "cloth"},
+        "hut": {"color": "#c8a850", "tex": "thatch"}
+      }
     },
 
     "field_tobacco": {
-      "parts": [
-        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#7a5a34", "tex": "soil"},
-        {"box": [0.08, 0.1, 0.92, 0.23], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a", "tex": "crop"},
-        {"box": [0.08, 0.315, 0.92, 0.445], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a", "tex": "crop"},
-        {"box": [0.08, 0.53, 0.92, 0.66], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a", "tex": "crop"},
-        {"box": [0.08, 0.745, 0.92, 0.875], "y": [0.03, 0.2], "color": "#5f8a3a", "top": "#8fbf5a", "tex": "crop"}
-      ]
+      "_": "1x1, aus Blender (art/models/field_tobacco.blend, gebaut von tools/blender/build_field.py, KIND=tobacco). Vier Reihen Tabakpflanzen mit breiten Blattkraenzen. 'spiel': zwei Schmetterlinge umtanzen einander ueber dem Feld.",
+      "mesh": "field_tobacco.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 10},
+      "colors": {
+        "erde": {"color": "#7a5a34", "tex": "soil"}, "blatt": {"color": "#5f8a3a", "tex": "crop"}
+      }
     },
 
     "field_sugar": {
-      "parts": [
-        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#9a8a4a", "tex": "soil"},
-        {"box": [0.08, 0.1, 0.92, 0.23], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [0.08, 0.315, 0.92, 0.445], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [0.08, 0.53, 0.92, 0.66], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"},
-        {"box": [0.08, 0.745, 0.92, 0.875], "y": [0.03, 0.26], "color": "#b8c95a", "top": "#e8e0a0", "tex": "crop"}
-      ]
+      "_": "1x1, aus Blender (art/models/field_sugar.blend, gebaut von tools/blender/build_field.py, KIND=sugar). Vier Reihen hohes Zuckerrohr, Halmbuendel mit spitzem Blattschopf. 'spiel': eine Windboe laeuft durch die Reihen.",
+      "mesh": "field_sugar.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 6},
+      "colors": {
+        "erde": {"color": "#9a8a4a", "tex": "soil"}, "rohr": {"color": "#b8c95a", "tex": "crop"},
+        "blatt": {"color": "#8fae48", "tex": "crop"}
+      }
     },
 
     "pasture": {
-      "_": "1x1. Weide mit Zaun und zwei Schafen.",
-      "parts": [
-        {"box": [0.03, 0.03, 0.97, 0.97], "y": [-0.25, 0.03], "color": "#7bb85a", "tex": "terrain:grass"},
-        {"box": [0.04, 0.04, 0.96, 0.08], "y": [0.03, 0.15], "color": "#8b6b3e"},
-        {"box": [0.04, 0.92, 0.96, 0.96], "y": [0.03, 0.15], "color": "#8b6b3e"},
-        {"box": [0.04, 0.08, 0.08, 0.92], "y": [0.03, 0.15], "color": "#8b6b3e"},
-        {"box": [0.92, 0.08, 0.96, 0.92], "y": [0.03, 0.15], "color": "#8b6b3e"},
-        {"box": [0.28, 0.34, 0.46, 0.46], "y": [0.05, 0.18], "color": "wool"},
-        {"box": [0.46, 0.37, 0.52, 0.43], "y": [0.1, 0.18], "color": "#333333"},
-        {"box": [0.58, 0.62, 0.76, 0.74], "y": [0.05, 0.18], "color": "wool"},
-        {"box": [0.52, 0.65, 0.58, 0.71], "y": [0.1, 0.18], "color": "#333333"}
-      ]
+      "_": "1x1, aus Blender (art/models/pasture.blend, gebaut von tools/blender/build_field.py, KIND=pasture). Weide mit Zaun und zwei Schafen (dieselben wie im Pferch der Schaffarm). 'spiel': ein Schaf grast, das andere macht Bockspruenge.",
+      "mesh": "pasture.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 6},
+      "colors": {
+        "gras": {"color": "#7bb85a", "tex": "terrain:grass"}, "zaun": "#8b6b3e", "wolle": "wool"
+      }
     },
 
     "shipyard": {
-      "_": "3x2. Halle mit Tor zur +x-Seite, Helling mit Rumpf im Bau, Kran (nach gen_rot.py).",
-      "parts": [
-        {"box": [0.05, 0.05, 2.95, 1.95], "y": [-0.25, 0.02], "color": "#c9b27a", "tex": "terrain:sand"},
-        {"box": [0.2, 0.3, 1.7, 1.7], "y": [0, 0.92], "color": "#a08050", "tex": "planks"},
-        {"decal": "+x", "u": [0.75, 1.25], "y": [0, 0.56], "color": "#3a2a1a"},
-        {"decal": "+z", "u": [0.5, 0.75], "y": [0.36, 0.67], "color": "glass"},
-        {"decal": "-z", "u": [0.5, 0.75], "y": [0.36, 0.67], "color": "glass"},
-        {"decal": "-x", "u": [0.75, 1.0], "y": [0.36, 0.67], "color": "glass"},
-        {"gable": [0.12, 0.22, 1.78, 1.78], "y": [0.9, 1.33], "color": "#5c4630", "end": "#6a5238", "axis": "x", "tex": ["shingles", "planks"]},
-        {"box": [1.8, 0.7, 2.95, 0.85], "y": [0.02, 0.1], "color": "#8a7050", "tex": "planks"},
-        {"box": [1.8, 1.15, 2.95, 1.3], "y": [0.02, 0.1], "color": "#7a6040", "tex": "planks"},
-        {"box": [1.95, 0.9, 2.85, 1.1], "y": [0.1, 0.28], "color": "#9a6a3a", "taper": 0.03, "tex": "planks"},
-        {"box": [2.43, 0.98, 2.47, 1.02], "y": [0.28, 0.7], "color": "timber"},
-        {"box": [1.82, 1.42, 1.88, 1.48], "y": [0, 0.87], "color": "door"},
-        {"quad": [[1.85, 0.87, 1.45], [2.5, 0.77, 1.1], [2.5, 0.72, 1.1], [1.85, 0.82, 1.45]], "color": "door"}
-      ]
+      "_": "3x2, aus Blender (art/models/shipyard.blend, gebaut von tools/blender/build_shipyard.py). Bretterhalle mit Satteldach und offenem Tor zur +x-Seite; Helling mit zwei Gleitbahnen, darauf ein Rumpf im Bau (Kiel, Steven, Spanten, unten beplankt, abgestuetzt, Leiter); Kran mit Planken-Last ueber dem Rumpf; Stamm- und Bohlenstapel, Teerkessel, Faesser. 'wehen': Ausleger schwenkt, Last pendelt, Flagge auf dem Giebel. 'spiel': der Werfthund auf dem Bohlenstapel wedelt, jagt seinen Schwanz und springt bellend hoch.",
+      "mesh": "shipyard.glb", "scale": 0.2,
+      "clip": [{"name": "wehen", "drive": "time", "period": 8}, {"name": "spiel", "drive": "time", "period": 7}],
+      "colors": {
+        "sand": {"color": "#c9b27a", "tex": "terrain:sand"}, "bretter": {"color": "#a08050", "tex": "planks"},
+        "giebel": {"color": "#6a5238", "tex": "planks"}, "dach": {"color": "#5c4630", "tex": "shingles"},
+        "tor": {"color": "#5a3b25", "tex": "planks"}, "rumpf": {"color": "#9a6a3a", "tex": "planks"},
+        "bahn": {"color": "#8a7050", "tex": "planks"}, "stein": {"color": "#8a8478", "tex": "stone"}, "holz": "wood",
+        "party": {"color": "party", "tex": "cloth"}
+      }
     },
 
     "pier": {
-      "_": "1x1 auf Wasser: Steg auf vier Pfaehlen, Poller.",
-      "parts": [
-        {"box": [0.09, 0.09, 0.16, 0.16], "y": [-0.42, 0.1], "color": "wood_dark", "tex": "terrain:sand"},
-        {"box": [0.84, 0.09, 0.9099999999999999, 0.16], "y": [-0.42, 0.1], "color": "wood_dark", "tex": "terrain:sand"},
-        {"box": [0.84, 0.84, 0.9099999999999999, 0.9099999999999999], "y": [-0.42, 0.1], "color": "wood_dark", "tex": "terrain:sand"},
-        {"box": [0.09, 0.84, 0.16, 0.9099999999999999], "y": [-0.42, 0.1], "color": "wood_dark", "tex": "terrain:sand"},
-        {"box": [0.08, 0.08, 0.92, 0.92], "y": [0.04, 0.1], "color": "wood"},
-        {"box": [0.46, 0.14, 0.54, 0.22], "y": [0.1, 0.27], "color": "timber"}
-      ]
+      "_": "1x1 auf Wasser, aus Blender (art/models/pier.blend, gebaut von tools/blender/build_pier.py). Bohlensteg auf sechs Pfaehlen (bis 2,1 m unter die Wasserlinie), zwei Tragbalken, Kreuzstreben, Poller an der hinteren Kante. 'spiel': eine Moewe sitzt auf dem Poller und ruft, kreist einmal ueber dem Steg und landet wieder.",
+      "mesh": "pier.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 9},
+      "colors": {
+        "pfahl": {"color": "wood_dark", "tex": "terrain:sand"}, "bohle": "wood",
+        "bohle_dunkel": {"color": "#8a6a44", "tex": "planks"}
+      }
     },
 
     "ship:schooner": {
@@ -531,29 +453,30 @@
     },
 
     "tree": {
-      "_": "Baeume stehen um den Ursprung und werden in das Gelaende gebacken (gedreht, skaliert, leicht umgefaerbt).",
-      "parts": [
-        {"cone": [0, 0], "r": [0.04, 0.035], "y": [0, 0.22], "color": "#5a4030", "sides": 5},
-        {"cone": [0, 0], "r": 0.25, "y": [0.14, 0.6], "color": "#2e6834", "sides": 6, "tex": "foliage"},
-        {"cone": [0, 0], "r": 0.17, "y": [0.44, 0.92], "color": "#357a3c", "sides": 6, "tex": "foliage"}
-      ]
+      "_": "Baeume aus Blender (art/models/tree*.blend, gebaut von tools/blender/build_tree.py, VARIANT 1..3), um den Ursprung; sie werden in das Gelaende gebacken (gedreht, skaliert, leicht umgefaerbt), darum hoechstens 70 Dreiecke und keine Animation. 1: Nadelbaum mit drei unregelmaessigen Stufen.",
+      "mesh": "tree.glb", "scale": 0.2,
+      "colors": {
+        "stamm": "#5a4030", "laub": {"color": "#2e6834", "tex": "foliage"},
+        "laub_hell": {"color": "#357a3c", "tex": "foliage"}
+      }
     },
 
     "tree#2": {
-      "parts": [
-        {"cone": [0, 0], "r": [0.04, 0.035], "y": [0, 0.24], "color": "#5a4030", "sides": 5},
-        {"cone": [0, 0], "r": 0.2, "y": [0.16, 0.7], "color": "#2a6030", "sides": 6, "tex": "foliage"},
-        {"cone": [0, 0], "r": 0.14, "y": [0.5, 0.98], "color": "#33733a", "sides": 6, "tex": "foliage"},
-        {"cone": [0, 0], "r": 0.09, "y": [0.8, 1.15], "color": "#3d8444", "sides": 6, "tex": "foliage"}
-      ]
+      "_": "Schlanke Fichte mit vier Stufen (VARIANT 2).",
+      "mesh": "tree_2.glb", "scale": 0.2,
+      "colors": {
+        "stamm": "#55402f", "laub": {"color": "#2a6030", "tex": "foliage"},
+        "laub_hell": {"color": "#3d8444", "tex": "foliage"}
+      }
     },
 
     "tree#3": {
-      "parts": [
-        {"cone": [0, 0], "r": [0.05, 0.04], "y": [0, 0.3], "color": "#5a4030", "sides": 5},
-        {"cone": [0, 0], "r": [0.2, 0.25], "y": [0.26, 0.5], "color": "#3f7f38", "sides": 6, "tex": "foliage"},
-        {"cone": [0, 0], "r": 0.25, "y": [0.5, 0.8], "color": "#4a8f40", "sides": 6, "tex": "foliage"}
-      ]
+      "_": "Laubbaum: Stamm und facettierte, rundliche Krone mit Buckel (VARIANT 3).",
+      "mesh": "tree_3.glb", "scale": 0.2,
+      "colors": {
+        "stamm": "#5a4030", "laub": {"color": "#3f7f38", "tex": "foliage"},
+        "laub_hell": {"color": "#4a8f40", "tex": "foliage"}
+      }
     }
   }
 }

@@ -128,6 +128,7 @@ struct ModelMeshPart {
     std::string node; // Name des Knotens; leer beim stillen Sammelteil
     std::vector<ModelMeshSurface> surfaces;
     std::vector<Affine12> frames;
+    u32 clip = 0; // Index in ModelDef::clips: der Clip, der diesen Teil bewegt (Devlog 066)
 };
 inline constexpr usize kClipSamples = 48;
 // Was den Clip eines Netz-Modells antreibt — dieselben Antriebe wie bei den Rotoren. Ein Umlauf des Clips je
@@ -143,7 +144,9 @@ struct ModelDef {
     std::vector<ModelPart> parts;
     std::vector<ModelRotor> rotors;
     std::vector<ModelMeshPart> mesh; // aus "mesh": Teile einer .glb, zusaetzlich zu `parts`
-    ModelClip clip;                  // gilt fuer die bewegten Teile in `mesh`
+    // Die Clips der bewegten Teile in `mesh` ("clip": ein Objekt oder eine Liste davon). Jeder bewegte Knoten gehoert
+    // dem ersten Clip, der ihn bewegt — so dreht die Muehle mit der Arbeit und der Vogel auf der Haube nach der Uhr.
+    std::vector<ModelClip> clips;
 };
 
 struct ModelDefs {

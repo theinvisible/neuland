@@ -444,20 +444,30 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
         return false;
     }
 
-    const MeshClip* clip = nullptr;
+    // "clip": ein Objekt oder eine Liste davon (Devlog 066) — je Eintrag eine Animation der Datei und ihr Antrieb.
+    std::vector<const MeshClip*> clips;
     if (m.contains("clip")) {
-        const json& jc = m["clip"];
-        if (!jc.is_object()) {
-            c.warn("clip ist kein Objekt — das Modell steht still");
-        } else {
+        const json& all = m["clip"];
+        const json list = all.is_array() ? all : json::array({all});
+        for (const json& jc : list) {
+            if (!jc.is_object()) {
+                c.warn("clip ist kein Objekt — dieser Clip entfaellt");
+                continue;
+            }
             const std::string name = jc.value("name", std::string());
-            clip = asset->clip(name);
-            if (!clip) c.warn("clip '" + name + "' gibt es in '" + file + "' nicht — das Modell steht still");
+            const MeshClip* clip = asset->clip(name);
+            if (!clip) {
+                c.warn("clip '" + name + "' gibt es in '" + file + "' nicht — seine Teile stehen still");
+                continue;
+            }
             const std::string drive = jc.value("drive", std::string("distance"));
             if (drive != "work" && drive != "distance" && drive != "time") c.warn("clip: drive '" + drive + "' unbekannt (work, distance, time) — nehme time");
-            def.clip.drive = animDriveByName(drive, AnimDriveDef::Time);
-            def.clip.cycles = jc.value("cycles", 1.f);
-            def.clip.period = jc.value("period", 1.f);
+            ModelClip mc;
+            mc.drive = animDriveByName(drive, AnimDriveDef::Time);
+            mc.cycles = jc.value("cycles", 1.f);
+            mc.period = jc.value("period", 1.f);
+            def.clips.push_back(mc);
+            clips.push_back(clip);
         }
     }
 
@@ -493,24 +503,39 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
         return {s.rgba | 0xFF000000u, false, 0};
     };
 
-    const usize frames = clip ? kClipSamples + 1 : 1;
-    std::vector<std::vector<Affine12>> world(frames);
-    for (usize k = 0; k < frames; ++k) {
-        const f32 t = clip ? clip->start + (clip->end - clip->start) * static_cast<f32>(k) / static_cast<f32>(kClipSamples) : 0.f;
-        nodeTransforms(*asset, clip, t, world[k]);
+    // Je Clip die Lage aller Knoten an kClipSamples + 1 Stuetzstellen; ohne Clip nur die Ruhelage. Ein Clip setzt
+    // nur seine eigenen Kurven — was ein anderer Clip bewegt, steht dabei in der Ruhelage.
+    const usize frames = clips.empty() ? 1 : kClipSamples + 1;
+    std::vector<std::vector<std::vector<Affine12>>> world(std::max<usize>(clips.size(), 1), std::vector<std::vector<Affine12>>(frames));
+    for (usize ci = 0; ci < world.size(); ++ci) {
+        const MeshClip* clip = clips.empty() ? nullptr : clips[ci];
+        for (usize k = 0; k < frames; ++k) {
+            const f32 t = clip ? clip->start + (clip->end - clip->start) * static_cast<f32>(k) / static_cast<f32>(kClipSamples) : 0.f;
+            nodeTransforms(*asset, clip, t, world[ci][k]);
+        }
     }
+    auto movesIn = [&](usize ci, usize n) {
+        for (usize k = 1; k < frames; ++k)
+            for (usize i = 0; i < 12; ++i)
+                if (std::abs(world[ci][k][n][i] - world[ci][0][n][i]) > 1e-5f) return true;
+        return false;
+    };
     ModelMeshPart still;
     std::vector<ModelMeshPart> moving;
     for (usize n = 0; n < asset->nodes.size(); ++n) {
         const MeshNode& node = asset->nodes[n];
         if (node.surfaces.empty()) continue;
         bool moves = false;
-        for (usize k = 1; k < frames && !moves; ++k)
-            for (usize i = 0; i < 12; ++i)
-                if (std::abs(world[k][n][i] - world[0][n][i]) > 1e-5f) {
-                    moves = true;
-                    break;
-                }
+        usize owner = 0;
+        for (usize ci = 0; ci < clips.size(); ++ci) {
+            if (!movesIn(ci, n)) continue;
+            if (moves) {
+                c.warn("Knoten '" + node.name + "' bewegt sich in mehreren Clips — es gilt der erste");
+                break;
+            }
+            moves = true;
+            owner = ci;
+        }
         ModelMeshPart part;
         ModelMeshPart& dst = moves ? part : still;
         for (const MeshSurface& s : node.surfaces) {
@@ -521,7 +546,7 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
             // Die Ecken liegen immer in Tiles — auch die der bewegten Teile, deren Lage `frames` dann nur noch dreht
             // und verschiebt. Die Texturen rechnen mit diesen Koordinaten (kMatAuto); in Metern waeren sie zu fein.
             if (!moves) { // steht still: gleich in Modellkoordinaten
-                const Affine12& a = world[0][n];
+                const Affine12& a = world[0][0][n];
                 for (usize v = 0; v + 2 < out.pos.size(); v += 3) {
                     const f32 x = s.pos[v], y = s.pos[v + 1], z = s.pos[v + 2];
                     out.pos[v] = (a[0] * x + a[1] * y + a[2] * z + a[3]) * scale;
@@ -535,9 +560,10 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
         }
         if (moves) {
             part.node = node.name;
+            part.clip = static_cast<u32>(owner);
             part.frames.reserve(frames);
             for (usize k = 0; k < frames; ++k) {
-                Affine12 f = world[k][n]; // die Ecken sind schon skaliert: nur die Verschiebung kommt noch in Tiles
+                Affine12 f = world[owner][k][n]; // die Ecken sind schon skaliert: nur die Verschiebung kommt noch in Tiles
                 f[3] *= scale;
                 f[7] *= scale;
                 f[11] *= scale;

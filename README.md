@@ -140,7 +140,7 @@ je Minute und die Bevölkerung je Stufe.
 | `assets/scenarios` | Siedlungs-Szenarien (JSON) für `--demo` / `sim_headless` |
 | `assets/svg` | HUD-Sprites und Waren-Icons (SVG) — die Welt kommt aus `assets/defs/models.json` |
 | `assets/defs` | Gebäude, Waren, Bevölkerung, Ton, Animationen, **3D-Modelle** (`models.json`) (JSON) |
-| `assets/models` | Netze aus Blender als `.glb` (Karren, Einwohner, Schoner, Kontor I–IV, Markthaus I–III), von `models.json` per `"mesh"` benannt (Ausbaustufen unter `<id>@<stufe>`) |
+| `assets/models` | Netze aus Blender als `.glb` — seit Devlog 066 alle Modelle außer der Straße (Gebäude, Wohnstufen, Felder, Bäume, Karren, Einwohner, Schoner), von `models.json` per `"mesh"` benannt (Ausbaustufen unter `<id>@<stufe>`) |
 | `art/models`, `tools/blender` | Blender-Quellen der Netze; Bausteine und Export-Skript |
 | `assets/audio` | Musik, Ambiente-Schleifen, One-Shots (OGG) |
 | `src/platform/settings.*` | Spielereinstellungen (`settings.json` im Pref-Pfad), Einstellungen-Fenster |
@@ -185,8 +185,11 @@ Gebäude, Wohnstufen, Schiffe, Karren, Läufer und Bäume stehen in **`assets/de
   Modell `"mesh": "cart.glb"` — eine glTF-Binärdatei aus `assets/models`. `scale` sind Tiles je Meter (0.2: 1 Tile =
   5 m), `clip { name, drive, period }` wählt die Animation der Datei und ihren Antrieb (wie bei den Rotoren; ein
   Umlauf je `period`), `colors { Materialname: Farbe }` färbt um; ein Material namens `party` trägt die Parteifarbe.
-  Karren, Einwohner, der Schoner, Kontor und Markthaus sind solche Netze (Devlog 060–062); die beiden Gebäude
-  entstehen aus Bauskripten (`tools/blender/build_kontor.py`, `build_markthaus.py`). Animiert werden starre Teile (je Blender-Objekt eines), keine Knochen.
+  `clip` darf auch eine Liste sein (Devlog 066): jeder bewegte Knoten gehört dem Clip, der ihn bewegt — so läuft die
+  Arbeit (`drive: work`) getrennt vom Verspielten (`spiel`, `drive: time`), das jedes Gebäude hat.
+  Seit Devlog 066 sind alle Modelle außer der Straße solche Netze; Gebäude, Felder und Bäume entstehen aus
+  Bauskripten (`tools/blender/build_<id>.py`, Varianten über `LEVEL`/`TIER`/`KIND`/`VARIANT`). Bäume werden mit
+  ihren stillen Teilen ins Gelände gebacken. Animiert werden starre Teile (je Blender-Objekt eines), keine Knochen.
   Die Quellen liegen in `art/models/*.blend` (Meter, z oben, +x vorn, Sammlung `modell`); exportiert wird mit
   `blender -b art/models/cart.blend --python tools/blender/export_glb.py -- assets/models/cart.glb`.
 - **Licht:** `light` setzt Sonnenrichtung, Sonnen-, Himmels- und Bodenlicht und die Stärke der Schatten.
@@ -678,7 +681,7 @@ M22 Bedienung ✅ · KI-Markthäuser ✅ (Devlog 033) · Kartendrehung ✅ (Zwis
 Gebäude-Drehung ✅ (M23.5, Devlog 035) · Rasterizer-Thread ✅ (M23.2, Devlog 036) ·
 KI-Produktionsketten ✅ (Zwischenschritt, Devlog 037) · 3D-Szene ✅ (Devlog 052) · 3D-Modelle ✅ (Devlog 053) ·
 Sprite-Renderer entfernt, 3D ist der Renderer ✅ (Devlog 054) · Interaktion: Kontur, Treffer auf die Form,
-Bodentreffer ✅ (Devlog 055) · Modelle aus Blender mit Animation: Karren, Einwohner ✅ (Devlog 060), Schoner ✅ (Devlog 061), Kontor und Markthaus ✅ (Devlog 062).
+Bodentreffer ✅ (Devlog 055) · Modelle aus Blender mit Animation: Karren, Einwohner ✅ (Devlog 060), Schoner ✅ (Devlog 061), Kontor und Markthaus ✅ (Devlog 062), alle übrigen Modelle mit verspielten Animationen ✅ (Devlog 066).
 
 Entwicklungstagebuch: **[docs/devlog/](docs/devlog/)** — ein Eintrag pro Schritt
 (Entscheidungen, Messwerte, Stolpersteine).
