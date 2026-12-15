@@ -4,7 +4,7 @@
   "buildings": [
     { "id": "kontor", "name": "Kontor", "category": "infrastruktur", "footprint": [3, 3], 
       "cost": { "money": 500, "wood": 20, "tools": 5 },
-      "hub": true, "radius": 12, "storage": 100, "carts": 2, "coast": true, "kontor": true, "indestructible": true, "buildable": false,
+      "hub": true, "radius": 12, "storage": 100, "carts": 2, "upkeep": 15, "coast": true, "kontor": true, "indestructible": true, "buildable": false,
       "upgrades": [
         { "name": "Kontor II",  "cost": { "money": 900,  "wood": 20 },                           "requires": { "tier": "settler", "residents": 30 },  "storage": 170, "carts": 3 },
         { "name": "Kontor III", "cost": { "money": 1250, "wood": 12, "bricks": 20 },             "requires": { "tier": "citizen", "residents": 100 }, "storage": 250, "carts": 3 },

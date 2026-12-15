@@ -1,8 +1,7 @@
 {
-  "_comment": "M18: grosse Karte 512x512. Zentren relativ (0..1), Radien in Tiles. Die ersten drei Inseln behalten die Lage aus islands.json (skaliert: Nordland-Suedgold ~276 Tiles statt ~85), drei weitere fuellen die See. Gegner (ai.json opponents) startet auf Insel 3. startStock gilt hier kartenweit je Partei (M20): mehr Holz als die Kleine See, weil die Wege laenger sind.",
+  "_comment": "M18: grosse Karte 512x512. Zentren relativ (0..1), Radien in Tiles. Die ersten drei Inseln behalten die Lage aus islands.json (skaliert: Nordland-Suedgold ~276 Tiles statt ~85), drei weitere fuellen die See. Gegner (ai.json opponents) startet auf Insel 3. Ein kartenweites startStock (M20) gibt es hier seit Devlog 065 nicht mehr: alle Karten starten mit dem Startlager aus population.json (20 Holz).",
   "name": "Neuland",
   "seed": 20260902,
-  "startStock": { "wood": 130, "tools": 20, "food": 30 },
   "map": { "width": 512, "height": 512 },
   "forestThreshold": 0.54,
   "mountainThreshold": 0.62,

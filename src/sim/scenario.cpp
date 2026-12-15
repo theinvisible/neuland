@@ -4,6 +4,7 @@
 #include "sim/layout.h"
 #include "sim/route.h"
 
+#include <span>
 #include <vector>
 
 namespace neuland::sim {
@@ -34,12 +35,34 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
         const bool field = defs[item.def].field;
         u32 from = 0;
         i32 count = item.count;
+        // Betriebe mit Terrain-Ressource (Holzfaeller, Fischer, Steinmetz) nicht dorthin, wo sie kaum etwas finden
+        // (Devlog 065): seit dem Start mit 20 Holz haengt die ganze Demo daran, dass die ersten Holzfaeller wirklich
+        // Holz schlagen. Gesucht wird erst ein Platz mit >= 50 % Effizienz, dann > 0 %, zuletzt jeder — eine Siedlung,
+        // die gar keinen passenden Platz hat, baut wie bisher.
+        const bool terrainRes = defs[item.def].resource.terrainMask != 0 && defs[item.def].resource.active();
         for (; count > 0; --count) {
             IVec2 origin{};
-            if (from >= cells ||
-                !findBuildSpot(scratch, defs, item.def, sc.island, sc.player, window, from, cells - from, roads, road,
-                               ls, origin, route))
-                break;
+            bool found = false;
+            // Feste Arrays statt `cond ? initializer_list{..} : initializer_list{..}`: das Feld hinter einer
+            // initializer_list lebt im Bedingungsoperator nicht ueber den Ausdruck hinaus (lesender Zugriff auf
+            // freigegebenen Speicher — der worldHash hing davon ab, was vorher auf dem Stack lag).
+            static constexpr u8 kResSteps[] = {50, 1, 0};
+            static constexpr u8 kAnySpot[] = {0};
+            const std::span<const u8> steps = terrainRes ? std::span<const u8>{kResSteps} : std::span<const u8>{kAnySpot};
+            for (const u8 minEff : steps) {
+                for (u32 at = from; at < cells;) {
+                    if (!findBuildSpot(scratch, defs, item.def, sc.island, sc.player, window, at, cells - at, roads, road, ls,
+                                       origin, route))
+                        break;
+                    if (minEff == 0 || resourceEfficiency(scratch, defs, item.def, origin, sc.player) >= minEff) {
+                        found = true;
+                        break;
+                    }
+                    at = static_cast<u32>((origin.y - window.y) * window.w + (origin.x - window.x)) + 1;
+                }
+                if (found) break;
+            }
+            if (!found) break;
             placeAny(scratch, defs, item.def, origin, sc.island, sc.player);
             payCost(scratch, defs[item.def], sc.island, sc.player, origin); // wie der Command spaeter: Material muss fuer alle Folge-Bauten reichen
             out.push_back(PlaceBuilding{item.def, origin});

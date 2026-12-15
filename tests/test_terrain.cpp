@@ -892,6 +892,6 @@ TEST_CASE("arbeitsradius: vorschau und gesetzter betrieb sagen dasselbe") {
         CHECK(b.efficiency == sim::resourceEfficiencyOf(w, bd, static_cast<sim::BuildingHandle>(i)));
         ++checked;
     }
-    CHECK(checked >= 5);
+    CHECK(checked >= 4); // Devlog 065: zum Start 3 Holzfaeller + 1 Fischer
 }
 

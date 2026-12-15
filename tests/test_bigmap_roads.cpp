@@ -11,12 +11,12 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "f5ad57089d6dd738"); // neuland --demo --skip 9000 == sim_headless --minutes 15 (Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 2388e97031de06fc; Abholreihenfolge der Hub-Karren + Karren-Auslastung, Devlog 059: 88a0da3e33ea6b87; KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach dem Vorbild, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "77474dd0d515010b"); // sim_headless --minutes 30 (Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 3ae014a3897496bb; Abholreihenfolge/Auslastung, Devlog 059: f8302b6a78946b38; Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
-    CHECK(ai.firstCitizenTick == 5751); // Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
+    CHECK(hex16(ai.hashMid) == "e5546846861baa8b"); // neuland --demo --skip 9000 == sim_headless --minutes 15 (Start mit 20 Holz, Kontor-Unterhalt, Demo in Etappen, Devlog 065: f5ad57089d6dd738; Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 2388e97031de06fc; Abholreihenfolge der Hub-Karren + Karren-Auslastung, Devlog 059: 88a0da3e33ea6b87; KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach dem Vorbild, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "aa6f8b929b957eb4"); // sim_headless --minutes 30 (Start mit 20 Holz, Demo in Etappen, Devlog 065: 77474dd0d515010b; Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 3ae014a3897496bb; Abholreihenfolge/Auslastung, Devlog 059: f8302b6a78946b38; Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(ai.firstCitizenTick == 13894); // Devlog 065: Demo waechst ab 20 Holz in Etappen, Kolonie erst bei Minute 17 (vorher 5751); Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "d65a66c07cca31bc"); // sim_headless --minutes 30 --no-ai (Raten nach dem Vorbild, Devlog 065: 8d90aa0a6cd027ee; Abholreihenfolge/Auslastung, Devlog 059: df1e7446f9c4e8a0; zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
-    CHECK(noAi.firstCitizenTick == 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
+    CHECK(hex16(noAi.hashEnd) == "832b964ed116cf0a"); // sim_headless --minutes 30 --no-ai (Start mit 20 Holz, Demo in Etappen, Devlog 065: d65a66c07cca31bc; Raten nach dem Vorbild, Devlog 065: 8d90aa0a6cd027ee; Abholreihenfolge/Auslastung, Devlog 059: df1e7446f9c4e8a0; zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(noAi.firstCitizenTick == 13896); // Devlog 065 (vorher 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
 TEST_CASE("m18: sim-zaehler zaehlen die suchen und sind hash-neutral") {
@@ -48,12 +48,14 @@ TEST_CASE("m18: sim-zaehler zaehlen die suchen und sind hash-neutral") {
 TEST_CASE("m18: szenario-fenster ist daten (default = altes festes fenster), zu klein => posten fallen aus") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
+    CHECK(sim::Scenario{}.window == IRect{-10, -8, 21, 19}); // Default = das alte feste Fenster
     sim::Scenario demo;
     REQUIRE(defs.loadScenario(kDemoScenario, demo));
-    CHECK(demo.window.x == -10);
-    CHECK(demo.window.y == -8);
-    CHECK(demo.window.w == 21);
-    CHECK(demo.window.h == 19);
+    // Devlog 065: die Demo baut in Etappen, deren Strassen das Default-Fenster zerstueckeln — sie nennt ein groesseres
+    CHECK(demo.window.x == -14);
+    CHECK(demo.window.y == -12);
+    CHECK(demo.window.w == 31);
+    CHECK(demo.window.h == 27);
     sim::Scenario big;
     REQUIRE(defs.loadScenario(kDemo512, big));
     CHECK(big.window.w == 41);
@@ -68,9 +70,9 @@ TEST_CASE("m18: szenario-fenster ist daten (default = altes festes fenster), zu 
                                   static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
     sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     const std::vector<sim::Command> full = sim::buildSettlement(w, defs.buildingDefs(), demo);
-    sim::Scenario explicitDefault = demo;
-    explicitDefault.window = {-10, -8, 21, 19};
-    CHECK(sim::buildSettlement(w, defs.buildingDefs(), explicitDefault).size() == full.size());
+    sim::Scenario explicitSame = demo; // dasselbe Fenster ausdruecklich gesetzt -> dieselben Commands
+    explicitSame.window = {-14, -12, 31, 27};
+    CHECK(sim::buildSettlement(w, defs.buildingDefs(), explicitSame).size() == full.size());
     sim::Scenario tiny = demo;
     tiny.window = {-2, -2, 5, 5};
     const std::vector<sim::Command> few = sim::buildSettlement(w, defs.buildingDefs(), tiny);
@@ -113,7 +115,8 @@ TEST_CASE("m18: 512er-karte laedt, demo_512 steht vollstaendig und erreicht den 
     CHECK(defs.mapgen().islands[1].name == "Suedgold");
 
     const auto t0 = std::chrono::steady_clock::now();
-    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemo512, true, 15 * sim::kTicksPerMinute, 0);
+    // 30 statt 15 Minuten seit Devlog 065: die Siedlung waechst ab 20 Holz in Etappen, die Kolonie folgt bei Minute 17
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemo512, true, 30 * sim::kTicksPerMinute, 0);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
     const sim::World& w = r.world;
     CHECK(w.size == IVec2{512, 512});
@@ -132,10 +135,10 @@ TEST_CASE("m18: 512er-karte laedt, demo_512 steht vollstaendig und erreicht den 
     CHECK(hubsIsland1 == 1);
     CHECK(buildingsIsland2 > 20); // Kontor, Anleger, 3 Betriebe, 24 Felder
     CHECK(r.firstCitizenTick > 0);
-    CHECK(r.firstCitizenTick <= 15 * sim::kTicksPerMinute);
+    CHECK(r.firstCitizenTick <= 30 * sim::kTicksPerMinute);
     CHECK(w.ships[0].route.active);
     INFO("512er-Demo: erster Buerger bei Tick ", r.firstCitizenTick, ", ", sec, " s");
-    CHECK(sec < 20.0 * kTimeBudgetScale);
+    CHECK(sec < 40.0 * kTimeBudgetScale);
 }
 
 // --- 18.2 Minimap-Downsampling (ui/minimap_image.h) -----------------------------------------------------------------
@@ -152,7 +155,7 @@ TEST_CASE("m18: minimap — blockgroesse nach kartengroesse, block 1 bitgleich z
 
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 600, 0); // bebaute Welt: Kontor, Strassen, Felder
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 3600, 0); // bebaute Welt: Kontor, Strassen, Felder (Devlog 065: die Felder kommen in den Etappen bis Tick 3300)
     const sim::World& w = r.world;
     ui::MinimapImage img;
     ui::minimapClasses(w, defs.buildingDefs(), ui::minimapBlock(w.size), img);
@@ -172,7 +175,7 @@ TEST_CASE("m18: minimap — blockgroesse nach kartengroesse, block 1 bitgleich z
     CHECK(mismatches == 0);
     CHECK(kontor == 9); // ein 3x3-Kontor (Partei 1; --no-ai)
     CHECK(road > 20);
-    CHECK(field == 23); // 12 Getreidefelder + 11 Weiden (Devlog 029: der Fluss durch das Demo-Fenster nimmt eine Weide; vorher 24)
+    CHECK(field == 24); // 12 Getreidefelder + 12 Weiden (Devlog 065: groesseres Demo-Fenster, die Weiden passen wieder; Devlog 029: 23)
     CHECK(building > 20);
 
     std::vector<u8> rgba;
@@ -474,7 +477,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "77474dd0d515010b"); // Ausbaustufen + Raten nach dem Vorbild (Devlog 065); Abholreihenfolge/Auslastung (Devlog 059): 3ae014a3897496bb; Markthaeuser/Logistik (Devlog 044): f8302b6a78946b38; Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach dem Vorbild (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "aa6f8b929b957eb4"); // Start mit 20 Holz + Demo in Etappen (Devlog 065); Ausbaustufen + Raten nach dem Vorbild (Devlog 065): 77474dd0d515010b; Abholreihenfolge/Auslastung (Devlog 059): 3ae014a3897496bb; Markthaeuser/Logistik (Devlog 044): f8302b6a78946b38; Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach dem Vorbild (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }

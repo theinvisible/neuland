@@ -193,3 +193,66 @@ Absichtlich gebrochen, Save v9 unverändert:
 
 Gegenprobe: `neuland --demo --skip 9000` liefert mit Threads, mit `--sync-sim --sync-ai` und
 `sim_headless --minutes 15` denselben Wert `f5ad57089d6dd738`. Alle 316 Testfälle sind grün (Release, Linux/GCC).
+
+## Nachtrag: Start mit 20 Holz, Kontor mit Unterhalt, Demo in Etappen
+
+**Auftrag (2026-12-15, nach dem ersten Commit):** „man soll nur mit 20 Holz starten und auch der kontor kostet
+unterhalt"
+
+- **Startlager:** `population.json economy.startStock` hat jetzt 20 Holz statt 100. Die 512er-Karte hatte ein
+  eigenes Startlager (130 Holz), das gilt nicht mehr; alle Karten starten gleich. Werkzeug (20) und Nahrung (30)
+  bleiben, wie sie waren.
+- **Kontor-Unterhalt:** 15 Gold pro Minute, wie im Original, und zwar auf allen Stufen (die Stufen erben den Wert).
+- **Die Demo baut in Etappen.** Mit 20 Holz konnte `demo.json` nur 4 Fischer setzen. Es gab kein Haus, die Ladung
+  für die Kolonie (40 Holz) fehlte, und es kam nie ein Bürger. Auf Wunsch des Users ist die Demo jetzt
+  umgebaut, statt ein eigenes Szenario-Lager zu bekommen:
+  - Zum Start gibt es 3 Holzfäller, 2 Häuser und 1 Fischer.
+  - Danach folgen `build`-Schritte auf Insel 1 bei Tick 1200, 2400, 3300, 4200 und 5700. Jede Etappe ist so groß,
+    wie die rund 6 Holz pro Minute der drei Holzfäller bis dahin tragen.
+  - Die Kolonie folgt ab Tick 9600 (Ladung), gegründet wird sie bei Tick 10100 (vorher 2000).
+  - Der **erste Bürger kommt bei Tick 13894** (23,2 Minuten, vorher 5751 = 9,6 Minuten).
+  - Das Suchfenster wächst auf 31×27, weil die Straßen früherer Etappen das 21×19-Fenster zerstückeln. Die Kolonie
+    behält das alte Fenster.
+  - `demo_512.json` und `bis_buerger.json` folgen demselben Muster. In der 512er-Demo kommen die Etappen 300 Ticks
+    später und mit einem Fischer weniger.
+- **Szenario-Platzwahl:** `buildSettlement` setzt Betriebe mit Terrain-Ressource (Holzfäller, Fischer,
+  Steinmetz) erst an Plätze mit mindestens 50 % Effizienz, dann an solche über 0 %, zuletzt an jeden. Vorher stand
+  der erste Holzfäller der Demo bei 0 %. Mit 100 Holz fiel das nicht auf, mit 20 hängt alles daran.
+
+**Stolperstein:** Die erste Fassung der Platzwahl lief über
+`terrainRes ? std::initializer_list<u8>{50, 1, 0} : std::initializer_list<u8>{0}`. Das Feld hinter einer
+`initializer_list` lebt im Bedingungsoperator nicht über den Ausdruck hinaus, die Schleife las also freigegebenen
+Speicher. Aufgefallen ist das, weil `sim_headless --report` einen **anderen worldHash** lieferte als ohne
+`--report`: Das `printf` der Berichtszeile hatte den Stack überschrieben. Jetzt sind es feste Arrays. Seitdem ist
+der Hash mit und ohne `--report` gleich, und die Szenario-, Demo-, Save- und Ausbau-Tests laufen unter ASan/UBSan
+ohne Befund.
+
+**Tests:** Die Prüfungen behalten ihren Inhalt, nur Zeitpunkte und Laufzeiten ändern sich:
+- Der Save-Rundlauf wartet bis Tick 9800 auf das fahrende Schiff.
+- Die 512er-Abnahme läuft 30 statt 15 Minuten.
+- Die Ketten-Abnahme der KI läuft 40 statt 30 Minuten und verlangt für „leicht" mindestens 3 statt 4 Verarbeiter.
+  Mehr als je eine Mühle, Bäckerei und Weberei baut sie erst ab 16 Häusern.
+- Die Ausbau-Abnahme läuft 45 Minuten.
+- „Bevölkerung 30 Minuten" spielt die Etappen der Heimatsiedlung mit.
+
+**KI mit 20 Holz** (Demo-Partie, normal):
+
+| | 30 min | 60 min |
+|---|---|---|
+| Häuser | 24 | 29 |
+| Einwohner (P/S/B) | 41/234/0 | 0/281/220 |
+| Kontor / Markthäuser ausgebaut | I / 0 | II / 1 |
+
+Sie kommt langsamer in Gang als mit 100 Holz (nach 30 Minuten 24 statt 40 Häuser), erreicht nach einer Stunde aber
+mehr Bürger als vor diesem Devlog (220 gegen 76).
+
+**Hash:**
+
+| Lauf | Wert |
+|---|---|
+| 15 min | `e5546846861baa8b` |
+| 30 min | `aa6f8b929b957eb4` |
+| 30 min `--no-ai` | `832b964ed116cf0a` |
+
+`neuland --demo --skip 9000` liefert mit Threads, mit `--sync-sim --sync-ai` und `sim_headless --minutes 15`
+denselben Wert. Alle 316 Tests sind grün.

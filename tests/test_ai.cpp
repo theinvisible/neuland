@@ -229,7 +229,10 @@ TEST_CASE("m14: setupOpponents setzt partei, geld, kontor und uebergibt das star
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(kontor), static_cast<u16>(pier), 1, 1));
     sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     CHECK(w.city(target, 1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0); // M20: kein Insel-Startlager mehr
-    const i32 startWood = 100; // Startpaket je Partei (population.json)
+    i32 startWood = 0; // Startpaket je Partei (population.json; Devlog 065: 20 Holz)
+    for (const sim::GoodAmount& g : defs.population().startStock)
+        if (g.first == defs.goodIndex("wood")) startWood = g.second;
+    CHECK(startWood == 20);
 
     REQUIRE(sim::setupOpponents(w, sd, static_cast<u16>(kontor), static_cast<u16>(pier)) == 1);
     CHECK(w.player(2).kind == sim::PlayerKind::Ai);
@@ -468,8 +471,8 @@ TEST_CASE("m20: setupMatch — mensch auf insel 3, gegner auf insel 1: startlage
     CHECK(sim::homeIslandOf(w, 3) == 0);
     CHECK(sim::homeIslandOf(w, 0) == 0);
     // Startpaket je Partei: beide bekommen dasselbe auf ihrer Startinsel, sonst liegt nirgends etwas
-    CHECK(w.city(3, 1).stock[wood] == 100);
-    CHECK(w.city(1, 2).stock[wood] == 100);
+    CHECK(w.city(3, 1).stock[wood] == 20); // Devlog 065: Start mit 20 Holz
+    CHECK(w.city(1, 2).stock[wood] == 20);
     CHECK(w.city(1, 1).stock[wood] == 0);
     // Schiff 1 gehoert dem Menschen, Schiff 2 der KI; das Profil steht am Gedaechtnis der Partei
     REQUIRE(w.ships.size() == 2);
@@ -1968,7 +1971,7 @@ TEST_CASE("kette: die arbeitsgrenze gilt auch mit kettenfenstern") {
     CHECK(sim::simStats().layoutTiles <= 3 * 4 * 2); // je Fenster (2 Ketten + 1 Hub) hoechstens ein Tile je Kandidatenaufruf (spotSamples*2)
 }
 
-TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an die produzenten als die leichte (160er-karte, 30 min)") {
+TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an die produzenten als die leichte (160er-karte, 40 min)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
@@ -1983,7 +1986,8 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
         sim::MatchSetup m = sim::defaultMatch(sd, true);
         m.opponents[0].profile = p;
         REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
-        for (u64 t = 0; t < 30 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        // 40 statt 30 Minuten seit Devlog 065: mit 20 Startholz braucht die leichte KI gut zehn Minuten laenger fuer ihre Ketten
+        for (u64 t = 0; t < 40 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
         const sim::BuildingDefs bd = sd.buildings;
         const u8 home = sim::homeIslandOf(w, 2);
         sim::RoadScratch rs;
@@ -2013,7 +2017,7 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
         return c;
     };
     const Chains easy = measure({1, 1, 1}), hard = measure({3, 3, 3});
-    REQUIRE(easy.processors >= 4);
+    REQUIRE(easy.processors >= 3); // Devlog 065: Muehle/Baeckerei/Weberei je eine, mehr erst ab 16 Haeusern (perHouses)
     REQUIRE(hard.processors >= 4);
     // Gemessen (2026-09-05, ohne Demo-Siedlung): leicht 5 von 7 direkt, schwer 6 von 9 — die leichte KI baut kompakt und
     // ohne See, ihre Quote ist Glueck der kleinen Siedlung. Was die Stufe verspricht, ist der **Abstand**: schwer steht
@@ -2237,10 +2241,10 @@ TEST_CASE("ausbau: ki-regel needsResourceOnIsland — steinmetz nur mit berg in 
     CHECK(sim::ruleApplies(w, defs, r, 1, kP1, true, prof));
 }
 
-TEST_CASE("ausbau: abnahme — die ki baut kontor und markthaus aus und setzt einen steinmetz (160er-karte, 30 min, Devlog 065)") {
+TEST_CASE("ausbau: abnahme — die ki baut kontor und markthaus aus und setzt einen steinmetz (160er-karte, 45 min, Devlog 065)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 45 * sim::kTicksPerMinute, 0);
     const sim::World& w = r.world;
     const sim::BuildingDefs bd = defs.buildingDefs();
     const u8 ai = 2;

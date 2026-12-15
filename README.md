@@ -414,7 +414,8 @@ expansion[].trade`) baut die Anschlussstraße und kauft, was keine eigene Insel 
 **Ausbau & Ziegel (Devlog 065):** Kontor (I–IV) und Markthaus (I–III) lassen sich im Info-Panel ausbauen
 („Ausbauen zu Kontor II", Command `UpgradeBuilding`). Jede Stufe bringt Karren, das Kontor zusätzlich Lager je Ware
 für die ganze Insel (100/170/250/330); freigeschaltet über die Bevölkerung (30 Siedler, 100 bzw. 250 Bürger, alle
-Inseln, höhere Stufen zählen mit), bezahlt mit Gold, Holz und ab Kontor III/Markthaus II mit **Ziegeln**. Die
+Inseln, höhere Stufen zählen mit), bezahlt mit Gold, Holz und ab Kontor III/Markthaus II mit **Ziegeln**. Das Kontor kostet auf jeder Stufe 15 Gold
+Unterhalt pro Minute; jede Partei startet mit 20 Holz, 20 Werkzeug und 30 Nahrung (`population.json`, alle Karten). Die
 macht der **Steinmetz** (`stonemason`, 2,9/min) aus den Berg-Tiles in seinem Radius — Ziegel gibt es also nur auf
 Inseln mit Bergen. Die Produktionsraten folgen den Gebäudeverhältnissen des Vorbilds (4 Höfe : 2 Mühlen : 1
 Bäckerei, 2 Schaffarmen : 1 Weberei, gut 2 Zuckerfarmen : 1 Brennerei), Umwandlung jeweils 1:1.
@@ -423,7 +424,9 @@ Bäckerei, 2 Schaffarmen : 1 Weberei, gut 2 Zuckerfarmen : 1 Brennerei), Umwandl
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
 `"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Insel-Ziele werden erst beim Ausführen aufgelöst
 (Anleger der Insel; unbesiedelt: prospektiver Anleger neben dem besten Kontor-Platz). `--demo`, `sim_headless` und der
-Abnahmetest spielen dieselbe Zeitleiste ab; `demo.json` erreicht den ersten Bürger nach ~10 Spielminuten.
+Abnahmetest spielen dieselbe Zeitleiste ab; `demo.json` erreicht den ersten Bürger nach ~23 Spielminuten. Seit Devlog 065
+startet jede Partei mit 20 Holz: die Demo baut ihre Siedlung deshalb in `build`-Etappen auf Insel 1 (jede so groß, wie das
+bis dahin geschlagene Holz reicht) und gründet die Kolonie erst bei Minute 17.
 
 **Bauplatz-Fenster** (M18): `"window": { "x": -10, "y": -8, "w": 21, "h": 19 }` (Default = das alte feste Fenster) legt
 fest, wo `buildSettlement` relativ zum Kontor Plätze sucht — auf großen Inseln mit Küsten-Kontor braucht es mehr,
@@ -602,7 +605,7 @@ Hand gespielte Partie reproduzierbar, nicht nur ein Skript-Lauf.
 Feld „Spielminuten vorspulen". Ein Klick verwirft die laufende Welt, baut sie aus dem Szenario neu auf und spult
 vor — dieselbe Kette wie `--demo --skip`, nur zur Laufzeit. Gedacht fürs manuelle Testen, damit eine ausgebaute
 Siedlung nicht jedes Mal von Hand entstehen muss. Der Weg ist deterministisch: der `worldHash` im Panel stimmt mit
-`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `f5ad57089d6dd738` in beiden, Devlog 065, mit und ohne `--sync-sim --sync-ai`; davor Devlog 059: `2388e97031de06fc`, `88a0da3e33ea6b87` (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach dem Vorbild, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
+`sim_headless --minutes N` überein (zuletzt geprüft: `demo` + 15 Minuten ⇒ `e5546846861baa8b` in beiden, Devlog 065 (Start mit 20 Holz), mit und ohne `--sync-sim --sync-ai`; davor `f5ad57089d6dd738` (Ausbaustufen), Devlog 059: `2388e97031de06fc`, `88a0da3e33ea6b87` (KI-Markthäuser aus Logistikgründen, Devlog 044; Warenverteilung, Devlog 043: `e687813120e35127`; Nahrungsverbrauch nach dem Vorbild, Devlog 042: `9c9e40eada07ed22`; KI-Felder, Devlog 041: `2bb7d3587191a7cc`; Puffer-Deckel, Devlog 040: `c727504e883af865`; KI-Anschluss/Brücken, Devlog 039: `358835ef457d4f3c`; KI-Produktionsketten, Devlog 037: `d82f95beabe8bfb6`; Arbeitsradius, Devlog 031: `25c0d277dc175a44`; KI-Bautakt: `ad9589c38247ee11`; Flüsse: `04064303312fd940`; M21: `b78bf50b72a28f2b`, Rodung: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), mit
 und ohne Sim-Thread; `neuland --demo --skip N` loggt den Wert beim Start ebenfalls). Über Gebäuden mit Problem erscheint ein
 Icon: rot = nicht verbunden / keine Straße / kein Rohstoff, gelb = Eingangsware fehlt / Puffer voll. Die gezeichneten
 Karren sind die Sim-Karren (Position aus Pfad und Fortschritt).

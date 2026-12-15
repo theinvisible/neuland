@@ -785,7 +785,7 @@ TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
     REQUIRE(sim::placeStartKontor(w, bd, static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")), 1, kP1));
     sim::giveStartStock(w, 1, 1, defs.population().startStock); // M20: Startpaket je Partei
     CHECK(w.player(1).money == 5000);
-    CHECK(w.islands[0].city(1).stock[wood] == 100);
+    CHECK(w.islands[0].city(1).stock[wood] == 20); // Devlog 065
 
     const IVec2 spot = findSpot(w, bd, house, 1);
     REQUIRE(spot.x >= 0);
@@ -793,7 +793,7 @@ TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
     sim::step(w, sd, build);
     REQUIRE(w.buildingAt(spot.x, spot.y) != nullptr);
     CHECK(w.player(1).money == 4950);
-    CHECK(w.islands[0].city(1).stock[wood] == 97);
+    CHECK(w.islands[0].city(1).stock[wood] == 17);
 
     // Ohne Holz kein Haus, Strasse (nur Geld) geht weiter. Der Platz wird als Hausplatz gesucht, solange Holz da ist:
     // der erste Strassenplatz der Insel kann seit Devlog 029 neben einem Fluss liegen, wo kein 2x2-Haus hinpasst.
@@ -827,14 +827,23 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
     };
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
+    // Devlog 065: die Demo waechst ab 20 Holz in build-Etappen auf Insel 1 — die gehoeren zur Siedlung. Schiff und
+    // Kolonie bleiben draussen (kein Schiff in diesem Test).
+    std::erase_if(sc.timeline, [](const sim::TimelineStep& st) { return st.kind != sim::TimelineStep::Kind::Build || st.island != 1; });
     sim::World a = make(), b = make();
     const std::vector<sim::Command> cmds = sim::buildSettlement(a, bd, sc);
+    auto play = [&](sim::World& w) {
+        std::vector<sim::Command> c = cmds;
+        for (int t = 0; t < 18000; ++t) {
+            sim::timelineCommands(w, sd, sc, w.tick, 0, c);
+            sim::step(w, sd, c);
+            c.clear();
+        }
+    };
     const auto t0 = std::chrono::steady_clock::now();
-    sim::step(a, sd, cmds);
-    run(a, sd, 18000 - 1);
+    play(a);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
-    sim::step(b, sd, cmds);
-    run(b, sd, 18000 - 1);
+    play(b);
     CHECK(sim::worldHash(a) == sim::worldHash(b));
     CHECK_MESSAGE(sec < 5.0, "30 Minuten dauerten ", sec, " s");
 

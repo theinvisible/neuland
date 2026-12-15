@@ -324,19 +324,22 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     REQUIRE(defs.mapgen().islands.size() == 3);
     CHECK(defs.mapgen().startStock.empty());
     REQUIRE(defs.population().startStock.size() == 3);
-    CHECK(std::count(defs.population().startStock.begin(), defs.population().startStock.end(), sim::GoodAmount{defs.goodIndex("wood"), 100}) == 1);
+    CHECK(std::count(defs.population().startStock.begin(), defs.population().startStock.end(), sim::GoodAmount{defs.goodIndex("wood"), 20}) == 1); // Devlog 065
     sim::World w;
     sim::generateWorld(w, defs.mapgen());
     CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0);
     CHECK(w.islands[1].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 0);
     sim::giveStartStock(w, 1, 1, defs.population().startStock);
-    CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 100);
+    CHECK(w.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("wood"))] == 20);
 
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo.json", sc));
     CHECK(sc.island == 1);
     CHECK(sc.roads);
-    CHECK(sc.items.size() >= 5);
+    CHECK(sc.items.size() >= 3); // Devlog 065: zum Start nur, was 20 Holz tragen — der Rest kommt in build-Etappen auf Insel 1
+    int stages = 0;
+    for (const sim::TimelineStep& st : sc.timeline) stages += st.kind == sim::TimelineStep::Kind::Build && st.island == 1;
+    CHECK(stages >= 5);
 }
 
 TEST_CASE("production: woodcutter liefert exakt, ohne wald kein rohstoff") {
@@ -764,7 +767,7 @@ TEST_CASE("scenario: demo-siedlung ist komplett per strasse angebunden") {
         CHECK(b.status != sim::WorkStatus::NoRoad);
         CHECK(b.status != sim::WorkStatus::NotConnected);
     }
-    CHECK(producers >= 5);
+    CHECK(producers >= 4); // Devlog 065: zum Start 3 Holzfaeller + 1 Fischer, der Rest folgt in Etappen
 
     // Ohne Strassen: alle Produzenten melden "Keine Strasse"
     sim::World w2;

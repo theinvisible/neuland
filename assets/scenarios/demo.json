@@ -1,30 +1,192 @@
 {
+  "_comment": "Demo-Siedlung auf Nordland mit Kolonie auf Suedgold. Seit Devlog 065 startet jede Partei mit 20 Holz: die Siedlung waechst deshalb in Etappen (build-Schritte auf Insel 1), jede so gross, wie das bis dahin geschlagene Holz reicht (drei Holzfaeller, rund 6 Holz/min) — zuerst Holzfaeller, Haeuser und Fischer, danach die Ketten, zuletzt das Markthaus. Die Kolonie folgt bei Minute 16, sobald 40 Holz fuer die Ladung da sind; der erste Buerger kommt nach rund 23 Spielminuten. Das Fenster ist groesser als der Default, weil die Strassen frueher Etappen das kleine Fenster zerstueckeln; die Kolonie behaelt den Default.",
   "island": 1,
   "roads": true,
+  "window": {
+    "x": -14,
+    "y": -12,
+    "w": 31,
+    "h": 27
+  },
   "buildings": [
-    { "id": "fisher", "count": 5 },
-    { "id": "house", "count": 4 },
-    { "id": "woodcutter", "count": 1 },
-    { "id": "farm_grain", "count": 1 },
-    { "id": "field_grain", "count": 12 },
-    { "id": "mill", "count": 1 },
-    { "id": "bakery", "count": 1 },
-    { "id": "farm_sheep", "count": 1 },
-    { "id": "pasture", "count": 12 },
-    { "id": "weaver", "count": 1 },
-    { "id": "markthaus", "count": 1 }
+    {
+      "id": "woodcutter",
+      "count": 3
+    },
+    {
+      "id": "house",
+      "count": 2
+    },
+    {
+      "id": "fisher",
+      "count": 1
+    }
   ],
   "timeline": [
-    { "tick": 1500, "load":   { "wood": 40, "tools": 8 } },
-    { "tick": 1600, "sail":   { "island": 2 } },
-    { "tick": 2000, "found":  { "island": 2 } },
-    { "tick": 2100, "unload": { "wood": 40, "tools": 8 } },
-    { "tick": 2110, "build":  { "island": 2, "buildings": [
-        { "id": "farm_tobacco", "count": 1 }, { "id": "field_tobacco", "count": 12 },
-        { "id": "farm_sugar", "count": 1 }, { "id": "field_sugar", "count": 12 },
-        { "id": "distillery", "count": 1 } ] } },
-    { "tick": 4500, "route":  { "stops": [
-        { "island": 2, "load": { "tobacco": 50, "alcohol": 50 } },
-        { "island": 1, "unload": { "tobacco": 50, "alcohol": 50 } } ] } }
+    {
+      "tick": 1200,
+      "build": {
+        "island": 1,
+        "buildings": [
+          {
+            "id": "house",
+            "count": 2
+          },
+          {
+            "id": "fisher",
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "tick": 2400,
+      "build": {
+        "island": 1,
+        "buildings": [
+          {
+            "id": "farm_grain",
+            "count": 1
+          },
+          {
+            "id": "field_grain",
+            "count": 12
+          },
+          {
+            "id": "mill",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3300,
+      "build": {
+        "island": 1,
+        "buildings": [
+          {
+            "id": "bakery",
+            "count": 1
+          },
+          {
+            "id": "farm_sheep",
+            "count": 1
+          },
+          {
+            "id": "pasture",
+            "count": 12
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4200,
+      "build": {
+        "island": 1,
+        "buildings": [
+          {
+            "id": "weaver",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 5700,
+      "build": {
+        "island": 1,
+        "buildings": [
+          {
+            "id": "markthaus",
+            "count": 1
+          },
+          {
+            "id": "fisher",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 9600,
+      "load": {
+        "wood": 40,
+        "tools": 8
+      }
+    },
+    {
+      "tick": 9700,
+      "sail": {
+        "island": 2
+      }
+    },
+    {
+      "tick": 10100,
+      "found": {
+        "island": 2
+      }
+    },
+    {
+      "tick": 10200,
+      "unload": {
+        "wood": 40,
+        "tools": 8
+      }
+    },
+    {
+      "tick": 10210,
+      "build": {
+        "island": 2,
+        "buildings": [
+          {
+            "id": "farm_tobacco",
+            "count": 1
+          },
+          {
+            "id": "field_tobacco",
+            "count": 12
+          },
+          {
+            "id": "farm_sugar",
+            "count": 1
+          },
+          {
+            "id": "field_sugar",
+            "count": 12
+          },
+          {
+            "id": "distillery",
+            "count": 1
+          }
+        ],
+        "window": {
+          "x": -10,
+          "y": -8,
+          "w": 21,
+          "h": 19
+        }
+      }
+    },
+    {
+      "tick": 12600,
+      "route": {
+        "stops": [
+          {
+            "island": 2,
+            "load": {
+              "tobacco": 50,
+              "alcohol": 50
+            }
+          },
+          {
+            "island": 1,
+            "unload": {
+              "tobacco": 50,
+              "alcohol": 50
+            }
+          }
+        ]
+      }
+    }
   ]
 }

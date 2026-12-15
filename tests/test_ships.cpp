@@ -383,18 +383,24 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     REQUIRE(sc.timeline.size() >= 5);
     for (usize i = 1; i < sc.timeline.size(); ++i) CHECK(sc.timeline[i - 1].tick <= sc.timeline[i].tick);
     using K = sim::TimelineStep::Kind;
-    CHECK(sc.timeline[0].kind == K::Load);
-    REQUIRE(sc.timeline[0].goods.size() == 2);
-    CHECK(hasAmount(sc.timeline[0].goods, {defs.goodIndex("wood"), 40}));
-    CHECK(hasAmount(sc.timeline[0].goods, {defs.goodIndex("tools"), 8}));
-    CHECK(sc.timeline[1].kind == K::Sail);
-    CHECK(sc.timeline[1].island == 2);
-    CHECK(sc.timeline[2].kind == K::Found);
-    CHECK(sc.timeline[2].island == 2);
-    CHECK(sc.timeline[3].kind == K::Unload);
-    CHECK(sc.timeline[4].kind == K::Build);
-    CHECK(sc.timeline[4].island == 2);
-    CHECK(sc.timeline[4].items.size() == 5);
+    // Devlog 065: vorne stehen die build-Etappen der Heimatsiedlung (Start mit 20 Holz), danach die Kolonie
+    usize k0 = 0;
+    while (k0 < sc.timeline.size() && sc.timeline[k0].kind == K::Build && sc.timeline[k0].island == 1) ++k0;
+    CHECK(k0 >= 5);
+    REQUIRE(sc.timeline.size() >= k0 + 5);
+    const sim::TimelineStep* t = sc.timeline.data() + k0;
+    CHECK(t[0].kind == K::Load);
+    REQUIRE(t[0].goods.size() == 2);
+    CHECK(hasAmount(t[0].goods, {defs.goodIndex("wood"), 40}));
+    CHECK(hasAmount(t[0].goods, {defs.goodIndex("tools"), 8}));
+    CHECK(t[1].kind == K::Sail);
+    CHECK(t[1].island == 2);
+    CHECK(t[2].kind == K::Found);
+    CHECK(t[2].island == 2);
+    CHECK(t[3].kind == K::Unload);
+    CHECK(t[4].kind == K::Build);
+    CHECK(t[4].island == 2);
+    CHECK(t[4].items.size() == 5);
 }
 
 TEST_CASE("ship: laderaum transfer round-trip am kontor-anleger") {
@@ -664,7 +670,7 @@ TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deter
     const sim::World b = play(25 * sim::kTicksPerMinute, first2, imp2, kb2);
     INFO("Kontor B bei Tick ", kb1, ", Import max ", imp1, ", erster Buerger bei Tick ", first1, ", Geld ", a.player(1).money);
     CHECK(kb1 > 0);
-    CHECK(kb1 < 2500);
+    CHECK(kb1 < 10500); // Devlog 065: gruendet bei Tick 10100 (vorher 2000), erst wenn 40 Holz fuer die Ladung da sind
     CHECK(imp1 > 0);
     CHECK(first1 > 0);
     CHECK(first1 <= 25 * sim::kTicksPerMinute);
