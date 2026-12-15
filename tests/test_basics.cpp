@@ -21,7 +21,7 @@ TEST_CASE("defs: goods und inseln laden") {
     CHECK(a != 0);
     CHECK(b != 0);
     CHECK((a & b) == 0);
-    CHECK(defs.fertilityNames(a).find("Getreide") != std::string::npos);
+    CHECK(defs.fertilityNames(a).find("Grain") != std::string::npos);
 }
 
 TEST_CASE("mapgen: deterministisch, zwei Inseln, konsistente IDs") {

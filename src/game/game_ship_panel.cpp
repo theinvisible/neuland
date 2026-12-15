@@ -1,6 +1,7 @@
 // Game: Schiffs-Panel mit Laderaum und Routeneditor (aus game_hud.cpp herausgeloest, Review 2026-09).
 #include "game/game.h"
-#include "game/game_fmt.h"
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "sim/roads.h"
 
 #include "core/log.h"
@@ -28,7 +29,6 @@
 
 namespace neuland {
 
-using game_detail::fmt;
 void Game::hudShipInfo() {
     const sim::Ship& s = world().ships[selectedShip_ - 1];
     const sim::ShipDef* d = s.def < defs_.ships().size() ? &defs_.ships()[s.def] : nullptr;
@@ -41,7 +41,7 @@ void Game::hudShipInfo() {
     hud_.spacing(4);
 
     // Laderaum
-    hud_.header("Laderaum");
+    hud_.header(tr("Hold"));
     const i32 slots = d ? sim::holdSlotsUsable(*d) : 0;
     const f32 ih = hud_.s(20);
     for (i32 k = 0; k < slots; ++k) {
@@ -50,10 +50,10 @@ void Game::hudShipInfo() {
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
         if (h.good >= 0 && h.amount > 0) {
             if (static_cast<usize>(h.good) < goodIcon_.size()) hud_.icon(goodIcon_[static_cast<usize>(h.good)], {r.x, r.y + std::round((r.h - ih) * 0.5f), ih, ih});
-            hud_.text(fmt("%s", defs_.goodName(h.good)), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
+            hud_.text(fmt("%s", trName(defs_.goodName(h.good))), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
             hud_.textRight(fmt("%d / %d", h.amount, d->slotCapacity), r, hud_.bodyPx(), ui::col::text);
         } else {
-            hud_.text(fmt("Slot %d: leer", k + 1), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::textDim);
+            hud_.text(fmt(tr("Slot %d: empty"), k + 1), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::textDim);
         }
     }
 
@@ -63,8 +63,8 @@ void Game::hudShipInfo() {
         const sim::Island& isl = world().islands[island - 1];
         const i32 cap = snap().islandCapacity(island);
         hud_.spacing(4);
-        hud_.header("Umladen – " + isl.name);
-        hud_.labelRow(fmt("Kapazität %d je Ware · + Lager → Schiff · − Schiff → Lager", cap), ui::col::textDim, hud_.smallPx());
+        hud_.header(fmt(tr("Transfer – %s"), isl.name));
+        hud_.labelRow(fmt(tr("Capacity %d per good · + to the ship · − to the storage"), cap), ui::col::textDim, hud_.smallPx());
         const f32 bw = hud_.s(44), bgap = hud_.s(4), bh = hud_.s(22);
         for (usize g = 0; g < defs_.goods().size(); ++g) {
             const i32 gi = static_cast<i32>(g);
@@ -73,8 +73,8 @@ void Game::hudShipInfo() {
             Rect r = hud_.row(hud_.metrics().rowH);
             const f32 ty = r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f);
             if (g < goodIcon_.size()) hud_.icon(goodIcon_[g], {r.x, r.y + std::round((r.h - ih) * 0.5f), ih, ih});
-            hud_.text(defs_.goods()[g].name, r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
-            hud_.textRight(fmt("Lager %d · Schiff %d", isl.city(localPlayer_).stock[g], onShip), r, hud_.smallPx(), ui::col::textDim);
+            hud_.text(trName(defs_.goods()[g].name), r.x + ih + hud_.s(6), ty, hud_.bodyPx(), ui::col::text);
+            hud_.textRight(fmt(tr("Storage %d · ship %d"), isl.city(localPlayer_).stock[g], onShip), r, hud_.smallPx(), ui::col::textDim);
             r = hud_.row(24);
             const bool canLoad = isl.city(localPlayer_).stock[g] > 0 && sim::holdFree(s, *d, gi) > 0;
             const bool canUnload = onShip > 0 && isl.city(localPlayer_).stock[g] < cap;
@@ -90,7 +90,7 @@ void Game::hudShipInfo() {
             if (hud_.button(id, "−10", {x, r.y, bw, bh}, canUnload)) commands_.push_back(sim::Transfer{selectedShip_, gi, -10});
             x += bw + bgap;
             std::snprintf(id, sizeof id, "ulall#%zu", g);
-            if (hud_.button(id, "alle", {x, r.y, bw, bh}, canUnload)) commands_.push_back(sim::Transfer{selectedShip_, gi, -onShip});
+            if (hud_.button(id, tr("all"), {x, r.y, bw, bh}, canUnload)) commands_.push_back(sim::Transfer{selectedShip_, gi, -onShip});
             hud_.spacing(2);
         }
     }
@@ -109,12 +109,12 @@ void Game::hudShipInfo() {
             }
         }
         hud_.spacing(4);
-        hud_.header("Handelsroute");
+        hud_.header(tr("Trade route"));
         std::vector<u8> ports; // eigene Inseln mit Kontor und Anleger
         for (const sim::Island& isl : world().islands)
             if (isl.city(localPlayer_).kontor && sim::islandPier(world(), bd, isl.id, localPlayer_)) ports.push_back(isl.id);
         if (ports.size() < 2) {
-            hud_.labelRow("Braucht zwei besiedelte Inseln mit Anleger", ui::col::textDim, hud_.smallPx());
+            hud_.labelRow(tr("Needs two settled islands with a pier"), ui::col::textDim, hud_.smallPx());
         } else {
             const Rect content = hud_.content();
             auto islandName = [&](u8 id) { return id >= 1 && id <= world().islands.size() ? world().islands[id - 1].name : std::string("–"); };
@@ -127,7 +127,7 @@ void Game::hudShipInfo() {
                 char id[32];
                 std::snprintf(id, sizeof id, "rt-sel#%zu", k);
                 const f32 rowW = r.w - 2 * (bw + bgap);
-                if (hud_.selectableRow(id, {r.x, r.y, rowW, r.h}, fmt("Stop %zu: %s", k + 1, islandName(routeDraft_.stops[k].island).c_str()), routeStop_ == k)) routeStop_ = k;
+                if (hud_.selectableRow(id, {r.x, r.y, rowW, r.h}, fmt(tr("Stop %zu: %s"), k + 1, islandName(routeDraft_.stops[k].island).c_str()), routeStop_ == k)) routeStop_ = k;
                 std::snprintf(id, sizeof id, "rt-isl#%zu", k);
                 if (hud_.button(id, ">", {r.x + rowW + bgap, r.y + hud_.s(1), bw, r.h - hud_.s(2)})) {
                     const usize n = routeDraft_.stops.size();
@@ -149,7 +149,7 @@ void Game::hudShipInfo() {
             }
             {
                 const Rect r = hud_.row(hud_.metrics().buttonH);
-                if (hud_.button("rt-add", "+ Stop", {r.x, r.y, hud_.s(90), hud_.s(hud_.metrics().buttonH)}, routeDraft_.stops.size() < sim::kMaxRouteStops)) {
+                if (hud_.button("rt-add", tr("+ Stop"), {r.x, r.y, hud_.s(90), hud_.s(hud_.metrics().buttonH)}, routeDraft_.stops.size() < sim::kMaxRouteStops)) {
                     sim::RouteStop st;
                     const u8 last = routeDraft_.stops.back().island, first = routeDraft_.stops.front().island;
                     for (const u8 p : ports)
@@ -158,11 +158,11 @@ void Game::hudShipInfo() {
                     routeDraft_.stops.push_back(st);
                     routeStop_ = routeDraft_.stops.size() - 1;
                 }
-                hud_.tooltip({{"Bis zu 8 Stops im Rundkurs; aufeinanderfolgende Stops auf verschiedenen Inseln", ui::Tone::Dim}});
+                hud_.tooltip({{tr("Up to 8 stops in a loop; consecutive stops on different islands"), ui::Tone::Dim}});
             }
             // Waren des gewaehlten Stops: – / Laden / Entladen, Menge frei (Regler, Schritt 5)
             sim::RouteStop& stop = routeDraft_.stops[routeStop_];
-            hud_.labelRow(fmt("Stop %zu (%s): Laden / Entladen bis", routeStop_ + 1, islandName(stop.island).c_str()), ui::col::textDim, hud_.smallPx());
+            hud_.labelRow(fmt(tr("Stop %zu (%s): load / unload up to"), routeStop_ + 1, islandName(stop.island).c_str()), ui::col::textDim, hud_.smallPx());
             auto entry = [&](i32 good) -> sim::GoodAmount* {
                 for (sim::GoodAmount& g : stop.goods)
                     if (g.first == good) return &g;
@@ -180,13 +180,13 @@ void Game::hudShipInfo() {
                 const Rect r = hud_.row(hud_.metrics().rowH + 4);
                 if (g < goodIcon_.size()) hud_.icon(goodIcon_[g], {r.x, r.y + std::round((r.h - gih) * 0.5f), gih, gih});
                 const f32 nameW = r.w - gih - hud_.s(6) - tw - sw - 2 * bgap;
-                hud_.text(font_.ellipsize(defs_.goods()[g].name, hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
+                hud_.text(font_.ellipsize(trName(defs_.goods()[g].name), hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
                           r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::text);
                 sim::GoodAmount* e = entry(gi);
                 char id[32];
                 std::snprintf(id, sizeof id, "rt-g#%zu", g);
                 const f32 x = r.right() - tw - sw - bgap;
-                if (hud_.button(id, !e ? "–" : (e->second > 0 ? "Laden" : "Entladen"), {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, e != nullptr)) { // – -> Laden -> Entladen -> –
+                if (hud_.button(id, !e ? "–" : (e->second > 0 ? tr({"Load", "cargo"}) : tr("Unload")), {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, e != nullptr)) { // – -> Laden -> Entladen -> –
                     if (!e) stop.goods.emplace_back(gi, 25);
                     else if (e->second > 0) e->second = -e->second;
                     else std::erase_if(stop.goods, [gi](const sim::GoodAmount& ga) { return ga.first == gi; });
@@ -199,9 +199,9 @@ void Game::hudShipInfo() {
             }
             { // Wartebedingung: liegen bleiben (und nachladen), bis N einer Ladeware an Bord sind
                 const Rect r = hud_.row(hud_.metrics().rowH + 4);
-                hud_.text("Warten bis an Bord", r.x, r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::textDim);
+                hud_.text(tr("Wait until on board"), r.x, r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::textDim);
                 const f32 x = r.right() - tw - sw - bgap;
-                if (hud_.button("rt-wait", stop.waitGood >= 0 ? defs_.goodName(stop.waitGood) : "–", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, stop.waitGood >= 0)) {
+                if (hud_.button("rt-wait", stop.waitGood >= 0 ? trName(defs_.goodName(stop.waitGood)) : "–", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, stop.waitGood >= 0)) {
                     i32 next = -1; // naechste Ladeware dieses Stops, nach der letzten wieder aus
                     bool take = stop.waitGood < 0;
                     for (const sim::GoodAmount& ga : stop.goods) {
@@ -215,7 +215,7 @@ void Game::hudShipInfo() {
                         stop.waitAmount = ga ? std::abs(ga->second) : 10;
                     }
                 }
-                hud_.tooltip({{"Das Schiff bleibt an diesem Stop liegen und lädt nach, bis so viel von der Ware an Bord ist", ui::Tone::Dim}});
+                hud_.tooltip({{tr("The ship stays at this stop and keeps loading until this much of the good is on board"), ui::Tone::Dim}});
                 if (stop.waitGood >= 0) {
                     int amount = std::clamp(stop.waitAmount, 5, maxHold);
                     if (hud_.sliderInt("rt-waitamt", {r.right() - sw, r.y + hud_.s(2), sw, r.h - hud_.s(4)}, amount, 5, maxHold, 5)) stop.waitAmount = amount;
@@ -229,23 +229,23 @@ void Game::hudShipInfo() {
             const Rect r = hud_.row(hud_.metrics().buttonH);
             const f32 half = std::floor((content.w - hud_.s(4)) * 0.5f), bh = hud_.s(hud_.metrics().buttonH);
             if (s.route.active) {
-                if (hud_.button("rt-stop", "Route stoppen", {r.x, r.y, half, bh}, true, true)) {
+                if (hud_.button("rt-stop", tr("Stop route"), {r.x, r.y, half, bh}, true, true)) {
                     sim::TradeRoute off = s.route;
                     off.active = false;
                     commands_.push_back(sim::SetRoute{selectedShip_, off});
                 }
-            } else if (hud_.button("rt-start", "Route starten", {r.x, r.y, half, bh}, valid)) {
+            } else if (hud_.button("rt-start", tr("Start route"), {r.x, r.y, half, bh}, valid)) {
                 commands_.push_back(sim::SetRoute{selectedShip_, check});
             }
-            if (!valid && !s.route.active) hud_.tooltip({{why ? why : "ungültig", ui::Tone::Warn}});
+            if (!valid && !s.route.active) hud_.tooltip({{why ? trName(why) : tr("invalid"), ui::Tone::Warn}});
             bool anyGoods = false;
             for (const sim::RouteStop& st : routeDraft_.stops) anyGoods = anyGoods || !st.goods.empty();
-            if (hud_.button("rt-clear", "Löschen", {r.x + half + hud_.s(4), r.y, half, bh}, s.route.active || anyGoods)) {
+            if (hud_.button("rt-clear", tr("Clear"), {r.x + half + hud_.s(4), r.y, half, bh}, s.route.active || anyGoods)) {
                 commands_.push_back(sim::ClearRoute{selectedShip_});
                 routeDraft_ = sim::TradeRoute{};
                 routeDraftShip_ = 0;
             }
-            if (!valid && !s.route.active && why) hud_.labelRow(std::string("Route: ") + why, ui::col::textDim, hud_.smallPx());
+            if (!valid && !s.route.active && why) hud_.labelRow(fmt(tr("Route: %s"), trName(why)), ui::col::textDim, hud_.smallPx());
         }
     }
 
@@ -256,16 +256,16 @@ void Game::hudShipInfo() {
         if (const u8 near = ui::unsettledIslandNear(snap(), t, defs_.nav().foundRadius, localPlayer_); near != 0) {
             const sim::BuildingDef& kd = bd[static_cast<usize>(kontorDef)];
             hud_.spacing(4);
-            hud_.header("Unbesiedelte Insel: " + world().islands[near - 1].name);
+            hud_.header(fmt(tr("Unsettled island: %s"), world().islands[near - 1].name));
             const bool has = sim::holdHas(s, kd.cost.materials);
             std::string mats;
-            for (const sim::GoodAmount& m : kd.cost.materials) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, defs_.goodName(m.first));
-            hud_.labelRow("Kontor braucht an Bord: " + mats, has ? ui::col::textOk : ui::col::textWarn, hud_.smallPx());
-            if (kd.cost.money > 0) hud_.labelRow(fmt("und %d Gold", kd.cost.money), ui::col::textDim, hud_.smallPx());
+            for (const sim::GoodAmount& m : kd.cost.materials) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, trName(defs_.goodName(m.first)));
+            hud_.labelRow(fmt(tr("The trading post needs on board: %s"), mats), has ? ui::col::textOk : ui::col::textWarn, hud_.smallPx());
+            if (kd.cost.money > 0) hud_.labelRow(fmt(tr("and %d gold"), kd.cost.money), ui::col::textDim, hud_.smallPx());
             const Rect r = hud_.row(hud_.metrics().buttonH);
-            if (hud_.button("s-found", "Kontor gründen", {r.x, r.y, r.w, hud_.s(hud_.metrics().buttonH)}, true, buildMode_.mode() == BuildMode::Mode::Found))
+            if (hud_.button("s-found", tr("Found trading post"), {r.x, r.y, r.w, hud_.s(hud_.metrics().buttonH)}, true, buildMode_.mode() == BuildMode::Mode::Found))
                 buildMode_.foundMode(static_cast<u16>(kontorDef), selectedShip_);
-            hud_.tooltip({{fmt("Ghost an der Küste im Umkreis von %d Tiles um das Schiff setzen", defs_.nav().foundRadius), ui::Tone::Dim}});
+            hud_.tooltip({{fmt(tr("Place the ghost on the coast within %d tiles of the ship"), defs_.nav().foundRadius), ui::Tone::Dim}});
         }
     }
 
@@ -274,14 +274,14 @@ void Game::hudShipInfo() {
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), third = std::floor((content.w - 2 * bgap) / 3.f);
     const Rect r = hud_.row(hud_.metrics().buttonH);
     if (!mine) {
-        if (hud_.button("s-close", "Schließen", {r.x, r.y, r.w, bh})) clearSelection();
+        if (hud_.button("s-close", tr("Close"), {r.x, r.y, r.w, bh})) clearSelection();
         return;
     }
-    if (hud_.button("s-stop", "Stopp", {r.x, r.y, third, bh})) orderShip(t);
-    if (hud_.button("s-pier", "Zum Anleger", {r.x + third + bgap, r.y, third, bh})) { // Anleger der Heimatinsel (M20: nicht mehr fest 1)
+    if (hud_.button("s-stop", tr("Stop"), {r.x, r.y, third, bh})) orderShip(t);
+    if (hud_.button("s-pier", tr("To the pier"), {r.x + third + bgap, r.y, third, bh})) { // Anleger der Heimatinsel (M20: nicht mehr fest 1)
         if (const sim::BuildingHandle pier = sim::islandPier(world(), bd, homeIsland(), localPlayer_)) orderShip(world().buildings[pier].origin);
     }
-    if (hud_.button("s-close", "Schließen", {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
+    if (hud_.button("s-close", tr("Close"), {r.x + 2 * (third + bgap), r.y, third, bh})) clearSelection();
 }
 
 } // namespace neuland

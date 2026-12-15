@@ -39,8 +39,8 @@ TEST_CASE("defs: buildings laden") {
         while (i < d.name.size()) CHECK(utf8Next(d.name, i) != kReplacementChar);
         CHECK_FALSE(d.name.empty());
     }
-    CHECK(b[static_cast<usize>(road)].name == "Straße");
-    CHECK(asciiFold(b[static_cast<usize>(road)].name) == "Strasse");
+    CHECK(b[static_cast<usize>(road)].name == "Road");
+    CHECK(asciiFold(b[static_cast<usize>(road)].name) == "Road");
 }
 
 TEST_CASE("buildings: canPlace prueft Terrain, Belegung, Inseln, Fruchtbarkeit, Kueste") {
@@ -718,7 +718,7 @@ TEST_CASE("buildings: felder nur im radius des hofs, effizienz folgt den feldern
     const sim::Command outside[1] = {sim::PlaceBuilding{kField, {11, 1}}};
     sim::step(w, defs, outside);
     CHECK(w.buildingAt(11, 1) == nullptr);
-    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoResourceOwner)) == "kein passender Betrieb im Radius");
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoResourceOwner)) == "no matching workshop in range");
 }
 
 TEST_CASE("commands: wald pflanzen nur auf gras im holzfaeller-radius, effizienz steigt") {
@@ -800,7 +800,7 @@ TEST_CASE("buildings: bauradius von kontor und markthaus, erweiterung nur per ma
     CHECK(canPlace1(w, defs, kMarkthaus, {2, 2}) == sim::PlaceError::OutOfReach);
     CHECK(canPlace1(w, defs, kKontor, {1, 1}, true) == sim::PlaceError::None);
     CHECK(canPlace1(w, defs, kPier, {1, 0}, true) == sim::PlaceError::None);
-    CHECK(std::string(sim::placeErrorName(sim::PlaceError::OutOfReach)) == "außerhalb des Bauradius");
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::OutOfReach)) == "outside the build radius");
 
     // reachRect: Chebyshev-Rechteck um den Footprint
     const IRect rr = sim::reachRect({1, 1}, {3, 3}, 12);

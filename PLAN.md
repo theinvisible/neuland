@@ -778,6 +778,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Alle Modelle aus Blender** | [Devlog 066](docs/devlog/066-alle-modelle-aus-blender.md): die 22 übrigen parts-Modelle (Wohnstufen, Betriebe, Felder, Weide, Werft, Steg, Dorf, Bäume) als Netze aus Blender, je ein Bauskript `tools/blender/build_<id>.py`; nur die Straße bleibt parts. Jedes Gebäude hat eine verspielte Animation (Clip `spiel`, `drive: time`: Hühner, Katzen, Möwen, Rauch, Lamm, Papagei …), Kontor/Markthaus auf allen Stufen nachgerüstet. Engine: `clip` als Liste (je bewegter Knoten ein Clip mit eigenem Antrieb), Bäume aus Netzen (`gfx::buildStatic`). Budgets: Haus ≤ 1500, Betrieb ≤ 2500, Feld ≤ 450, Baum ≤ 70 Dreiecke | nein | unverändert | unverändert |
 | ✅ **Sichtbare Arbeiter + Effizienz-Schild** | [Devlog 067](docs/devlog/067-arbeiter-und-effizienz-schild.md): solange ein Holzfäller arbeitet, geht ein Holzfäller zu einem Baum seines Radius, fällt ihn und trägt den Stamm heim; der Fischer rudert hinaus, angelt und rudert zurück. Der Weg ist der Produktionsfortschritt (hin bis 25 %, Arbeit, zurück ab 75 %): bei Phase 1 ist er am Haus, genau wenn der Puffer hochzählt. Zustandslos (`game/workers.h`: Ziel je Zyklus aus `tick - progress / efficiency`), Modelle `worker:<id>`/`workspot:<id>` mit `trip`/`reach`. Beim Bauen steht die Effizienz als Schild über dem Geisterbild (`ui::ghostEfficiency`); `--place-at id,x,y` für die Sichtprüfung | nein | unverändert | unverändert |
 | ✅ **GitHub-Releases** | [Devlog 068](docs/devlog/068-github-releases.md): ein Tag `vX.Y.Z` baut über `.github/workflows/release.yml` Setup-EXE (Windows), `.deb` (Ubuntu 26.04, im Container) und Flatpak und veröffentlicht sie als Release, Vorbild proton-forge: Tag = `project(neuland VERSION …)`, Notizen aus `CHANGELOG.md` (Pflicht), Metainfo-`<release>` (Pflicht), Probelauf auf einem Branch ohne `publish`. Dafür: `paths::init` kennt `<exe>/../share/neuland`, Linux-`install()` in der Komponente `neuland`, libstdc++ statisch, `neuland --version`, App-Icon. Ablauf in [RELEASE.md](RELEASE.md) | nein | unverändert | unverändert |
+| ✅ **Übersetzung** | [Devlog 069](docs/devlog/069-uebersetzung.md): das ganze Spiel ist übersetzbar — der englische Text im Code ist der Schlüssel (`tr`, Hash zur Kompilierzeit, flache Tabelle), Deutsch liegt in `assets/lang/de.json`. Vorgabe ist die Sprache des Betriebssystems, Rückfall Englisch. Weitere Sprachen als JSON-Datei im Benutzerordner, ohne Neubau (`--new-lang`, `--check-lang`) |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), Rasterizer-Thread, Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -1332,7 +1333,7 @@ Wunsch, und die Gruppe „Anzeige" sagt es in einer Warnzeile. Fenstergröße un
 Swapchain im Betrieb neu — verzögert auf den Frame-Anfang, weil das Optionen-Fenster in `prepare()` mit geholter
 Swapchain-Textur läuft. D3D12 bleibt bei „wirkt nach dem Neustart" (`canSwitchVsyncLive()` sagt es dem Fenster).
 
-**Offen:** Sprache/Textkatalog (großer Schnitt durch alle Literale; die Schriftseite trägt ihn schon).
+**Offen:** ~~Sprache/Textkatalog~~ (erledigt, [Devlog 069](docs/devlog/069-uebersetzung.md)).
 `beginScroll` ist nicht verschachtelbar (ein `inScroll_`). Tab läuft in Zeichenreihenfolge, nicht
 räumlich.
 
@@ -2325,8 +2326,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
 - Anzeigenamen/Sim-Strings tragen seit M9 Umlaute (Bäckerei, Mühle, Bürger, Straße, „Keine Straße" …); das
   ImGui-Debug-Panel faltet per `asciiFold`, die Konsole steht auf UTF-8
 - Einstellungen (M11, erweitert in **M22**): vier Gruppen — Allgemein, Anzeige (Fenstergröße, Vollbild, VSync),
-  Tasten (Belegung ändern) und Sound; die Gruppenspalte scrollt. **Sprache** bleibt offen: das wäre ein Textkatalog
-  statt Literale, ein Schnitt durch `game_hud.cpp`/`game_menu.cpp`/`hudHelp` (die Schriftseite trägt ihn schon).
+  Tasten (Belegung ändern) und Sound; die Gruppenspalte scrollt. **Sprache** seit
+  [Devlog 069](docs/devlog/069-uebersetzung.md): Textkatalog mit englischen Schlüsseln, Deutsch als Sprachdatei.
   **VSync wirkt sofort** auf Vulkan (M23, Devlog 048); auf D3D12 erst beim Neustart — der Backend lässt für ein Fenster,
   das schon gezeichnet hat, keine neue Swapchain zu (Details im M22-Abschnitt)
 - HUD-Feinheiten seit **M22**: Checkbox, ziehbarer Scrollbalken, Fokus + Tastatur (Tab/Space/Pfeile), Texteingabe und

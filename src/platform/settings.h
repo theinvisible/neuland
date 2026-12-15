@@ -39,6 +39,7 @@ struct Gameplay {
     int autosaveMinutes = 5; // 0 = aus, sonst eine Stufe aus kAutosaveSteps
     bool edgeScroll = true;  // Kamera scrollt, wenn die Maus an den Rand des Viewports faehrt
     int scrollSpeed = 800;   // Kamera-Tempo in px/s (Shift verdoppelt weiterhin)
+    std::string language;    // code of a language file ("de"), "en", or empty: follow the operating system (devlog 069)
     int uiScalePct = 0;      // HUD-Groesse: 0 = der Anzeige folgen, sonst kUiScaleMin..kUiScaleMax
 };
 
@@ -67,7 +68,7 @@ struct VideoDriverOption {
     const char* value;
     const char* label;
 };
-inline constexpr VideoDriverOption kVideoDrivers[] = {{"", "Automatik"}, {"wayland", "Wayland"}, {"x11", "X11 (XWayland)"}};
+inline constexpr VideoDriverOption kVideoDrivers[] = {{"", "Automatic"}, {"wayland", "Wayland"}, {"x11", "X11 (XWayland)"}};
 inline constexpr int kVideoDriverCount = static_cast<int>(std::size(kVideoDrivers));
 
 struct Display {

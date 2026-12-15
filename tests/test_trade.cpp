@@ -157,26 +157,26 @@ TEST_CASE("m21: validateRoute mit n stops — 2..8, aufeinanderfolgende inseln v
     sim::TradeRoute r = rw.route();
     r.stops.assign(1, sim::RouteStop{1, {{gWood, 10}}, -1, 0});
     CHECK_FALSE(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
-    CHECK(std::string(why) == "2 bis 8 Stops");
+    CHECK(std::string(why) == "2 to 8 stops");
     r.stops.assign(9, sim::RouteStop{1, {}, -1, 0});
     CHECK_FALSE(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
-    CHECK(std::string(why) == "2 bis 8 Stops");
+    CHECK(std::string(why) == "2 to 8 stops");
     r = rw.route();
     r.stops.push_back(sim::RouteStop{1, {{gWood, 10}}, -1, 0}); // [1, 2, 1]: letzter und erster Stop gleich
     CHECK_FALSE(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
-    CHECK(std::string(why) == "zwei aufeinanderfolgende Stops auf derselben Insel");
+    CHECK(std::string(why) == "two consecutive stops on the same island");
     r = rw.route();
     r.stops[1].waitGood = gTobacco;
     r.stops[1].waitAmount = 0;
     CHECK_FALSE(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
-    CHECK(std::string(why) == "Wartemenge ungueltig");
+    CHECK(std::string(why) == "invalid amount to wait for");
     r.stops[1].waitAmount = 999;
     CHECK_FALSE(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
     r.stops[1].waitAmount = 20;
     CHECK(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
     r.stops[1].waitGood = 99;
     CHECK_FALSE(sim::validateRoute(rw.w, rw.sd, 1, r, &why));
-    CHECK(std::string(why) == "unbekannte Warte-Ware");
+    CHECK(std::string(why) == "unknown good to wait for");
     // Alte Zwei-Stop-Route unveraendert gueltig, Default-Laenge ist 2
     CHECK(sim::TradeRoute{}.stops.size() == 2);
     CHECK(sim::validateRoute(rw.w, rw.sd, 1, rw.route(), &why));
@@ -616,20 +616,20 @@ TEST_CASE("m21: textmodell — dorf-infozeilen, route mit drei stops und wartebe
         return s;
     };
     std::string v = joined(ui::buildingInfoLines(defs, snap, w.buildings[vh], vh));
-    CHECK(v.find("Küstendorf") != std::string::npos);
-    CHECK(v.find("Eingeborenendorf") != std::string::npos);
-    CHECK(v.find("Gehört Eingeborenen") != std::string::npos);
-    CHECK(v.find("Tabak  35 Gold · Vorrat 60/60") != std::string::npos);
-    CHECK(v.find("Werkzeug  20 Gold · Platz 40/40") != std::string::npos); // 40 * 50 %
-    CHECK(v.find("Keine Straße zur Dorfstraße") != std::string::npos);      // Kontor da, Strasse nicht
+    CHECK(v.find("Coastal village") != std::string::npos);
+    CHECK(v.find("Native village") != std::string::npos);
+    CHECK(v.find("Belongs to natives") != std::string::npos);
+    CHECK(v.find("Tobacco  35 gold · in stock 60/60") != std::string::npos);
+    CHECK(v.find("Tools  20 gold · room for 40/40") != std::string::npos); // 40 * 50 %
+    CHECK(v.find("No road to the village road") != std::string::npos);      // Kontor da, Strasse nicht
     CHECK(v.find("Bauradius") == std::string::npos);                         // kein Hub-Text fuer Doerfer
     w.city(2, 1).trade[static_cast<usize>(defs.goodIndex("tobacco"))] = 30;
     sim::publish(w, sd, 1, scratch, snap);
     v = joined(ui::buildingInfoLines(defs, snap, w.buildings[vh], vh));
-    CHECK(v.find("Auftrag: kaufe Tabak bis Lager 30") != std::string::npos);
+    CHECK(v.find("Order: buy Tobacco up to a stock of 30") != std::string::npos);
     // Aus Sicht einer Partei ohne Kontor auf der Insel
     sim::publish(w, sd, 2, scratch, snap);
-    CHECK(joined(ui::buildingInfoLines(defs, snap, w.buildings[vh], vh)).find("Kein eigenes Kontor") != std::string::npos);
+    CHECK(joined(ui::buildingInfoLines(defs, snap, w.buildings[vh], vh)).find("You have no trading post") != std::string::npos);
     // Werft-Zeilen
     const u16 yard = static_cast<u16>(defs.buildingIndex("shipyard"));
     const sim::Building& k = w.buildings[w.city(2, 1).kontor];
@@ -644,10 +644,10 @@ TEST_CASE("m21: textmodell — dorf-infozeilen, route mit drei stops und wartebe
     y.buildings[yh].residents = 2;
     sim::publish(y, sd, 1, scratch, snap);
     const std::string yt = joined(ui::buildingInfoLines(defs, snap, y.buildings[yh], yh));
-    CHECK(yt.find("Baut: Schoner aus") != std::string::npos);
-    CHECK(yt.find("Aufträge: 2") != std::string::npos);
-    CHECK(yt.find("200 Gold je Auftrag") != std::string::npos);
-    CHECK(yt.find("Puffer:") == std::string::npos);
+    CHECK(yt.find("Builds: Schooner from") != std::string::npos);
+    CHECK(yt.find("Orders: 2") != std::string::npos);
+    CHECK(yt.find("200 gold per order") != std::string::npos);
+    CHECK(yt.find("Buffer:") == std::string::npos);
     // Route mit drei Stops im Schiffstext
     sim::TradeRoute r;
     r.active = true;
@@ -659,7 +659,7 @@ TEST_CASE("m21: textmodell — dorf-infozeilen, route mit drei stops und wartebe
     w.ships[0].route.next = 1;
     sim::publish(w, sd, 1, scratch, snap);
     const std::string st = joined(ui::shipInfoLines(defs, snap, 1));
-    CHECK(st.find("Route: Suedgold → Nordland → Ostwacht · nächster Stop Nordland") != std::string::npos);
+    CHECK(st.find("Route: Suedgold → Nordland → Ostwacht · next stop Nordland") != std::string::npos);
 }
 
 TEST_CASE("m21: abnahme — handelslauf mit karren und dreistopp-route, geldbilanz vorgerechnet, dreimal identisch") {

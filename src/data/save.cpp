@@ -823,14 +823,14 @@ void validateLoaded(const SaveDefs& d, const sim::World& w) {
 const char* loadErrorName(LoadError e) {
     switch (e) {
     case LoadError::None: return "ok";
-    case LoadError::FileNotFound: return "Datei nicht gefunden";
-    case LoadError::Parse: return "kein gueltiges JSON";
-    case LoadError::BadMagic: return "kein Neuland-Spielstand";
-    case LoadError::Version: return "Spielstand-Version passt nicht";
-    case LoadError::UnknownId: return "unbekannte Def-ID (Defs geaendert?)";
-    case LoadError::Corrupt: return "Spielstand beschaedigt";
-    case LoadError::Checksum: return "Datei-Pruefsumme passt nicht";
-    case LoadError::HashMismatch: return "Zustands-Hash passt nicht";
+    case LoadError::FileNotFound: return "file not found";
+    case LoadError::Parse: return "not valid JSON";
+    case LoadError::BadMagic: return "not a Neuland savegame";
+    case LoadError::Version: return "savegame version does not match";
+    case LoadError::UnknownId: return "unknown def ID (defs changed?)";
+    case LoadError::Corrupt: return "savegame is damaged";
+    case LoadError::Checksum: return "file checksum does not match";
+    case LoadError::HashMismatch: return "state hash does not match";
     }
     return "?";
 }

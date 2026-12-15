@@ -1,5 +1,7 @@
 #include "platform/keymap.h"
 
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "core/utf8.h"
 
 #include <nlohmann/json.hpp>
@@ -16,75 +18,77 @@ namespace {
 
 struct Entry {
     const char* id;    // JSON-Schluessel
-    const char* label; // Anzeige (deutsch; das Sprite-HUD darf Umlaute, nur ImGui nicht — CLAUDE.md Regel 6)
+    const char* label; // English, the HUD translates it (trName)
     u32 primary;
     u32 secondary;
 };
 
 // Die Vorgabe ist genau die Belegung, die bis M22 hart im Code stand (game_hud.cpp / game.cpp).
 constexpr Entry kEntries[kActionCount] = {
-    {"cameraUp", "Kamera hoch", SDLK_W, SDLK_UP},
-    {"cameraDown", "Kamera runter", SDLK_S, SDLK_DOWN},
-    {"cameraLeft", "Kamera links", SDLK_A, SDLK_LEFT},
-    {"cameraRight", "Kamera rechts", SDLK_D, SDLK_RIGHT},
-    {"cameraFast", "Kamera schnell", SDLK_LSHIFT, SDLK_RSHIFT},
-    {"zoomIn", "Näher heran", SDLK_PLUS, SDLK_KP_PLUS},
-    {"zoomOut", "Weiter weg", SDLK_MINUS, SDLK_KP_MINUS},
-    {"rotateLeft", "Ansicht links drehen", SDLK_Q, 0},   // Kartendrehung (Devlog 034)
-    {"rotateRight", "Ansicht rechts drehen", SDLK_E, 0},
+    {"cameraUp", "Camera up", SDLK_W, SDLK_UP},
+    {"cameraDown", "Camera down", SDLK_S, SDLK_DOWN},
+    {"cameraLeft", "Camera left", SDLK_A, SDLK_LEFT},
+    {"cameraRight", "Camera right", SDLK_D, SDLK_RIGHT},
+    {"cameraFast", "Camera fast", SDLK_LSHIFT, SDLK_RSHIFT},
+    {"zoomIn", "Zoom in", SDLK_PLUS, SDLK_KP_PLUS},
+    {"zoomOut", "Zoom out", SDLK_MINUS, SDLK_KP_MINUS},
+    {"rotateLeft", "Rotate view left", SDLK_Q, 0},   // Kartendrehung (Devlog 034)
+    {"rotateRight", "Rotate view right", SDLK_E, 0},
     // Gebaeude-Drehung (M23.5) erbt `,`/`.` von Schneller/Langsamer, die dafuer auf Bild hoch/runter ziehen —
     // dort war bis dahin die Zweitbelegung der Kartendrehung, die mit Q/E auskommt.
-    {"buildRotateLeft", "Gebäude links drehen", SDLK_COMMA, 0},
-    {"buildRotateRight", "Gebäude rechts drehen", SDLK_PERIOD, 0},
+    {"buildRotateLeft", "Rotate building left", SDLK_COMMA, 0},
+    {"buildRotateRight", "Rotate building right", SDLK_PERIOD, 0},
     {"pause", "Pause", SDLK_SPACE, 0},
-    {"faster", "Schneller", SDLK_PAGEUP, 0},
-    {"slower", "Langsamer", SDLK_PAGEDOWN, 0},
-    {"nextShip", "Nächstes Schiff", SDLK_TAB, 0},
-    {"nextIsland", "Nächste Insel", SDLK_N, 0},
-    {"demolish", "Abreißen", SDLK_X, 0},
-    {"quickSave", "Quick-Save", SDLK_F5, 0},
-    {"quickLoad", "Quick-Load", SDLK_F9, 0},
-    {"saves", "Spielstände", SDLK_F3, 0},
-    {"settings", "Einstellungen", SDLK_O, 0},
-    {"help", "Tastenübersicht", SDLK_H, 0},
-    {"build1", "Gebäude 1", SDLK_1, SDLK_KP_1},
-    {"build2", "Gebäude 2", SDLK_2, SDLK_KP_2},
-    {"build3", "Gebäude 3", SDLK_3, SDLK_KP_3},
-    {"build4", "Gebäude 4", SDLK_4, SDLK_KP_4},
-    {"build5", "Gebäude 5", SDLK_5, SDLK_KP_5},
-    {"build6", "Gebäude 6", SDLK_6, SDLK_KP_6},
-    {"build7", "Gebäude 7", SDLK_7, SDLK_KP_7},
-    {"build8", "Gebäude 8", SDLK_8, SDLK_KP_8},
-    {"build9", "Gebäude 9", SDLK_9, SDLK_KP_9},
+    {"faster", "Faster", SDLK_PAGEUP, 0},
+    {"slower", "Slower", SDLK_PAGEDOWN, 0},
+    {"nextShip", "Next ship", SDLK_TAB, 0},
+    {"nextIsland", "Next island", SDLK_N, 0},
+    {"demolish", "Demolish", SDLK_X, 0},
+    {"quickSave", "Quick save", SDLK_F5, 0},
+    {"quickLoad", "Quick load", SDLK_F9, 0},
+    {"saves", "Savegames", SDLK_F3, 0},
+    {"settings", "Settings", SDLK_O, 0},
+    {"help", "Key overview", SDLK_H, 0},
+    {"build1", "Building 1", SDLK_1, SDLK_KP_1},
+    {"build2", "Building 2", SDLK_2, SDLK_KP_2},
+    {"build3", "Building 3", SDLK_3, SDLK_KP_3},
+    {"build4", "Building 4", SDLK_4, SDLK_KP_4},
+    {"build5", "Building 5", SDLK_5, SDLK_KP_5},
+    {"build6", "Building 6", SDLK_6, SDLK_KP_6},
+    {"build7", "Building 7", SDLK_7, SDLK_KP_7},
+    {"build8", "Building 8", SDLK_8, SDLK_KP_8},
+    {"build9", "Building 9", SDLK_9, SDLK_KP_9},
 };
 
-// Namen fuer Tasten ohne druckbares Zeichen. Eigene Tabelle statt SDL_GetScancodeName: der Name landet
-// in settings.json und muss stabil und deutsch sein, nicht von Layout und SDL-Version abhaengig.
+// Names of keys without a printable character. A table of our own instead of SDL_GetScancodeName: the name ends up in
+// settings.json and must not depend on layout, SDL version or game language. Up to devlog 069 the names were German;
+// `legacy` keeps settings files from that time readable.
 struct KeyName {
     u32 key;
     const char* name;
+    const char* legacy = nullptr;
 };
 constexpr KeyName kKeyNames[] = {
-    {SDLK_SPACE, "Leertaste"},
+    {SDLK_SPACE, "Space", "Leertaste"},
     {SDLK_TAB, "Tab"},
-    {SDLK_RETURN, "Eingabe"},
-    {SDLK_KP_ENTER, "Eingabe (Num)"},
+    {SDLK_RETURN, "Enter", "Eingabe"},
+    {SDLK_KP_ENTER, "Enter (Num)", "Eingabe (Num)"},
     {SDLK_ESCAPE, "Esc"},
-    {SDLK_BACKSPACE, "Rückschritt"},
-    {SDLK_DELETE, "Entf"},
-    {SDLK_INSERT, "Einfg"},
-    {SDLK_HOME, "Pos1"},
-    {SDLK_END, "Ende"},
-    {SDLK_PAGEUP, "Bild hoch"},
-    {SDLK_PAGEDOWN, "Bild runter"},
-    {SDLK_UP, "Pfeil hoch"},
-    {SDLK_DOWN, "Pfeil runter"},
-    {SDLK_LEFT, "Pfeil links"},
-    {SDLK_RIGHT, "Pfeil rechts"},
-    {SDLK_LSHIFT, "Shift links"},
-    {SDLK_RSHIFT, "Shift rechts"},
-    {SDLK_LCTRL, "Strg links"},
-    {SDLK_RCTRL, "Strg rechts"},
+    {SDLK_BACKSPACE, "Backspace", "Rückschritt"},
+    {SDLK_DELETE, "Del", "Entf"},
+    {SDLK_INSERT, "Ins", "Einfg"},
+    {SDLK_HOME, "Home", "Pos1"},
+    {SDLK_END, "End", "Ende"},
+    {SDLK_PAGEUP, "Page Up", "Bild hoch"},
+    {SDLK_PAGEDOWN, "Page Down", "Bild runter"},
+    {SDLK_UP, "Arrow Up", "Pfeil hoch"},
+    {SDLK_DOWN, "Arrow Down", "Pfeil runter"},
+    {SDLK_LEFT, "Arrow Left", "Pfeil links"},
+    {SDLK_RIGHT, "Arrow Right", "Pfeil rechts"},
+    {SDLK_LSHIFT, "Left Shift", "Shift links"},
+    {SDLK_RSHIFT, "Right Shift", "Shift rechts"},
+    {SDLK_LCTRL, "Left Ctrl", "Strg links"},
+    {SDLK_RCTRL, "Right Ctrl", "Strg rechts"},
     {SDLK_LALT, "Alt"},
     {SDLK_RALT, "Alt Gr"},
     {SDLK_F1, "F1"},   {SDLK_F2, "F2"},   {SDLK_F3, "F3"},   {SDLK_F4, "F4"},
@@ -158,7 +162,7 @@ constexpr u32 latin1Upper(u32 k) { return k >= 0xE0 && k <= 0xFE && k != 0xF7 ? 
 constexpr u32 latin1Lower(u32 k) { return k >= 0xC0 && k <= 0xDE && k != 0xD7 ? k + 0x20 : k; }
 // Alles andere (kyrillische Belegung, Sondertasten ohne Namen) als Zahl — und die muss auch zurueck lesbar sein,
 // sonst ginge die Belegung beim naechsten Start still verloren.
-constexpr std::string_view kNumericPrefix = "Taste ";
+constexpr std::string_view kNumericPrefix = "Key ", kLegacyNumericPrefix = "Taste ";
 } // namespace
 
 std::string keyName(u32 keycode) {
@@ -177,10 +181,18 @@ std::string keyName(u32 keycode) {
     return std::string(kNumericPrefix) + std::to_string(keycode);
 }
 
+std::string keyLabel(u32 keycode) {
+    if (keycode == 0) return {};
+    for (const KeyName& k : kKeyNames)
+        if (k.key == keycode) return trName(k.name);
+    const std::string name = keyName(keycode);
+    return name.starts_with(kNumericPrefix) ? fmt(tr("Key %u"), keycode) : name;
+}
+
 u32 keyFromName(std::string_view name) {
     if (name.empty()) return 0;
     for (const KeyName& k : kKeyNames)
-        if (name == k.name) return k.key;
+        if (name == k.name || (k.legacy && name == k.legacy)) return k.key;
     if (name.size() == 1) {
         const char c = name[0];
         if (c >= 0x21 && c <= 0x7E) return static_cast<u32>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
@@ -190,8 +202,9 @@ u32 keyFromName(std::string_view name) {
         const u32 cp = utf8Next(name, i);
         if (i == 2 && latin1Key(cp)) return latin1Lower(cp);
     }
-    if (name.starts_with(kNumericPrefix)) {
-        const std::string_view digits = name.substr(kNumericPrefix.size());
+    for (const std::string_view prefix : {kNumericPrefix, kLegacyNumericPrefix}) {
+        if (!name.starts_with(prefix)) continue;
+        const std::string_view digits = name.substr(prefix.size());
         u32 k = 0;
         const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), k);
         if (ec == std::errc{} && end == digits.data() + digits.size()) return k;

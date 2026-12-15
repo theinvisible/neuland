@@ -122,6 +122,10 @@ Datenfluss ist Einbahn: Sim → Snapshot → Leser, Leser → Command-Queue → 
 zu parallelisieren würde den Wert ändern und **alle** Referenz-Hashes in `docs/devlog/*`
 entwerten. Falls Hashing je zum Engpass wird, ist das eine eigene, bewusste Entscheidung.
 
+**R13 — Der Textkatalog gehört dem Main-Thread.** `tr`/`trn`/`trName` (`core/i18n.h`, Devlog 069) lesen ihn ohne Sperre, und
+`Game::frame` tauscht ihn beim Sprachwechsel zwischen zwei Frames aus. Sim und KI liefern deshalb englische Namen
+(`placeErrorName` …), übersetzt wird erst im HUD. Prüfbar: kein `tr(` in `src/sim`.
+
 ## 4. Snapshot-Design ✅ (M13, erledigt)
 
 ### Warum das der einfachste Teil war

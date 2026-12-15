@@ -1,6 +1,7 @@
 // Game: Einstellungen-Fenster (Allgemein, Anzeige, Tasten) und Ton-Panel (aus game_hud.cpp herausgeloest, Review 2026-09).
 #include "game/game.h"
-#include "game/game_fmt.h"
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "sim/roads.h"
 
 #include "core/log.h"
@@ -28,7 +29,6 @@
 
 namespace neuland {
 
-using game_detail::fmt;
 // Einstellungen-Fenster (O): zentriert im freien Viewport, links die Gruppen, rechts deren Werte.
 // Feste Groesse statt aufsummierter Hoehe — der rechte Inhalt wechselt je Gruppe.
 void Game::hudSettingsPanel() {
@@ -50,7 +50,7 @@ void Game::hudSettingsPanel() {
     const f32 btnH = hud_.s(28);
     hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
     Rect r = hud_.row(28);
-    hud_.text("Einstellungen", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+    hud_.text(tr("Settings"), r.x, r.y, hud_.titlePx(), ui::col::textTitle);
 
     // Zwei Spalten zwischen Titel und Schliessen-Zeile
     const f32 top = hud_.cursorY() + hud_.s(6);
@@ -58,15 +58,15 @@ void Game::hudSettingsPanel() {
     const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(150), hud_.s(12));
 
     // Links: Gruppenliste
-    static const char* const kGroups[] = {"Allgemein", "Anzeige", "Grafik", "Tasten", "Sound"};
-    static_assert(std::size(kGroups) == static_cast<usize>(SettingsGroup::Count), "kGroups und SettingsGroup auseinander");
+    const char* const groups[] = {tr("General"), tr("Display"), tr("Graphics"), tr("Keys"), tr("Sound")};
+    static_assert(std::size(groups) == static_cast<usize>(SettingsGroup::Count), "groups and SettingsGroup differ");
     hud_.inset(p.left);
     // Scrollbereich um die Gruppen (M22): bei zwei Gruppen war er unnoetig, ab "Anzeige"/"Tasten" nicht mehr.
     hud_.beginScroll("set-grp", {p.left.x + hud_.s(6), p.left.y + hud_.s(6), p.left.w - hud_.s(12), p.left.h - hud_.s(12)});
     for (int g = 0; g < static_cast<int>(SettingsGroup::Count); ++g) {
         char id[24];
         std::snprintf(id, sizeof id, "set-grp#%d", g);
-        if (hud_.selectableRow(id, hud_.row(26), kGroups[g], static_cast<int>(settingsGroup_) == g))
+        if (hud_.selectableRow(id, hud_.row(26), groups[g], static_cast<int>(settingsGroup_) == g))
             settingsGroup_ = static_cast<SettingsGroup>(g);
     }
     hud_.endScroll();
@@ -85,8 +85,28 @@ void Game::hudSettingsPanel() {
 
     hud_.beginContent({box.x + pad, bottom + hud_.s(8), w - 2 * pad, btnH});
     r = hud_.row(28);
-    if (hud_.button("set-close", "Schließen", {r.x + std::round((r.w - hud_.s(140)) * 0.5f), r.y, hud_.s(140), btnH})) showSettings_ = false;
+    if (hud_.button("set-close", tr("Close"), {r.x + std::round((r.w - hud_.s(140)) * 0.5f), r.y, hud_.s(140), btnH})) showSettings_ = false;
     hud_.endOverlay();
+}
+
+void Game::applyLanguage() {
+    const std::string dirs[] = {paths::asset("lang"), paths::userLanguages()};
+    languages_ = data::listLanguages(dirs);
+    std::vector<std::string> locales;
+    int count = 0;
+    if (SDL_Locale** list = SDL_GetPreferredLocales(&count)) {
+        for (int i = 0; i < count; ++i)
+            locales.push_back(list[i]->country ? std::string(list[i]->language) + "_" + list[i]->country : std::string(list[i]->language));
+        SDL_free(list);
+    }
+    autoLanguage_ = data::pickLanguage(languages_, {}, locales).name;
+    const bool pseudo = opts_.lang == data::kPseudoLanguage;
+    const std::string& wanted = opts_.lang.empty() ? settings_.gameplay.language : opts_.lang;
+    const data::Language lang = data::pickLanguage(languages_, pseudo ? "de" : std::string_view(wanted), locales);
+    i18n::Catalog catalog;
+    if (!lang.file.empty()) data::loadCatalog(lang.file, catalog, nullptr, pseudo);
+    log::info("language: {} ({} texts, {})", pseudo ? data::kPseudoLanguage : lang.code.c_str(), catalog.size(), lang.file.empty() ? "built in" : lang.file.c_str());
+    i18n::setCatalog(std::move(catalog));
 }
 
 // Gruppe "Allgemein". Werte wirken sofort; settings.json wird erst im naechsten frame()
@@ -107,11 +127,29 @@ void Game::hudSettingsGeneral() {
         hud_.text(text, sx + sw + hud_.s(10), ty, small, ui::col::textDim);
     };
 
+    { // Language: "Automatic" follows the operating system. No beginScroll around this, it would clip the open list.
+        const Rect r = hud_.row(30);
+        hud_.text(tr("Language"), r.x, r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f), body, ui::col::text);
+        std::vector<std::string> names{fmt(tr("Automatic (%s)"), autoLanguage_)};
+        int li = 0;
+        const std::string& current = opts_.lang.empty() ? g.language : opts_.lang;
+        for (usize i = 0; i < languages_.size(); ++i) {
+            names.push_back(languages_[i].name);
+            if (languages_[i].code == current) li = static_cast<int>(i) + 1;
+        }
+        if (hud_.combo("set-lang", {r.x + labelW, r.y + hud_.s(2), std::max(hud_.s(40), r.w - labelW - valueW), hud_.s(26)}, names, li, {}, opts_.lang.empty())) {
+            g.language = li == 0 ? std::string() : languages_[static_cast<usize>(li) - 1].code;
+            languagePending_ = true;
+            changed = true;
+        }
+        if (!opts_.lang.empty()) hud_.text(tr("(--lang is set and overrides this)"), hud_.content().x, hud_.row(18).y, small, ui::col::textWarn);
+    }
+
     // Autosave laeuft ueber den Stufen-Index, damit der Regler nur sinnvolle Werte trifft.
     int idx = settings::autosaveIndex(g.autosaveMinutes);
     const int shown = settings::autosaveMinutes(idx);
-    sliderRow("set-autosave", "Autosave", idx, 0, settings::kAutosaveStepCount - 1, 1,
-              shown > 0 ? fmt("alle %d min", shown) : std::string("aus"));
+    sliderRow("set-autosave", tr("Autosave"), idx, 0, settings::kAutosaveStepCount - 1, 1,
+              shown > 0 ? fmt(tr("every %d min"), shown) : std::string(tr("off")));
     g.autosaveMinutes = settings::autosaveMinutes(idx);
     // Die Schwelle prueft die Sim (der Main-Thread sieht nicht mehr jeden Tick, `tick % n == 0` waere
     // sonst ueberspringbar).
@@ -121,19 +159,19 @@ void Game::hudSettingsGeneral() {
         const Rect r = hud_.row(30);
         const f32 ty = r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f);
         // Echte Checkbox seit M22 (vorher ein Knopf mit Textwechsel An/Aus)
-        if (hud_.checkbox("set-edge", {r.x, r.y, labelW + hud_.s(70), r.h}, "Rand-Scrollen", g.edgeScroll)) changed = true;
-        hud_.text("Maus am Bildrand bewegt die Kamera", r.x + labelW + hud_.s(80), ty, small, ui::col::textDim);
+        if (hud_.checkbox("set-edge", {r.x, r.y, labelW + hud_.s(70), r.h}, tr("Edge scrolling"), g.edgeScroll)) changed = true;
+        hud_.text(tr("Mouse at the screen edge moves the camera"), r.x + labelW + hud_.s(80), ty, small, ui::col::textDim);
     }
 
-    sliderRow("set-speed", "Scrolltempo", g.scrollSpeed, settings::kScrollSpeedMin, settings::kScrollSpeedMax,
-              settings::kScrollSpeedStep, fmt("%d px/s", g.scrollSpeed));
+    sliderRow("set-speed", tr("Scroll speed"), g.scrollSpeed, settings::kScrollSpeedMin, settings::kScrollSpeedMax,
+              settings::kScrollSpeedStep, fmt(tr("%d px/s"), g.scrollSpeed));
 
     // 0 = der Anzeige folgen; der Regler beginnt eine Stufe unter dem Minimum.
     int uiPct = g.uiScalePct == 0 ? settings::kUiScaleMin - settings::kUiScaleStep : g.uiScalePct;
-    sliderRow("set-uiscale", "HUD-Größe", uiPct, settings::kUiScaleMin - settings::kUiScaleStep, settings::kUiScaleMax,
-              settings::kUiScaleStep, uiPct < settings::kUiScaleMin ? std::string("Automatik") : fmt("%d %%", uiPct));
+    sliderRow("set-uiscale", tr("HUD size"), uiPct, settings::kUiScaleMin - settings::kUiScaleStep, settings::kUiScaleMax,
+              settings::kUiScaleStep, uiPct < settings::kUiScaleMin ? std::string(tr("Automatic")) : fmt("%d %%", uiPct));
     g.uiScalePct = uiPct < settings::kUiScaleMin ? 0 : uiPct;
-    if (opts_.uiScale > 0.f) hud_.text("(--uiscale gesetzt, überschreibt dies)", hud_.content().x, hud_.row(18).y, small, ui::col::textWarn);
+    if (opts_.uiScale > 0.f) hud_.text(tr("(--uiscale is set and overrides this)"), hud_.content().x, hud_.row(18).y, small, ui::col::textWarn);
 
     if (changed) settingsDirty_ = true;
 }
@@ -165,7 +203,7 @@ void Game::hudSettingsDisplay() {
     bool changed = false;
 
     // Kein beginScroll hier: die aufgeklappte Liste des Dropdowns wuerde an dessen Schere abgeschnitten.
-    hud_.labelRow("Fenstergröße", ui::col::textDim, small);
+    hud_.labelRow(tr("Window size"), ui::col::textDim, small);
     // Aktuelle Groesse anzeigen, auch wenn sie (per --size oder gezogenem Fenster) nicht in der Liste steht
     int curW = 0, curH = 0;
     SDL_GetWindowSize(app_->window(), &curW, &curH);
@@ -183,40 +221,39 @@ void Game::hudSettingsDisplay() {
         d.height = settings::kWindowSizes[resIdx].y;
         changed = true;
     }
-    if (d.fullscreen) hud_.labelRow("(im Vollbild bestimmt der Bildschirm die Größe)", ui::col::textDim, small);
+    if (d.fullscreen) hud_.labelRow(tr("(in fullscreen the screen decides the size)"), ui::col::textDim, small);
     hud_.spacing(6);
 
-    if (hud_.checkbox("set-full", hud_.row(26), "Vollbild", d.fullscreen)) changed = true;
-    if (hud_.checkbox("set-vsync", hud_.row(26), "VSync", d.vsync)) changed = true;
+    if (hud_.checkbox("set-full", hud_.row(26), tr("Fullscreen"), d.fullscreen)) changed = true;
+    if (hud_.checkbox("set-vsync", hud_.row(26), tr("VSync"), d.vsync)) changed = true;
     if (app_->gpu().canSwitchVsyncLive()) {
-        hud_.labelRow("VSync aus = mehr fps, dafür sichtbares Tearing — wirkt sofort", ui::col::textDim, small);
+        hud_.labelRow(tr("VSync off = more fps, but visible tearing — takes effect at once"), ui::col::textDim, small);
     } else {
-        hud_.labelRow("VSync aus = mehr fps, dafür sichtbares Tearing", ui::col::textDim, small);
+        hud_.labelRow(tr("VSync off = more fps, but visible tearing"), ui::col::textDim, small);
         if (d.vsync != app_->gpu().vsync())
-            hud_.labelRow("VSync wirkt nach dem Neustart (Direct3D 12 lässt keine neue Swapchain im Betrieb zu)",
+            hud_.labelRow(tr("VSync takes effect after a restart (Direct3D 12 allows no new swapchain while running)"),
                           ui::col::textWarn, small);
     }
     hud_.spacing(6);
 
     // Grafikkarte: nur bei Hybrid-Grafik interessant, darum mit der laufenden GPU danebengeschrieben.
     // Wie VSync eine Start-Einstellung — das GPU-Gerät entsteht einmal beim Start (gfx/gpu_device.cpp).
-    hud_.labelRow("Grafikkarte", ui::col::textDim, small);
-    if (hud_.checkbox("set-lowpower", hud_.row(26), "Integrierte GPU bevorzugen", d.preferLowPowerGpu)) changed = true;
-    hud_.labelRow(fmt("aktuell: %s (%s)", app_->gpu().deviceName(), app_->gpu().driver()), ui::col::textDim, small);
-    hud_.labelRow("Hängt der Bildschirm an der integrierten GPU, ist sie oft die schnellere Wahl",
+    hud_.labelRow(tr("Graphics card"), ui::col::textDim, small);
+    if (hud_.checkbox("set-lowpower", hud_.row(26), tr("Prefer the integrated GPU"), d.preferLowPowerGpu)) changed = true;
+    hud_.labelRow(fmt(tr("current: %s (%s)"), app_->gpu().deviceName(), app_->gpu().driver()), ui::col::textDim, small);
+    hud_.labelRow(tr("If the screen is attached to the integrated GPU, that is often the faster choice"),
                   ui::col::textDim, small);
     if (d.preferLowPowerGpu != app_->gpu().preferLowPower())
-        hud_.labelRow("Die GPU-Wahl wirkt nach dem Neustart", ui::col::textWarn, small);
+        hud_.labelRow(tr("The GPU choice takes effect after a restart"), ui::col::textWarn, small);
 
 #ifdef __linux__
     // Videotreiber (M23): unter KWin/Wayland bricht das Vollbild auf Hybrid-Notebooks ein, XWayland nicht.
     // Nur Linux — anderswo gibt es die Wahl nicht. Strengste Start-Einstellung: SDL legt den Treiber beim
     // ersten SDL_Init(SDL_INIT_VIDEO) fest, ein Wechsel braucht einen neuen Prozess (main.cpp).
     hud_.spacing(6);
-    hud_.labelRow("Videotreiber", ui::col::textDim, small);
-    static std::vector<std::string> drvLabels; // Beschriftungen wechseln nie
-    static std::vector<std::string> drvValues;
-    if (drvLabels.empty()) {
+    hud_.labelRow(tr("Video driver"), ui::col::textDim, small);
+    std::vector<std::string> drvLabels, drvValues;
+    {
         for (const settings::VideoDriverOption& o : settings::kVideoDrivers) {
             // Nur anbieten, was in dieses SDL einkompiliert ist. Die beiden Funktionen brauchen kein
             // initialisiertes SDL, sie laufen die statische Backend-Liste ab. "Automatik" gilt immer.
@@ -224,7 +261,7 @@ void Game::hudSettingsDisplay() {
             for (int i = 0; !have && i < SDL_GetNumVideoDrivers(); ++i)
                 have = SDL_strcmp(SDL_GetVideoDriver(i), o.value) == 0;
             if (!have) continue;
-            drvLabels.emplace_back(o.label);
+            drvLabels.emplace_back(trName(o.label));
             drvValues.emplace_back(o.value);
         }
     }
@@ -236,13 +273,13 @@ void Game::hudSettingsDisplay() {
         restartAsk_ = false; // andere Wahl: Rueckfrage von vorn
         changed = true;
     }
-    if (const char* cur = SDL_GetCurrentVideoDriver()) hud_.labelRow(fmt("aktuell: %s", cur), ui::col::textDim, small);
+    if (const char* cur = SDL_GetCurrentVideoDriver()) hud_.labelRow(fmt(tr("current: %s"), cur), ui::col::textDim, small);
     if (d.videoDriver != videoDriverAtStart_) {
-        hud_.labelRow("Wirkt nach einem Neustart des Spiels", ui::col::textWarn, small);
+        hud_.labelRow(tr("Takes effect after restarting the game"), ui::col::textWarn, small);
         // Zweiter Klick fuehrt aus (Muster vom Loeschen im Spielstand-Panel): der Knopf sitzt zwischen
         // Auswahlfeldern, an denen man beim Stoebern vorbeiklickt, und ein Fehlklick kostet die Partie.
         const Rect r = hud_.row(28);
-        if (hud_.button("set-restart", restartAsk_ ? "Sicher? Ungesicherter Stand geht verloren" : "Jetzt neu starten",
+        if (hud_.button("set-restart", restartAsk_ ? tr("Sure? Unsaved progress will be lost") : tr("Restart now"),
                         {r.x, r.y, std::min(r.w, hud_.s(320)), r.h}, true, restartAsk_)) {
             if (restartAsk_) {
                 restartRequested_ = true;
@@ -270,26 +307,25 @@ void Game::hudSettingsGraphics() {
     bool changed = false;
     // Kein beginScroll hier: die aufgeklappten Listen würden an dessen Schere abgeschnitten (wie in "Anzeige").
 
-    hud_.labelRow("Schatten", ui::col::textDim, small);
-    static const std::vector<std::string> shadowNames = {"Aus", "Mittel", "Hoch"};
-    static_assert(settings::kShadowSizeCount == 3, "shadowNames und kShadowSizes auseinander");
+    hud_.labelRow(tr("Shadows"), ui::col::textDim, small);
+    const std::string shadowNames[] = {tr("Off"), tr("Medium"), tr("High")}; // not static: the language may change
+    static_assert(std::size(shadowNames) == settings::kShadowSizeCount, "shadowNames and kShadowSizes differ");
     int si = settings::shadowIndex(g.shadowSize);
     if (hud_.combo("set-shadow", hud_.row(26), shadowNames, si, {}, !opts_.shadowsGiven)) {
         g.shadowSize = settings::shadowSizeAt(si);
         changed = true;
     }
-    if (opts_.shadowsGiven) hud_.labelRow("(--shadows gesetzt, überschreibt dies)", ui::col::textWarn, small);
-    else hud_.labelRow("Mittel = weichere Kanten, ein Viertel des Speichers — für schwächere Grafikkarten", ui::col::textDim, small);
+    if (opts_.shadowsGiven) hud_.labelRow(tr("(--shadows is set and overrides this)"), ui::col::textWarn, small);
+    else hud_.labelRow(tr("Medium = softer edges, a quarter of the memory — for weaker graphics cards"), ui::col::textDim, small);
     hud_.spacing(6);
 
     // Kantenglättung: nur die Stufen, die diese Grafikkarte für Farb- und Tiefenziel kann.
-    hud_.labelRow("Kantenglättung", ui::col::textDim, small);
-    static std::vector<std::string> msaaNames; // hängt an der Grafikkarte, und die wechselt im Lauf nicht
-    static std::vector<int> msaaValues;
-    if (msaaNames.empty())
-        for (const int n : settings::kMsaaSteps) {
-            if (!gpu.supportsSceneMsaa(n)) continue;
-            msaaNames.push_back(n == 1 ? std::string("Aus") : fmt("%d-fach", n));
+    hud_.labelRow(tr("Anti-aliasing"), ui::col::textDim, small);
+    std::vector<std::string> msaaNames;
+    std::vector<int> msaaValues;
+    for (const int n : settings::kMsaaSteps) {
+        if (!gpu.supportsSceneMsaa(n)) continue;
+            msaaNames.push_back(n == 1 ? std::string(tr("Off")) : fmt(tr("%dx"), n));
             msaaValues.push_back(n);
         }
     // Gezeigt wird die größte verfügbare Stufe, die nicht über der gewählten liegt — genau die wendet initScene an.
@@ -300,12 +336,12 @@ void Game::hudSettingsGraphics() {
         g.msaa = msaaValues[static_cast<usize>(mi)];
         changed = true;
     }
-    if (opts_.msaaGiven) hud_.labelRow("(--msaa gesetzt, überschreibt dies)", ui::col::textWarn, small);
-    else hud_.labelRow("glättet die Kanten der Gebäude und des Geländes; höhere Stufen kosten Bildrate", ui::col::textDim, small);
+    if (opts_.msaaGiven) hud_.labelRow(tr("(--msaa is set and overrides this)"), ui::col::textWarn, small);
+    else hud_.labelRow(tr("smooths the edges of buildings and terrain; higher levels cost frame rate"), ui::col::textDim, small);
     hud_.spacing(6);
 
-    if (hud_.checkbox("set-tex", hud_.row(26), "Texturen", g.textures)) changed = true;
-    hud_.labelRow("Mauerwerk, Schindeln, Pflaster, Struktur im Boden — aus: nur die Farben", ui::col::textDim, small);
+    if (hud_.checkbox("set-tex", hud_.row(26), tr("Textures"), g.textures)) changed = true;
+    hud_.labelRow(tr("Masonry, shingles, paving, structure in the ground — off: colours only"), ui::col::textDim, small);
 
     if (changed) {
         graphicsPending_ = true;
@@ -325,7 +361,7 @@ void Game::hudSettingsKeys() {
     for (usize i = 0; i < keymap::kActionCount; ++i) {
         const keymap::Action a = static_cast<keymap::Action>(i);
         const Rect r = hud_.row(26);
-        hud_.text(keymap::actionLabel(a), r.x, r.y + std::round((r.h - hud_.lineHeight(small)) * 0.5f), small, ui::col::text);
+        hud_.text(trName(keymap::actionLabel(a)), r.x, r.y + std::round((r.h - hud_.lineHeight(small)) * 0.5f), small, ui::col::text);
         for (int slot = 0; slot < keymap::kSlots; ++slot) {
             const u32 key = settings_.keys.at(slot, a);
             const bool capturing = bindSlot_ == slot && bindAction_ == a;
@@ -333,22 +369,22 @@ void Game::hudSettingsKeys() {
             const bool clash = key != 0 && !keymap::conflicts(settings_.keys, key, a).empty();
             char id[32];
             std::snprintf(id, sizeof id, "key#%zu-%d", i, slot);
-            const std::string label = capturing ? "Taste ..." : (key == 0 ? "–" : keymap::keyName(key));
+            const std::string label = capturing ? std::string(tr("Key ...")) : (key == 0 ? std::string("–") : keymap::keyLabel(key));
             const Rect br{r.x + labelW + static_cast<f32>(slot) * (bw + bgap), r.y + hud_.s(1), bw, r.h - hud_.s(2)};
             if (hud_.button(id, label, br, true, capturing || clash)) {
                 bindSlot_ = slot;
                 bindAction_ = a;
             }
-            if (clash) hud_.tooltip({{"doppelt belegt — die letzte Zuweisung gewinnt", ui::Tone::Warn}});
+            if (clash) hud_.tooltip({{tr("assigned twice — the last assignment wins"), ui::Tone::Warn}});
         }
     }
     hud_.endScroll();
     hud_.beginContent({area.x, area.bottom() - footer + hud_.s(4), area.w, footer});
-    hud_.labelRow(bindSlot_ >= 0 ? "Taste drücken · Esc bricht ab · Rückschritt gibt frei"
-                                 : "Klick auf eine Taste zum Umbelegen · Esc und F1/F2 sind fest",
+    hud_.labelRow(bindSlot_ >= 0 ? tr("Press a key · Esc cancels · Backspace clears")
+                                 : tr("Click a key to reassign it · Esc and F1/F2 are fixed"),
                   bindSlot_ >= 0 ? ui::col::textTitle : ui::col::textDim, small);
     const Rect r = hud_.row(24);
-    if (hud_.button("keys-reset", "Standard wiederherstellen", {r.x, r.y, hud_.s(200), r.h})) {
+    if (hud_.button("keys-reset", tr("Restore defaults"), {r.x, r.y, hud_.s(200), r.h})) {
         settings_.keys = keymap::defaults();
         bindSlot_ = -1;
         settingsDirty_ = true;
@@ -362,7 +398,7 @@ void Game::hudAudioPanel() {
     const bool on = audio_.ready();
     Rect r{};
     // Die Gruppe heisst schon "Sound", darum keine eigene Ueberschrift — nur der Hinweis, falls stumm.
-    if (!on) hud_.text("kein Ausgabegerät oder --nosound", hud_.content().x, hud_.row(22).y, hud_.smallPx(), ui::col::textWarn);
+    if (!on) hud_.text(tr("no output device or --nosound"), hud_.content().x, hud_.row(22).y, hud_.smallPx(), ui::col::textWarn);
 
     struct Row {
         const char* id;
@@ -370,10 +406,10 @@ void Game::hudAudioPanel() {
         f32* value;
     };
     audio::Volumes v = audio_.volumes();
-    const Row rows[4] = {{"vol-master", "Gesamt", &v.master},
-                         {"vol-music", "Musik", &v.music},
-                         {"vol-amb", "Ambiente", &v.ambience},
-                         {"vol-sfx", "Effekte", &v.sfx}};
+    const Row rows[4] = {{"vol-master", tr("Master"), &v.master},
+                         {"vol-music", tr("Music"), &v.music},
+                         {"vol-amb", tr("Ambience"), &v.ambience},
+                         {"vol-sfx", tr("Effects"), &v.sfx}};
     bool changed = false;
     for (const Row& row : rows) {
         r = hud_.row(30);

@@ -1,6 +1,8 @@
 #include "game/game.h"
 
+#include "core/i18n.h"
 #include "core/log.h"
+#include "core/text_format.h"
 #include "sim/match.h"
 #include "ui/party_colors.h"
 #include "ui/ui_layout.h"
@@ -19,14 +21,6 @@
 namespace neuland {
 
 namespace {
-std::string fmtm(const char* f, ...) {
-    char buf[256];
-    va_list ap;
-    va_start(ap, f);
-    std::vsnprintf(buf, sizeof buf, f, ap);
-    va_end(ap);
-    return buf;
-}
 std::string mapStem(const std::string& path) { return std::filesystem::path(path).stem().string(); }
 } // namespace
 
@@ -107,7 +101,7 @@ bool Game::startMatch(const NewGameDraft& d) {
     lease_.release();
     sim_.waitIdle();
     if (!defs_.loadIslands(maps_[d.mapIndex].path)) {
-        toast("Karte laden fehlgeschlagen: " + maps_[d.mapIndex].path, true);
+        toast(fmt(tr("Could not load the map: %s"), maps_[d.mapIndex].path), true);
         lease_ = sim_.acquire();
         return false;
     }
@@ -127,7 +121,7 @@ bool Game::startMatch(const NewGameDraft& d) {
     const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
     log::info("neues spiel auf '{}' ({}), {} Inseln, Startinsel {}, {} Gegner, worldHash {:016x}", mapName_, size, world().islands.size(),
               setup.humanIsland, setup.opponents.size(), sim::worldHash(world()));
-    toast("Neues Spiel: " + mapName_ + " (" + size + ")");
+    toast(fmt(tr("New game: %s (%s)"), trName(mapName_), size));
     // Zuletzt gewaehlte Belegung merken (settings.json, nicht der Spielstand — sie gehoert zum Rechner)
     settings::NewGame& ng = settings_.newGame;
     ng.map = mapStem(maps_[d.mapIndex].path);
@@ -164,7 +158,7 @@ void Game::hudMainMenu() {
     Rect r = hud_.row(44);
     hud_.textCentered("N E U L A N D", r, hud_.px(30), ui::col::textTitle);
     r = hud_.row(22);
-    hud_.textCentered(fmtm("Neuland · Karte: %s", mapName_.c_str()), r, hud_.smallPx(), ui::col::textDim);
+    hud_.textCentered(fmt(tr("Neuland · map: %s"), trName(mapName_)), r, hud_.smallPx(), ui::col::textDim);
     hud_.spacing(12);
     auto menuButton = [&](const char* id, const char* label) {
         const Rect rr = hud_.row(40);
@@ -172,23 +166,23 @@ void Game::hudMainMenu() {
         hud_.spacing(8);
         return hit;
     };
-    if (inGame_ && menuButton("mm-resume", "Weiter")) resumeGame();
-    if (menuButton("mm-new", "Neues Spiel")) {
+    if (inGame_ && menuButton("mm-resume", tr("Resume"))) resumeGame();
+    if (menuButton("mm-new", tr("New game"))) {
         draftForMap(std::min(draft_.mapIndex, maps_.empty() ? usize{0} : maps_.size() - 1));
         screen_ = Screen::NewGame;
     }
-    if (menuButton("mm-load", "Laden")) {
+    if (menuButton("mm-load", tr("Load"))) {
         closeOverlays();
         showSaves_ = true;
         slotInfoNext_ = 0.0;
     }
-    if (menuButton("mm-options", "Optionen")) {
+    if (menuButton("mm-options", tr("Options"))) {
         closeOverlays();
         showSettings_ = true;
     }
-    if (menuButton("mm-quit", "Beenden")) app_->requestQuit();
+    if (menuButton("mm-quit", tr("Quit"))) app_->requestQuit();
     r = hud_.row(18);
-    hud_.textCentered(inGame_ ? "Esc: Weiter · H: Tasten" : "H: Tasten", r, hud_.smallPx(), ui::col::textDim);
+    hud_.textCentered(inGame_ ? tr("Esc: resume · H: keys") : tr("H: keys"), r, hud_.smallPx(), ui::col::textDim);
     hud_.endOverlay();
 }
 
@@ -206,7 +200,7 @@ void Game::hudNewGamePanel() {
     const f32 btnH = hud_.s(28);
     hud_.beginContent({box.x + pad, box.y + pad, w - 2 * pad, h - 2 * pad});
     Rect r = hud_.row(28);
-    hud_.text("Neues Spiel", r.x, r.y, hud_.titlePx(), ui::col::textTitle);
+    hud_.text(tr("New game"), r.x, r.y, hud_.titlePx(), ui::col::textTitle);
     const f32 top = hud_.cursorY() + hud_.s(6);
     const f32 bottom = box.bottom() - pad - btnH - hud_.s(8);
     const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(190), hud_.s(12));
@@ -214,13 +208,13 @@ void Game::hudNewGamePanel() {
     // Links: Karten
     hud_.inset(p.left);
     hud_.beginContent({p.left.x + hud_.s(6), p.left.y + hud_.s(6), p.left.w - hud_.s(12), p.left.h - hud_.s(12)});
-    hud_.labelRow("Karte", ui::col::textDim, hud_.smallPx());
-    if (maps_.empty()) hud_.labelRow("keine islands*.json", ui::col::textWarn, hud_.smallPx());
+    hud_.labelRow(tr("Map"), ui::col::textDim, hud_.smallPx());
+    if (maps_.empty()) hud_.labelRow(tr("no islands*.json"), ui::col::textWarn, hud_.smallPx());
     for (usize i = 0; i < maps_.size(); ++i) {
         char id[32];
         std::snprintf(id, sizeof id, "ng-map#%zu", i);
         const data::Defs::MapInfo& m = maps_[i];
-        if (hud_.selectableRow(id, hud_.row(26), fmtm("%s  %dx%d · %d Inseln", m.name.c_str(), m.size.x, m.size.y, m.islands), draft_.mapIndex == i) &&
+        if (hud_.selectableRow(id, hud_.row(26), fmt(tr("%s  %dx%d · %d islands"), trName(m.name), m.size.x, m.size.y, m.islands), draft_.mapIndex == i) &&
             draft_.mapIndex != i)
             draftForMap(i);
     }
@@ -230,7 +224,7 @@ void Game::hudNewGamePanel() {
     hud_.beginContent({p.right.x + hud_.s(10), p.right.y + hud_.s(8), p.right.w - hud_.s(20), p.right.h - hud_.s(16)});
     if (draft_.mapIndex < maps_.size()) {
         const data::Defs::MapInfo& m = maps_[draft_.mapIndex];
-        hud_.labelRow(fmtm("Inseln auf %s — Spieler, Gegner, Eingeborene (Klick wechselt die Rolle) oder frei", m.name.c_str()), ui::col::textDim, hud_.smallPx());
+        hud_.labelRow(fmt(tr("Islands on %s — player, opponent, natives (click changes the role) or free"), trName(m.name)), ui::col::textDim, hud_.smallPx());
         const std::vector<sim::AiDef::Preset>* presets = defs_.hasAi() ? &defs_.ai().presets : nullptr;
         const f32 bw = hud_.s(70), rw = hud_.s(104), gap = hud_.s(4);
         const Rect content = hud_.content();
@@ -244,7 +238,7 @@ void Game::hudNewGamePanel() {
             std::string fert;
             for (const std::string& f : isl.fertility) {
                 const data::GoodDef* g = defs_.good(f);
-                fert += (fert.empty() ? "" : ", ") + (g ? g->name : f);
+                fert += std::string(fert.empty() ? "" : ", ") + (g ? trName(g->name) : f.c_str());
             }
             const bool human = draft_.humanIsland == id;
             const bool dorf = i < draft_.village.size() && draft_.village[i] != 0 && !human;
@@ -256,18 +250,18 @@ void Game::hudNewGamePanel() {
             std::snprintf(id1, sizeof id1, "ng-human#%zu", i);
             std::snprintf(id2, sizeof id2, "ng-role#%zu", i);
             const f32 by = rr.y + std::round((rr.h - hud_.s(24)) * 0.5f);
-            if (hud_.button(id1, "Spieler", {rr.right() - rw - gap - bw, by, bw, hud_.s(24)}, true, human) && !human) {
+            if (hud_.button(id1, tr("Player"), {rr.right() - rw - gap - bw, by, bw, hud_.s(24)}, true, human) && !human) {
                 draft_.humanIsland = id;
                 draft_.role[i] = {0, 0, 0};
                 if (i < draft_.village.size()) draft_.village[i] = 0;
             }
             // Rolle: frei -> Voreinstellungen der Reihe nach -> Eingeborene (wenn ein Dorf-Profil geladen ist) -> frei
             const bool dorfAvailable = i < draft_.villageId.size() && defs_.villageIndex(draft_.villageId[i]) >= 0;
-            std::string label = "frei";
-            if (dorf) label = "Eingeborene";
+            std::string label = tr("free");
+            if (dorf) label = tr("Natives");
             else if (!human && draft_.role[i].economy != 0) {
                 const sim::AiDef::Preset* pr = presets ? defs_.ai().presetFor(draft_.role[i]) : nullptr;
-                label = pr ? "KI " + pr->name : "KI (eigen)";
+                label = pr ? fmt(tr("AI %s"), trName(pr->name)) : std::string(tr("AI (custom)"));
             }
             const usize nPresets = presets ? presets->size() : 0;
             if (hud_.button(id2, human ? "–" : label, {rr.right() - rw, by, rw, hud_.s(24)}, !human && (nPresets > 0 || dorfAvailable), !human && (dorf || draft_.role[i].economy != 0))) {
@@ -284,7 +278,7 @@ void Game::hudNewGamePanel() {
                 if (i < draft_.village.size()) draft_.village[i] = next == nPresets ? 1 : 0;
                 draft_.focusIsland = draft_.role[i].economy != 0 ? id : u8{0};
             }
-            if (dorf) hud_.tooltip({{"Eingeborenendorf: kauft und verkauft Waren an Parteien mit Kontor und Straßenanschluss", ui::Tone::Dim}});
+            if (dorf) hud_.tooltip({{tr("Native village: buys and sells goods to parties with a trading post and a road connection"), ui::Tone::Dim}});
             if (!human && draft_.role[i].economy != 0 && hud_.lastHovered()) draft_.focusIsland = id;
             hud_.spacing(2);
         }
@@ -296,8 +290,8 @@ void Game::hudNewGamePanel() {
             sim::AiProfile& pr = draft_.role[f - 1];
             const Rect ar = hud_.row(26);
             const f32 ty = ar.y + std::round((ar.h - hud_.lineHeight(hud_.smallPx())) * 0.5f);
-            hud_.text(fmtm("Profil %s:", m.islandList[f - 1].name.c_str()), ar.x, ty, hud_.smallPx(), ui::col::text);
-            const char* names[3] = {"Wirtschaft", "Expansion", "Kampf"};
+            hud_.text(fmt(tr("Profile %s:"), m.islandList[f - 1].name.c_str()), ar.x, ty, hud_.smallPx(), ui::col::text);
+            const char* names[3] = {tr("Economy"), tr("Expansion"), tr("Combat")};
             u8* axes[3] = {&pr.economy, &pr.expansion, &pr.combat};
             f32 x = ar.x + hud_.s(120);
             for (int k = 0; k < 3; ++k) {
@@ -306,15 +300,15 @@ void Game::hudNewGamePanel() {
                 const f32 lw = hud_.textWidth(names[k], hud_.smallPx());
                 hud_.text(names[k], x, ty, hud_.smallPx(), ui::col::textDim);
                 x += lw + hud_.s(4);
-                if (hud_.button(id, fmtm("%u", *axes[k]), {x, ar.y + hud_.s(1), hud_.s(30), ar.h - hud_.s(2)})) *axes[k] = static_cast<u8>(*axes[k] % 3 + 1);
-                if (k == 2) hud_.tooltip({{"Kampf: in M20 ohne Wirkung — wird gespeichert und angezeigt", ui::Tone::Dim}});
+                if (hud_.button(id, fmt("%u", *axes[k]), {x, ar.y + hud_.s(1), hud_.s(30), ar.h - hud_.s(2)})) *axes[k] = static_cast<u8>(*axes[k] % 3 + 1);
+                if (k == 2) hud_.tooltip({{tr("Combat: no effect yet — stored and displayed only"), ui::Tone::Dim}});
                 x += hud_.s(30) + hud_.s(10);
             }
             const sim::AiDef::Preset* pp = defs_.hasAi() ? defs_.ai().presetFor(pr) : nullptr;
-            hud_.labelRow(pp ? "Voreinstellung " + pp->name : "frei eingestellte Achsen", ui::col::textDim, hud_.smallPx());
+            hud_.labelRow(pp ? fmt(tr("Preset %s"), trName(pp->name)) : std::string(tr("custom axes")), ui::col::textDim, hud_.smallPx());
         } else {
             hud_.row(26);
-            hud_.labelRow("Klick auf eine KI-Rolle zeigt hier ihre drei Achsen", ui::col::textDim, hud_.smallPx());
+            hud_.labelRow(tr("Click an AI role to see its three axes here"), ui::col::textDim, hud_.smallPx());
         }
     }
 
@@ -327,10 +321,10 @@ void Game::hudNewGamePanel() {
         opponents += draft_.role[i].economy != 0 && !dorf && static_cast<u8>(i + 1) != draft_.humanIsland;
         villages += dorf && static_cast<u8>(i + 1) != draft_.humanIsland;
     }
-    hud_.text(fmtm("%d Gegner · %d Dörfer · Startpaket je Partei · Mensch = Partei %u", opponents, villages, localPlayer_), r.x, r.y + hud_.s(6), hud_.smallPx(), ui::col::textDim);
+    hud_.text(fmt(tr("Opponents: %d · villages: %d · starting goods per party · human = party %u"), opponents, villages, localPlayer_), r.x, r.y + hud_.s(6), hud_.smallPx(), ui::col::textDim);
     const f32 bw = hud_.s(120);
-    if (hud_.button("ng-back", "Zurück", {r.right() - 2 * bw - hud_.s(8), r.y, bw, btnH})) screen_ = Screen::Menu;
-    if (hud_.button("ng-start", "Starten", {r.right() - bw, r.y, bw, btnH}, !maps_.empty())) startMatch(draft_);
+    if (hud_.button("ng-back", tr("Back"), {r.right() - 2 * bw - hud_.s(8), r.y, bw, btnH})) screen_ = Screen::Menu;
+    if (hud_.button("ng-start", tr("Start"), {r.right() - bw, r.y, bw, btnH}, !maps_.empty())) startMatch(draft_);
     hud_.endOverlay();
 }
 

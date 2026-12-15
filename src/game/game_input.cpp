@@ -1,6 +1,7 @@
 // Game: Eingabe-Verteilung Welt/HUD (SDL-Ereignisse, Tasten, Maus) (aus game_hud.cpp herausgeloest, Review 2026-09).
 #include "game/game.h"
-#include "game/game_fmt.h"
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "sim/roads.h"
 
 #include "core/log.h"
@@ -28,13 +29,13 @@
 
 namespace neuland {
 
-using game_detail::fmt;
 // --- Events -----------------------------------------------------------------------------------------------------
 
 void Game::event(const SDL_Event& e) {
     const ImGuiIO& io = ImGui::GetIO();
     const bool debugMouse = showDebug_ && io.WantCaptureMouse;
     switch (e.type) {
+    case SDL_EVENT_LOCALE_CHANGED: languagePending_ = true; break; // only matters for "Automatic"
     case SDL_EVENT_KEY_DOWN: {
         if (e.key.repeat) break;
         // F1/F2 und Esc bleiben fest verdrahtet: Entwicklerwerkzeuge bzw. die universelle Zurueck-Taste.

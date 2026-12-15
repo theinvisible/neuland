@@ -1,5 +1,7 @@
 #include "ui/info_model.h"
 
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "data/defs.h"
 #include "sim/roads.h"
 #include "sim/logistics.h"
@@ -9,21 +11,11 @@
 #include "sim/trade.h"
 
 #include <algorithm>
-#include <cstdarg>
-#include <cstdio>
+#include <iterator>
 
 namespace neuland::ui {
 
 namespace {
-
-std::string fmt(const char* f, ...) {
-    char buf[256];
-    va_list ap;
-    va_start(ap, f);
-    std::vsnprintf(buf, sizeof buf, f, ap);
-    va_end(ap);
-    return buf;
-}
 
 void add(InfoLines& out, Tone tone, std::string text, f32 progress = -1.f) { out.push_back({std::move(text), tone, progress}); }
 
@@ -31,32 +23,40 @@ std::string inputsText(const data::Defs& defs, const sim::BuildingDef& d) {
     std::string in;
     for (const sim::GoodAmount& g : d.production.inputs) {
         if (!in.empty()) in += " + ";
-        in += std::to_string(g.second) + " " + defs.goodName(g.first);
+        in += std::to_string(g.second) + " " + trName(defs.goodName(g.first));
     }
     return in.empty() ? "-" : in;
 }
 
 std::string productionText(const data::Defs& defs, const sim::BuildingDef& d) {
-    return fmt("Produktion: %s → %d %s / %.1f s", inputsText(defs, d).c_str(), d.production.outputAmount, defs.goodName(d.production.outputGood),
+    return fmt(tr("Production: %s → %d %s / %.1f s"), inputsText(defs, d).c_str(), d.production.outputAmount, trName(defs.goodName(d.production.outputGood)),
                static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds);
 }
 
-const char* const kTerrainDisplay[sim::kTerrainCount] = {"Tiefwasser", "Wasser", "Strand", "Gras", "Wald", "Berg", "Fluss"};
+constexpr TextKey kTerrainDisplay[] = {TextKey("Deep water"), TextKey("Water"), TextKey("Beach"), TextKey("Grass"), TextKey("Forest"), TextKey("Mountain"), TextKey("River")};
+static_assert(std::size(kTerrainDisplay) == sim::kTerrainCount);
+
+std::string fertilityText(const data::Defs& defs, u32 mask) {
+    std::string out;
+    for (usize g = 0; g < defs.goods().size() && g < 32; ++g)
+        if (mask & (1u << g)) out += (out.empty() ? "" : ", ") + std::string(trName(defs.goods()[g].name));
+    return out.empty() ? "-" : out;
+}
 
 // Wem gehoert das? Erst mit Gegnern (M14) ueberhaupt eine Frage — ohne die Zeile ist im Spiel nicht zu
 // erkennen, wessen Stadt man gerade ansieht. Seit M20 mit dem Profil der KI: Voreinstellung ("Schwer") oder,
 // wenn die Achsen frei stehen, "W3/E1/K2".
 std::string ownerText(const data::Defs& defs, const sim::World& w, u8 owner) {
-    if (!sim::validPlayer(owner)) return "niemandem";
+    if (!sim::validPlayer(owner)) return tr("nobody");
     switch (w.player(owner).kind) {
     case sim::PlayerKind::Ai: {
         const sim::AiProfile p = w.aiState(owner).profile;
         const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(p) : nullptr;
-        if (pr) return fmt("Gegner (Partei %u, %s)", owner, pr->name.c_str());
-        return fmt("Gegner (Partei %u, W%u/E%u/K%u)", owner, p.economy, p.expansion, p.combat);
+        if (pr) return fmt(tr("opponent (party %u, %s)"), owner, trName(pr->name));
+        return fmt(tr("opponent (party %u, E%u/X%u/C%u)"), owner, p.economy, p.expansion, p.combat);
     }
-    case sim::PlayerKind::Neutral: return fmt("Eingeborenen (Partei %u)", owner);
-    default: return fmt("Partei %u", owner);
+    case sim::PlayerKind::Neutral: return fmt(tr("natives (party %u)"), owner);
+    default: return fmt(tr("party %u"), owner);
     }
 }
 
@@ -67,30 +67,30 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     const sim::BuildingDefs bd = defs.buildingDefs();
     if (b.def >= bd.size()) return out;
     const sim::BuildingDef& d = bd[b.def];
-    add(out, Tone::Title, sim::levelName(d, b.level)); // Ausbaustufe (Devlog 065): "Kontor II"
+    add(out, Tone::Title, trName(sim::levelName(d, b.level))); // Ausbaustufe (Devlog 065): "Kontor II"
     const IVec2 fp = sim::footprintOf(bd, b); // gedrehtes Gebaeude (M23.5): 3x2 wird 2x3
-    add(out, Tone::Dim, fmt("%d×%d Tiles, Insel %u%s", fp.x, fp.y, b.island, d.indestructible ? "  [unzerstörbar]" : ""));
-    if (b.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, b.owner));
+    add(out, Tone::Dim, fmt(tr("%d×%d tiles, island %u%s"), fp.x, fp.y, b.island, d.indestructible ? tr("  [indestructible]") : ""));
+    if (b.owner != snap.viewPlayer) add(out, Tone::Warn, fmt(tr("Belongs to %s"), ownerText(defs, snap.world, b.owner)));
     if (d.village.active) { // Eingeborenendorf (M21): Angebot, Nachfrage, Anschluss, eigene Auftraege
         const sim::IslandCity& shop = snap.world.city(b.island, b.owner);
-        const sim::TradeDef& tr = defs.trade();
-        add(out, Tone::Normal, fmt("Eingeborenendorf · Dorfgebiet Radius %d", d.radius));
-        add(out, Tone::Normal, "Verkauft:");
+        const sim::TradeDef& trade = defs.trade();
+        add(out, Tone::Normal, fmt(tr("Native village · village area radius %d"), d.radius));
+        add(out, Tone::Normal, tr("Sells:"));
         for (const sim::BuildingDef::Village::Good& g : d.village.goods)
             if (g.sell && g.good >= 0 && static_cast<usize>(g.good) < sim::kMaxGoods)
-                add(out, Tone::Normal, fmt("  %s  %d Gold · Vorrat %d/%d", defs.goodName(g.good), tr.price[static_cast<usize>(g.good)], shop.stock[static_cast<usize>(g.good)], g.limit));
-        add(out, Tone::Normal, "Kauft:");
+                add(out, Tone::Normal, fmt(tr("  %s  %d gold · in stock %d/%d"), trName(defs.goodName(g.good)), trade.price[static_cast<usize>(g.good)], shop.stock[static_cast<usize>(g.good)], g.limit));
+        add(out, Tone::Normal, tr("Buys:"));
         for (const sim::BuildingDef::Village::Good& g : d.village.goods)
             if (!g.sell && g.good >= 0 && static_cast<usize>(g.good) < sim::kMaxGoods)
-                add(out, Tone::Normal, fmt("  %s  %d Gold · Platz %d/%d", defs.goodName(g.good), tr.price[static_cast<usize>(g.good)] * tr.sellPercent / 100,
+                add(out, Tone::Normal, fmt(tr("  %s  %d gold · room for %d/%d"), trName(defs.goodName(g.good)), trade.price[static_cast<usize>(g.good)] * trade.sellPercent / 100,
                                            g.limit - shop.stock[static_cast<usize>(g.good)], g.limit));
         const sim::IslandCity& mine = snap.world.city(b.island, snap.viewPlayer);
-        if (!snap.world.building(mine.kontor)) add(out, Tone::Warn, "Kein eigenes Kontor auf dieser Insel — kein Handel");
-        else if (sim::villageLinked(snap.world, bd, b, snap.viewPlayer)) add(out, Tone::Ok, "Straße angeschlossen — Karren handeln");
-        else add(out, Tone::Warn, fmt("Keine Straße zur Dorfstraße (die Dorfarme reichen %d Tiles weit)", d.village.roads));
+        if (!snap.world.building(mine.kontor)) add(out, Tone::Warn, tr("You have no trading post on this island — no trade"));
+        else if (sim::villageLinked(snap.world, bd, b, snap.viewPlayer)) add(out, Tone::Ok, tr("Road connected — carts are trading"));
+        else add(out, Tone::Warn, fmt(tr("No road to the village road (the village arms reach %d tiles)"), d.village.roads));
         for (usize g = 0; g < sim::kMaxGoods && g < defs.goods().size(); ++g) {
-            if (mine.trade[g] > 0) add(out, Tone::Ok, fmt("Auftrag: kaufe %s bis Lager %d", defs.goodName(static_cast<i32>(g)), mine.trade[g]));
-            else if (mine.trade[g] < 0) add(out, Tone::Ok, fmt("Auftrag: verkaufe %s, %d bleiben", defs.goodName(static_cast<i32>(g)), sim::sellKeepOf(mine.trade[g])));
+            if (mine.trade[g] > 0) add(out, Tone::Ok, fmt(tr("Order: buy %s up to a stock of %d"), trName(defs.goodName(static_cast<i32>(g))), mine.trade[g]));
+            else if (mine.trade[g] < 0) add(out, Tone::Ok, fmt(tr("Order: sell %s, keep %d"), trName(defs.goodName(static_cast<i32>(g))), sim::sellKeepOf(mine.trade[g])));
         }
     }
     if (d.hub && !d.village.active) {
@@ -101,25 +101,25 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             if (sim::footprintDistance(b.origin, fp, o.origin, sim::footprintOf(bd, o)) <= d.radius) ++inReach;
         }
         if (b.status == sim::WorkStatus::NoRoad) {
-            add(out, Tone::Warn, "Straße zum Kontor: nein → inaktiv");
-            add(out, Tone::Dim, "(kein Bauradius, keine Anbindung, kein Lager)");
-            add(out, Tone::Dim, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
+            add(out, Tone::Warn, tr("Road to the trading post: no → inactive"));
+            add(out, Tone::Dim, tr("(no build radius, no connection, no storage)"));
+            add(out, Tone::Dim, fmt(tr("Build radius %d  (buildings in range: %d)"), d.radius, inReach));
         } else {
-            if (!d.kontor) add(out, Tone::Ok, "Straße zum Kontor: ja");
-            add(out, Tone::Normal, fmt("Bauradius %d  (Gebäude im Radius: %d)", d.radius, inReach));
+            if (!d.kontor) add(out, Tone::Ok, tr("Road to the trading post: yes"));
+            add(out, Tone::Normal, fmt(tr("Build radius %d  (buildings in range: %d)"), d.radius, inReach));
         }
-        add(out, Tone::Normal, fmt("Lager +%d je Ware  (Insel gesamt %d)", sim::storageAt(d, b.level), sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive)));
+        add(out, Tone::Normal, fmt(tr("Storage +%d per good  (island total %d)"), sim::storageAt(d, b.level), sim::islandCapacity(snap.world, bd, b.island, b.owner, snap.hubActive)));
         // Naechste Ausbaustufe (Devlog 065): was sie bringt und was sie verlangt. Ob es reicht, sagt der Knopf darunter.
         if (const sim::BuildingDef::Upgrade* next = sim::nextUpgrade(d, b.level)) {
             std::string gain;
-            if (next->storage != sim::storageAt(d, b.level)) gain += fmt("Lager %d", next->storage);
-            if (next->carts != sim::cartsAt(d, b.level)) gain += fmt("%s%d Karren", gain.empty() ? "" : ", ", next->carts);
-            add(out, Tone::Dim, fmt("Nächste Stufe: %s%s%s", next->name.c_str(), gain.empty() ? "" : " – ", gain.c_str()));
+            if (next->storage != sim::storageAt(d, b.level)) gain += fmt(tr("storage %d"), next->storage);
+            if (next->carts != sim::cartsAt(d, b.level)) gain += (gain.empty() ? "" : ", ") + fmt(trn(next->carts, "%d cart", "%d carts"), next->carts);
+            add(out, Tone::Dim, fmt(tr("Next level: %s"), trName(next->name)) + (gain.empty() ? "" : " – ") + gain);
             if (next->reqTier >= 0 && next->reqResidents > 0 && static_cast<usize>(next->reqTier) < defs.population().tiers.size())
-                add(out, Tone::Dim, fmt("  verlangt %d %s (hast %d)", next->reqResidents, defs.population().tiers[static_cast<usize>(next->reqTier)].name.c_str(),
+                add(out, Tone::Dim, fmt(tr("  requires %d %s (you have %d)"), next->reqResidents, trName(defs.population().tiers[static_cast<usize>(next->reqTier)].name),
                                         sim::residentsAtLeast(snap.world, bd, b.owner, next->reqTier)));
         } else if (!d.upgrades.empty()) {
-            add(out, Tone::Dim, "Höchste Ausbaustufe");
+            add(out, Tone::Dim, tr("Highest level"));
         }
         // Auslastung (Devlog 059): wie viel der Zeit die Karren unterwegs sind (sim/world.h: hubCartLoad, gleitend ueber knapp eine
         // Spielminute) — und ob dabei Arbeit liegen bleibt. Die Auslastung allein sagt das nicht: ein Karren faehrt
@@ -139,79 +139,78 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             // "Ueberlastet" nach demselben Massstab, mit dem die KI ein Markthaus zur Entlastung baut (ai.json, Regel
             // markthaus: maxHubLoad 85, minHubJam 3) — hier als feste Zahlen, das Panel kennt die KI-Regeln nicht.
             const bool over = pct >= 85 && waiting >= 3;
-            add(out, over ? Tone::Warn : Tone::Normal, fmt("Auslastung der Karren: %d %%", pct), std::clamp(static_cast<f32>(pct) / 100.f, 0.f, 1.f));
+            add(out, over ? Tone::Warn : Tone::Normal, fmt(tr("Cart load: %d %%"), pct), std::clamp(static_cast<f32>(pct) / 100.f, 0.f, 1.f));
             if (waiting > 0)
-                add(out, Tone::Warn, fmt("%d von %d Betrieben %s mit vollem Puffer", waiting, served, waiting == 1 ? "wartet" : "warten"));
+                add(out, Tone::Warn, fmt(trn(waiting, "%d of %d workshops is waiting with a full buffer", "%d of %d workshops are waiting with a full buffer"), waiting, served));
             else
-                add(out, Tone::Dim, fmt("holt bei %d %s ab — keiner wartet", served, served == 1 ? "Betrieb" : "Betrieben"));
-            if (over) add(out, Tone::Warn, "Überlastet: ein Markthaus in der Nähe teilt die Arbeit");
+                add(out, Tone::Dim, fmt(trn(served, "collects from %d workshop — none is waiting", "collects from %d workshops — none is waiting"), served));
+            if (over) add(out, Tone::Warn, tr("Overloaded: a market house nearby shares the work"));
         }
     }
     if (d.production.active() && d.production.ship >= 0) { // Werft (M21): Auftraege statt Ausgangspuffer
         const sim::ShipDef* sd = static_cast<usize>(d.production.ship) < defs.ships().size() ? &defs.ships()[static_cast<usize>(d.production.ship)] : nullptr;
-        add(out, Tone::Normal, fmt("Baut: %s aus %s in %.0f s", sd ? sd->name.c_str() : "?", inputsText(defs, d).c_str(), static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds));
-        add(out, b.residents > 0 ? Tone::Ok : Tone::Warn, fmt("Aufträge: %u  (Status: %s)", b.residents, sim::workStatusName(b.status)));
+        add(out, Tone::Normal, fmt(tr("Builds: %s from %s in %.0f s"), sd ? trName(sd->name) : "?", inputsText(defs, d).c_str(), static_cast<f64>(d.production.cycleTicks) * sim::kTickSeconds));
+        add(out, b.residents > 0 ? Tone::Ok : Tone::Warn, fmt(tr("Orders: %u  (status: %s)"), b.residents, trName(sim::workStatusName(b.status))));
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
-        add(out, Tone::Normal, "Stapellauf", goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
+        add(out, Tone::Normal, tr("Launch"), goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
         for (usize k = 0; k < d.production.inputs.size() && k < sim::kMaxInputs; ++k)
-            add(out, b.inStock[k] >= d.production.inputs[k].second ? Tone::Normal : Tone::Warn, fmt("Eingang: %d/%d %s", b.inStock[k], d.production.inputs[k].second, defs.goodName(d.production.inputs[k].first)));
-        if (sd) add(out, Tone::Dim, fmt("%d Gold je Auftrag · Material holen die Werft-Karren", sd->costMoney));
+            add(out, b.inStock[k] >= d.production.inputs[k].second ? Tone::Normal : Tone::Warn, fmt(tr("Input: %d/%d %s"), b.inStock[k], d.production.inputs[k].second, trName(defs.goodName(d.production.inputs[k].first))));
+        if (sd) add(out, Tone::Dim, fmt(tr("%d gold per order · the shipyard carts fetch the materials"), sd->costMoney));
     } else if (d.production.active()) {
         add(out, Tone::Normal, productionText(defs, d));
-        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
+        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt(tr("Status: %s"), trName(sim::workStatusName(b.status))));
         if (d.resource.active()) {
             // Beansprucht, nicht bloss vorhanden: der Arbeitsradius ist unteilbar, aeltere Betriebe derselben Art
             // haben ihren Teil schon weg. Sonst stuende hier "Effizienz 25 % (30/12 Tiles)".
             const i32 mine = sim::claimedResourceTiles(snap.world, bd, handle);
             const i32 all = sim::countResourceTiles(snap.world, bd, b.origin, fp, d.resource, b.owner);
-            std::string line = fmt("Effizienz: %u %%  (%d/%d Tiles im Radius %d)", b.efficiency, mine, d.resource.tiles, d.resource.radius);
-            if (all > mine) line += fmt(" · %d an ältere Betriebe", all - mine);
+            std::string line = fmt(tr("Efficiency: %u %%  (%d/%d tiles within radius %d)"), b.efficiency, mine, d.resource.tiles, d.resource.radius);
+            if (all > mine) line += fmt(tr(" · %d taken by older workshops"), all - mine);
             add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn, line);
         }
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
-        add(out, Tone::Normal, "Fortschritt", goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
-        add(out, Tone::Normal, fmt("Puffer: %d/%d %s%s", b.outStock, d.buffer, defs.goodName(d.production.outputGood), b.outReserved > 0 ? "  (Karren unterwegs)" : ""));
+        add(out, Tone::Normal, tr("Progress"), goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
+        add(out, Tone::Normal, fmt(tr("Buffer: %d/%d %s%s"), b.outStock, d.buffer, trName(defs.goodName(d.production.outputGood)), b.outReserved > 0 ? tr("  (cart on the way)") : ""));
         for (usize k = 0; k < d.production.inputs.size() && k < sim::kMaxInputs; ++k)
-            add(out, b.inStock[k] > 0 ? Tone::Normal : Tone::Warn, fmt("Eingang: %d/%d %s", b.inStock[k], d.inputBuffer, defs.goodName(d.production.inputs[k].first)));
-        if (!d.hub) add(out, Tone::Dim, "braucht Straße zu Kontor/Markthaus");
+            add(out, b.inStock[k] > 0 ? Tone::Normal : Tone::Warn, fmt(tr("Input: %d/%d %s"), b.inStock[k], d.inputBuffer, trName(defs.goodName(d.production.inputs[k].first))));
+        if (!d.hub) add(out, Tone::Dim, tr("needs a road to a trading post or market house"));
     }
     const sim::PopulationDef& pop = defs.population();
     if (d.residence && pop.active() && b.tier < pop.tiers.size()) {
         const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
-        add(out, Tone::Normal, fmt("Stufe: %s  (%u/%d Einwohner)  Steuer %u %%", t.name.c_str(), b.residents, t.maxResidents, snap.world.taxRateOf(b.island, b.owner, b.tier)));
-        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt("Status: %s", sim::workStatusName(b.status)));
+        add(out, Tone::Normal, fmt(tr("Tier: %s  (%u/%d residents)  tax %u %%"), trName(t.name), b.residents, t.maxResidents, snap.world.taxRateOf(b.island, b.owner, b.tier)));
+        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt(tr("Status: %s"), trName(sim::workStatusName(b.status))));
         for (usize k = 0; k < t.needs.size() && k < sim::kMaxInputs; ++k) {
             std::string names;
             for (const i32 g : t.needs[k].goods) {
                 if (!names.empty()) names += "/";
-                names += defs.goodName(g);
+                names += trName(defs.goodName(g));
             }
             const bool met = sim::needMet(b, k);
-            add(out, met ? Tone::Ok : Tone::Warn, fmt("%s %s: Vorrat %d/%d%s", met ? "✓" : "!", names.c_str(), b.inStock[k], pop.houseBuffer, t.needs[k].forAdvance ? "  (für Aufstieg)" : ""));
+            add(out, met ? Tone::Ok : Tone::Warn, fmt(tr("%s %s: in stock %d/%d%s"), met ? "✓" : "!", names.c_str(), b.inStock[k], pop.houseBuffer, t.needs[k].forAdvance ? tr("  (to advance)") : ""));
         }
         if (b.tier + 1u < pop.tiers.size())
-            add(out, Tone::Normal, fmt("Aufstieg zu %s", pop.tiers[b.tier + 1].name.c_str()),
+            add(out, Tone::Normal, fmt(tr("Advancing to %s"), trName(pop.tiers[b.tier + 1].name)),
                 std::clamp(static_cast<f32>(b.advance) / static_cast<f32>(std::max(1, pop.advanceTicks)), 0.f, 1.f));
-        if (b.unmet > 0) add(out, Tone::Warn, fmt("Grundbedarf fehlt seit %u Ticks (Abstieg bei %d)", b.unmet, pop.declineTicks));
-        add(out, Tone::Dim, "Einwohner holen beim Kontor/Markthaus im Radius ab");
+        if (b.unmet > 0) add(out, Tone::Warn, fmt(tr("Basic needs unmet for %u ticks (decline at %d)"), b.unmet, pop.declineTicks));
+        add(out, Tone::Dim, tr("Residents collect from a trading post or market house in range"));
     }
-    const char* who = d.residence ? "Einwohner" : "Karren";
     int total = 0, busy = 0;
     for (const sim::Cart& c : snap.world.carts)
         if (c.home == handle) { ++total; if (c.state != sim::CartState::Idle) ++busy; }
     if (total > 0) {
-        add(out, Tone::Normal, fmt("%s: %d (%d unterwegs)", who, total, busy));
+        add(out, Tone::Normal, fmt(d.residence ? tr("Residents: %d (%d on the way)") : tr("Carts: %d (%d on the way)"), total, busy));
         int shown = 0;
         for (const sim::Cart& c : snap.world.carts) {
             if (c.home != handle) continue;
             if (++shown > 6) { add(out, Tone::Dim, "  …"); break; }
             const sim::Building* src = snap.world.building(c.source);
-            const char* srcName = src && src->def < bd.size() ? bd[src->def].name.c_str() : "?";
+            const char* srcName = src && src->def < bd.size() ? trName(bd[src->def].name) : "?";
             switch (c.state) {
-            case sim::CartState::Idle: add(out, Tone::Dim, "  frei"); break;
-            case sim::CartState::ToSource: add(out, Tone::Dim, fmt("  unterwegs zu %s (holt %s)", srcName, c.good >= 0 ? defs.goodName(c.good) : "?")); break;
+            case sim::CartState::Idle: add(out, Tone::Dim, tr("  idle")); break;
+            case sim::CartState::ToSource: add(out, Tone::Dim, fmt(tr("  on the way to %s (collects %s)"), srcName, c.good >= 0 ? trName(defs.goodName(c.good)) : "?")); break;
             case sim::CartState::ToHome:
-                add(out, Tone::Dim, c.amount > 0 ? fmt("  bringt %d %s", c.amount, defs.goodName(c.good)) : std::string("  kehrt leer zurück"));
+                add(out, Tone::Dim, c.amount > 0 ? fmt(tr("  brings %d %s"), c.amount, trName(defs.goodName(c.good))) : std::string(tr("  returns empty")));
                 break;
             }
         }
@@ -224,36 +223,36 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     const auto& b = defs.buildings();
     if (def >= b.size()) return out;
     const sim::BuildingDef& d = b[def];
-    add(out, Tone::Title, d.name);
-    add(out, Tone::Dim, fmt("%d×%d Tiles", d.footprint.x, d.footprint.y));
-    std::string cost = fmt("Kosten: %d Gold", d.cost.money);
-    for (const sim::GoodAmount& m : d.cost.materials) cost += fmt(", %d %s", m.second, defs.goodName(m.first));
+    add(out, Tone::Title, trName(d.name));
+    add(out, Tone::Dim, fmt(tr("%d×%d tiles"), d.footprint.x, d.footprint.y));
+    std::string cost = fmt(tr("Cost: %d gold"), d.cost.money);
+    for (const sim::GoodAmount& m : d.cost.materials) cost += fmt(", %d %s", m.second, trName(defs.goodName(m.first)));
     add(out, Tone::Normal, cost);
-    if (d.upkeepH > 0) add(out, Tone::Normal, fmt("Unterhalt: %.1f Gold / min", static_cast<f64>(d.upkeepH) / 100.0));
+    if (d.upkeepH > 0) add(out, Tone::Normal, fmt(tr("Upkeep: %.1f gold / min"), static_cast<f64>(d.upkeepH) / 100.0));
     if (d.residence && !defs.population().tiers.empty())
-        add(out, Tone::Dim, fmt("Wohnhaus: %s, bis %d Einwohner", defs.population().tiers[0].name.c_str(), defs.population().tiers[0].maxResidents));
+        add(out, Tone::Dim, fmt(tr("House: %s, up to %d residents"), trName(defs.population().tiers[0].name), defs.population().tiers[0].maxResidents));
     if (d.production.active()) add(out, Tone::Normal, productionText(defs, d));
-    if (d.hub) add(out, Tone::Dim, fmt("Hub: Bauradius %d, Lager +%d, %d Karren%s", d.radius, d.storage, d.carts, d.kontor ? "" : " – braucht Straße zum Kontor"));
-    if (!d.upgrades.empty()) add(out, Tone::Dim, fmt("Ausbaubar bis %s", d.upgrades.back().name.c_str()));
-    if (d.production.active()) add(out, Tone::Dim, fmt("Puffer %d, wird von Karren abgeholt", d.buffer));
-    if (d.carts > 0) add(out, Tone::Dim, fmt("Karren: %d (Kapazität %d)%s", d.carts, d.cartCapacity, d.production.processor() ? " – holt Inputs beim Produzenten" : ""));
+    if (d.hub) add(out, Tone::Dim, fmt(tr("Hub: build radius %d, storage +%d, %d carts%s"), d.radius, d.storage, d.carts, d.kontor ? "" : tr(" – needs a road to the trading post")));
+    if (!d.upgrades.empty()) add(out, Tone::Dim, fmt(tr("Upgrades up to %s"), trName(d.upgrades.back().name)));
+    if (d.production.active()) add(out, Tone::Dim, fmt(tr("Buffer %d, collected by carts"), d.buffer));
+    if (d.carts > 0) add(out, Tone::Dim, fmt(tr("Carts: %d (capacity %d)%s"), d.carts, d.cartCapacity, d.production.processor() ? tr(" – fetches inputs from the producer") : ""));
     if (d.resource.active()) {
         std::string what;
-        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = "Wald-Tiles";
-        else if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) what = "Berg-Tiles";
-        else if (d.resource.terrainMask) what = "Wasser-Tiles";
+        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = tr("forest tiles");
+        else if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) what = tr("mountain tiles");
+        else if (d.resource.terrainMask) what = tr("water tiles");
         for (const u16 fd : d.resource.buildingDefs) {
             if (!what.empty()) what += "/";
-            if (fd < b.size()) what += b[fd].name;
+            if (fd < b.size()) what += trName(b[fd].name);
         }
-        add(out, Tone::Dim, fmt("Effizienz: %d %s im Radius %d = 100 %%", d.resource.tiles, what.c_str(), d.resource.radius));
+        add(out, Tone::Dim, fmt(tr("Efficiency: %d %s within radius %d = 100 %%"), d.resource.tiles, what.c_str(), d.resource.radius));
     }
     if (d.field && d.fieldFor >= 0 && static_cast<usize>(d.fieldFor) < b.size())
-        add(out, Tone::Dim, fmt("nur im Radius: %s (Ziehen = mehrere Tiles)", b[static_cast<usize>(d.fieldFor)].name.c_str()));
-    if (d.road) add(out, Tone::Dim, "Ziehen = L-Linie");
-    if (d.coast) add(out, Tone::Dim, "braucht Küste");
-    if (d.fertilityGood >= 0) add(out, Tone::Dim, fmt("braucht Fruchtbarkeit: %s", defs.goodName(d.fertilityGood)));
-    if (d.production.active() && !d.hub) add(out, Tone::Dim, "braucht Straße zu Kontor/Markthaus");
+        add(out, Tone::Dim, fmt(tr("only in range of: %s (drag = several tiles)"), trName(b[static_cast<usize>(d.fieldFor)].name)));
+    if (d.road) add(out, Tone::Dim, tr("Drag = L-shaped line"));
+    if (d.coast) add(out, Tone::Dim, tr("needs a coast"));
+    if (d.fertilityGood >= 0) add(out, Tone::Dim, fmt(tr("needs fertility: %s"), trName(defs.goodName(d.fertilityGood))));
+    if (d.production.active() && !d.hub) add(out, Tone::Dim, tr("needs a road to a trading post or market house"));
     return out;
 }
 
@@ -262,28 +261,28 @@ InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 s
     if (ship == 0 || ship > snap.world.ships.size()) return out;
     const sim::Ship& s = snap.world.ships[ship - 1];
     const sim::ShipDef* d = s.def < defs.ships().size() ? &defs.ships()[s.def] : nullptr;
-    add(out, Tone::Title, fmt("%s (Schiff %u)", d ? d->name.c_str() : "?", ship));
-    if (s.owner != snap.viewPlayer) add(out, Tone::Warn, "Gehört " + ownerText(defs, snap.world, s.owner)); // M20: fremde Schiffe
+    add(out, Tone::Title, fmt(tr("%s (ship %u)"), d ? trName(d->name) : "?", ship));
+    if (s.owner != snap.viewPlayer) add(out, Tone::Warn, fmt(tr("Belongs to %s"), ownerText(defs, snap.world, s.owner))); // M20: fremde Schiffe
     const IVec2 t = sim::posTile(s.pos);
-    add(out, Tone::Normal, fmt("Zustand: %s", sim::shipStateName(s.state)));
-    add(out, Tone::Dim, fmt("Position %d/%d, Heading %u", t.x, t.y, s.heading));
-    if (s.state == sim::ShipState::Moving) add(out, Tone::Normal, fmt("Ziel %d/%d  (%zu Wegpunkte offen)", s.target.x, s.target.y, s.path.size() - s.pathIdx));
-    else if (s.noPath) add(out, Tone::Warn, "Kein Weg zum letzten Ziel");
-    if (d) add(out, Tone::Dim, fmt("Tempo %.1f Tiles/s", static_cast<f64>(d->speedQ) / sim::kPosScale / sim::kTickSeconds));
+    add(out, Tone::Normal, fmt(tr("State: %s"), trName(sim::shipStateName(s.state))));
+    add(out, Tone::Dim, fmt(tr("Position %d/%d, heading %u"), t.x, t.y, s.heading));
+    if (s.state == sim::ShipState::Moving) add(out, Tone::Normal, fmt(tr("Destination %d/%d  (%zu waypoints left)"), s.target.x, s.target.y, s.path.size() - s.pathIdx));
+    else if (s.noPath) add(out, Tone::Warn, tr("No way to the last destination"));
+    if (d) add(out, Tone::Dim, fmt(tr("Speed %.1f tiles/s"), static_cast<f64>(d->speedQ) / sim::kPosScale / sim::kTickSeconds));
     if (s.route.active) {
         auto name = [&](u8 isl) { return isl >= 1 && isl <= snap.world.islands.size() ? snap.world.islands[isl - 1].name : std::string("?"); };
         std::string chain; // M21: 2..8 Stops
         for (const sim::RouteStop& st : s.route.stops) chain += (chain.empty() ? "" : " → ") + name(st.island);
         const usize n = std::max<usize>(1, s.route.stops.size());
         const sim::RouteStop& nextStop = s.route.stops[s.route.next % n];
-        add(out, Tone::Ok, fmt("Route: %s · nächster Stop %s", chain.c_str(), name(nextStop.island).c_str()));
+        add(out, Tone::Ok, fmt(tr("Route: %s · next stop %s"), chain.c_str(), name(nextStop.island).c_str()));
         if (nextStop.waitGood >= 0 && s.state == sim::ShipState::Docked && sim::dockedIsland(snap.world, defs.buildingDefs(), s) == nextStop.island)
-            add(out, Tone::Dim, fmt("wartet auf %s (%d/%d an Bord)", defs.goodName(nextStop.waitGood), sim::holdTotal(s, nextStop.waitGood), nextStop.waitAmount));
-        if (s.route.timer > 0 && s.noPath) add(out, Tone::Warn, fmt("wartet (kein Weg), neuer Versuch in %u Ticks", s.route.timer));
-        else if (s.route.timer > 0) add(out, Tone::Dim, fmt("Liegezeit %u Ticks", s.route.timer));
+            add(out, Tone::Dim, fmt(tr("waiting for %s (%d/%d on board)"), trName(defs.goodName(nextStop.waitGood)), sim::holdTotal(s, nextStop.waitGood), nextStop.waitAmount));
+        if (s.route.timer > 0 && s.noPath) add(out, Tone::Warn, fmt(tr("waiting (no way), next attempt in %u ticks"), s.route.timer));
+        else if (s.route.timer > 0) add(out, Tone::Dim, fmt(tr("In port for %u ticks"), s.route.timer));
     }
-    if (s.owner == snap.viewPlayer) add(out, Tone::Dim, "Rechtsklick: fahren · auf Kontor/Anleger: anlegen");
-    else add(out, Tone::Dim, "Fremdes Schiff: keine Befehle");
+    if (s.owner == snap.viewPlayer) add(out, Tone::Dim, tr("Right click: sail · on a trading post or pier: dock"));
+    else add(out, Tone::Dim, tr("Foreign ship: no orders"));
     return out;
 }
 
@@ -294,34 +293,34 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVe
     const sim::BuildingDefs bd = defs.buildingDefs();
     if (const sim::Island* isl = snap.world.islandAt(tile.x, tile.y)) {
         add(out, Tone::Title, isl->name);
-        add(out, Tone::Dim, fmt("Tile %d/%d: %s · Insel %u", tile.x, tile.y, kTerrainDisplay[static_cast<usize>(t.terrain)], isl->id));
+        add(out, Tone::Dim, fmt(tr("Tile %d/%d: %s · island %u"), tile.x, tile.y, tr(kTerrainDisplay[static_cast<usize>(t.terrain)]), isl->id));
         if (t.roadOwner != 0) // Strasse ist ein Tile-Byte (M19); auf Fluss eine Bruecke (Devlog 029)
-            add(out, Tone::Normal, fmt("%s von %s", sim::isRiver(t.terrain) ? "Brücke" : "Straße", ownerText(defs, snap.world, t.roadOwner).c_str()));
-        add(out, Tone::Normal, fmt("Land: %u Tiles", isl->landTiles));
-        add(out, Tone::Normal, fmt("Fruchtbarkeit: %s", defs.fertilityNames(isl->fertilityMask).c_str()));
+            add(out, Tone::Normal, fmt(sim::isRiver(t.terrain) ? tr("Bridge of %s") : tr("Road of %s"), ownerText(defs, snap.world, t.roadOwner)));
+        add(out, Tone::Normal, fmt(tr("Land: %u tiles"), isl->landTiles));
+        add(out, Tone::Normal, fmt(tr("Fertility: %s"), fertilityText(defs, isl->fertilityMask)));
         const i32 cap = sim::islandCapacity(snap.world, bd, isl->id, player, snap.hubActive);
         const sim::IslandCity& city = isl->city(player);
-        if (city.kontor) add(out, Tone::Ok, fmt("eigenes Kontor · Kapazität %d je Ware", cap));
-        else if (isl->settled()) add(out, Tone::Warn, "fremd besiedelt – eigenes Kontor per Schiff gründen");
-        else add(out, Tone::Warn, "unbesiedelt – Kontor per Schiff gründen");
+        if (city.kontor) add(out, Tone::Ok, fmt(tr("your trading post · capacity %d per good"), cap));
+        else if (isl->settled()) add(out, Tone::Warn, tr("settled by others – found your own trading post by ship"));
+        else add(out, Tone::Warn, tr("unsettled – found a trading post by ship"));
         std::string stock;
         for (usize g = 0; g < defs.goods().size(); ++g)
-            if (city.stock[g] != 0) stock += fmt("%s%s %d", stock.empty() ? "" : ", ", defs.goods()[g].name.c_str(), city.stock[g]);
-        if (!stock.empty()) add(out, Tone::Dim, "Lager: " + stock);
+            if (city.stock[g] != 0) stock += fmt("%s%s %d", stock.empty() ? "" : ", ", trName(defs.goods()[g].name), city.stock[g]);
+        if (!stock.empty()) add(out, Tone::Dim, fmt(tr("Storage: %s"), stock));
     } else {
-        add(out, Tone::Title, "Offenes Meer");
-        add(out, Tone::Dim, fmt("Tile %d/%d: %s", tile.x, tile.y, kTerrainDisplay[static_cast<usize>(t.terrain)]));
+        add(out, Tone::Title, tr("Open sea"));
+        add(out, Tone::Dim, fmt(tr("Tile %d/%d: %s"), tile.x, tile.y, tr(kTerrainDisplay[static_cast<usize>(t.terrain)])));
     }
     return out;
 }
 
 InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, IVec2 tile, u8 player, u8 rot) {
     if (def >= defs.buildings().size()) return {"", Tone::Dim};
-    if (!snap.world.inBounds(tile.x, tile.y)) return {"Bauplatz: ausserhalb", Tone::Dim};
+    if (!snap.world.inBounds(tile.x, tile.y)) return {tr("Building site: off the map"), Tone::Dim};
     const sim::BuildingDefs bd = defs.buildingDefs();
     const sim::PlaceError err = sim::canPlace(snap.world, bd, def, tile, player, snap.hubActive, false, nullptr, rot);
     const sim::BuildingDef& d = defs.buildings()[def];
-    if (err != sim::PlaceError::None) return {fmt("Bauplatz: %s", sim::placeErrorName(err)), Tone::Warn};
+    if (err != sim::PlaceError::None) return {fmt(tr("Building site: %s"), trName(sim::placeErrorName(err))), Tone::Warn};
     int forest = 0; // Rodung: Wald unter dem Footprint wird beim Setzen Gras
     const IVec2 gfp = sim::rotFootprint(d.footprint, rot);
     for (i32 dy = 0; dy < gfp.y; ++dy)
@@ -329,13 +328,13 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
             if (snap.world.inBounds(tile.x + dx, tile.y + dy) && snap.world.at(tile.x + dx, tile.y + dy).terrain == sim::Terrain::Forest) ++forest;
     if (d.road && sim::isRiver(snap.world.at(tile.x, tile.y).terrain)) { // Bruecke (Devlog 029): eigener Preis
         const sim::BuildingDef::Cost& c = sim::costAt(snap.world, d, tile);
-        std::string cost = fmt("%d Gold", c.money);
+        std::string cost = fmt(tr("%d gold"), c.money);
         for (const sim::GoodAmount& m : c.materials)
-            if (m.first >= 0 && static_cast<usize>(m.first) < defs.goods().size()) cost += fmt(", %d %s", m.second, defs.goods()[static_cast<usize>(m.first)].name.c_str());
-        return {fmt("Brücke möglich · %s", cost.c_str()), Tone::Ok};
+            if (m.first >= 0 && static_cast<usize>(m.first) < defs.goods().size()) cost += fmt(", %d %s", m.second, trName(defs.goods()[static_cast<usize>(m.first)].name));
+        return {fmt(tr("Bridge possible · %s"), cost.c_str()), Tone::Ok};
     }
-    std::string text = d.resource.active() ? fmt("Bauplatz frei · Effizienz %u %%", sim::resourceEfficiency(snap.world, bd, def, tile, player, rot)) : std::string("Bauplatz frei");
-    if (forest > 0) text += fmt(" · rodet %d Wald-Tile%s", forest, forest == 1 ? "" : "s");
+    std::string text = d.resource.active() ? fmt(tr("Building site free · efficiency %u %%"), sim::resourceEfficiency(snap.world, bd, def, tile, player, rot)) : std::string(tr("Building site free"));
+    if (forest > 0) text += fmt(trn(forest, " · clears %d forest tile", " · clears %d forest tiles"), forest);
     return {text, Tone::Ok};
 }
 
@@ -349,31 +348,31 @@ GhostEfficiency ghostEfficiency(const data::Defs& defs, const sim::Snapshot& sna
     g.need = d.resource.tiles;
     g.tiles = std::min(g.need, sim::claimableResourceTiles(snap.world, bd, def, origin, player, 0, rot));
     g.efficiency = sim::resourceEfficiency(snap.world, bd, def, origin, player, rot);
-    const char* what = (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) ? "Wald-Tiles"
-                       : (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) ? "Berg-Tiles"
-                                                                                           : "Wasser-Tiles";
+    const char* what = (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) ? tr("forest tiles")
+                       : (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) ? tr("mountain tiles")
+                                                                                           : tr("water tiles");
     const Tone tone = g.efficiency >= 100 ? Tone::Ok : g.efficiency >= 50 ? Tone::Normal : Tone::Warn;
-    g.title = {g.efficiency == 0 ? std::string("Keine Ressourcen") : fmt("Effizienz %u %%", g.efficiency), tone};
-    g.detail = {fmt("%d/%d %s im Radius", g.tiles, g.need, what), Tone::Dim};
+    g.title = {g.efficiency == 0 ? std::string(tr("No resources")) : fmt(tr("Efficiency %u %%"), g.efficiency), tone};
+    g.detail = {fmt(tr("%d/%d %s in range"), g.tiles, g.need, what), Tone::Dim};
     return g;
 }
 
 InfoLine plantLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player) {
-    if (!snap.world.inBounds(tile.x, tile.y)) return {"Wald pflanzen: ausserhalb", Tone::Dim};
+    if (!snap.world.inBounds(tile.x, tile.y)) return {tr("Plant forest: off the map"), Tone::Dim};
     const sim::PlaceError err = sim::canPlantForest(snap.world, defs.buildingDefs(), tile, player);
-    return err == sim::PlaceError::None ? InfoLine{"Wald pflanzen: möglich", Tone::Ok} : InfoLine{fmt("Wald pflanzen: %s", sim::placeErrorName(err)), Tone::Warn};
+    return err == sim::PlaceError::None ? InfoLine{tr("Plant forest: possible"), Tone::Ok} : InfoLine{fmt(tr("Plant forest: %s"), trName(sim::placeErrorName(err))), Tone::Warn};
 }
 
 InfoLine clearLine(const data::Defs& defs, const sim::Snapshot& snap, IVec2 tile, u8 player) {
-    if (!snap.world.inBounds(tile.x, tile.y)) return {"Roden: ausserhalb", Tone::Dim};
+    if (!snap.world.inBounds(tile.x, tile.y)) return {tr("Clear forest: off the map"), Tone::Dim};
     const sim::PlaceError err = sim::canClearForest(snap.world, defs.buildingDefs(), tile, player, snap.hubActive);
-    return err == sim::PlaceError::None ? InfoLine{"Roden: möglich", Tone::Ok} : InfoLine{fmt("Roden: %s", sim::placeErrorName(err)), Tone::Warn};
+    return err == sim::PlaceError::None ? InfoLine{tr("Clear forest: possible"), Tone::Ok} : InfoLine{fmt(tr("Clear forest: %s"), trName(sim::placeErrorName(err))), Tone::Warn};
 }
 
 InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, IVec2 tile) {
-    if (!snap.world.inBounds(tile.x, tile.y)) return {"Kontor gründen: ausserhalb", Tone::Dim};
+    if (!snap.world.inBounds(tile.x, tile.y)) return {tr("Found trading post: off the map"), Tone::Dim};
     const sim::PlaceError err = sim::canFoundKontor(snap.world, defs.buildingDefs(), defs.shipDefs(), defs.nav(), ship, tile);
-    return err == sim::PlaceError::None ? InfoLine{"Kontor gründen: möglich", Tone::Ok} : InfoLine{fmt("Kontor gründen: %s", sim::placeErrorName(err)), Tone::Warn};
+    return err == sim::PlaceError::None ? InfoLine{tr("Found trading post: possible"), Tone::Ok} : InfoLine{fmt(tr("Found trading post: %s"), trName(sim::placeErrorName(err))), Tone::Warn};
 }
 
 u8 unsettledIslandNear(const sim::Snapshot& snap, IVec2 tile, i32 radius, u8 player) {

@@ -52,9 +52,10 @@ std::vector<Action> conflicts(const Keymap& km, u32 keycode, Action except);
 // Belegt (slot, a) mit `keycode` und raeumt den Keycode aus allen anderen Aktionen; 0 = loeschen.
 void bind(Keymap& km, int slot, Action a, u32 keycode);
 
-const char* actionLabel(Action a);         // deutsch, ASCII ("Kamera hoch", "Schneller")
-std::string keyName(u32 keycode);          // "W", "Leertaste", "Pfeil links", "F5", "+"; leer bei 0
-u32 keyFromName(std::string_view name);    // Umkehrung; 0 wenn unbekannt
+const char* actionLabel(Action a);         // English ("Camera up", "Faster"), for trName
+std::string keyName(u32 keycode);          // "W", "Space", "Arrow Left", "F5", "+"; empty for 0. Goes into settings.json
+std::string keyLabel(u32 keycode);         // the same for display, in the current language
+u32 keyFromName(std::string_view name);    // inverse of keyName, also knows the German names of old files; 0 if unknown
 
 // settings.json-Block "keys": {"cameraUp": ["W", "Pfeil hoch"], ...}. Unbekannte Namen und fehlende
 // Aktionen lassen die Vorgabe stehen, damit eine von Hand editierte Datei nie das Spiel unbedienbar macht.

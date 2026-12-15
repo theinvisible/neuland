@@ -1103,26 +1103,26 @@ TEST_CASE("m20: textmodell — fremdes schiff und ki-gebaeude nennen den besitze
     };
     // Schiff 1 (Mensch): kein Besitzer-Hinweis, Fahr-Hinweis ja
     const std::string own = joined(ui::shipInfoLines(defs, snap, 1));
-    CHECK(own.find("Gehört") == std::string::npos);
-    CHECK(own.find("Rechtsklick: fahren") != std::string::npos);
+    CHECK(own.find("Belongs to") == std::string::npos);
+    CHECK(own.find("Right click: sail") != std::string::npos);
     // Schiff 2 (KI, schwer): Besitzer mit Voreinstellung, keine Befehle
     const std::string foreign = joined(ui::shipInfoLines(defs, snap, 2));
-    CHECK(foreign.find("Gehört Gegner (Partei 2, Schwer)") != std::string::npos);
-    CHECK(foreign.find("Fremdes Schiff: keine Befehle") != std::string::npos);
+    CHECK(foreign.find("Belongs to opponent (party 2, Hard)") != std::string::npos);
+    CHECK(foreign.find("Foreign ship: no orders") != std::string::npos);
     CHECK(foreign.find("Rechtsklick") == std::string::npos);
     // KI-Kontor: dieselbe Zeile; frei eingestellte Achsen als W/E/K
     const sim::BuildingHandle k2 = w.city(3, 2).kontor;
     REQUIRE(k2 != 0);
     const std::string kontorText = joined(ui::buildingInfoLines(defs, snap, w.buildings[k2], k2));
-    CHECK(kontorText.find("Gehört Gegner (Partei 2, Schwer)") != std::string::npos);
+    CHECK(kontorText.find("Belongs to opponent (party 2, Hard)") != std::string::npos);
     w.aiState(2).profile = {3, 1, 2};
     sim::publish(w, sd, 1, scratch, snap);
     const std::string custom = joined(ui::buildingInfoLines(defs, snap, w.buildings[k2], k2));
-    CHECK(custom.find("Gehört Gegner (Partei 2, W3/E1/K2)") != std::string::npos);
+    CHECK(custom.find("Belongs to opponent (party 2, E3/X1/C2)") != std::string::npos);
     // Aus Sicht der KI (viewPlayer 2) ist ihr Schiff eigen und das des Menschen fremd
     sim::publish(w, sd, 2, scratch, snap);
-    CHECK(joined(ui::shipInfoLines(defs, snap, 2)).find("Gehört") == std::string::npos);
-    CHECK(joined(ui::shipInfoLines(defs, snap, 1)).find("Gehört Partei 1") != std::string::npos);
+    CHECK(joined(ui::shipInfoLines(defs, snap, 2)).find("Belongs to") == std::string::npos);
+    CHECK(joined(ui::shipInfoLines(defs, snap, 1)).find("Belongs to party 1") != std::string::npos);
 }
 
 TEST_CASE("m20: parteifarben — acht verschiedene, slot 1 gold, slot 2 das alte rot, overlay vormultipliziert") {

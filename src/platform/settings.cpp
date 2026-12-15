@@ -57,6 +57,7 @@ void read(const json& j, Settings& s) {
         Gameplay& p = s.gameplay;
         p.autosaveMinutes = autosaveMinutes(autosaveIndex(g.value("autosaveMinutes", p.autosaveMinutes)));
         p.edgeScroll = g.value("edgeScroll", p.edgeScroll);
+        p.language = g.value("language", p.language); // an unknown code falls back when the language is picked
         p.scrollSpeed = std::clamp(g.value("scrollSpeed", p.scrollSpeed), kScrollSpeedMin, kScrollSpeedMax);
         const int ui = g.value("uiScalePct", p.uiScalePct);
         p.uiScalePct = ui <= 0 ? 0 : std::clamp(ui, kUiScaleMin, kUiScaleMax);
@@ -127,6 +128,7 @@ void save(const Settings& s) {
                     {"gameplay",
                      {{"autosaveMinutes", s.gameplay.autosaveMinutes},
                       {"edgeScroll", s.gameplay.edgeScroll},
+                      {"language", s.gameplay.language},
                       {"scrollSpeed", s.gameplay.scrollSpeed},
                       {"uiScalePct", s.gameplay.uiScalePct}}},
                     {"display",

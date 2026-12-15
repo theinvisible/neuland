@@ -154,16 +154,17 @@ the carts by state; the header shows gold, taxes/upkeep per minute and the popul
 
 | Directory | Contents |
 |---|---|
-| `src/core` | Types, math, log |
+| `src/core` | Types, math, log; `i18n.*` translation, `text_format.*` type-safe printf (devlog 069) |
 | `src/sim` | Simulation — headless, no SDL, deterministic; `snapshot.*` = what the readers see (M13), `ai.*` = opponent AI, `layout.*` = search for building sites and roads (M14) |
 | `src/platform` | App loop (pure rendering, without a sim accumulator since M15), window, input, ImGui integration |
 | `src/gfx` | SDL_GPU device with scene pass (depth + MSAA); 3D: `math3d.h`, `camera3d.h`, `mesh_builder.h`, `model_mesh.*`, `mesh_renderer.*` (meshes, instancing), `icon_atlas.*` (preview images of the models); HUD: sprite batcher (with clip stack), atlas, SVG rasterizer (`raster_worker.*`: own thread, SDL-free, tested), TTF font (stb_truetype) |
 | `src/audio` | Sound — SDL audio voices, OGG decoder (stb_vorbis), music playlist, `soundscape.*` (SDL-free, tested) |
 | `src/game` | Game logic on top of the sim (BuildMode, picking, cart/ship renderer, HUD construction `game_hud.cpp`, quick save/load); `sim_host.*` is the **only** owner of the live world and answers *what* a tick is, `sim_runner.*` *when* and *on which thread* (sim thread, buffer ring, AI planner threads, command journal). Everyone else reads a `sim::Snapshot` |
 | `src/ui` | Sprite HUD (`hud.*` immediate-mode widgets, `ui_layout.h` layout math, `info_model.*` text model), an ImGui debug panel behind F1 |
-| `src/data` | JSON defs → structs, `save.*` savegame (binary container + CBOR) |
+| `src/data` | JSON defs → structs, `save.*` savegame (binary container + CBOR), `lang.*` language files |
 | `src/tools` | `sim_headless` (balancing CLI) |
 | `assets/scenarios` | Settlement scenarios (JSON) for `--demo` / `sim_headless` |
+| `assets/lang` | Languages: one JSON file each; [how to translate](assets/lang/README.md) |
 | `assets/svg` | HUD sprites and goods icons (SVG) — the world comes from `assets/defs/models.json` |
 | `assets/defs` | Buildings, goods, population, sound, **3D models** (`models.json`) (JSON) |
 | `assets/models` | Meshes from Blender as `.glb` — since devlog 066 all models except the road (buildings, house tiers, fields, trees, carts, residents, schooner), named by `models.json` through `"mesh"` (upgrade levels under `<id>@<level>`) |
@@ -257,7 +258,7 @@ Roads take `terrain:road`, bridges `terrain:bridge`.
 
 The sun casts shadows through a depth map that is drawn anew from its point of view every frame
 ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)). It covers exactly the visible section (`gfx/shadow_fit.h`)
-and fades out in the distance. Shadows, anti-aliasing and textures are set in the game under **Einstellungen → Grafik**
+and fades out in the distance. Shadows, anti-aliasing and textures are set in the game under **Settings → Graphics**
 (settings → graphics, [devlog 057](docs/devlog/057-grafik-einstellungen.md)); `--shadows N` and `--msaa N` override
 that for one start.
 
@@ -273,6 +274,18 @@ plutosvg rasterizes them on a thread of their own at the pixel size needed (HUD 
 the goods icon (without it, only the name is shown). UI SVGs are drawn in logical pixels and rasterized with the HUD
 scaling. Font: `assets/fonts/Inter-Regular.ttf` (SIL Open Font License, `OFL-Inter.txt`), rasterized with stb_truetype
 into a 1024² glyph atlas of its own (12/14/18 logical px × scaling).
+
+### Languages (`assets/lang`)
+
+The English text in the code and in the defs is the key, a language file maps it to the translation
+([devlog 069](docs/devlog/069-uebersetzung.md)). **Adding a language needs no build**: put `<code>.json` into
+`<pref path>/lang` (`%APPDATA%\neuland\lang`) and choose it in the settings. The guide for translators is
+[assets/lang/README.md](assets/lang/README.md).
+
+In the code: `tr("Demolish")` for literals, `trn(n, "%d cart", "%d carts")` for plurals, `trName(def.name)` for names
+from the defs and the sim, `fmt(tr("Capacity %d per good"), cap)` for numbers. The compiler hashes the key, so a lookup
+is one probe into a flat table (about 1.5 ns). A new text needs an entry in `de.json`; `sim_tests` finds missing and
+unused ones. The operating system decides the language unless the player chose one; the fallback is English.
 
 ### Sound (`assets/audio`, `assets/defs/audio.json`)
 
@@ -414,7 +427,7 @@ sets up a trade route — and reaches citizens. Its **profile** (economy/expansi
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build` rules know `belowStock`, `minEconomy`, `where` (home/colony) and `needsInputOnIsland`. Where building areas
 overlap, the area has belonged since M20 to whoever was there first (oldest hub). Forest has been **clearable** since
-devlog 027: with the tool "Roden" or simply by building on it (the tile becomes grass) — only in your own building area,
+devlog 027: with the tool "Clear forest" or simply by building on it (the tile becomes grass) — only in your own building area,
 free of charge. The site search of scenario and AI only takes forest when there is no room without it; normal/hard spare
 their woodcutters' forest in doing so (`ai.json economy[].keepForest`), easy clears it away and replants later.
 **Production chains (devlog 037):** normal and hard first place chain buildings (farm ↔ mill, mill ↔ bakery, sheep farm ↔
@@ -539,7 +552,7 @@ Building rule: every buildable def needs a living **active** hub on the same isl
 (`PlaceError::OutOfReach`, "ausserhalb des Bauradius"); Kontor and landing stage (`buildable: false`) are exempt. The
 Kontor is always active; a **Markthaus only if a road connects it to the Kontor** (also through other connected market
 houses, `sim/roads.h: roadReach -> hubActive`). A Markthaus without a road connection is inactive: no building radius, no
-connection, no storage capacity, status "Keine Strasse" (red icon, panel line "Strasse zum Kontor: nein").
+connection, no storage capacity, status "No road" (red icon, panel line "Road to the trading post: no").
 A production building only works if there is an active hub within the radius **and** a road (4-neighbour of the footprint)
 leads to the Kontor through the road network — otherwise status "Keine Strasse". Efficiency scales the progress per tick
 (`progress += efficiency`, cycle complete at `cycleTicks × 100`). The island's storage is an integer per good
@@ -548,16 +561,16 @@ Each party's starting package (wood, tools, food) has been in `assets/defs/popul
 M20 and goes into the storage of the starting island along with the starting Kontor — every island is an equal start; a
 map file may override it for the whole map (no shipped map does), `startStock` per island no longer exists.
 `assets/scenarios/*.json` describes settlements for `--demo` and `sim_headless`. Since M18 a map file carries a `"name"`;
-every `assets/defs/islands*.json` appears in the **main menu** under "Neues Spiel" (new game, M20): the map on the left,
-and on the right the role per island — "Spieler" (player, exactly one), "frei" (free) or "KI Leicht/Normal/Schwer" (AI
-easy/normal/hard; click to change), with the three axes of the focused AI below. The menu is open at start-up (the world
+every `assets/defs/islands*.json` appears in the **main menu** under "New game" (M20): the map on the left,
+and on the right the role per island — "Player" (exactly one), "free" or "AI
+Easy/Normal/Hard" (click to change), with the three axes of the focused AI below. The menu is open at start-up (the world
 of the standard map is paused behind it), and Esc in the game opens it again (continue/new game/load/options/quit);
 `--demo`, `--load`, `--map`, `--skip`, `--human-island` and `--opponent` skip it. `settings.json` remembers the last setup
 (`newGame`). Today: `islands.json` ("Kleine See", 160², standard) and `islands_512.json` ("Neuland", 512², 6 islands).
 
 ## Keys & arguments
 
-The table is the **default assignment**; everything except `Esc`, `F1` and `F2` can be changed under `O` → "Tasten"
+The table is the **default assignment**; everything except `Esc`, `F1` and `F2` can be changed under `O` → "Keys"
 (keys; stored in `settings.json`).
 
 | Input | Action |
@@ -567,15 +580,15 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 | `Q` / `E` | Turn the view smoothly by 90° left/right around the point below the viewport centre (display only — sim, `worldHash` and savegame format stay the same) |
 | Right mouse button + drag | Move the camera — the ground point you grabbed stays under the mouse |
 | Middle mouse button + drag (or `Ctrl` + right) | **Rotate and tilt** the camera freely (tilt 22°–85°) |
-| Build menu (tab "Bauen", grid) / `1`–`9` | Choose a building, the ghost follows the mouse (green = buildable, red = not); tooltip = data sheet; buttons "Wald pflanzen" (plant forest: grass → forest within a woodcutter's radius), "Roden" (clear: forest → grass in your own building area, free of charge; building on forest clears it by itself), "Abreißen" (demolish), "Abbrechen" (cancel) |
+| Build menu (tab "Build", grid) / `1`–`9` | Choose a building, the ghost follows the mouse (green = buildable, red = not); tooltip = data sheet; buttons "Plant forest" (grass → forest within a woodcutter's radius), "Clear forest" (forest → grass in your own building area, free of charge; building on forest clears it by itself), "Demolish", "Cancel" |
 | Left mouse button | In build mode: place the building (roads: drag = L-shaped line; fields/pastures/planting/clearing: drag = all tiles passed over); otherwise: select a ship or building → tab "Info" + radius display (a click on a road/free ground clears the selection). What is hit is the model itself, not its box; the selection has a white ring around its silhouette (devlog 055) |
 | `,` / `.` | In build mode: turn the **building** left/right (devlog 035) — four steps, shown by the ghost at once; buildings that are not square (shipyard 3×2) cover a different area when turned. Roads and fields have no direction and do not turn. |
 | `X` | Demolition mode (click on a building; Kontor/landing stage are indestructible) |
 | Right click (without dragging) | Build mode active: cancel · ship selected: sail there (land → nearest coast, own tile = stop) · otherwise clear the selection · on the HUD: nothing |
 | `Tab` / `N` | Select the next ship **of your own** and centre the camera on it / camera to the Kontor of the next settled island. You can click and inspect other parties' ships (pennant in party colour), but not command them (M20) |
 | `Space` / `PgDn` `PgUp` | Pause on/off / speed slower/faster (1×, 2×, 4× — also as buttons in the top bar). Until devlog 035 the speed was on `,`/`.`; an older `settings.json` is converted once on loading |
-| `F5` / `F9` / `F3` | Quick save / quick load (`%APPDATA%\neuland\saves\quick.sav`) / savegame panel (also the save/load buttons at the top right). It holds the two fixed saves (quick, autosave) and below them **freely named** ones — type a name, `Enter` or "Speichern" (save); load and delete per row (M22) |
-| `O` | Settings (wrench at the top right) — groups "Allgemein" (general), "Anzeige" (display: window size, fullscreen, VSync, graphics card, on Linux also the video driver), "Grafik" (graphics: shadows, anti-aliasing, textures — takes effect at once), "Tasten" (change keys) and "Sound" |
+| `F5` / `F9` / `F3` | Quick save / quick load (`%APPDATA%\neuland\saves\quick.sav`) / savegame panel (also the save/load buttons at the top right). It holds the two fixed saves (quick, autosave) and below them **freely named** ones — type a name, `Enter` or "Save"; load and delete per row (M22) |
+| `O` | Settings (wrench at the top right) — groups "General" (language, autosave, scrolling, HUD size), "Display" (window size, fullscreen, VSync, graphics card, on Linux also the video driver), "Graphics" (shadows, anti-aliasing, textures — takes effect at once), "Keys" (change keys) and "Sound" |
 | `H` / `?` | Key overview on/off (generated from the assignment, so it always shows your own keys) |
 | `Tab` / `Shift+Tab` (in a window) | Focus the next/previous widget; `Space`/`Enter` triggers it, the arrows ← → move a slider, `Home`/`End` to its ends (M22) |
 | Right click on Kontor/landing stage | Ship selected: sails to that island's landing stage and docks |
@@ -586,11 +599,13 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 | `F1` | Debug panel (ImGui) on/off — off by default |
 | `F2` | Dump atlas page 0 and the glyph atlas as PNG to the cache folder |
 
-`neuland.exe --size 1920x1080 --overview --demo --skip N --load <file.sav> --map <islands.json> --scenario <scenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,distance[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <group> --gfx-cycle --version` —
+`neuland.exe --size 1920x1080 --overview --demo --skip N --load <file.sav> --map <islands.json> --scenario <scenario.json> --human-island N --opponent N[:easy|normal|hard] --uiscale X --speed X --pause --no-ai --sync-sim --sync-ai --sync-raster --raster-threads N --nosound --novsync --lowpower --debug --msaa N --shadows N --cam3d yaw,pitch,distance[,x,z] --model-sheet --select x,y --demolish-at x,y --place-at id,x,y --settings <group> --gfx-cycle --lang <code> --new-lang <code> --check-lang <code|file> --version` —
 `--map` starts on a different map (instead of through the main menu), `--human-island`/`--opponent` (repeatable) set up the match without the menu (M20), `--village N[:profile]`/`--no-villages` the native villages (M21), `--no-rivers` leaves out the rivers (devlog 029), `--scenario` chooses the scenario file for `--demo` (e.g. `demo_512.json`);
 **`--version`** prints the version and exits before SDL starts (devlog 068);
+**`--lang de`** chooses the language for this start, `--lang pseudo` shows every translatable text in [brackets];
+`--new-lang`/`--check-lang` are the tools for translators (see "Languages" below);
 **`--msaa 1|2|4|8`** sets the scene's anti-aliasing, **`--shadows 0|2048|4096|…`** the edge length of the shadow map
-(0 = no shadows) — both for this start, instead of the values from Einstellungen → Grafik;
+(0 = no shadows) — both for this start, instead of the values from Settings → Graphics;
 **`--settings grafik`** opens the settings window in a group at start-up, **`--gfx-cycle`** steps to the next graphics
 combination every two seconds (both for visual checks without a mouse, devlog 057); **`--cam3d 125,27,60`** sets the
 starting view (yaw and tilt in degrees, distance in tiles) for visual checks without a mouse; with `,x,z` after it, the
@@ -603,8 +618,8 @@ holds the mouse over the tile — both for visual checks without a mouse (outlin
 `--demo` places the settlement from `assets/scenarios/demo.json` around the Kontor through commands and plays its timeline
 (ship, Kontor B, trade); `--skip N` fast-forwards N sim ticks at start-up (e.g. `--demo --skip 2600` shows Kontor B under
 construction); `--load` starts from a savegame; `--uiscale 2` forces the HUD scaling (4K visual check on a 1080p monitor)
-and so takes precedence over the setting "HUD-Größe" (HUD size), otherwise that setting or the window's display scaling
-applies. **`--lowpower`** renders on the integrated GPU (see "Grafikkarte" below) and takes precedence over the setting.
+and so takes precedence over the setting "HUD size", otherwise that setting or the window's display scaling
+applies. **`--lowpower`** renders on the integrated GPU (see "Graphics card" below) and takes precedence over the setting.
 **`--sync-sim`** (M15) runs the sim inline in the main thread instead of on its own — the A/B reference whenever
 determinism is in doubt: if `--sync-sim` gives the same `worldHash` and the normal run does not, concurrency is to blame.
 **`--sync-ai`** (M16) does the same one level down: the opponents then plan inline on the sim thread instead of each on a
@@ -614,20 +629,19 @@ rasterizer thread — the comparison for when a sprite is missing or appears too
 
 **HUD** (M8, a sprite UI of our own, no ImGui): a bar at the top with gold (±gold/min), residents in total and per tier,
 game clock, pause/speed buttons, save/load and a message line (toast, 3 s). On the right the side bar with four tabs:
-**Bauen** (build: grid per category with hotkey badges 1–9, tooltip data sheet, actions, mode line and placement feedback
+**Build** (grid per category with hotkey badges 1–9, tooltip data sheet, actions, mode line and placement feedback
 for the tile under the mouse; for woodcutter, fisher and stonemason the efficiency is also shown on a sign above the
-ghost, devlog 067), **Lager** (storage: island choice once two islands are settled, capacity, producers active/waiting,
-icon/stock/fill bar per good), **Stadt** (city: island choice as in the storage tab, preselected is the island below the
+ghost, devlog 067), **Storage** (island choice once two islands are settled, capacity, producers active/waiting,
+icon/stock/fill bar per good), **City** (island choice as in the storage tab, preselected is the island below the
 camera; gold and a total line across all islands, below that for the chosen city residents, taxes per minute, and per tier
 houses/supplied/residents and a tax slider 0–200 % in steps of ten — takes effect on release), **Info** (selection:
 building with footprint, building radius/storage for hubs, production, status, efficiency, progress bar, buffers, inputs,
-for houses tier/needs/advancement bar, cart list and the buttons "Wald pflanzen"/"<Feld> anlegen" (lay a
-field)/"Abreißen"/"Schließen" (close); village with supply/demand/prices, connection status and buy/sell sliders; shipyard
-with orders and "Schoner bauen" (build a schooner); ship with state, hold slots, the table "Umladen" (transfer) at the
+for houses tier/needs/advancement bar, cart list and the buttons "Plant forest"/"Place <field>"/"Demolish"/"Close"; village with supply/demand/prices, connection status and buy/sell sliders; shipyard
+with orders and "Build Schooner"; ship with state, hold slots, the table "Transfer" at the
 Kontor's landing stage with +10/+50 (storage → ship) and −10/all (ship → storage), the block "Unbesiedelte Insel"
-(unsettled island) with a material list and "Kontor gründen" (found a Kontor) → ghost on the coast, buttons stop / to the
+(unsettled island) with a material list and "Found trading post" → ghost on the coast, buttons stop / to the
 landing stage / close; without a selection, the island under the mouse). A selection switches to "Info", clearing it
-switches back; the hotkeys 1–9/X switch to "Bauen". The contents of every tab scroll with the mouse wheel. The camera
+switches back; the hotkeys 1–9/X switch to "Build". The contents of every tab scroll with the mouse wheel. The camera
 centres (Tab/N/start) on the middle of the free viewport to the left of the bar. Behind `F1` there is a single ImGui debug
 panel (FPS/frame time, render/atlas/font statistics, tick/speed, `worldHash`, camera, tile/island/building under the mouse,
 placement text). Since M15 it also shows the state of the sim thread (own thread or `--sync-sim`, how far the sim clock
@@ -647,16 +661,16 @@ with a problem: red = not connected / no road / no raw material, yellow = input 
 drawn are the sim's carts (position from path and progress).
 
 **Settings** (`O` or the wrench at the top right): a centred window with two columns — the groups on the left, their values
-on the right. **Allgemein** (general): autosave interval (fixed steps off / 1 / 2 / 5 / 10 / 15 / 30 game minutes; the
+on the right. **General**: language (automatic = operating system), autosave interval (fixed steps off / 1 / 2 / 5 / 10 / 15 / 30 game minutes; the
 label of the autosave slot in the savegame panel follows), edge scrolling on/off, scroll speed (400–1600 px/s, Shift still
-doubles it), HUD size (automatic = display scaling, otherwise 100–200 %, takes effect at once). **Anzeige** (display):
+doubles it), HUD size (automatic = display scaling, otherwise 100–200 %, takes effect at once). **Display**:
 window size (dropdown; locked in fullscreen, a free size appears in it as a placeholder), fullscreen and VSync, and
-**Grafikkarte** (graphics card) — "Integrierte GPU bevorzugen" (prefer the integrated GPU) plus the line saying which GPU
-is in use. On Linux only, also **Videotreiber** (video driver: automatic / Wayland / X11) with the line saying which one is
+**Graphics card** — "Prefer the integrated GPU" plus the line saying which GPU
+is in use. On Linux only, also **Video driver** (automatic / Wayland / X11) with the line saying which one is
 in use: under KWin/Wayland, fullscreen performance collapses on notebooks with hybrid graphics, under XWayland it does not.
 Window size and fullscreen take effect at once, VSync too (under Vulkan, that is on Linux — under Direct3D 12 only after a
 restart), and the graphics card only after a restart (the window says so in each case); the video driver is fixed with
-`SDL_Init`, so the window offers a button "Jetzt neu starten" (restart now) there (the second click executes it — unsaved
+`SDL_Init`, so the window offers a button "Restart now" there (the second click executes it — unsaved
 progress is lost). `SDL_VIDEO_DRIVER=x11` in the environment takes precedence over the setting.
 **Sound**: the four volume sliders. Everything goes to `%APPDATA%\neuland\settings.json` (belongs to the machine, not to
 the savegame) and is only written when a slider is released. `--uiscale` on the command line overrides the HUD size that
@@ -672,7 +686,7 @@ the curves in `audio.json`. Music runs as a playlist with crossfades and pauses 
 `sim::World` state as CBOR (no plain text). Def references as string IDs (buildings/goods/ships/tiers), terrain as RLE over
 names (since devlog 029 also `river`, without a version bump), building handles including the free list, carts and ships
 (even in the middle of their path) 1:1. On loading, the `worldHash` is checked against the stored one — any change to the
-file shows up as "Prüfsumme" (checksum) / "Zustands-Hash passt nicht" (state hash does not match). The camera, the storage
+file shows up as "file checksum does not match" / "state hash does not match". The camera, the storage
 island shown, the speed and whether the demo timeline is running are saved as well. Saving happens at the tick boundary
 (commands of the current frame that have not been applied yet are not included). `sim_headless --save a.sav` / `--load a.sav`
 check the round trip headless (same `worldHash`). The save version is **9** (M21: trade orders per city, routes with 2..8
@@ -680,15 +694,15 @@ stops and a wait condition); versions 5 (M14–M17), 6 (M18), 7 (M19: roads as t
 `builtTick`, AI profile/sea automaton) are read through the migration chain (`kMinReadableVersion`, `migrate5to6` → … →
 `migrate8to9`: road buildings become dead slots before the free list, `builtTick` 0, profile normal, empty orders, no wait
 condition); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
-"Spielstand-Version passt nicht" (savegame version does not match). Since v6 the map's name and size are in the savegame
+"savegame version does not match". Since v6 the map's name and size are in the savegame
 (the slot list shows them, a v5 save is called "unbekannt", unknown), and the slot list is only re-read on opening and after
 saving.
 
 **Trade route** (M9, `sim/route.*`; M21: 2..8 stops): in a ship's info tab, section "Handelsroute" — list of stops (the row
 selects the stop, `>` switches to the next island, `×` removes it, "+ Stop" up to eight; consecutive stops on different
 islands), for each good of the selected stop "–/Laden/Entladen" (–/load/unload) with an amount slider (steps of five: fill
-up or unload to that amount) and "Warten bis an Bord" (wait until on board; good + amount: the ship stays put and keeps
-loading), "Route starten/stoppen" (start/stop route), "Löschen" (delete). The ship shuttles on its own (2 s at each stop,
+up or unload to that amount) and "Wait until on board" (good + amount: the ship stays put and keeps
+loading), "Start route"/"Stop route", "Clear". The ship shuttles on its own (2 s at each stop,
 retry after 5 s without a sea route); a manual sailing order or "Kontor gründen" stops the route, the configuration stays.
 Active routes appear as a dotted loop on the minimap. Scenarios can set a route with a timeline step
 `{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` —

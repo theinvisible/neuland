@@ -6,6 +6,14 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+### Added
+
+- **The whole game is now available in English and German.** It starts in the language of your operating system, or in
+  English if there is no translation for it. Change it any time under *Settings → General → Language*.
+- **Add your own language:** one JSON file in the `lang` folder next to your savegames folder is enough.
+  `neuland --new-lang fr` creates a template, `neuland --check-lang fr` checks it. The guide is in
+  `assets/lang/README.md`.
+
 ### Fixed
 
 - Windows: the game and its setup now have an icon (start menu, desktop, taskbar and window).

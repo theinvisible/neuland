@@ -50,32 +50,32 @@ bool validateRoute(const World& w, const SimDefs& d, u16 ship, const TradeRoute&
         if (why) *why = msg;
         return false;
     };
-    if (ship == 0 || ship > w.ships.size()) return fail("kein Schiff");
+    if (ship == 0 || ship > w.ships.size()) return fail("no ship");
     const Ship& s = w.ships[ship - 1];
-    if (s.def >= d.ships.size()) return fail("Schiffstyp unbekannt");
+    if (s.def >= d.ships.size()) return fail("unknown ship type");
     const i32 maxHold = holdSlotsUsable(d.ships[s.def]) * d.ships[s.def].slotCapacity;
-    if (r.stops.size() < 2 || r.stops.size() > kMaxRouteStops) return fail("2 bis 8 Stops");
+    if (r.stops.size() < 2 || r.stops.size() > kMaxRouteStops) return fail("2 to 8 stops");
     for (usize k = 0; k < r.stops.size(); ++k) {
         const RouteStop& st = r.stops[k];
-        if (st.island == 0 || st.island > w.islands.size()) return fail("Stop ohne Insel");
-        if (!w.building(w.city(st.island, s.owner).kontor)) return fail("dort kein eigenes Kontor");
-        if (!islandPier(w, d.buildings, st.island, s.owner)) return fail("dort kein eigener Anleger");
+        if (st.island == 0 || st.island > w.islands.size()) return fail("stop without an island");
+        if (!w.building(w.city(st.island, s.owner).kontor)) return fail("no trading post of yours there");
+        if (!islandPier(w, d.buildings, st.island, s.owner)) return fail("no pier of yours there");
         for (usize i = 0; i < st.goods.size(); ++i) {
             const GoodAmount& g = st.goods[i];
-            if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods)) return fail("unbekannte Ware");
-            if (g.second == 0) return fail("Menge 0");
-            if (std::abs(g.second) > maxHold) return fail("Menge groesser als der Laderaum");
+            if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods)) return fail("unknown good");
+            if (g.second == 0) return fail("amount 0");
+            if (std::abs(g.second) > maxHold) return fail("amount exceeds the hold");
             for (usize j = 0; j < i; ++j)
-                if (st.goods[j].first == g.first) return fail("Ware doppelt an einem Stop");
+                if (st.goods[j].first == g.first) return fail("same good twice at one stop");
         }
         if (st.waitGood >= 0) { // M21: Wartebedingung
-            if (st.waitGood >= static_cast<i32>(kMaxGoods)) return fail("unbekannte Warte-Ware");
-            if (st.waitAmount <= 0 || st.waitAmount > maxHold) return fail("Wartemenge ungueltig");
+            if (st.waitGood >= static_cast<i32>(kMaxGoods)) return fail("unknown good to wait for");
+            if (st.waitAmount <= 0 || st.waitAmount > maxHold) return fail("invalid amount to wait for");
         }
     }
     for (usize k = 0; k < r.stops.size(); ++k)
         if (r.stops[k].island == r.stops[(k + 1) % r.stops.size()].island)
-            return fail(r.stops.size() == 2 ? "beide Stops auf derselben Insel" : "zwei aufeinanderfolgende Stops auf derselben Insel");
+            return fail(r.stops.size() == 2 ? "both stops on the same island" : "two consecutive stops on the same island");
     if (why) *why = "ok";
     return true;
 }

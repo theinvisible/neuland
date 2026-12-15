@@ -71,4 +71,11 @@ std::string save(std::string_view rel) {
     return p.generic_string();
 }
 
+std::string userLanguages() {
+    const fs::path p = fs::path(g_cache) / "lang";
+    std::error_code ec;
+    fs::create_directories(p, ec);
+    return p.generic_string();
+}
+
 } // namespace neuland::paths

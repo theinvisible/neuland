@@ -1,6 +1,7 @@
 // Game: Debug-Panel (ImGui, F1) — Kennzahlen sammeln, Werkzeuge anbinden (aus game_hud.cpp herausgeloest, Review 2026-09).
 #include "game/game.h"
-#include "game/game_fmt.h"
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "sim/roads.h"
 
 #include "core/log.h"
@@ -28,7 +29,6 @@
 
 namespace neuland {
 
-using game_detail::fmt;
 // --- Debug-Panel (ImGui, F1) --------------------------------------------------------------------------------------
 
 void Game::gui() {
@@ -144,12 +144,12 @@ void Game::gui() {
     }
     switch (buildMode_.mode()) {
     case BuildMode::Mode::Place:
-        d.modeText = buildMode_.selectedDef() < defs_.buildings().size() ? defs_.buildings()[buildMode_.selectedDef()].name + " setzen" : "?";
+        d.modeText = buildMode_.selectedDef() < defs_.buildings().size() ? trName(defs_.buildings()[buildMode_.selectedDef()].name) : "?";
         break;
-    case BuildMode::Mode::Demolish: d.modeText = "Abreissen"; break;
-    case BuildMode::Mode::Plant: d.modeText = "Wald pflanzen"; break;
-    case BuildMode::Mode::Clear: d.modeText = "Roden"; break;
-    case BuildMode::Mode::Found: d.modeText = fmt("Kontor gruenden (Schiff %u)", buildMode_.foundShip()); break;
+    case BuildMode::Mode::Demolish: d.modeText = tr("Demolish"); break;
+    case BuildMode::Mode::Plant: d.modeText = tr("Plant forest"); break;
+    case BuildMode::Mode::Clear: d.modeText = tr("Clear forest"); break;
+    case BuildMode::Mode::Found: d.modeText = tr("Found trading post"); break;
     default: break;
     }
     if (debugHashTick_ != world().tick) { // nur solange das Panel offen ist, hoechstens 1x je Tick
@@ -169,14 +169,14 @@ void Game::gui() {
         // Nur Ansichtsdaten: die Sim liest models_ nie, der Sim-Thread sieht von diesem Schreibzugriff nichts.
         defs_.loadModels(paths::asset("defs") + "/models.json");
         s3_.modelsDirty = true; // gebaut wird im naechsten prepare(), dort steht der Upload-Pass offen
-        toast("Modelle neu geladen: " + std::to_string(defs_.models().models.size()));
+        toast(fmt(tr("Models reloaded: %zu"), defs_.models().models.size()));
     }
     if (act.verifyReplay) {
         u64 live = 0, replay = 0, tick = 0;
-        if (!sim_.verifyReplay(live, replay, tick)) replayText_ = "Journal nicht auswertbar";
+        if (!sim_.verifyReplay(live, replay, tick)) replayText_ = "journal cannot be evaluated";
         else replayText_ = fmt("Tick %llu: live %016llx / replay %016llx  %s", static_cast<unsigned long long>(tick),
                                static_cast<unsigned long long>(live), static_cast<unsigned long long>(replay),
-                               live == replay ? "OK" : "ABWEICHUNG");
+                               live == replay ? "OK" : "MISMATCH");
     }
 }
 

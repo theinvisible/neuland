@@ -588,7 +588,7 @@ TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alt
     CHECK(keyName(SDLK_W) == "W");        // Buchstaben gross geschrieben
     CHECK(keyFromName("W") == SDLK_W);    // und wieder klein zurueck (SDLK_W ist 'w')
     CHECK(keyName(SDLK_PLUS) == "+");
-    CHECK(keyName(SDLK_SPACE) == "Leertaste");
+    CHECK(keyName(SDLK_SPACE) == "Space");
     // Umlaut-Tasten (deutsche Tastatur): SDL meldet den Kleinbuchstaben-Codepunkt. Frueher hiess das "Taste 228",
     // und keyFromName konnte es nicht zuruecklesen — die Belegung war nach dem Neustart weg.
     CHECK(keyName(0xE4) == "\xC3\x84");   // ä -> "Ä"
@@ -596,8 +596,11 @@ TEST_CASE("m22: keymap - tastennamen sind ein rundlauf, umbelegen raeumt die alt
     CHECK(keyFromName(keyName(0xDF)) == 0xDF); // ß hat keinen Grossbuchstaben in Latin-1
     CHECK(keyFromName(keyName(0xF6)) == 0xF6);
     CHECK(keyFromName(keyName(0xFC)) == 0xFC);
-    CHECK(keyName(0x430) == "Taste 1072"); // ausserhalb Latin-1 (kyrillisch): als Zahl, aber zuruecklesbar
-    CHECK(keyFromName("Taste 1072") == 0x430);
+    CHECK(keyName(0x430) == "Key 1072"); // ausserhalb Latin-1 (kyrillisch): als Zahl, aber zuruecklesbar
+    CHECK(keyFromName("Key 1072") == 0x430);
+    CHECK(keyFromName("Taste 1072") == 0x430); // settings files from before devlog 069 hold the German names
+    CHECK(keyFromName("Leertaste") == SDLK_SPACE);
+    CHECK(keyFromName("Rückschritt") == SDLK_BACKSPACE);
     CHECK(keyFromName("Taste 228") == 0xE4); // alte settings.json
     CHECK(keyFromName("Taste ") == 0);
     CHECK(keyFromName("Taste 12x") == 0);
@@ -747,7 +750,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
         REQUIRE(l.size() >= 3);
         CHECK(l[0].tone == ui::Tone::Title);
         CHECK(l[0].text == defs.buildings()[i].name);
-        CHECK(l[2].text.rfind("Kosten:", 0) == 0);
+        CHECK(l[2].text.rfind("Cost:", 0) == 0);
     }
     CHECK(ui::buildingDatasheetLines(defs, 999).empty());
 
@@ -755,12 +758,12 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     const sim::BuildingHandle kontor = w.islands[0].city(1).kontor;
     const ui::InfoLines k = ui::buildingInfoLines(defs, snap, *w.building(kontor), kontor);
     REQUIRE(k.size() >= 4);
-    CHECK(k[0].text == "Kontor");
+    CHECK(k[0].text == "Trading post");
     bool hasReach = false, hasStorage = false, hasCarts = false;
     for (const ui::InfoLine& l : k) {
-        hasReach |= l.text.find("Bauradius") != std::string::npos;
-        hasStorage |= l.text.find("Lager +") != std::string::npos;
-        if (l.text.rfind("Auslastung der Karren:", 0) == 0) { // Devlog 059: als Zahl und als Balken 0..1
+        hasReach |= l.text.find("uild radius") != std::string::npos;
+        hasStorage |= l.text.find("torage +") != std::string::npos;
+        if (l.text.rfind("Cart load:", 0) == 0) { // Devlog 059: als Zahl und als Balken 0..1
             hasCarts = true;
             CHECK(l.text.find('%') != std::string::npos);
             CHECK(l.progress >= 0.f);
@@ -790,7 +793,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
         if (!b.alive || !bd[b.def].residence) continue;
         const ui::InfoLines l = ui::buildingInfoLines(defs, snap, b, static_cast<u16>(h));
         bool tier = false, advance = false;
-        for (const ui::InfoLine& x : l) { tier |= x.text.rfind("Stufe:", 0) == 0; advance |= x.text.rfind("Aufstieg zu", 0) == 0 && x.progress >= 0.f; }
+        for (const ui::InfoLine& x : l) { tier |= x.text.rfind("Tier:", 0) == 0; advance |= x.text.rfind("Advancing to", 0) == 0 && x.progress >= 0.f; }
         CHECK(tier);
         CHECK(advance);
         sawHouse = true;
@@ -800,7 +803,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     // Schiff, Insel, Meer
     const ui::InfoLines s = ui::shipInfoLines(defs, snap, 1);
     REQUIRE(s.size() >= 3);
-    CHECK(s[0].text.find("Schiff 1") != std::string::npos);
+    CHECK(s[0].text.find("ship 1") != std::string::npos);
     CHECK(s[1].text.find(sim::shipStateName(w.ships[0].state)) != std::string::npos);
     CHECK(ui::shipInfoLines(defs, snap, 0).empty());
     const sim::Building* kb = w.building(kontor);
@@ -808,11 +811,11 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     REQUIRE(isl.size() >= 4);
     CHECK(isl[0].text == w.islands[0].name);
     bool settled = false;
-    for (const ui::InfoLine& l : isl) settled |= l.text.rfind("eigenes Kontor", 0) == 0 && l.tone == ui::Tone::Ok;
+    for (const ui::InfoLine& l : isl) settled |= l.text.rfind("your trading post", 0) == 0 && l.tone == ui::Tone::Ok;
     CHECK(settled);
     const ui::InfoLines sea = ui::islandInfoLines(defs, snap, {0, 0}, kP1);
     REQUIRE(sea.size() == 2);
-    CHECK(sea[0].text == "Offenes Meer");
+    CHECK(sea[0].text == "Open sea");
     CHECK(ui::islandInfoLines(defs, snap, {-1, -1}, kP1).empty());
 
     // Platzierung: auf dem Kontor belegt (Warn), auf Wasser Tabakfarm -> Warn, Wald pflanzen im Meer -> Warn
@@ -831,7 +834,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
             CHECK(g.tiles >= 0);
             CHECK(g.tiles <= g.need);
             CHECK(g.efficiency == sim::resourceEfficiency(w, defs.buildingDefs(), def, at, kP1));
-            CHECK(g.title.text == (g.efficiency == 0 ? std::string("Keine Ressourcen") : "Effizienz " + std::to_string(g.efficiency) + " %"));
+            CHECK(g.title.text == (g.efficiency == 0 ? std::string("No resources") : "Efficiency " + std::to_string(g.efficiency) + " %"));
             CHECK(g.title.tone == (g.efficiency >= 100 ? ui::Tone::Ok : g.efficiency >= 50 ? ui::Tone::Normal : ui::Tone::Warn));
         }
     }
@@ -839,7 +842,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     CHECK(!ui::ghostEfficiency(defs, snap, woodcutter, {-1, -1}, kP1).show);
     CHECK(ui::plantLine(defs, snap, {0, 0}, kP1).tone == ui::Tone::Warn);
     CHECK(ui::foundLine(defs, snap, 1, kb->origin).tone == ui::Tone::Warn);
-    CHECK(ui::foundLine(defs, snap, 1, kb->origin).text.rfind("Kontor gründen: ", 0) == 0); // Kontor-Tile: "belegt" (canPlace vor IslandSettled)
+    CHECK(ui::foundLine(defs, snap, 1, kb->origin).text.rfind("Found trading post: ", 0) == 0); // Kontor-Tile: "belegt" (canPlace vor IslandSettled)
 
     // Lager-Zusammenfassung und Inselwahl
     const ui::StockSummary st = ui::stockSummary(defs, snap, 1, kP1);

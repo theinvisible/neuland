@@ -249,16 +249,16 @@ TEST_CASE("roden: textmodell — clearLine sagt moeglich/fehler, placeLine nennt
     sim::RoadScratch scratch;
     sim::Snapshot snap;
     sim::publish(w, sd, 1, scratch, snap);
-    CHECK(ui::clearLine(defs, snap, mine, 1).text == "Roden: möglich");
+    CHECK(ui::clearLine(defs, snap, mine, 1).text == "Clear forest: possible");
     CHECK(ui::clearLine(defs, snap, mine, 1).tone == ui::Tone::Ok);
-    CHECK(ui::clearLine(defs, snap, away, 1).text == std::string("Roden: ") + sim::placeErrorName(sim::PlaceError::OutOfReach));
-    CHECK(ui::clearLine(defs, snap, k.origin, 1).text == std::string("Roden: ") + sim::placeErrorName(sim::PlaceError::BadTerrain));
+    CHECK(ui::clearLine(defs, snap, away, 1).text == std::string("Clear forest: ") + sim::placeErrorName(sim::PlaceError::OutOfReach));
+    CHECK(ui::clearLine(defs, snap, k.origin, 1).text == std::string("Clear forest: ") + sim::placeErrorName(sim::PlaceError::BadTerrain));
     CHECK(ui::clearLine(defs, snap, {-1, 0}, 1).tone == ui::Tone::Dim);
     // Haus (2x2) ganz auf Wald: Bauplatz frei, rodet 4 Tiles
     const u16 house = static_cast<u16>(defs.buildingIndex("house"));
     const std::string place = ui::placeLine(defs, snap, house, mine, 1).text;
-    CHECK(place.find("Bauplatz frei") != std::string::npos);
-    CHECK(place.find("rodet 4 Wald-Tiles") != std::string::npos);
+    CHECK(place.find("Building site free") != std::string::npos);
+    CHECK(place.find("clears 4 forest tiles") != std::string::npos);
 }
 
 TEST_CASE("fluss: mapgen — quelle am berg, 4-verbunden, muendung im meer, insel-id, ufer-regel, unterlauf breiter, deterministisch") {
@@ -450,7 +450,7 @@ TEST_CASE("fluss: bruecke — strasse auf fluss kostet bridgeCost, ufer-regel, s
     riverColumn(w, 10, 12, 0, 11);
     CHECK(canPlace1(w, defs, kRoad, {10, 5}) == sim::PlaceError::NoBank);
     CHECK(canPlace1(w, defs, kRoad, {9, 5}) == sim::PlaceError::None);
-    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoBank)) == "Brücke braucht ein Ufer");
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoBank)) == "a bridge needs a bank");
     const auto plain = makeTestDefs();
     CHECK(canPlace1(w, plain, kRoad, {9, 5}) == sim::PlaceError::BadTerrain);
     // Strassen-Ghost-Kosten fuer den Menschen: hasMaterials mit Ursprung
@@ -719,17 +719,17 @@ TEST_CASE("fluss: textmodell, minimap und save — 'Fluss', 'Brücke möglich', 
         for (const ui::InfoLine& l : lines) s += l.text + "\n";
         return s;
     };
-    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Tile 8/4: Fluss · Insel 1") != std::string::npos);
-    CHECK(ui::placeLine(defs, snap, road, {8, 4}, 1).text == "Brücke möglich · 40 Gold, 3 Holz");
-    CHECK(ui::placeLine(defs, snap, road, {7, 4}, 1).text == "Bauplatz frei");
+    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Tile 8/4: River · island 1") != std::string::npos);
+    CHECK(ui::placeLine(defs, snap, road, {8, 4}, 1).text == "Bridge possible · 40 gold, 3 Wood");
+    CHECK(ui::placeLine(defs, snap, road, {7, 4}, 1).text == "Building site free");
     w.city(1, 1).stock[static_cast<usize>(defs.goodIndex("wood"))] = 0;
     sim::publish(w, sd, 1, scratch, snap);
-    CHECK(ui::placeLine(defs, snap, road, {8, 4}, 1).text == "Bauplatz: Material fehlt");
+    CHECK(ui::placeLine(defs, snap, road, {8, 4}, 1).text == "Building site: materials missing");
     REQUIRE(sim::placeRoad(w, {8, 4}, kP1));
     REQUIRE(sim::placeRoad(w, {7, 4}, kP1));
     sim::publish(w, sd, 1, scratch, snap);
-    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Brücke von Partei 1") != std::string::npos);
-    CHECK(joined(ui::islandInfoLines(defs, snap, {7, 4}, 1)).find("Straße von Partei 1") != std::string::npos);
+    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Bridge of party 1") != std::string::npos);
+    CHECK(joined(ui::islandInfoLines(defs, snap, {7, 4}, 1)).find("Road of party 1") != std::string::npos);
     // Minimap: eigene Klasse, Farbe, ein Fluss-Tile dominiert den 4x4-Block ohne Gebautes; Bruecke zaehlt als Strasse
     CHECK(ui::minimapTileClass(w, bd, 9, 4) == ui::MinimapClass::River);
     CHECK(ui::minimapTileClass(w, bd, 8, 4) == ui::MinimapClass::Road);

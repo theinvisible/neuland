@@ -129,23 +129,23 @@ bool hasBank(const World& w, IVec2 p, u8 island) {
 const char* placeErrorName(PlaceError e) {
     switch (e) {
     case PlaceError::None: return "ok";
-    case PlaceError::BadDef: return "unbekannter Gebäudetyp";
-    case PlaceError::NotBuildable: return "nicht baubar";
-    case PlaceError::OutOfBounds: return "außerhalb der Karte";
-    case PlaceError::BadTerrain: return "Untergrund ungeeignet";
-    case PlaceError::Occupied: return "belegt";
-    case PlaceError::MixedIsland: return "mehrere Inseln";
-    case PlaceError::NoIsland: return "kein Land angrenzend";
-    case PlaceError::NoFertility: return "Fruchtbarkeit fehlt";
-    case PlaceError::NoCoast: return "braucht Küste";
-    case PlaceError::OutOfReach: return "außerhalb des Bauradius";
-    case PlaceError::ForeignTerritory: return "fremdes Gebiet";
-    case PlaceError::NoResourceOwner: return "kein passender Betrieb im Radius";
-    case PlaceError::NoMaterials: return "Material fehlt";
-    case PlaceError::IslandSettled: return "hier steht schon ein eigenes Kontor";
-    case PlaceError::ShipTooFar: return "Schiff zu weit weg";
-    case PlaceError::NotOwner: return "gehört einer anderen Partei";
-    case PlaceError::NoBank: return "Brücke braucht ein Ufer";
+    case PlaceError::BadDef: return "unknown building type";
+    case PlaceError::NotBuildable: return "cannot be built";
+    case PlaceError::OutOfBounds: return "off the map";
+    case PlaceError::BadTerrain: return "unsuitable ground";
+    case PlaceError::Occupied: return "occupied";
+    case PlaceError::MixedIsland: return "more than one island";
+    case PlaceError::NoIsland: return "no adjacent land";
+    case PlaceError::NoFertility: return "fertility missing";
+    case PlaceError::NoCoast: return "needs a coast";
+    case PlaceError::OutOfReach: return "outside the build radius";
+    case PlaceError::ForeignTerritory: return "foreign territory";
+    case PlaceError::NoResourceOwner: return "no matching workshop in range";
+    case PlaceError::NoMaterials: return "materials missing";
+    case PlaceError::IslandSettled: return "you already have a trading post here";
+    case PlaceError::ShipTooFar: return "ship too far away";
+    case PlaceError::NotOwner: return "belongs to another party";
+    case PlaceError::NoBank: return "a bridge needs a bank";
     }
     return "?";
 }
@@ -834,11 +834,11 @@ void payCost(World& w, const BuildingDef& d, u8 island, u8 player, IVec2 origin)
 const char* upgradeErrorName(UpgradeError e) {
     switch (e) {
     case UpgradeError::None: return "ok";
-    case UpgradeError::BadBuilding: return "nicht ausbaubar";
-    case UpgradeError::NotOwner: return "gehört einer anderen Partei";
-    case UpgradeError::MaxLevel: return "höchste Stufe erreicht";
-    case UpgradeError::NeedsTier: return "zu wenige Einwohner der verlangten Stufe";
-    case UpgradeError::NoMaterials: return "Material fehlt";
+    case UpgradeError::BadBuilding: return "cannot be upgraded";
+    case UpgradeError::NotOwner: return "belongs to another party";
+    case UpgradeError::MaxLevel: return "highest level reached";
+    case UpgradeError::NeedsTier: return "too few residents of the required tier";
+    case UpgradeError::NoMaterials: return "materials missing";
     }
     return "?";
 }

@@ -2,7 +2,9 @@
 // Aus game.cpp herausgeloest (Review 2026-09).
 #include "game/game.h"
 
+#include "core/i18n.h"
 #include "core/log.h"
+#include "core/text_format.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
 #include "sim/layout.h"
@@ -43,8 +45,8 @@ bool Game::saveTo(const std::string& p, const std::string& displayName) {
     // Geschrieben wird aus dem gehaltenen Snapshot — der Sim-Thread tickt dabei weiter, der Snapshot
     // steht still. Genau dafuer wurde `save` in M13 auf den Snapshot umgestellt.
     const bool ok = sim_.save(p, m, snap());
-    if (ok) toast("Gespeichert: " + name + " (Tick " + std::to_string(world().tick) + ")");
-    else toast("Speichern fehlgeschlagen: " + p, true);
+    if (ok) toast(fmt(tr("Saved: %s (tick %llu)"), name, world().tick));
+    else toast(fmt(tr("Could not save: %s"), p), true);
     slotInfoNext_ = 0.0; // Slot-Liste neu lesen
     return ok;
 }
@@ -88,7 +90,7 @@ void Game::onWorldReplaced() {
 
 void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     if (r.error != data::LoadError::None) {
-        toast(std::string("Laden fehlgeschlagen: ") + data::loadErrorName(r.error), true);
+        toast(fmt(tr("Could not load: %s"), trName(data::loadErrorName(r.error))), true);
         return;
     }
     lease_ = sim_.acquire(); // die neue Welt
@@ -122,7 +124,7 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     // "unbekannt", geraten wird nichts. Passt er nicht zur aktiven Karte, ist das erklaerbar statt ein HashMismatch.
     mapName_ = r.meta.mapName;
     const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
-    toast("Geladen: " + mapName_ + " " + size + ", Tick " + std::to_string(world().tick) + (r.meta.migrated ? " (v5 migriert)" : ""));
+    toast(fmt(tr("Loaded: %s %s, tick %llu"), trName(mapName_), size, world().tick) + (r.meta.migrated ? tr(" (migrated)") : ""));
     if (r.meta.mapName != defs_.mapgen().name)
         log::info("load: Spielstand von Karte '{}' ({}), aktive Kartendefinition ist '{}'", r.meta.mapName, size, defs_.mapgen().name);
 }
@@ -232,7 +234,7 @@ void Game::scanScenarios() {
 bool Game::startScenario(const std::string& file, int skipTicks) {
     sim::Scenario sc;
     if (!defs_.loadScenario(file, sc)) { // zuerst laden: schlaegt es fehl, bleibt die laufende Welt unberuehrt
-        toast("Szenario laden fehlgeschlagen", true);
+        toast(tr("Could not load the scenario"), true);
         return false;
     }
 
@@ -265,7 +267,7 @@ bool Game::startScenario(const std::string& file, int skipTicks) {
     const std::string name = std::filesystem::path(file).stem().string();
     log::info("szenario '{}' geladen, {} Ticks vorgespult, {} Gebaeude, worldHash {:016x}", name, skipTicks,
               world().buildings.size() - 1, sim::worldHash(world()));
-    toast("Szenario '" + name + "' geladen (" + std::to_string(skipTicks / static_cast<int>(sim::kTicksPerMinute)) + " Spielminuten)");
+    toast(fmt(tr("Scenario '%s' loaded (%d game minutes)"), name, skipTicks / static_cast<int>(sim::kTicksPerMinute)));
     sim_.setTimeScale(restoreSpeed); // erst jetzt weiterlaufen lassen — der Stand oben ist exakt bei skipTicks
     return true;
 }

@@ -41,9 +41,12 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Arbeiter (Devlog 067): `worker:<id>`/`workspot:<id>`, Weg und Ziel zustandslos aus dem Snapshot (`game/workers.h`).
    `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
-6. Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,
-   Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute; Anzeigenamen in den
-   JSON-Defs ebenfalls.
+6. **Sichtbarer Text läuft über `core/i18n.h`** (Devlog 069): `tr("…")` für Literale, `trn` für Mehrzahl, `trName` für Namen aus
+   Defs und Sim, Zahlen über `fmt(tr("…"), …)`. Schlüssel ist der **englische** Text; jeder neue braucht einen Eintrag in
+   `assets/lang/de.json` (Test „lang: assets/lang covers every text of the game“). Ganze Sätze als ein Format, nichts
+   zusammenkleben. Kein `static` mit übersetztem Text: die Sprache wechselt im Betrieb. Sim und KI rufen `tr` nie auf.
+   Keine Nicht-ASCII-Zeichen in ImGui-Strings (Default-Font) — betrifft nur noch das Debug-Panel (`ui/debug_panel.cpp`,
+   Texte aus dem Textmodell laufen durch `asciiFold`). Das Sprite-HUD (Inter-Font) darf Umlaute.
 7. Nebenläufigkeit **nur nach [THREADING.md](THREADING.md)**: keine Threading-Primitive
    (`<thread>`/`<mutex>`/`<atomic>`) in `neuland_core`, Command-Reihenfolge `(tick, slot, seq)` — nie
    nach Ankunftszeit. `thread_local` bleibt erlaubt.
@@ -67,7 +70,8 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    `[Unreleased]` in `CHANGELOG.md`.
 9. **Sprache:** README.md, RELEASE.md, CHANGELOG.md, der Text der GitHub-Releases und Code-Kommentare sind **englisch**
    (auch in Skripten, CMake und Workflows). Der Bestand an deutschen Kommentaren wird nicht auf einen Schlag übersetzt,
-   sondern Datei für Datei, wenn sie ohnehin geändert wird. PLAN, THREADING, Devlogs und Spieltexte bleiben deutsch.
+   sondern Datei für Datei, wenn sie ohnehin geändert wird. Auch **Spieltexte** in Code und Defs sind englisch,
+   Deutsch steht in `assets/lang/de.json` (Regel 6). PLAN, THREADING und Devlogs bleiben deutsch.
 
 ## Build & Test (Windows)
 

@@ -201,13 +201,13 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
 const char* workStatusName(WorkStatus s) {
     switch (s) {
     case WorkStatus::None: return "-";
-    case WorkStatus::Working: return "Aktiv";
-    case WorkStatus::NotConnected: return "Nicht verbunden";
-    case WorkStatus::NoRoad: return "Keine Straße";
-    case WorkStatus::NoResource: return "Kein Rohstoff";
-    case WorkStatus::MissingInput: return "Rohstoff fehlt";
-    case WorkStatus::StorageFull: return "Lager voll";
-    case WorkStatus::NoOrder: return "Kein Auftrag";
+    case WorkStatus::Working: return "Working";
+    case WorkStatus::NotConnected: return "Not connected";
+    case WorkStatus::NoRoad: return "No road";
+    case WorkStatus::NoResource: return "No resource";
+    case WorkStatus::MissingInput: return "Input missing";
+    case WorkStatus::StorageFull: return "Storage full";
+    case WorkStatus::NoOrder: return "No order";
     }
     return "?";
 }

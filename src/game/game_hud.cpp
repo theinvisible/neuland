@@ -2,7 +2,8 @@
 // Einstellungen und das Schiffs-Panel stehen seit dem Review 2026-09 in eigenen Dateien (game_input.cpp,
 // game_debug.cpp, game_saves.cpp, game_settings.cpp, game_ship_panel.cpp) — vorher 1929 Zeilen hier.
 #include "game/game.h"
-#include "game/game_fmt.h"
+#include "core/i18n.h"
+#include "core/text_format.h"
 #include "sim/roads.h"
 
 #include "core/log.h"
@@ -25,27 +26,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <filesystem>
 
 namespace neuland {
 
-std::string game_detail::fmt(const char* f, ...) {
-    char buf[256];
-    va_list ap;
-    va_start(ap, f);
-    std::vsnprintf(buf, sizeof buf, f, ap);
-    va_end(ap);
-    return buf;
-}
-using game_detail::fmt;
-
 namespace {
 constexpr f32 kToastSeconds = 3.0f;
 // Ausrichtung eines Gebaeudes in Worten (M23.5). rot 0 = wie gezeichnet; die Himmelsrichtung ist die des
 // Blicks bei Kartendrehung 0 — dieselbe Rose wie im Kompass ueber der Minimap.
-constexpr const char* kFacingName[4] = {"Nord", "Ost", "Süd", "West"};
+constexpr TextKey kFacingName[4] = {TextKey("North"), TextKey("East"), TextKey("South"), TextKey("West")};
 } // namespace
 
 // --- Hilfen -----------------------------------------------------------------------------------------------------
@@ -234,28 +224,28 @@ void Game::buildFeedback(usize firstNewCommand) {
         if (const auto* p = std::get_if<sim::PlaceBuilding>(&c)) {
             const sim::PlaceError err = sim::canPlace(world(), bd, p->def, p->origin, localPlayer_, false, nullptr, p->rot);
             if (err == sim::PlaceError::None) flash(p->origin, p->def < bd.size() ? sim::rotFootprint(bd[p->def].footprint, p->rot) : IVec2{1, 1}, true);
-            else if (error.empty()) error = sim::placeErrorName(err);
+            else if (error.empty()) error = trName(sim::placeErrorName(err));
         } else if (const auto* d = std::get_if<sim::Demolish>(&c)) {
             const sim::Building* b = world().buildingAt(d->tile.x, d->tile.y);
             if (!b) { // eigene Strasse/Bruecke (Devlog 029)
                 if (sim::isRoadOfAt(world(), d->tile.x, d->tile.y, localPlayer_)) flash(d->tile, {1, 1}, false);
                 continue;
             }
-            if (b->def < bd.size() && bd[b->def].indestructible) { if (error.empty()) error = "unzerstörbar"; }
+            if (b->def < bd.size() && bd[b->def].indestructible) { if (error.empty()) error = tr("indestructible"); }
             else flash(b->origin, b->def < bd.size() ? sim::footprintOf(bd, *b) : IVec2{1, 1}, false);
         } else if (const auto* pf = std::get_if<sim::PlantForest>(&c)) {
             const sim::PlaceError err = sim::canPlantForest(world(), bd, pf->tile, localPlayer_);
             if (err == sim::PlaceError::None) flash(pf->tile, {1, 1}, true);
-            else if (error.empty()) error = sim::placeErrorName(err);
+            else if (error.empty()) error = trName(sim::placeErrorName(err));
         } else if (const auto* cf = std::get_if<sim::ClearForest>(&c)) {
             const sim::PlaceError err = sim::canClearForest(world(), bd, cf->tile, localPlayer_, snap().hubActive);
             if (err == sim::PlaceError::None) flash(cf->tile, {1, 1}, false); // roter Blitz + Abriss-Klang wie beim Abreissen
-            else if (error.empty()) error = std::string("Roden: ") + sim::placeErrorName(err);
+            else if (error.empty()) error = fmt(tr("Clear forest: %s"), trName(sim::placeErrorName(err)));
         } else if (const auto* fk = std::get_if<sim::FoundKontor>(&c)) {
             const sim::PlaceError err = sim::canFoundKontor(world(), bd, defs_.shipDefs(), defs_.nav(), fk->ship, fk->origin, nullptr, fk->rot);
             const i32 kd = sim::kontorDefIndex(bd);
             if (err == sim::PlaceError::None) flash(fk->origin, kd >= 0 ? sim::rotFootprint(bd[static_cast<usize>(kd)].footprint, fk->rot) : IVec2{3, 3}, true);
-            else if (error.empty()) error = std::string("Kontor gründen: ") + sim::placeErrorName(err);
+            else if (error.empty()) error = fmt(tr("Found trading post: %s"), trName(sim::placeErrorName(err)));
         }
     }
     if (okCount == 0 && !error.empty()) {
@@ -267,47 +257,47 @@ void Game::buildFeedback(usize firstNewCommand) {
 void Game::hudHelp() {
     // Seit M22 aus der Keymap erzeugt statt getippt: eine umbelegte Taste steht sofort hier drin.
     auto keys = [&](keymap::Action a) {
-        std::string out = keymap::keyName(settings_.keys.at(0, a));
-        const std::string alt = keymap::keyName(settings_.keys.at(1, a));
+        std::string out = keymap::keyLabel(settings_.keys.at(0, a));
+        const std::string alt = keymap::keyLabel(settings_.keys.at(1, a));
         if (!alt.empty()) out += out.empty() ? alt : " / " + alt;
         return out.empty() ? std::string("–") : out;
     };
     auto row = [&](keymap::Action a, const char* what) { return fmt("%s  %s", keys(a).c_str(), what); };
     ui::InfoLines lines = {
-        {"Tasten", ui::Tone::Title},
-        {fmt("Kamera: %s, %s, %s, %s", keys(keymap::Action::CameraUp).c_str(), keys(keymap::Action::CameraLeft).c_str(),
+        {tr("Keys"), ui::Tone::Title},
+        {fmt(tr("Camera: %s, %s, %s, %s"), keys(keymap::Action::CameraUp).c_str(), keys(keymap::Action::CameraLeft).c_str(),
              keys(keymap::Action::CameraDown).c_str(), keys(keymap::Action::CameraRight).c_str()),
          ui::Tone::Normal},
-        {fmt("%s  schneller · Rand des Spielfelds scrollt · MMB/RMB ziehen  Kamera",
+        {fmt(tr("%s  faster · the edge of the map view scrolls · drag MMB/RMB  camera"),
              keys(keymap::Action::CameraFast).c_str()),
          ui::Tone::Normal},
-        {fmt("Mausrad / %s / %s  Zoom · %s / %s  Ansicht drehen", keys(keymap::Action::ZoomIn).c_str(), keys(keymap::Action::ZoomOut).c_str(),
+        {fmt(tr("Mouse wheel / %s / %s  zoom · %s / %s  rotate view"), keys(keymap::Action::ZoomIn).c_str(), keys(keymap::Action::ZoomOut).c_str(),
              keys(keymap::Action::RotateLeft).c_str(), keys(keymap::Action::RotateRight).c_str()),
          ui::Tone::Normal},
-        {fmt("%s–%s  Gebäude wählen · %s  Abreißen · Esc  Abbrechen/Abwählen",
+        {fmt(tr("%s–%s  choose building · %s  demolish · Esc  cancel/deselect"),
              keys(keymap::Action::Build1).c_str(), keys(keymap::Action::Build9).c_str(),
              keys(keymap::Action::Demolish).c_str()),
          ui::Tone::Normal},
-        {fmt("%s / %s  Gebäude drehen (im Baumodus)", keys(keymap::Action::BuildRotateLeft).c_str(),
+        {fmt(tr("%s / %s  rotate building (in build mode)"), keys(keymap::Action::BuildRotateLeft).c_str(),
              keys(keymap::Action::BuildRotateRight).c_str()),
          ui::Tone::Normal},
-        {"Bauen-Tab: Wald pflanzen / Roden (Ziehen = mehrere Tiles) · Bauen auf Wald rodet von selbst", ui::Tone::Normal},
-        {"LMB  bauen / Gebäude oder Schiff wählen", ui::Tone::Normal},
-        {"RMB  Baumodus abbrechen · Schiff: dorthin fahren (Kontor/Anleger = anlegen)", ui::Tone::Normal},
-        {fmt("%s · %s", row(keymap::Action::NextShip, "nächstes Schiff").c_str(),
-             row(keymap::Action::NextIsland, "nächste Insel").c_str()),
+        {tr("Build tab: plant / clear forest (drag = several tiles) · building on forest clears it"), ui::Tone::Normal},
+        {tr("LMB  build / select a building or ship"), ui::Tone::Normal},
+        {tr("RMB  leave build mode · ship: sail there (trading post/pier = dock)"), ui::Tone::Normal},
+        {fmt("%s · %s", row(keymap::Action::NextShip, tr("next ship")).c_str(),
+             row(keymap::Action::NextIsland, tr("next island")).c_str()),
          ui::Tone::Normal},
-        {fmt("%s · %s · %s (1×/2×/4×)", row(keymap::Action::Pause, "Pause").c_str(),
-             row(keymap::Action::Slower, "langsamer").c_str(), row(keymap::Action::Faster, "schneller").c_str()),
+        {fmt("%s · %s · %s (1×/2×/4×)", row(keymap::Action::Pause, tr("Pause")).c_str(),
+             row(keymap::Action::Slower, tr("slower")).c_str(), row(keymap::Action::Faster, tr("faster")).c_str()),
          ui::Tone::Normal},
-        {fmt("%s · %s · %s", row(keymap::Action::QuickSave, "Quick-Save").c_str(),
-             row(keymap::Action::QuickLoad, "Quick-Load").c_str(), row(keymap::Action::Saves, "Spielstände").c_str()),
+        {fmt("%s · %s · %s", row(keymap::Action::QuickSave, tr("Quick save")).c_str(),
+             row(keymap::Action::QuickLoad, tr("Quick load")).c_str(), row(keymap::Action::Saves, tr("Savegames")).c_str()),
          ui::Tone::Normal},
-        {fmt("%s · %s", row(keymap::Action::Settings, "Einstellungen (Allgemein, Anzeige, Tasten, Sound)").c_str(),
-             row(keymap::Action::Help, "diese Übersicht").c_str()),
+        {fmt("%s · %s", row(keymap::Action::Settings, tr("settings (General, Display, Keys, Sound)")).c_str(),
+             row(keymap::Action::Help, tr("this overview")).c_str()),
          ui::Tone::Normal},
-        {"F1  Debug-Panel · F2  Atlas-Dump (nicht belegbar)", ui::Tone::Normal},
-        {"Minimap: Klick oder Ziehen springt zur Stelle · Tab im Fenster: Fokus, Pfeile am Regler", ui::Tone::Dim},
+        {tr("F1  debug panel · F2  atlas dump (fixed)"), ui::Tone::Normal},
+        {tr("Minimap: click or drag to jump there · Tab in a window: focus, arrows on a slider"), ui::Tone::Dim},
     };
     const ui::HudLayout& L = hud_.layout();
     const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y}; // im Menue: ganzes Fenster (M20)
@@ -329,7 +319,7 @@ void Game::hudHelp() {
     }
     hud_.spacing(4);
     const Rect r = hud_.row(28);
-    if (hud_.button("help-close", fmt("Schließen (%s)", keys(keymap::Action::Help).c_str()),
+    if (hud_.button("help-close", fmt(tr("Close (%s)"), keys(keymap::Action::Help).c_str()),
                     {r.x + std::round((r.w - hud_.s(160)) * 0.5f), r.y, hud_.s(160), hud_.s(28)}))
         showHelp_ = false;
     // Klick auf den Rest des Panels schliesst nicht — der Viewport darunter reagiert nicht, solange die Hilfe offen ist
@@ -392,7 +382,7 @@ void Game::hudMinimap() {
         const Vec2 t = ui::minimapToTile(map, size, hud_.mouse());
         centerOnTile({std::clamp(t.x, 0.f, static_cast<f32>(size.x)), std::clamp(t.y, 0.f, static_cast<f32>(size.y))});
     }
-    if (hover) hud_.tooltip({{"Minimap: Klick springt zur Stelle", ui::Tone::Dim}});
+    if (hover) hud_.tooltip({{tr("Minimap: click to jump there"), ui::Tone::Dim}});
 }
 
 void Game::hudTopBar() {
@@ -414,7 +404,7 @@ void Game::hudTopBar() {
     hud_.icon(hudSprites_.iconCoin, {x, iy, ih, ih});
     x += ih + hud_.s(4);
     x = hud_.text(fmt("%lld", static_cast<long long>(world().player(localPlayer_).money)), x, ty, body, world().player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold) + hud_.s(4);
-    x = hud_.text(fmt("%+.1f/min", net), x, tySmall, small, net >= 0 ? ui::col::textOk : ui::col::textWarn) + gap * 2;
+    x = hud_.text(fmt(tr("%+.1f/min"), net), x, tySmall, small, net >= 0 ? ui::col::textOk : ui::col::textWarn) + gap * 2;
 
     // Einwohner gesamt + je Stufe (Haus-Sprite der Stufe als Icon)
     i32 total = 0;
@@ -440,7 +430,7 @@ void Game::hudTopBar() {
         hud_.icon(hudSprites_.iconClock, {x, iy, ih, ih});
         x += ih + hud_.s(4);
         x = hud_.text(ui::clockText(world().tick), x, ty, body, ui::col::text) + gap;
-        if (ts == 0.f && x + hud_.textWidth("Pause", body) <= rightLimit) x = hud_.text("Pause", x, ty, body, ui::col::textWarn) + gap;
+        if (ts == 0.f && x + hud_.textWidth(tr("Pause"), body) <= rightLimit) x = hud_.text(tr("Pause"), x, ty, body, ui::col::textWarn) + gap;
     }
 
     // Rechts: Laden/Speichern, Tempo, Pause/Play
@@ -457,18 +447,18 @@ void Game::hudTopBar() {
         closeOverlays();
         showHelp_ = open;
     }
-    hud_.tooltip({{fmt("Tastenübersicht (%s)", keymap::keyName(settings_.keys.at(0, keymap::Action::Help)).c_str()), ui::Tone::Normal}});
+    hud_.tooltip({{fmt(tr("Key overview (%s)"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Help)).c_str()), ui::Tone::Normal}});
     rx -= gap;
     if (rightButton("tb-settings", hudSprites_.iconSettings, "O", true, showSettings_)) {
         const bool open = !showSettings_;
         closeOverlays();
         showSettings_ = open;
     }
-    hud_.tooltip({{fmt("Einstellungen (%s)", keymap::keyName(settings_.keys.at(0, keymap::Action::Settings)).c_str()), ui::Tone::Normal},
-                  {"Allgemein, Anzeige, Tasten, Sound", ui::Tone::Dim}});
+    hud_.tooltip({{fmt(tr("Settings (%s)"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Settings)).c_str()), ui::Tone::Normal},
+                  {tr("General, Display, Keys, Sound"), ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-new", gfx::kInvalidSprite, "+", true, false)) openMenu(); // Hauptmenue (M20; auch Esc)
-    hud_.tooltip({{"Neues Spiel: Karte wählen", ui::Tone::Normal}, {"Standardkarte oder eine grosse Karte (512x512)", ui::Tone::Dim}});
+    hud_.tooltip({{tr("New game: choose a map"), ui::Tone::Normal}, {tr("Default map or a large one (512x512)"), ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-load", hudSprites_.iconLoad, "L", true, showSaves_)) {
         const bool open = !showSaves_;
@@ -476,25 +466,24 @@ void Game::hudTopBar() {
         showSaves_ = open;
         slotInfoNext_ = 0.0; // Slot-Liste beim Oeffnen frisch lesen
     }
-    hud_.tooltip({{"Spielstände laden", ui::Tone::Normal},
-                  {fmt("%s = Quick-Load", keymap::keyName(settings_.keys.at(0, keymap::Action::QuickLoad)).c_str()), ui::Tone::Dim}});
+    hud_.tooltip({{tr("Load savegames"), ui::Tone::Normal},
+                  {fmt(tr("%s = quick load"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::QuickLoad)).c_str()), ui::Tone::Dim}});
     if (rightButton("tb-save", hudSprites_.iconSave, "S", true, showSaves_)) {
         const bool open = !showSaves_;
         closeOverlays();
         showSaves_ = open;
         slotInfoNext_ = 0.0;
     }
-    hud_.tooltip({{"Spielstände speichern", ui::Tone::Normal},
-                  {fmt("%s = Quick-Save", keymap::keyName(settings_.keys.at(0, keymap::Action::QuickSave)).c_str()), ui::Tone::Dim}});
+    hud_.tooltip({{tr("Store savegames"), ui::Tone::Normal},
+                  {fmt(tr("%s = quick save"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::QuickSave)).c_str()), ui::Tone::Dim}});
     rx -= gap;
     if (rightButton("tb-x4", gfx::kInvalidSprite, "4×", true, ts == 4.f)) setTimeScale(4.f);
     if (rightButton("tb-x2", gfx::kInvalidSprite, "2×", true, ts == 2.f)) setTimeScale(2.f);
     if (rightButton("tb-x1", gfx::kInvalidSprite, "1×", true, ts == 1.f)) setTimeScale(1.f);
     if (rightButton("tb-pause", ts == 0.f ? hudSprites_.iconPlay : hudSprites_.iconPause, ts == 0.f ? ">" : "||", true, ts == 0.f))
         setTimeScale(ts == 0.f ? resumeSpeed_ : 0.f);
-    hud_.tooltip({{ts == 0.f ? "Weiter (Space)" : "Pause (Space)", ui::Tone::Normal},
-                  {"Tempo: " + keymap::keyName(settings_.keys.at(0, keymap::Action::Slower)) + " langsamer  " +
-                       keymap::keyName(settings_.keys.at(0, keymap::Action::Faster)) + " schneller",
+    hud_.tooltip({{ts == 0.f ? tr("Resume (Space)") : tr("Pause (Space)"), ui::Tone::Normal},
+                  {fmt(tr("Speed: %s slower  %s faster"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Slower)), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Faster))),
                    ui::Tone::Dim}});
 
     // Toast in der Mitte
@@ -514,7 +503,7 @@ void Game::hudTopBar() {
 void Game::hudSidebar() {
     const ui::HudLayout& L = hud_.layout();
     hud_.panel(L.sidebar);
-    static const char* const names[4] = {"Bauen", "Lager", "Stadt", "Info"};
+    const char* const names[4] = {tr("Build"), tr("Storage"), tr("City"), tr("Info")};
     const int before = static_cast<int>(tab_);
     const int after = hud_.tabBar(L.tabBar, names, hudSprites_.tabIcon, before);
     if (after != before) {
@@ -548,11 +537,11 @@ void Game::hudCompass() {
     const f32 x0 = std::round(c.x + (c.w - totalW) * 0.5f);
     const f32 by = std::round(c.y + (c.h - btn) * 0.5f);
     auto keyHint = [&](keymap::Action a) {
-        const std::string k = keymap::keyName(settings_.keys.at(0, a));
+        const std::string k = keymap::keyLabel(settings_.keys.at(0, a));
         return k.empty() ? std::string() : " (" + k + ")";
     };
     if (hud_.iconButton("compass#left", hudSprites_.iconRotateLeft, {x0, by, btn, btn})) rotateView(-1);
-    hud_.tooltip({{"Ansicht links drehen" + keyHint(keymap::Action::RotateLeft), ui::Tone::Normal}});
+    hud_.tooltip({{tr("Rotate view left") + keyHint(keymap::Action::RotateLeft), ui::Tone::Normal}});
     const Rect rr{x0 + btn + gap, std::round(c.y + (c.h - rose) * 0.5f), rose, rose};
     bool hover = false, held = false;
     const bool clicked = hud_.hotspot("compass#rose", rr, &hover, &held);
@@ -564,10 +553,10 @@ void Game::hudCompass() {
         s3_.turning = true;
     }
     static const char* kDeg[4] = {"0°", "90°", "180°", "270°"};
-    hud_.tooltip({{r == 0 ? std::string("Ansicht: Norden (0°)") : std::string("Ansicht: ") + kDeg[r] + " gedreht — Klick: zurück auf Norden",
+    hud_.tooltip({{r == 0 ? std::string(tr("View: north (0°)")) : fmt(tr("View: rotated by %s — click: back to north"), kDeg[r]),
                    ui::Tone::Normal}});
     if (hud_.iconButton("compass#right", hudSprites_.iconRotateRight, {rr.right() + gap, by, btn, btn})) rotateView(+1);
-    hud_.tooltip({{"Ansicht rechts drehen" + keyHint(keymap::Action::RotateRight), ui::Tone::Normal}});
+    hud_.tooltip({{tr("Rotate view right") + keyHint(keymap::Action::RotateRight), ui::Tone::Normal}});
 }
 
 void Game::hudBuildTab() {
@@ -588,7 +577,7 @@ void Game::hudBuildTab() {
             cat = b[def].category;
             std::string title = cat < static_cast<int>(defs_.categories().size()) ? defs_.categories()[static_cast<usize>(cat)] : "?";
             if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A'); // Kategorie-IDs sind klein
-            hud_.header(title);
+            hud_.header(trName(title));
             hud_.spacing(2);
             gridArea = {content.x, hud_.cursorY(), content.w, 0.f};
         }
@@ -608,40 +597,40 @@ void Game::hudBuildTab() {
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4);
     const f32 half = std::floor((content.w - bgap) * 0.5f);
     Rect r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("act-plant", "Wald pflanzen", {r.x, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Plant)) buildMode_.plantMode();
-    hud_.tooltip({{"Gras → Wald im Radius eines Holzfällers (Ziehen = mehrere Tiles)", ui::Tone::Dim}});
-    if (hud_.button("act-clear", "Roden", {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Clear)) buildMode_.clearMode();
-    hud_.tooltip({{"Wald → Gras im eigenen Baugebiet (Ziehen = mehrere Tiles). Kostenlos.", ui::Tone::Dim},
-                  {"Bauen auf Wald rodet von selbst — das Werkzeug ist für Fläche ohne Bauabsicht.", ui::Tone::Dim}});
+    if (hud_.button("act-plant", tr("Plant forest"), {r.x, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Plant)) buildMode_.plantMode();
+    hud_.tooltip({{tr("Grass → forest within range of a woodcutter (drag = several tiles)"), ui::Tone::Dim}});
+    if (hud_.button("act-clear", tr("Clear forest"), {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Clear)) buildMode_.clearMode();
+    hud_.tooltip({{tr("Forest → grass in your own building area (drag = several tiles). Free of charge."), ui::Tone::Dim},
+                  {tr("Building on forest clears it anyway — this tool is for land you do not build on yet."), ui::Tone::Dim}});
     hud_.spacing(4);
     // Gebaeude drehen (M23.5): nur aktiv, wenn das gewaehlte Def mehr als eine Ansicht hat (buildRotSteps)
     r = hud_.row(hud_.metrics().buttonH);
     const bool canRot = (buildMode_.mode() == BuildMode::Mode::Place || buildMode_.mode() == BuildMode::Mode::Found) &&
                         buildRotSteps(buildMode_.selectedDef()) > 1;
-    if (hud_.button("act-rot-l", "Drehen (,)", {r.x, r.y, half, bh}, canRot, false)) rotateBuild(-1);
-    hud_.tooltip({{"Gebäude gegen den Uhrzeigersinn drehen", ui::Tone::Dim}});
-    if (hud_.button("act-rot-r", "Drehen (.)", {r.x + half + bgap, r.y, half, bh}, canRot, false)) rotateBuild(+1);
-    hud_.tooltip({{"Gebäude im Uhrzeigersinn drehen", ui::Tone::Dim}});
+    if (hud_.button("act-rot-l", tr("Rotate (,)"), {r.x, r.y, half, bh}, canRot, false)) rotateBuild(-1);
+    hud_.tooltip({{tr("Rotate building counterclockwise"), ui::Tone::Dim}});
+    if (hud_.button("act-rot-r", tr("Rotate (.)"), {r.x + half + bgap, r.y, half, bh}, canRot, false)) rotateBuild(+1);
+    hud_.tooltip({{tr("Rotate building clockwise"), ui::Tone::Dim}});
     hud_.spacing(4);
     r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("act-demolish", "Abreißen (X)", {r.x, r.y, content.w, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
+    if (hud_.button("act-demolish", tr("Demolish (X)"), {r.x, r.y, content.w, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
         buildMode_.demolishMode();
     hud_.spacing(4);
     r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("act-cancel", "Abbrechen (Esc)", {r.x, r.y, content.w, bh}, buildMode_.active(), false)) buildMode_.cancel();
+    if (hud_.button("act-cancel", tr("Cancel (Esc)"), {r.x, r.y, content.w, bh}, buildMode_.active(), false)) buildMode_.cancel();
     hud_.spacing(6);
     switch (buildMode_.mode()) {
-    case BuildMode::Mode::None: hud_.labelRow("Modus: –", ui::col::textDim); break;
+    case BuildMode::Mode::None: hud_.labelRow(tr("Mode: –"), ui::col::textDim); break;
     case BuildMode::Mode::Place: {
-        std::string line = "Modus: " + (buildMode_.selectedDef() < b.size() ? b[buildMode_.selectedDef()].name : std::string("?")) + " setzen";
-        if (buildRotSteps(buildMode_.selectedDef()) > 1) line += std::string(" · Ausrichtung: ") + kFacingName[buildMode_.rot() & 3];
+        std::string line = fmt(tr("Mode: place %s"), buildMode_.selectedDef() < b.size() ? trName(b[buildMode_.selectedDef()].name) : "?");
+        if (buildRotSteps(buildMode_.selectedDef()) > 1) line += fmt(tr(" · facing: %s"), tr(kFacingName[buildMode_.rot() & 3]));
         hud_.labelRow(line);
         break;
     }
-    case BuildMode::Mode::Demolish: hud_.labelRow("Modus: Abreißen"); break;
-    case BuildMode::Mode::Plant: hud_.labelRow("Modus: Wald pflanzen"); break;
-    case BuildMode::Mode::Clear: hud_.labelRow("Modus: Roden"); break;
-    case BuildMode::Mode::Found: hud_.labelRow(fmt("Modus: Kontor gründen (Schiff %u)", buildMode_.foundShip())); break;
+    case BuildMode::Mode::Demolish: hud_.labelRow(tr("Mode: demolish")); break;
+    case BuildMode::Mode::Plant: hud_.labelRow(tr("Mode: plant forest")); break;
+    case BuildMode::Mode::Clear: hud_.labelRow(tr("Mode: clear forest")); break;
+    case BuildMode::Mode::Found: hud_.labelRow(fmt(tr("Mode: found trading post (ship %u)"), buildMode_.foundShip())); break;
     }
     if (buildMode_.active() && stickyTile_.x >= 0 && !mouseOnUi()) {
         const IVec2 h = hoveredTile();
@@ -655,21 +644,21 @@ void Game::hudBuildTab() {
         }
         if (!l.text.empty()) hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
     }
-    hud_.labelRow("LMB setzen · Ziehen: Straße, Felder, Wald, Roden", ui::col::textDim, hud_.smallPx());
-    hud_.labelRow("RMB/Esc abbrechen · , / . drehen · Bauen nur im Bauradius", ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(tr("LMB place · drag: road, fields, forest, clearing"), ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(tr("RMB/Esc cancel · , / . rotate · build radius only"), ui::col::textDim, hud_.smallPx());
 }
 
 void Game::hudStockTab() {
     stockIsland_ = ui::settledIslandOr(snap(), stockIsland_, localPlayer_);
     if (stockIsland_ == 0) {
-        hud_.header("Lager");
-        hud_.labelRow("Keine Insel besiedelt", ui::col::textDim);
+        hud_.header(tr("Storage"));
+        hud_.labelRow(tr("No island settled"), ui::col::textDim);
         return;
     }
     const sim::Island& isl = world().islands[stockIsland_ - 1];
     int settled = 0;
     for (const sim::Island& i : world().islands) settled += i.city(localPlayer_).kontor ? 1 : 0;
-    hud_.header("Lager " + isl.name);
+    hud_.header(fmt(tr("Storage %s"), isl.name));
     if (settled > 1) {
         for (const sim::Island& i : world().islands) {
             if (!i.city(localPlayer_).kontor) continue;
@@ -680,8 +669,8 @@ void Game::hudStockTab() {
         hud_.spacing(4);
     }
     const ui::StockSummary st = ui::stockSummary(defs_, snap(), stockIsland_, localPlayer_);
-    hud_.labelRow(fmt("Kapazität %d je Ware", st.capacity), ui::col::textDim, hud_.smallPx());
-    hud_.labelRow(fmt("Betriebe: %d aktiv, %d warten", st.working, st.idle), st.idle > 0 ? ui::col::textWarn : ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(fmt(tr("Capacity %d per good"), st.capacity), ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(fmt(tr("Workshops: %d working, %d waiting"), st.working, st.idle), st.idle > 0 ? ui::col::textWarn : ui::col::textDim, hud_.smallPx());
     hud_.spacing(4);
     const f32 ih = hud_.s(20), nameW = hud_.s(96), numW = hud_.s(40);
     for (usize g = 0; g < defs_.goods().size() && g < sim::kMaxGoods; ++g) {
@@ -691,7 +680,7 @@ void Game::hudStockTab() {
         f32 x = r.x;
         if (g < goodIcon_.size() && goodIcon_[g] != gfx::kInvalidSprite) hud_.icon(goodIcon_[g], {x, cy, ih, ih});
         x += ih + hud_.s(6);
-        hud_.text(defs_.goods()[g].name, x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
+        hud_.text(trName(defs_.goods()[g].name), x, r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::text);
         x += nameW;
         hud_.textRight(fmt("%d", isl.city(localPlayer_).stock[g]), {x, r.y, numW, r.h}, hud_.bodyPx(), isl.city(localPlayer_).stock[g] >= st.capacity && st.capacity > 0 ? ui::col::textWarn : ui::col::text);
         x += numW + hud_.s(8);
@@ -731,13 +720,13 @@ void Game::hudCityTab() {
     i32 totalResidents = 0;
     for (const sim::TierStats& t : snap().tiers) totalResidents += t.residents; // aus dem Snapshot
     if (cityIsland_ == 0) {
-        hud_.header("Stadt");
-        hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world().player(localPlayer_).money)), world().player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold);
-        hud_.labelRow("Keine Insel besiedelt", ui::col::textDim);
+        hud_.header(tr("City"));
+        hud_.labelRow(fmt(tr("Gold %lld"), static_cast<long long>(world().player(localPlayer_).money)), world().player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold);
+        hud_.labelRow(tr("No island settled"), ui::col::textDim);
         return;
     }
     const sim::Island& isl = world().islands[cityIsland_ - 1];
-    hud_.header("Stadt " + isl.name);
+    hud_.header(fmt(tr("City %s"), isl.name));
     int settled = 0;
     for (const sim::Island& i : world().islands) settled += i.city(localPlayer_).kontor ? 1 : 0;
     if (settled > 1) {
@@ -749,8 +738,8 @@ void Game::hudCityTab() {
         }
         hud_.spacing(4);
     }
-    hud_.labelRow(fmt("Gold %lld", static_cast<long long>(world().player(localPlayer_).money)), world().player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold);
-    hud_.labelRow(fmt("Gesamt: %d Einwohner · Steuern +%.1f  Unterhalt −%.1f je Minute", totalResidents,
+    hud_.labelRow(fmt(tr("Gold %lld"), static_cast<long long>(world().player(localPlayer_).money)), world().player(localPlayer_).money < 0 ? ui::col::textWarn : ui::col::gold);
+    hud_.labelRow(fmt(tr("Total: %d residents · taxes +%.1f  upkeep −%.1f / min"), totalResidents,
                       static_cast<f64>(snap().taxH) / 100.0, static_cast<f64>(snap().upkeepH) / 100.0),
                   ui::col::textDim, hud_.smallPx());
     // Ab hier nur die gewaehlte Insel: Steuern, Stufen, Regler
@@ -758,7 +747,7 @@ void Game::hudCityTab() {
     sim::tierStats(world(), sd, stats, cityIsland_, localPlayer_);
     i32 islandResidents = 0;
     for (const sim::TierStats& t : stats) islandResidents += t.residents;
-    hud_.labelRow(fmt("Einwohner: %d · Steuern +%.1f je Minute", islandResidents,
+    hud_.labelRow(fmt(tr("Residents: %d · taxes +%.1f per minute"), islandResidents,
                       static_cast<f64>(sim::taxPerMinuteH(world(), sd, localPlayer_, cityIsland_)) / 100.0));
     hud_.spacing(4);
     static int taxUi[sim::kMaxTiers] = {100, 100, 100, 100};
@@ -778,8 +767,8 @@ void Game::hudCityTab() {
         Rect r = hud_.row(hud_.metrics().rowH + 2);
         const f32 cy = r.y + std::round((r.h - ih) * 0.5f);
         hud_.icon(tierIcon(t), {r.x, cy, ih, ih});
-        hud_.text(pop.tiers[t].name, r.x + ih + hud_.s(6), r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::textTitle);
-        hud_.textRight(fmt("%d Häuser (%d ok) · %d Einw.", stats[t].houses, stats[t].satisfied, stats[t].residents), r, hud_.smallPx(), ui::col::textDim);
+        hud_.text(trName(pop.tiers[t].name), r.x + ih + hud_.s(6), r.y + std::round((r.h - hud_.lineHeight(hud_.bodyPx())) * 0.5f), hud_.bodyPx(), ui::col::textTitle);
+        hud_.textRight(fmt(tr("%d houses (%d ok) · %d res."), stats[t].houses, stats[t].satisfied, stats[t].residents), r, hud_.smallPx(), ui::col::textDim);
         r = hud_.row(hud_.metrics().rowH + 2);
         const f32 valW = hud_.s(52);
         char id[32];
@@ -790,8 +779,8 @@ void Game::hudCityTab() {
         hud_.textRight(fmt("%d %%", taxUi[t]), {r.right() - valW, r.y, valW, r.h}, hud_.bodyPx(), col);
     }
     hud_.spacing(6);
-    hud_.labelRow(fmt("Zuzug bis %d %% Steuer, Abwanderung ab %d %%", pop.growthMaxTax, pop.stayMaxTax + 1), ui::col::textDim, hud_.smallPx());
-    hud_.labelRow("Steuern gelten je Stadt / Insel", ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(fmt(tr("Move in up to %d %% tax, move out from %d %%"), pop.growthMaxTax, pop.stayMaxTax + 1), ui::col::textDim, hud_.smallPx());
+    hud_.labelRow(tr("Taxes apply per city / island"), ui::col::textDim, hud_.smallPx());
 }
 
 void Game::hudInfoTab() {
@@ -810,9 +799,9 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), half = std::floor((content.w - bgap) * 0.5f);
     // Rohstoff-Aktionen: Holzfaeller pflanzt Wald, Hoefe legen Felder/Weiden an (Bau nur in ihrem Radius)
     std::vector<std::pair<std::string, int>> actions; // Label, Def (-1 = Wald pflanzen)
-    if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) actions.emplace_back("Wald pflanzen", -1);
+    if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) actions.emplace_back(tr("Plant forest"), -1);
     for (usize i = 0; i < bd.size(); ++i)
-        if (bd[i].field && bd[i].fieldFor == static_cast<i32>(b.def)) actions.emplace_back(bd[i].name + " anlegen", static_cast<int>(i));
+        if (bd[i].field && bd[i].fieldFor == static_cast<i32>(b.def)) actions.emplace_back(fmt(tr("Place %s"), trName(bd[i].name)), static_cast<int>(i));
     for (usize k = 0; k < actions.size(); k += 2) {
         const Rect r = hud_.row(hud_.metrics().buttonH);
         for (usize j = k; j < std::min(actions.size(), k + 2); ++j) {
@@ -833,7 +822,7 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
         const sim::IslandCity& city = world().city(b.island, localPlayer_);
         const i32 cap = std::max(5, snap().islandCapacity(b.island));
         const f32 gih = hud_.s(18), tw = hud_.s(80), sw = hud_.s(96);
-        hud_.header("Handel");
+        hud_.header(tr("Trade"));
         for (usize k = 0; k < d.village.goods.size(); ++k) {
             const sim::BuildingDef::Village::Good& g = d.village.goods[k];
             if (g.good < 0 || static_cast<usize>(g.good) >= sim::kMaxGoods) continue;
@@ -841,26 +830,26 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
             const Rect r = hud_.row(hud_.metrics().rowH + 4);
             if (gi < goodIcon_.size()) hud_.icon(goodIcon_[gi], {r.x, r.y + std::round((r.h - gih) * 0.5f), gih, gih});
             const f32 nameW = r.w - gih - hud_.s(6) - tw - sw - 2 * bgap;
-            hud_.text(font_.ellipsize(defs_.goods()[gi].name, hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
+            hud_.text(font_.ellipsize(trName(defs_.goods()[gi].name), hud_.smallPx(), nameW), r.x + gih + hud_.s(6),
                       r.y + std::round((r.h - hud_.lineHeight(hud_.smallPx())) * 0.5f), hud_.smallPx(), ui::col::text);
             char id[32];
             std::snprintf(id, sizeof id, "vt-%zu", k);
             const f32 x = r.right() - tw - sw - bgap;
             const i32 t = city.trade[gi];
             if (g.sell) { // kaufen bis Lagerstand
-                if (hud_.button(id, "Kaufen", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, t > 0))
+                if (hud_.button(id, tr("Buy"), {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, t > 0))
                     commands_.push_back(sim::SetTrade{b.island, g.good, t > 0 ? 0 : std::min(cap, 20)});
-                hud_.tooltip({{fmt("%d Gold je Einheit · Karren holen ab, bis das Lager den Zielstand hat", defs_.trade().price[gi]), ui::Tone::Dim}});
+                hud_.tooltip({{fmt(tr("%d gold each · carts collect until the stock reaches the target"), defs_.trade().price[gi]), ui::Tone::Dim}});
                 if (t > 0) {
                     int v = sim::buyTargetOf(t);
                     std::snprintf(id, sizeof id, "vta-%zu", k);
                     if (hud_.sliderInt(id, {r.right() - sw, r.y + hud_.s(2), sw, r.h - hud_.s(4)}, v, 5, cap, 5)) commands_.push_back(sim::SetTrade{b.island, g.good, v});
                 }
             } else { // verkaufen, N behalten
-                if (hud_.button(id, "Verkaufen", {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, t < 0))
+                if (hud_.button(id, tr("Sell"), {x, r.y + hud_.s(2), tw, r.h - hud_.s(4)}, true, t < 0))
                     commands_.push_back(sim::SetTrade{b.island, g.good, t < 0 ? 0 : sim::encodeSell(0)});
-                hud_.tooltip({{fmt("%d Gold je Einheit · die Dorf-Karren holen am Kontor ab", defs_.trade().price[gi] * defs_.trade().sellPercent / 100), ui::Tone::Dim},
-                              {"Regler: so viel bleibt im eigenen Lager", ui::Tone::Dim}});
+                hud_.tooltip({{fmt(tr("%d gold each · the village carts collect at the trading post"), defs_.trade().price[gi] * defs_.trade().sellPercent / 100), ui::Tone::Dim},
+                              {tr("Slider: this much stays in your storage"), ui::Tone::Dim}});
                 if (t < 0) {
                     int keep = sim::sellKeepOf(t);
                     std::snprintf(id, sizeof id, "vta-%zu", k);
@@ -874,21 +863,21 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
     if (const sim::BuildingDef::Upgrade* next = sim::nextUpgrade(d, b.level); next && b.owner == localPlayer_) {
         const sim::UpgradeError err = sim::canUpgrade(world(), bd, handle, localPlayer_);
         const Rect r = hud_.row(hud_.metrics().buttonH);
-        if (hud_.button("b-upgrade", fmt("Ausbauen zu %s (%d Gold)", next->name.c_str(), next->cost.money), {r.x, r.y, content.w, bh},
+        if (hud_.button("b-upgrade", fmt(tr("Upgrade to %s (%d gold)"), trName(next->name), next->cost.money), {r.x, r.y, content.w, bh},
                         err == sim::UpgradeError::None))
             commands_.push_back(sim::UpgradeBuilding{b.origin});
         ui::InfoLines tip;
         std::string mats;
-        for (const sim::GoodAmount& m : next->cost.materials) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, defs_.goodName(m.first));
-        if (!mats.empty()) tip.push_back({"Material: " + mats, ui::Tone::Normal});
-        if (next->storage != sim::storageAt(d, b.level)) tip.push_back({fmt("Lager je Ware %d → %d", sim::storageAt(d, b.level), next->storage), ui::Tone::Dim});
-        if (next->carts != sim::cartsAt(d, b.level)) tip.push_back({fmt("Karren %d → %d", sim::cartsAt(d, b.level), next->carts), ui::Tone::Dim});
+        for (const sim::GoodAmount& m : next->cost.materials) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, trName(defs_.goodName(m.first)));
+        if (!mats.empty()) tip.push_back({fmt(tr("Materials: %s"), mats), ui::Tone::Normal});
+        if (next->storage != sim::storageAt(d, b.level)) tip.push_back({fmt(tr("Storage per good %d → %d"), sim::storageAt(d, b.level), next->storage), ui::Tone::Dim});
+        if (next->carts != sim::cartsAt(d, b.level)) tip.push_back({fmt(tr("Carts %d → %d"), sim::cartsAt(d, b.level), next->carts), ui::Tone::Dim});
         if (next->upkeepH != sim::upkeepAt(d, b.level))
-            tip.push_back({fmt("Unterhalt %.1f → %.1f Gold / min", static_cast<f64>(sim::upkeepAt(d, b.level)) / 100.0, static_cast<f64>(next->upkeepH) / 100.0), ui::Tone::Dim});
+            tip.push_back({fmt(tr("Upkeep %.1f → %.1f gold / min"), static_cast<f64>(sim::upkeepAt(d, b.level)) / 100.0, static_cast<f64>(next->upkeepH) / 100.0), ui::Tone::Dim});
         if (next->reqTier >= 0 && next->reqResidents > 0 && static_cast<usize>(next->reqTier) < defs_.population().tiers.size())
-            tip.push_back({fmt("Verlangt %d %s", next->reqResidents, defs_.population().tiers[static_cast<usize>(next->reqTier)].name.c_str()),
+            tip.push_back({fmt(tr("Requires %d %s"), next->reqResidents, trName(defs_.population().tiers[static_cast<usize>(next->reqTier)].name)),
                            err == sim::UpgradeError::NeedsTier ? ui::Tone::Warn : ui::Tone::Dim});
-        if (err != sim::UpgradeError::None && err != sim::UpgradeError::NeedsTier) tip.push_back({sim::upgradeErrorName(err), ui::Tone::Warn});
+        if (err != sim::UpgradeError::None && err != sim::UpgradeError::NeedsTier) tip.push_back({trName(sim::upgradeErrorName(err)), ui::Tone::Warn});
         hud_.tooltip(tip);
         hud_.spacing(4);
     }
@@ -896,32 +885,32 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
     if (d.production.ship >= 0 && b.owner == localPlayer_ && static_cast<usize>(d.production.ship) < defs_.ships().size()) {
         const sim::ShipDef& sd = defs_.ships()[static_cast<usize>(d.production.ship)];
         std::string mats;
-        for (const sim::GoodAmount& m : d.production.inputs) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, defs_.goodName(m.first));
+        for (const sim::GoodAmount& m : d.production.inputs) mats += fmt("%s%d %s", mats.empty() ? "" : ", ", m.second, trName(defs_.goodName(m.first)));
         const Rect r = hud_.row(hud_.metrics().buttonH);
-        if (hud_.button("b-ship", fmt("%s bauen (%d Gold)", sd.name.c_str(), sd.costMoney), {r.x, r.y, content.w, bh}, b.residents < sim::kMaxShipOrders))
+        if (hud_.button("b-ship", fmt(tr("Build %s (%d gold)"), trName(sd.name), sd.costMoney), {r.x, r.y, content.w, bh}, b.residents < sim::kMaxShipOrders))
             commands_.push_back(sim::BuildShip{b.origin});
-        hud_.tooltip({{fmt("Material %s holen die Werft-Karren; %u Auftrag/Aufträge offen (max. %u)", mats.c_str(), b.residents, sim::kMaxShipOrders), ui::Tone::Dim}});
+        hud_.tooltip({{fmt(trn(b.residents, "The shipyard carts fetch %s; %u order open (max. %u)", "The shipyard carts fetch %s; %u orders open (max. %u)"), mats, b.residents, sim::kMaxShipOrders), ui::Tone::Dim}});
         hud_.spacing(4);
     }
     // Fremdes darf man nicht abreissen (M12: applyCommands verwirft es ohnehin) — der Knopf bleibt aus,
     // statt eine Aktion anzubieten, die die Sim still ablehnt.
     const bool mine = b.owner == localPlayer_;
     const Rect r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("b-demolish", "Abreißen", {r.x, r.y, half, bh}, mine && !d.indestructible)) {
+    if (hud_.button("b-demolish", tr("Demolish"), {r.x, r.y, half, bh}, mine && !d.indestructible)) {
         commands_.push_back(sim::Demolish{b.origin});
         clearSelection();
         return;
     }
-    if (!mine) hud_.tooltip({{"Gehoert einer anderen Partei", ui::Tone::Dim}});
-    else if (d.indestructible) hud_.tooltip({{"Kontor und Anleger sind unzerstörbar", ui::Tone::Dim}});
-    if (hud_.button("b-close", "Schließen", {r.x + half + bgap, r.y, half, bh}, true, false, hudSprites_.iconClose)) clearSelection();
+    if (!mine) hud_.tooltip({{tr("Belongs to another party"), ui::Tone::Dim}});
+    else if (d.indestructible) hud_.tooltip({{tr("Trading post and pier are indestructible"), ui::Tone::Dim}});
+    if (hud_.button("b-close", tr("Close"), {r.x + half + bgap, r.y, half, bh}, true, false, hudSprites_.iconClose)) clearSelection();
 }
 
 void Game::hudIslandInfo() {
     if (stickyTile_.x < 0) {
-        hud_.header("Info");
-        hud_.labelRow("Maus über die Karte bewegen: Insel", ui::col::textDim);
-        hud_.labelRow("Klick auf Gebäude oder Schiff: Details", ui::col::textDim);
+        hud_.header(tr("Info"));
+        hud_.labelRow(tr("Move the mouse over the map: island"), ui::col::textDim);
+        hud_.labelRow(tr("Click a building or ship: details"), ui::col::textDim);
         return;
     }
     hud_.infoLines(ui::islandInfoLines(defs_, snap(), stickyTile_, localPlayer_));

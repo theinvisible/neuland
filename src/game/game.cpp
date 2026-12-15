@@ -1,6 +1,8 @@
 #include "game/game.h"
 
+#include "core/i18n.h"
 #include "core/log.h"
+#include "core/text_format.h"
 #include "game/terrain3d.h"
 #include "platform/paths.h"
 #include "sim/buildings.h"
@@ -27,6 +29,7 @@ namespace neuland {
 bool Game::init(App& app) {
     app_ = &app;
     log::info("Game init");
+    applyLanguage();
     videoDriverAtStart_ = settings_.display.videoDriver; // Vergleichswert fuer die Neustart-Warnung
     showDebug_ = opts_.debugPanel; // --debug: F1-Panel sofort auf
     if (!opts_.openSettings.empty()) { // --settings <gruppe>: Fenster beim Start offen (Sichtpruefung ohne Maus)
@@ -243,6 +246,10 @@ IVec2 Game::hoveredTile() const {
 }
 
 void Game::frame(f64 dt) {
+    if (languagePending_) {
+        languagePending_ = false;
+        applyLanguage();
+    }
     // Was der Sim-Thread waehrend der letzten Frames gemeldet hat. Ton und Dateisystem laufen hier, nie
     // im Tick (THREADING.md §10). Mehrere gleiche Ereignisse werden zusammengefasst.
     bool levelUp = false, autosave = false;
@@ -374,7 +381,7 @@ void Game::frame(f64 dt) {
     // Fahrbefehl ohne Weg: einmal melden — nur fuer eigene Schiffe, fremde Fahrten sind nicht unsere Meldung (M20)
     if (selectedShip_ != 0 && selectedShip_ <= world().ships.size() && world().ships[selectedShip_ - 1].owner == localPlayer_) {
         const bool noPath = world().ships[selectedShip_ - 1].noPath;
-        if (noPath && !noPathToasted_) toast("Kein Seeweg zum Ziel", true);
+        if (noPath && !noPathToasted_) toast(tr("No sea route to the destination"), true);
         noPathToasted_ = noPath;
     } else {
         noPathToasted_ = false;

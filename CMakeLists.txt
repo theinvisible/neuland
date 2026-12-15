@@ -50,6 +50,8 @@ include(cmake/Deps.cmake)
 # ---------------------------------------------------------------------------
 add_library(neuland_core STATIC
     src/core/log.cpp
+    src/core/i18n.cpp
+    src/core/text_format.cpp
     src/data/audio_defs.cpp
     src/data/model_defs.cpp
     src/data/mesh_asset.cpp
@@ -72,6 +74,7 @@ add_library(neuland_core STATIC
     src/sim/trade.cpp
     src/sim/snapshot.cpp
     src/data/defs.cpp
+    src/data/lang.cpp
     src/data/save.cpp
 )
 target_include_directories(neuland_core PUBLIC src)
@@ -220,6 +223,7 @@ if(NEULAND_BUILD_TESTS)
                              tests/test_ships.cpp tests/test_save.cpp tests/test_hud_audio.cpp tests/test_players.cpp
                              tests/test_ai.cpp tests/test_threads.cpp tests/test_bigmap_roads.cpp tests/test_terrain.cpp
                              tests/test_trade.cpp tests/test_rotation_anim.cpp tests/test_render3d.cpp tests/test_models3d.cpp tests/test_light3d.cpp tests/test_mesh_asset.cpp
+                             tests/test_i18n.cpp
                              src/game/terrain3d.cpp src/game/workers.cpp src/gfx/model_mesh.cpp src/gfx/texture_gen.cpp
                              src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp src/gfx/raster_worker.cpp)

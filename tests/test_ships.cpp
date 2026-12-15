@@ -817,7 +817,7 @@ TEST_CASE("route: validierung lehnt ungueltige routen ab") {
     r.stops[1] = {2, {{gWood, -50}}};
     const char* why = nullptr;
     CHECK_FALSE(sim::validateRoute(w, sd, 1, r, &why)); // B unbesiedelt
-    CHECK(std::string(why) == "dort kein eigenes Kontor");
+    CHECK(std::string(why) == "no trading post of yours there");
     sim::World ref = w;
     std::vector<sim::Command> cmds{sim::SetRoute{1, r}};
     sim::step(w, sd, cmds);
@@ -829,7 +829,7 @@ TEST_CASE("route: validierung lehnt ungueltige routen ab") {
     sim::TradeRoute bad = r;
     bad.stops[1].island = 1;
     CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
-    CHECK(std::string(why) == "beide Stops auf derselben Insel");
+    CHECK(std::string(why) == "both stops on the same island");
     bad = r; bad.stops[0].goods = {{-1, 10}};
     CHECK_FALSE(sim::validateRoute(w, sd, 1, bad, &why));
     bad = r; bad.stops[0].goods = {{gWood, 0}};

@@ -804,7 +804,7 @@ TEST_CASE("economy: baukosten — geld und material, 'Material fehlt'") {
     REQUIRE(spot2.x >= 0);
     w.islands[0].city(1).stock[wood] = 2;
     CHECK(canPlace1(w, bd, house, spot2) == sim::PlaceError::NoMaterials);
-    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoMaterials)) == "Material fehlt");
+    CHECK(std::string(sim::placeErrorName(sim::PlaceError::NoMaterials)) == "materials missing");
     CHECK(canPlace1(w, bd, road, spot2) == sim::PlaceError::None);
     const sim::Command cmds[2] = {sim::PlaceBuilding{house, spot2}, sim::PlaceBuilding{road, spot2}};
     sim::step(w, sd, cmds);

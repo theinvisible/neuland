@@ -1,7 +1,9 @@
 #pragma once
 #include "audio/audio.h"
+#include "core/i18n.h"
 #include "core/math.h"
 #include "data/defs.h"
+#include "data/lang.h"
 #include "game/anim.h"
 #include "game/build_mode.h"
 #include "game/minimap.h"
@@ -60,6 +62,7 @@ struct GameOptions {
     int msaa = 4;
     int shadowSize = 4096;
     int texturesOverride = -1;                                  // 0/1: Texturen fuer diesen Lauf erzwingen (--gfx-cycle), -1 = Einstellung
+    std::string lang;      // --lang: language code or "pseudo", overrides settings.json for this run (devlog 069)
     std::string openSettings;                                   // --settings <gruppe>: Einstellungen-Fenster beim Start offen (Sichtpruefung ohne Maus)
     bool gfxCycle = false;                                      // --gfx-cycle: alle 2 s die naechste Grafik-Kombination anwenden (dito)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
@@ -312,11 +315,11 @@ private:
     static constexpr const char* kQuickSaveFile = "quick.sav";
     static constexpr const char* kAutosaveFile = "autosave.sav";
     struct SaveSlot {
-        const char* label;
+        TextKey label;
         const char* file;
         bool writable; // Autosave schreibt die Sim, nicht der Knopf
     };
-    static constexpr SaveSlot kFixedSlots[2] = {{"Quick (F5/F9)", kQuickSaveFile, true}, {"Autosave", kAutosaveFile, false}};
+    static constexpr SaveSlot kFixedSlots[2] = {{TextKey("Quick (F5/F9)"), kQuickSaveFile, true}, {TextKey("Autosave"), kAutosaveFile, false}};
     // Freie Staende aus <pref>/saves/*.sav (ohne die festen), einmal je Sekunde eingelesen.
     struct SaveEntry {
         std::string file; // Dateiname mit Endung
@@ -350,6 +353,7 @@ private:
     // Einstellungen (Taste O): zentriertes Fenster, links die Gruppen, rechts deren Werte.
     void hudSettingsPanel();
     void hudSettingsGeneral(); // Gruppe "Allgemein" — Autosave, Rand-Scrollen, Tempo, HUD-Groesse
+    void applyLanguage();      // loads the catalog for --lang / settings / operating system
     void hudSettingsDisplay(); // Gruppe "Anzeige" (M22) — Fenstergroesse, Vollbild, VSync
     void hudSettingsGraphics(); // Gruppe "Grafik" (Devlog 057) — Schatten, Kantenglaettung, Texturen
     void hudSettingsKeys();    // Gruppe "Tasten" (M22) — Aktion -> zwei Belegungen, Erfassung, Konflikte
@@ -491,6 +495,9 @@ private:
     // Ton (M10): Musik + kamera-getriebenes Ambiente. Ohne Geraet/Assets bleibt alles stumm.
     audio::AudioSystem audio_;
     settings::Settings settings_;
+    std::vector<data::Language> languages_; // English plus every language file found, refreshed by applyLanguage
+    std::string autoLanguage_;              // name of the language "Automatic" stands for
+    bool languagePending_ = false;          // language chosen: applied in frame(), no text pointer of the HUD is alive there
     bool settingsDirty_ = false; // Regler bewegt: beim naechsten frame() schreiben
     bool vsyncPending_ = false;  // VSync-Haken geaendert: in frame() vor dem GPU-Frame umschalten (Devlog 048)
     bool graphicsPending_ = false; // Grafik-Einstellung geaendert: ebenso (Devlog 057)

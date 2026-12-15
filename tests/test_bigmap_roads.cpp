@@ -597,14 +597,14 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
 TEST_CASE("m18: container-version muss zum dokument passen; kartenname aus islands.json; peekMap") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    CHECK(defs.mapgen().name == "Kleine See");
+    CHECK(defs.mapgen().name == "Small Sea");
     data::Defs::MapInfo info;
     REQUIRE(data::Defs::peekMap(kIslands512, info));
     CHECK(info.name == "Neuland");
     CHECK(info.size == IVec2{512, 512});
     CHECK(info.islands == 6);
     REQUIRE(data::Defs::peekMap(kDefsDir + "/islands.json", info));
-    CHECK(info.name == "Kleine See");
+    CHECK(info.name == "Small Sea");
     CHECK(info.size == IVec2{160, 160});
     CHECK(info.islands == 3);
     CHECK_FALSE(data::Defs::peekMap(kDefsDir + "/goods.json", info)); // keine Karte

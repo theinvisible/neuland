@@ -1,4 +1,5 @@
 #include "core/log.h"
+#include "data/lang.h"
 #include "game/game.h"
 #include "platform/app.h"
 #include "platform/paths.h"
@@ -12,12 +13,42 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 #ifdef __linux__
 #include <cerrno>
 #include <unistd.h>
 #endif
+
+namespace {
+
+// --new-lang fr: writes an empty language file into the user's folder. --check-lang fr|<file>: what is missing or wrong.
+int languageTool(const char* tool, const std::string& arg) {
+    namespace data = neuland::data;
+    neuland::paths::init();
+    const std::string reference = neuland::paths::asset("lang/de.json");
+    const bool isFile = arg.ends_with(".json");
+    const std::string user = isFile ? arg : neuland::paths::userLanguages() + "/" + arg + ".json";
+    if (std::strcmp(tool, "--new-lang") == 0) {
+        const bool ok = data::writeLanguageTemplate(user, reference);
+        std::printf(ok ? "created %s\n" : "could not create %s (does it exist already?)\n", user.c_str());
+        return ok ? 0 : 1;
+    }
+    const std::string file = isFile || std::filesystem::exists(user) ? user : neuland::paths::asset("lang/" + arg + ".json");
+    const data::LanguageReport r = data::checkLanguage(file, reference);
+    if (!r.readable) {
+        std::printf("%s: not a readable language file\n", file.c_str());
+        return 1;
+    }
+    for (const std::string& k : r.missing) std::printf("missing:  %s\n", k.c_str());
+    for (const std::string& k : r.unknown) std::printf("unknown:  %s\n", k.c_str());
+    for (const std::string& p : r.problems) std::printf("problem:  %s\n", p.c_str());
+    std::printf("%s: %zu of %zu texts translated, %zu unknown, %zu problems\n", file.c_str(), r.translated, r.total, r.unknown.size(), r.problems.size());
+    return r.missing.empty() && r.unknown.empty() && r.problems.empty() ? 0 : 1;
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
     neuland::AppConfig cfg;
@@ -28,6 +59,7 @@ int main(int argc, char** argv) {
     // Minimales Argument-Parsing fuer Dev/Test: --size WxH  --overview  --demo  --skip N  --load <file>  --uiscale X
     // --speed X  --pause  --no-ai  --sync-sim  --sync-ai  --sync-raster  --raster-threads N  --nosound  --novsync  --debug
     // --lowpower  --map <islands.json>  --msaa N  --shadows N  --cam3d yaw,pitch,dist[,x,z]  --model-sheet  --settings <gruppe>  --gfx-cycle
+    // --lang <code>|pseudo  --new-lang <code>  --check-lang <code|file>
     // --human-island N  --opponent N[:preset] (M20: Partie ohne Hauptmenue)
     // --version: vor SDL und Logdatei, damit die Paket-Jobs der Release-Pipeline sie ohne Display aufrufen koennen.
     for (int i = 1; i < argc; ++i) {
@@ -35,6 +67,9 @@ int main(int argc, char** argv) {
             std::printf("neuland %s\n", NEULAND_VERSION);
             return 0;
         }
+        // Tools for translators (assets/lang/README.md), also without a window.
+        if ((std::strcmp(argv[i], "--new-lang") == 0 || std::strcmp(argv[i], "--check-lang") == 0) && i + 1 < argc)
+            return languageTool(argv[i], argv[i + 1]);
     }
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -117,6 +152,8 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(a, "--msaa") == 0 && i + 1 < argc) {
             opts.msaa = std::atoi(argv[++i]); // Kantenglaettung der 3D-Szene: 1 = aus, 2/4/8
             opts.msaaGiven = true;
+        } else if (std::strcmp(a, "--lang") == 0 && i + 1 < argc) {
+            opts.lang = argv[++i]; // language code for this run, or "pseudo" (devlog 069)
         } else if (std::strcmp(a, "--settings") == 0 && i + 1 < argc) {
             opts.openSettings = argv[++i]; // allgemein|anzeige|grafik|tasten|sound: Fenster beim Start offen (Sichtpruefung)
         } else if (std::strcmp(a, "--gfx-cycle") == 0) {

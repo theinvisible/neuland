@@ -700,9 +700,9 @@ BuildingHandle pickHub(const World& w, BuildingDefs defs, const ProduceScratch& 
 
 const char* cartStateName(CartState s) {
     switch (s) {
-    case CartState::Idle: return "frei";
-    case CartState::ToSource: return "unterwegs";
-    case CartState::ToHome: return "auf dem Rückweg";
+    case CartState::Idle: return "idle";
+    case CartState::ToSource: return "on the way";
+    case CartState::ToHome: return "on the way back";
     }
     return "?";
 }

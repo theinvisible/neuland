@@ -1,16 +1,16 @@
 {
   "_comment": "price (M21): Kaufpreis je Einheit beim Eingeborenendorf; Verkauf bringt price * trade.json sellPercent / 100. 0 = nicht handelbar.",
   "goods": [
-    { "id": "wood",    "name": "Holz",      "price": 8 },
-    { "id": "tools",   "name": "Werkzeug",  "price": 40 },
-    { "id": "bricks",  "name": "Ziegel",    "price": 20 },
-    { "id": "food",    "name": "Nahrung",   "price": 12 },
-    { "id": "grain",   "name": "Getreide",  "fertility": true, "price": 6 },
-    { "id": "flour",   "name": "Mehl",      "price": 10 },
-    { "id": "wool",    "name": "Wolle",     "fertility": true, "price": 12 },
-    { "id": "cloth",   "name": "Stoff",     "price": 30 },
-    { "id": "tobacco", "name": "Tabak",     "fertility": true, "price": 35 },
-    { "id": "sugar",   "name": "Zuckerrohr","fertility": true, "price": 15 },
-    { "id": "alcohol", "name": "Alkohol",   "price": 45 }
+    { "id": "wood",    "name": "Wood",      "price": 8 },
+    { "id": "tools",   "name": "Tools",  "price": 40 },
+    { "id": "bricks",  "name": "Bricks",    "price": 20 },
+    { "id": "food",    "name": "Food",   "price": 12 },
+    { "id": "grain",   "name": "Grain",  "fertility": true, "price": 6 },
+    { "id": "flour",   "name": "Flour",      "price": 10 },
+    { "id": "wool",    "name": "Wool",     "fertility": true, "price": 12 },
+    { "id": "cloth",   "name": "Cloth",     "price": 30 },
+    { "id": "tobacco", "name": "Tobacco",     "fertility": true, "price": 35 },
+    { "id": "sugar",   "name": "Sugar cane","fertility": true, "price": 15 },
+    { "id": "alcohol", "name": "Alcohol",   "price": 45 }
   ]
 }

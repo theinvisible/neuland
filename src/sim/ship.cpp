@@ -18,9 +18,9 @@ i64 isqrt(i64 n) {
 
 const char* shipStateName(ShipState s) {
     switch (s) {
-    case ShipState::Idle: return "Wartet";
-    case ShipState::Moving: return "Fährt";
-    case ShipState::Docked: return "Liegt am Anleger";
+    case ShipState::Idle: return "Waiting";
+    case ShipState::Moving: return "Sailing";
+    case ShipState::Docked: return "At the pier";
     }
     return "?";
 }

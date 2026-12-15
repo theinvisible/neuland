@@ -12,9 +12,9 @@
   "upgrade": { "maxHubLoad": 85, "minHubJam": 0, "fillPercent": 90 },
 
   "presets": {
-    "easy":   { "name": "Leicht", "economy": 1, "expansion": 1, "combat": 1 },
+    "easy":   { "name": "Easy", "economy": 1, "expansion": 1, "combat": 1 },
     "normal": { "name": "Normal", "economy": 2, "expansion": 2, "combat": 2 },
-    "hard":   { "name": "Schwer", "economy": 3, "expansion": 3, "combat": 3 }
+    "hard":   { "name": "Hard", "economy": 3, "expansion": 3, "combat": 3 }
   },
 
   "economy": [

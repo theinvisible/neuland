@@ -24,7 +24,7 @@ int terrainByName(std::string_view name);
 
 struct GoodDef {
     std::string id;    // stabiler Bezeichner, z.B. "grain"
-    std::string name;  // Anzeigename, z.B. "Getreide"
+    std::string name;  // English display name, e.g. "Grain" (translated in the HUD, core/i18n.h)
     bool fertility = false; // kann eine Insel-Fruchtbarkeit sein
     i32 price = 0;          // M21: Kaufpreis beim Dorf je Einheit, 0 = nicht handelbar
 };
