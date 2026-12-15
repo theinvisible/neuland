@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- AppStream-Daten fuer Flatpak und Software-Center. Jede Version braucht oben in <releases> einen Eintrag:
-     release.yml lehnt einen Tag ohne ihn ab (RELEASE.md). Keine <screenshots> ohne <image>: appstreamcli
-     compose verwirft sonst die ganze Komponente und der Flatpak-Build scheitert (so in proton-forge passiert). -->
+<!-- AppStream data for the Flatpak and software centres, in English (the default language of AppStream). Every version
+     needs an entry at the top of <releases>: release.yml refuses a tag without one (RELEASE.md). No <screenshots>
+     without an <image>: appstreamcli compose would reject the whole component and the Flatpak build would fail (this
+     happened in proton-forge). -->
 <component type="desktop-application">
   <id>io.github.theinvisible.Neuland</id>
   <name>Neuland</name>
-  <summary>Aufbauspiel: Inseln besiedeln, Waren erzeugen, Handel treiben</summary>
-  <summary xml:lang="en">City builder: settle islands, build production chains and trade</summary>
+  <summary>City builder: settle islands, build production chains and trade</summary>
+  <summary xml:lang="de">Aufbauspiel: Inseln besiedeln, Waren erzeugen, Handel treiben</summary>
 
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-proprietary</project_license>
@@ -17,20 +18,20 @@
 
   <description>
     <p>
-      Neuland ist ein Aufbauspiel-Prototyp, inspiriert von Anno 1602. Siedler landen auf einer Insel,
-      roden Wald, fischen, legen Felder an und bauen Produktionsketten auf. Zufriedene Einwohner steigen
-      vom Pionier bis zum Bürger auf und verlangen dafür neue Waren.
+      Neuland is a city-builder prototype inspired by Anno 1602. Settlers land on an island, clear forest,
+      fish, lay out fields and set up production chains. Satisfied residents advance from pioneers to
+      citizens and demand new goods in return.
     </p>
-    <p>Enthalten:</p>
+    <p>Features:</p>
     <ul>
-      <li>Inselwelten mit Wald, Bergen, Flüssen und Fischgründen</li>
-      <li>Produktionsketten für Nahrung, Stoff, Tabak, Alkohol und Ziegel</li>
-      <li>Drei Bevölkerungsstufen, ausbaubares Kontor und Markthaus</li>
-      <li>Computergegner, die nach denselben Regeln bauen und handeln</li>
-      <li>Schiffe, Handelsrouten und Spielstände</li>
-      <li>Frei drehbare 3D-Ansicht mit animierten Gebäuden und Arbeitern</li>
+      <li>Island worlds with forests, mountains, rivers and fishing grounds</li>
+      <li>Production chains for food, cloth, tobacco, alcohol and bricks</li>
+      <li>Three population tiers, upgradable trading post and market house</li>
+      <li>Computer opponents that build and trade by the same rules as you</li>
+      <li>Ships, trade routes and savegames</li>
+      <li>3D view you can rotate freely, with animated buildings and workers</li>
     </ul>
-    <p>Es ist ein Prototyp: kein Spielende, keine Kampagne, kein Tutorial.</p>
+    <p>This is a prototype: no ending, no campaign, no tutorial. The interface is in German only.</p>
   </description>
 
   <url type="homepage">https://github.com/theinvisible/neuland</url>
@@ -50,8 +51,8 @@
   <releases>
     <release version="0.1.0" date="2026-12-15">
       <description>
-        <p>Erste Testversion: Inselbesiedlung, Produktionsketten, drei Bevölkerungsstufen,
-        Computergegner, Handel mit Schiffen und Spielstände.</p>
+        <p>First test version: settling islands, production chains, three population tiers,
+        computer opponents, trade by ship and savegames.</p>
       </description>
     </release>
   </releases>
