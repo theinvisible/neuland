@@ -150,7 +150,9 @@ grep -q '^Installed-Size:' "$PACKAGE_DIR/DEBIAN/control" \
 # ---------------------------------------------------------------- Paket
 log "baue das Paket"
 dpkg-deb --build --root-owner-group "$PACKAGE_DIR" >/dev/null
-DEB="$OUT/${PACKAGE_NAME}_${PKG_VERSION}_${ARCH}.deb"
+# Im Dateinamen Punkt statt Tilde: GitHub benennt ~ in Release-Dateien beim Hochladen selbst in . um, und die
+# Installationsanleitung nennte dann eine Datei, die es nicht gibt (v0.1.0). Die Paketversion behaelt die Tilde.
+DEB="$OUT/${PACKAGE_NAME}_${PKG_VERSION//\~/.}_${ARCH}.deb"
 mv -f "${PACKAGE_DIR}.deb" "$DEB"
 
 log "$DEB"

@@ -6,7 +6,7 @@ Ein Tag `vX.Y.Z` baut über `.github/workflows/release.yml` drei Pakete und ver�
 | Datei | Für | gebaut in |
 |---|---|---|
 | `neuland-X.Y.Z-win64-setup.exe` | Windows 10/11, 64 Bit | `windows-latest`, Preset `windows-msvc-release` + Target `setup` (Inno Setup) |
-| `neuland_X.Y.Z~resolute_amd64.deb` | Ubuntu 26.04 und neuer | Container `ubuntu:26.04`, `packaging/build-deb.sh` |
+| `neuland_X.Y.Z.resolute_amd64.deb` (Paketversion `X.Y.Z~resolute`) | Ubuntu 26.04 und neuer | Container `ubuntu:26.04`, `packaging/build-deb.sh` |
 | `Neuland-X.Y.Z-x86_64.flatpak` | jede Linux-Distribution | `ubuntu-24.04`, `flatpak-builder`, Runtime `org.freedesktop.Platform` |
 
 Der Text des Releases besteht aus dem Abschnitt dieser Version in `CHANGELOG.md` und der Installationsanleitung.

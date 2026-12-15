@@ -12,7 +12,7 @@ Ein Tag `vX.Y.Z` startet `.github/workflows/release.yml`:
 |---|---|---|
 | `prepare` | ubuntu-latest | prüft: Tag = `project(neuland VERSION …)`, Abschnitt `[X.Y.Z]` in `CHANGELOG.md`, `<release>` in der Metainfo |
 | `windows` | windows-latest | `neuland-X.Y.Z-win64-setup.exe` (Preset `windows-msvc-release`, `ctest`, Target `setup`) |
-| `deb` | Container `ubuntu:26.04` | `neuland_X.Y.Z~resolute_amd64.deb`, vorher `sim_tests` mit GCC 15 |
+| `deb` | Container `ubuntu:26.04` | `neuland_X.Y.Z.resolute_amd64.deb`, vorher `sim_tests` mit GCC 15 |
 | `flatpak` | ubuntu-24.04 | `Neuland-X.Y.Z-x86_64.flatpak` (Runtime `org.freedesktop.Platform` 26.08) |
 | `publish` | ubuntu-latest | ein Release mit allen drei Dateien; der Text ist der CHANGELOG-Abschnitt plus Installationsanleitung |
 
@@ -75,7 +75,8 @@ Run 49580466197, von Hand auf `main` gestartet (`fc3ba9b`): alle Paket-Jobs grü
 | `deb` | 21 min (über 7 min davon laden die Build-Pakete) | 13 MB |
 | `flatpak` | 7 min | 13 MB |
 
-Auf demselben Commit sitzt der Tag `v0.1.0`.
+Auf demselben Commit sitzt der Tag `v0.1.0`. Sein Lauf (49585852408) hat das erste Release mit allen drei Dateien
+veröffentlicht.
 
 ## Stolpersteine
 
@@ -99,6 +100,10 @@ Auf demselben Commit sitzt der Tag `v0.1.0`.
   `game/workers.cpp` kürzte `u64` stillschweigend auf `u32` (C4244, mit `/WX` ein Fehler). GCC meldet das mit unseren
   Schaltern nicht, und der Release-Build läuft ohne `/WX`, also blieb der Probelauf grün. Jetzt steht dort ein Cast; das
   Ergebnis ist dasselbe (nur Ansicht). Vor einem Tag gehört der Blick auf die CI dazu, wie es die Checkliste sagt.
+- **GitHub macht aus `~` einen Punkt.** Aus `neuland_0.1.0~resolute_amd64.deb` wurde beim Hochladen
+  `neuland_0.1.0.resolute_amd64.deb`; der Befehl im Release-Text lief ins Leere. Der Probelauf konnte das nicht zeigen,
+  weil er `publish` überspringt. Der Text von v0.1.0 ist von Hand korrigiert, `build-deb.sh` schreibt den Punkt jetzt
+  selbst. Die Paketversion bleibt `0.1.0~resolute`.
 
 ## Offen
 

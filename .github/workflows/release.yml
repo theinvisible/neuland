@@ -2,7 +2,7 @@
 #
 # Ein Tag vX.Y.Z baut drei Pakete und veroeffentlicht sie als GitHub-Release:
 #   windows  Setup-EXE (Inno Setup, installer/neuland.iss)        neuland-X.Y.Z-win64-setup.exe
-#   deb      Paket fuer Ubuntu 26.04, gebaut in ubuntu:26.04       neuland_X.Y.Z~resolute_amd64.deb
+#   deb      Paket fuer Ubuntu 26.04, gebaut in ubuntu:26.04       neuland_X.Y.Z.resolute_amd64.deb
 #   flatpak  Bundle fuer jede Distribution                        Neuland-X.Y.Z-x86_64.flatpak
 # Das Release entsteht einmal, im Job publish, mit allen Dateien. Wuerden die Paket-Jobs es selbst anlegen, liefen
 # sie um die Wette und schickten den Text mehrfach.
