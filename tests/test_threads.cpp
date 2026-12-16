@@ -587,3 +587,51 @@ TEST_CASE("m16: 1 / 2 / 4 / 7 planer-threads liefern denselben lauf wie inline")
     std::remove(path.c_str());
 }
 
+
+// Devlog 071: paving is the first phase of the AI that reads the carts of the snapshot. Same world, planned inline and on
+// planner threads (with jitter), must give the same roads.
+TEST_CASE("roads: a paving AI gives the same run inline and on planner threads") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_paving.sav";
+    auto stoneTiles = [](const sim::World& w) {
+        return std::count_if(w.tiles.begin(), w.tiles.end(), [](const sim::Tile& t) { return t.roadType == sim::kRoadStone; });
+    };
+    {
+        sim::World w;
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        sim::MatchSetup m = sim::defaultMatch(sd, true);
+        m.opponents[0].profile = {3, 3, 3};
+        REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
+        for (u64 t = 0; t < 10 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        w.city(sim::homeIslandOf(w, 2), 2).stock[static_cast<usize>(defs.goodIndex("bricks"))] = 90; // the town is too young to have its own
+        w.player(2).money = 20000;
+        REQUIRE(stoneTiles(w) == 0);
+        REQUIRE(data::saveGame(path, w, defs.saveDefs(), data::SaveMeta{}));
+    }
+    auto run = [&](bool syncAi, u32 jitter, u64& hash) {
+        SimRunner r;
+        r.init(&defs, 1, true, true, syncAi);
+        r.setTimeScale(0.f);
+        r.setJitter(jitter);
+        r.start();
+        r.requestLoad(path, sim::Scenario{});
+        r.runTicks(900);
+        r.waitIdle();
+        const SnapshotLease l = r.acquire();
+        REQUIRE(l.valid());
+        hash = sim::worldHash(l->world);
+        return stoneTiles(l->world);
+    };
+    u64 ref = 0, threaded = 0;
+    const auto paved = run(true, 0, ref);
+    CHECK(paved > 10);
+    for (const u32 jitter : {0u, 200u}) {
+        CHECK(run(false, jitter, threaded) == paved);
+        CHECK(threaded == ref);
+    }
+    std::remove(path.c_str());
+}

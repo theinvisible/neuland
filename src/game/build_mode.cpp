@@ -5,6 +5,7 @@
 
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <string>
 
@@ -70,7 +71,7 @@ void BuildMode::addPaintTile(IVec2 t) {
     if (std::find(dragTiles_.begin(), dragTiles_.end(), t) == dragTiles_.end()) dragTiles_.push_back(t);
 }
 
-// Manhattan-L: erst entlang x, dann entlang y. Ohne Duplikate.
+// Manhattan L: first along x, then along y. Without duplicates.
 void BuildMode::updateDragLine(IVec2 to) {
     dragTiles_.clear();
     const IVec2 from = *dragStart_;
@@ -98,12 +99,12 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
             if (tile.x >= 0) { if (paint_) addPaintTile(tile); else updateDragLine(tile); }
             for (const IVec2 t : dragTiles_) out.push_back(sim::PlaceBuilding{def_, t, rot_});
         } else if (tile.x >= 0) {
-            out.push_back(sim::PlaceBuilding{def_, tile, rot_}); // Sim validiert erneut (Tick-Anfang)
+            out.push_back(sim::PlaceBuilding{def_, tile, rot_}); // the sim validates again (start of the tick)
         }
         break;
     case Mode::Demolish: {
-        // Gebaeude oder eigene Strasse/Bruecke (Devlog 029 schliesst die Luecke aus Devlog 027: die Sim konnte Strassen seit M19 abreissen).
-        // Der Sprite-Treffer geht vor: abgerissen wird, was markiert war — nicht das Tile hinter dem Dach (Devlog 038).
+        // Building or own road/bridge (devlog 029).
+        // The hit on the model goes first: what was marked is demolished — not the tile behind the roof (devlog 038).
         const IVec2 t = building.x >= 0 ? building : tile;
         if (t.x >= 0 && (snap.world.buildingAt(t.x, t.y) || sim::isRoadOfAt(snap.world, t.x, t.y, snap.viewPlayer))) out.push_back(sim::Demolish{t});
         break;
@@ -116,7 +117,7 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
             out.push_back(sim::PlantForest{tile});
         }
         break;
-    case Mode::Clear: // kein buildingAt-Filter wie beim Abriss: Wald ist Terrain, kein Gebaeude — die Sim prueft (canClearForest)
+    case Mode::Clear: // no buildingAt filter as for demolishing: forest is terrain, not a building — the sim checks (canClearForest)
         if (dragStart_) {
             if (tile.x >= 0) addPaintTile(tile);
             for (const IVec2 t : dragTiles_) out.push_back(sim::ClearForest{t});
@@ -126,8 +127,8 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
         break;
     case Mode::Found:
         if (tile.x >= 0) {
-            out.push_back(sim::FoundKontor{ship_, tile, rot_}); // Sim validiert (canFoundKontor)
-            mode_ = Mode::None;                            // ein Kontor je Klick
+            out.push_back(sim::FoundKontor{ship_, tile, rot_}); // the sim validates (canFoundKontor)
+            mode_ = Mode::None;                            // one trading post per click
         }
         break;
     }
@@ -136,8 +137,8 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
     paint_ = false;
 }
 
-// Entscheidet, *was* der Ghost zeigt (Tiles, Gueltigkeit) — gezeichnet wird in Game::prepareWorld3d. Die Trennung
-// haelt die Bauregeln an einer Stelle und ohne Grafik pruefbar.
+// Decides *what* the ghost shows (tiles, validity) — it is drawn in Game::prepareWorld3d. The separation keeps the
+// building rules in one place and testable without graphics.
 void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd, u8 player, std::vector<GhostItem>& out) const {
     out.clear();
     if (mode_ == Mode::None) return;
@@ -147,10 +148,10 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
     auto tone = [](bool ok) { return ok ? Tone::Ok : Tone::Bad; };
 
     if (mode_ == Mode::Demolish) {
-        // Modell-Treffer vor Bodenkachel: ragt ein Dach ueber ein Nachbar-Tile, markiert es trotzdem sein Gebaeude.
+        // Hit on a model before the ground tile: if a roof overhangs a neighbouring tile, it still marks its own building.
         const sim::Building* b = hoverBuilding_.x >= 0 ? snap.world.buildingAt(hoverBuilding_.x, hoverBuilding_.y)
                                                       : (hover_.x >= 0 ? snap.world.buildingAt(hover_.x, hover_.y) : nullptr);
-        if (!b) { // eigene Strasse/Bruecke (Devlog 029)
+        if (!b) { // own road/bridge (devlog 029)
             if (hover_.x >= 0 && sim::isRoadOfAt(snap.world, hover_.x, hover_.y, player)) out.push_back({Kind::Cursor, Tone::Bad, hover_});
             return;
         }
@@ -160,7 +161,7 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
             for (i32 dx = 0; dx < fp.x; ++dx) out.push_back({Kind::Cursor, t, b->origin + IVec2{dx, dy}});
         return;
     }
-    if (hover_.x < 0) return; // alles Weitere setzt eine Bodenkachel unter der Maus voraus
+    if (hover_.x < 0) return; // everything below needs a ground tile under the mouse
 
     if (mode_ == Mode::Found) {
         if (def_ >= defs.size()) return;
@@ -183,9 +184,22 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
 
     if (def_ >= defs.size()) return;
     const sim::BuildingDef& d = defs[def_];
-    if (d.road || d.field) { // 1x1, richtungslos
+    if (d.road || d.field) { // 1x1, without direction
+        // canPlace looks at each tile alone, the sim pays tile by tile: what the tiles before this one use up is gone. Without
+        // the running sum a line of 20 stone tiles would be all green with bricks for five (Devlog 071).
+        std::array<i32, sim::kMaxGoods> used{};
         auto add = [&](IVec2 t) {
-            const bool ok = sim::canPlace(snap.world, defs, def_, t, player, snap.hubActive) == sim::PlaceError::None;
+            u8 island = 0;
+            bool ok = sim::canPlace(snap.world, defs, def_, t, player, snap.hubActive, false, &island) == sim::PlaceError::None;
+            if (ok && island != 0) {
+                const auto& materials = sim::costAt(snap.world, d, t).materials;
+                const auto& stock = snap.world.city(island, player).stock;
+                for (const sim::GoodAmount& m : materials)
+                    if (m.first >= 0 && used[static_cast<usize>(m.first)] + m.second > stock[static_cast<usize>(m.first)]) ok = false;
+                if (ok)
+                    for (const sim::GoodAmount& m : materials)
+                        if (m.first >= 0) used[static_cast<usize>(m.first)] += m.second;
+            }
             out.push_back({Kind::Tile, tone(ok), t});
         };
         if (dragStart_) for (const IVec2 t : dragTiles_) add(t);

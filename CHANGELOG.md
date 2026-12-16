@@ -13,9 +13,17 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **Add your own language:** one JSON file in the `lang` folder next to your savegames folder is enough.
   `neuland --new-lang fr` creates a template, `neuland --check-lang fr` checks it. The guide is in
   `assets/lang/README.md`.
+- **Stone roads.** Next to the dirt road there is now a paved one for 10 gold and a brick per tile. Carts and residents
+  are 50 % faster on it and take the fastest way to their destination. Build it right over a dirt road to upgrade it;
+  over a river it becomes a stone bridge. Computer opponents pave their busiest roads too (normal and hard).
 
 ### Changed
 
+- **Roads look natural:** they curve instead of turning at right angles, fade softly into the ground and run right up to
+  the buildings they serve. Carts follow the curves.
+- Roads in existing savegames become dirt roads. Carts are as fast on them as before.
+- The number keys in the build menu have moved by one from the market house on (2 is now the stone road).
+- While you drag a road, tiles you have no more material for are shown in red.
 - The interface needs 60 MB less graphics memory, and changing the HUD size no longer adds 64 MB each time.
 
 ### Fixed

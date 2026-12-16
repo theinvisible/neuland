@@ -254,22 +254,23 @@ json roadsJson(const std::vector<u8>& owner) {
     }
     return a;
 }
-json roadsJson(const sim::World& w) {
-    std::vector<u8> owner(w.tiles.size());
-    for (usize i = 0; i < owner.size(); ++i) owner[i] = w.tiles[i].roadOwner;
-    return roadsJson(owner);
+// One byte of every tile (roadOwner or roadType) as RLE.
+json roadsJson(const sim::World& w, u8 sim::Tile::* field) {
+    std::vector<u8> v(w.tiles.size());
+    for (usize i = 0; i < v.size(); ++i) v[i] = w.tiles[i].*field;
+    return roadsJson(v);
 }
-void readRoads(const json& a, sim::World& w) {
+void readRoads(const json& a, sim::World& w, u8 sim::Tile::* field, i64 maxValue) {
     if (!a.is_array() || a.size() % 2 != 0) fail(LoadError::Corrupt, "roads: kein RLE-Array");
     const usize n = w.tiles.size();
     usize pos = 0;
     for (usize k = 0; k + 1 < a.size(); k += 2) {
         if (!a[k].is_number_integer() || !a[k + 1].is_number_integer()) fail(LoadError::Corrupt, "roads: Paar");
-        const i64 owner = a[k].get<i64>();
+        const i64 value = a[k].get<i64>();
         const i64 run = a[k + 1].get<i64>();
-        if (owner < 0 || owner > static_cast<i64>(sim::kMaxPlayers) || run <= 0 || pos + static_cast<usize>(run) > n)
+        if (value < 0 || value > maxValue || run <= 0 || pos + static_cast<usize>(run) > n)
             fail(LoadError::Corrupt, "roads: Werte");
-        for (i64 r = 0; r < run; ++r, ++pos) w.tiles[pos].roadOwner = static_cast<u8>(owner);
+        for (i64 r = 0; r < run; ++r, ++pos) w.tiles[pos].*field = static_cast<u8>(value);
     }
     if (pos != n) fail(LoadError::Corrupt, "roads: Lauflaengen decken die Karte nicht");
 }
@@ -624,7 +625,11 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
     w.size = toIVec(field(j, "size", "world"), "world.size");
     if (w.size.x <= 0 || w.size.y <= 0 || static_cast<i64>(w.size.x) * w.size.y > 4096 * 4096) fail(LoadError::Corrupt, "world: size");
     readTiles(field(j, "tiles", "world"), w);
-    readRoads(field(j, "roads", "world"), w); // v7 (M19): Pflichtfeld, die Migration schreibt es fuer aeltere Staende
+    // v7 (M19) and v10 (Devlog 071): required fields, the migration writes them for older saves
+    readRoads(field(j, "roads", "world"), w, &sim::Tile::roadOwner, static_cast<i64>(sim::kMaxPlayers));
+    readRoads(field(j, "roadTypes", "world"), w, &sim::Tile::roadType, static_cast<i64>(sim::kRoadTypes) - 1);
+    for (const sim::Tile& t : w.tiles)
+        if (t.roadType != sim::kRoadDirt && t.roadOwner == 0) fail(LoadError::Corrupt, "roadTypes: surface without a road");
 
     const json& islands = field(j, "islands", "world");
     if (!islands.is_array() || islands.size() > 255) fail(LoadError::Corrupt, "world: islands");
@@ -856,7 +861,8 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     json world;
     world["size"] = ivec(w.size);
     world["tiles"] = tilesJson(w);
-    world["roads"] = roadsJson(w); // v7 (M19)
+    world["roads"] = roadsJson(w, &sim::Tile::roadOwner);     // v7 (M19)
+    world["roadTypes"] = roadsJson(w, &sim::Tile::roadType); // v10 (Devlog 071)
     json islands = json::array();
     for (const sim::Island& isl : w.islands) islands.push_back(islandJson(d, isl));
     world["islands"] = islands;
@@ -977,6 +983,30 @@ void migrate8to9(json& j) {
     }
     j["version"] = 9;
 }
+void migrate9to10(json& j, const SaveDefs& d) {
+    // v10 (Devlog 071): roads have a surface (world.roadTypes, RLE like world.roads) — every existing road is dirt.
+    // The AI memory stores def *indices*, and the def of the stone road was inserted into the middle of the list:
+    // everything from its place on moves up by one.
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate9to10: world is missing");
+    json& world = j["world"];
+    const IVec2 size = toIVec(field(world, "size", "world"), "world.size");
+    if (size.x <= 0 || size.y <= 0 || static_cast<i64>(size.x) * size.y > 4096 * 4096) fail(LoadError::Corrupt, "migrate9to10: size");
+    world["roadTypes"] = json::array({0, static_cast<i64>(size.x) * size.y});
+    usize stone = d.buildings.size();
+    for (usize i = 0; i < d.buildings.size(); ++i)
+        if (d.buildings[i].id == "road_stone") stone = i;
+    auto shift = [&](json& o, const char* key) {
+        if (o.is_object() && o.contains(key) && o[key].is_number_integer())
+            if (const i64 v = o[key].get<i64>(); v >= static_cast<i64>(stone)) o[key] = v + 1;
+    };
+    if (!world.contains("ai") || !world["ai"].is_array()) fail(LoadError::Corrupt, "migrate9to10: ai");
+    for (json& a : world["ai"]) {
+        if (!a.is_object()) fail(LoadError::Corrupt, "migrate9to10: ai entry");
+        shift(a, "goalDef");
+        if (a.contains("demolish")) shift(a["demolish"], "def");
+    }
+    j["version"] = 10;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -984,6 +1014,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 6: migrate6to7(j, d); break;
         case 7: migrate7to8(j); break;
         case 8: migrate8to9(j); break;
+        case 9: migrate9to10(j, d); break;
         default: break;
         }
     }

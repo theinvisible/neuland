@@ -744,7 +744,7 @@ TEST_CASE("m20: echter v7-spielstand (tests/fixtures/v7_demo.sav) laedt migriert
     }
     CHECK(w.player(2).kind == sim::PlayerKind::Ai); // der Gegner aus dem alten Stand, ohne Schiff
     for (const sim::Ship& s : w.ships) CHECK(s.owner == 1);
-    CHECK(hex16(sim::worldHash(w)) == "db65fd26553ab7c4"); // M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
+    CHECK(hex16(sim::worldHash(w)) == "103fa3c0b89e5143"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: db65fd26553ab7c4 · M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
@@ -1979,9 +1979,11 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
     struct Chains { int processors = 0, direct = 0; i64 distSum = 0; };
     // Je Verarbeiter der KI auf der Heimatinsel: Abstand zum naechsten eigenen Produzenten seines Inputs, und ob der
     // Karren ihn direkt erreicht (fetchRadius + Strassenweg) — dieselbe Frage wie `sim_headless` unter "Ketten:".
-    auto measure = [&](sim::AiProfile p) {
+    auto measure = [&](sim::AiProfile p, u64 seed, Chains& c) {
+        sim::MapGenConfig map = defs.mapgen();
+        map.seed = seed;
         sim::World w;
-        sim::generateWorld(w, defs.mapgen());
+        sim::generateWorld(w, map);
         sim::initEconomy(w, defs.population());
         sim::MatchSetup m = sim::defaultMatch(sd, true);
         m.opponents[0].profile = p;
@@ -1993,7 +1995,6 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
         sim::RoadScratch rs;
         sim::roadReach(w, bd, rs);
         std::vector<IVec2> path;
-        Chains c;
         for (usize i = 1; i < w.buildings.size(); ++i) {
             const sim::Building& b = w.buildings[i];
             if (!b.alive || b.owner != 2 || b.island != home || !bd[b.def].production.processor()) continue;
@@ -2014,11 +2015,16 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
             c.distSum += best;
             c.direct += direct;
         }
-        return c;
     };
-    const Chains easy = measure({1, 1, 1}), hard = measure({3, 3, 3});
-    REQUIRE(easy.processors >= 3); // Devlog 065: Muehle/Baeckerei/Weberei je eine, mehr erst ab 16 Haeusern (perHouses)
-    REQUIRE(hard.processors >= 4);
+    // Several maps since devlog 071: a single game has three to six processors, one of them built elsewhere decides it. Over
+    // 96 seeds the distance is 5.7 (easy) against 4.3 tiles (hard), with and without paved roads.
+    Chains easy, hard;
+    for (u64 k = 0; k < 6; ++k) {
+        measure({1, 1, 1}, defs.mapgen().seed + k * 7919, easy);
+        measure({3, 3, 3}, defs.mapgen().seed + k * 7919, hard);
+    }
+    REQUIRE(easy.processors >= 3 * 6); // Devlog 065: Muehle/Baeckerei/Weberei je eine, mehr erst ab 16 Haeusern (perHouses)
+    REQUIRE(hard.processors >= 4 * 6);
     // Gemessen (2026-09-05, ohne Demo-Siedlung): leicht 5 von 7 direkt, schwer 6 von 9 — die leichte KI baut kompakt und
     // ohne See, ihre Quote ist Glueck der kleinen Siedlung. Was die Stufe verspricht, ist der **Abstand**: schwer steht
     // dichter (3,3 gegen 5,1 Tiles in der Demo-Partie), und mindestens zwei Drittel ihrer Verarbeiter holen direkt.

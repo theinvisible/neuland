@@ -11,11 +11,11 @@ TEST_CASE("m18: referenz-hashes der 160er-karte sind gepinnt (demo 15/30 min, --
     REQUIRE(defs.mapgen().size == IVec2{160, 160});
     const HeadlessRun ai = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 15 * sim::kTicksPerMinute);
     // M19 (Strassen im Tile, Hash absichtlich gebrochen): vorher bed6175456f51221 / 36801cf12a4f7d9b / 6fda83231bdee897
-    CHECK(hex16(ai.hashMid) == "e5546846861baa8b"); // neuland --demo --skip 9000 == sim_headless --minutes 15 (Start mit 20 Holz, Kontor-Unterhalt, Demo in Etappen, Devlog 065: f5ad57089d6dd738; Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 2388e97031de06fc; Abholreihenfolge der Hub-Karren + Karren-Auslastung, Devlog 059: 88a0da3e33ea6b87; KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach dem Vorbild, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
-    CHECK(hex16(ai.hashEnd) == "aa6f8b929b957eb4"); // sim_headless --minutes 30 (Start mit 20 Holz, Demo in Etappen, Devlog 065: 77474dd0d515010b; Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 3ae014a3897496bb; Abholreihenfolge/Auslastung, Devlog 059: f8302b6a78946b38; Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
+    CHECK(hex16(ai.hashMid) == "156bcb6e828b7c8f"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: e5546846861baa8b · neuland --demo --skip 9000 == sim_headless --minutes 15 (Start mit 20 Holz, Kontor-Unterhalt, Demo in Etappen, Devlog 065: f5ad57089d6dd738; Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 2388e97031de06fc; Abholreihenfolge der Hub-Karren + Karren-Auslastung, Devlog 059: 88a0da3e33ea6b87; KI-Markthaeuser aus Logistikgruenden + 2 Markthaus-Karren, Devlog 044: e687813120e35127; Warenverteilung, Devlog 043: 9c9e40eada07ed22; Nahrung/Bedarf nach dem Vorbild, Devlog 042: 2bb7d3587191a7cc; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: c727504e883af865; KI-Anschluss/Bruecken, Devlog 039: 358835ef457d4f3c; KI-Produktionsketten, Devlog 037: d82f95beabe8bfb6; KI-Markthaeuser: 6c120d1977f7ba8f; Arbeitsradius: 25c0d277dc175a44; KI-Bautakt: ad9589c38247ee11; Fluesse+Bruecken: 04064303312fd940; M21: b78bf50b72a28f2b, Rodung: bf14b2d2dfaded3c, M20: b0c665dfc0682000)
+    CHECK(hex16(ai.hashEnd) == "db5243f305e9f752"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: aa6f8b929b957eb4 · sim_headless --minutes 30 (Start mit 20 Holz, Demo in Etappen, Devlog 065: 77474dd0d515010b; Ausbaustufen + Raten nach dem Vorbild, Devlog 065: 3ae014a3897496bb; Abholreihenfolge/Auslastung, Devlog 059: f8302b6a78946b38; Markthaeuser/Logistik, Devlog 044: b9a54ad89716d61d; Warenverteilung, Devlog 043: ba250e292b67e995; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ace191ebcb6b1efd; KI-Felder, Devlog 041; Puffer-Deckel, Devlog 040: 393f62b2ef1ae9f2; KI-Anschluss/Bruecken, Devlog 039: 0b15989fcec9f0df; KI-Produktionsketten, Devlog 037: d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1, ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488)
     CHECK(ai.firstCitizenTick == 13894); // Devlog 065: Demo waechst ab 20 Holz in Etappen, Kolonie erst bei Minute 17 (vorher 5751); Fluesse: 5751 (M21: 5731 — das Dorf auf Suedgold verschiebt den Kolonie-Kontorplatz, vorher 5723)              // Kennzahl neben dem Hash: sagt bei einem Bruch, *was* sich bewegt hat
     const HeadlessRun noAi = playHeadless(defs, defs.mapgen(), kDemoScenario, false, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(noAi.hashEnd) == "832b964ed116cf0a"); // sim_headless --minutes 30 --no-ai (Start mit 20 Holz, Demo in Etappen, Devlog 065: d65a66c07cca31bc; Raten nach dem Vorbild, Devlog 065: 8d90aa0a6cd027ee; Abholreihenfolge/Auslastung, Devlog 059: df1e7446f9c4e8a0; zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
+    CHECK(hex16(noAi.hashEnd) == "b03e021920bb5711"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: 832b964ed116cf0a · sim_headless --minutes 30 --no-ai (Start mit 20 Holz, Demo in Etappen, Devlog 065: d65a66c07cca31bc; Raten nach dem Vorbild, Devlog 065: 8d90aa0a6cd027ee; Abholreihenfolge/Auslastung, Devlog 059: df1e7446f9c4e8a0; zweiter Markthaus-Karren, Devlog 044: 751da207cb6df018; Warenverteilung, Devlog 043: 3c75568bcac2419a; Nahrung/Bedarf nach dem Vorbild, Devlog 042: ffc1147572d42e9c; Puffer-Deckel, Devlog 040 — erster --no-ai-Bruch seit dem Logistik-Rueckfall: 5323d1e69719bc58; Devlog 033 — erster --no-ai-Bruch seit den Fluessen: 7c36550235d6c541; M21 mit Dorf a1bc926d145a534d; ohne Dorf df61b5a669cce057; M20 bis Rodung: f33badd33561cf69)
     CHECK(noAi.firstCitizenTick == 13896); // Devlog 065 (vorher 5753);            // Fluesse: 5753 (M21: 5723) — 2 Ticks nach dem KI-Lauf (bis M20 lag --no-ai 2 Ticks dahinter) — Platzwahl, kein Fehler
 }
 
@@ -477,7 +477,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);
-    CHECK(hex16(r.hashEnd) == "aa6f8b929b957eb4"); // Start mit 20 Holz + Demo in Etappen (Devlog 065); Ausbaustufen + Raten nach dem Vorbild (Devlog 065): 77474dd0d515010b; Abholreihenfolge/Auslastung (Devlog 059): 3ae014a3897496bb; Markthaeuser/Logistik (Devlog 044): f8302b6a78946b38; Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach dem Vorbild (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
+    CHECK(hex16(r.hashEnd) == "db5243f305e9f752"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: aa6f8b929b957eb4 · Start mit 20 Holz + Demo in Etappen (Devlog 065); Ausbaustufen + Raten nach dem Vorbild (Devlog 065): 77474dd0d515010b; Abholreihenfolge/Auslastung (Devlog 059): 3ae014a3897496bb; Markthaeuser/Logistik (Devlog 044): f8302b6a78946b38; Warenverteilung (Devlog 043): b9a54ad89716d61d; Nahrung/Bedarf nach dem Vorbild (Devlog 042): ba250e292b67e995; KI-Felder (Devlog 041): ace191ebcb6b1efd; Puffer-Deckel (Devlog 040): 393f62b2ef1ae9f2; KI-Anschluss/Bruecken (Devlog 039): 0b15989fcec9f0df; KI-Produktionsketten (Devlog 037): d46d4363444f21c5; KI-Markthaeuser: f53c7f5f2484c130; Arbeitsradius: 8c9e4b56a5662e4f; KI-Bautakt: 7c959a3dfb186abc; Fluesse+Bruecken: a842243a1ecb0c9a; M21: 666513704a7ecbb1; ohne Doerfer f751f902c8d74420; Rodung: 7c568185111f2488, M19: 1d31b5dadfe6c00f, M14: 36801cf12a4f7d9b
     CHECK(sim::simStats().navSearches > 0);
     CHECK(sim::simStats().navMaxNodes < static_cast<u64>(defs.nav().maxNodes) / 10); // 1 506 gemessen
 }
@@ -539,12 +539,12 @@ TEST_CASE("m18: save v5 wird ueber die kette migriert (worldHash nur protokollie
     badHashNew["worldHash"] = "0000000000000000";
     CHECK(data::worldFromJson(badHashNew, saveDefs, untouched, meta) == data::LoadError::HashMismatch);
     CHECK(sim::worldHash(untouched) == hu);
-    // Bereich: 4 und 10 werden abgelehnt
-    nlohmann::json v4 = doc, v8 = doc;
+    // Range: 4 and the version after the current one are refused
+    nlohmann::json v4 = doc, next = doc;
     v4["version"] = 4;
-    v8["version"] = 10; // seit M21 ist 9 die aktuelle Version
+    next["version"] = data::kSaveVersion + 1;
     CHECK(data::worldFromJson(v4, saveDefs, untouched, meta) == data::LoadError::Version);
-    CHECK(data::worldFromJson(v8, saveDefs, untouched, meta) == data::LoadError::Version);
+    CHECK(data::worldFromJson(next, saveDefs, untouched, meta) == data::LoadError::Version);
 }
 
 // Der echte Beleg fuer die Naht: ein mit dem v5-Schreiber erzeugter Stand (sim_headless --minutes 3 --save, vor dem
@@ -572,7 +572,7 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
     CHECK(w.islands.size() == 3);
     // Bis M18 der Hash des Schreibers (4650e9ff20b4084e). Seit M19 hashen Strassen als Tile-Bytes und die 106
     // Strassen-Slots sind tot: der migrierte Stand hat einen eigenen, festen Wert.
-    CHECK(hex16(sim::worldHash(w)) == "b622504fd2fe4abf"); // M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58 ; Devlog 044: zweiter Markthaus-Karren beim Laden ergaenzt
+    CHECK(hex16(sim::worldHash(w)) == "34cda15450442a10"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: b622504fd2fe4abf · M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58 ; Devlog 044: zweiter Markthaus-Karren beim Laden ergaenzt
     // und er laeuft weiter wie ein frischer Stand
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
@@ -632,7 +632,7 @@ TEST_CASE("m18: container-version muss zum dokument passen; kartenname aus islan
 // M19 — Strassen sind keine Gebaeude mehr: das Tile-Byte
 // ---------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("m19: tile bleibt 8 byte, roadOwner liegt im padding; hash-pass sieht nur roadOwner") {
+TEST_CASE("m19: tile bleibt 8 byte, roadOwner liegt im padding; hash-pass sieht roadOwner und roadType") {
     static_assert(sizeof(sim::Tile) == 8);
     static_assert(offsetof(sim::Tile, roadOwner) == 2);
     static_assert(offsetof(sim::Tile, building) == 4);
@@ -640,10 +640,10 @@ TEST_CASE("m19: tile bleibt 8 byte, roadOwner liegt im padding; hash-pass sieht 
     sim::World w = makeFlatWorld(8, 8);
     const u64 h0 = sim::worldHash(w);
     const u64 t0 = sim::terrainHash(w);
-    // Das Reservebyte ist weder gehasht noch gespeichert — ein Gegentest, dass der Pass wirklich nur roadOwner liest
-    w.at(3, 3).reserved0 = 7;
+    // The surface only counts where there is a road (Devlog 071); dirt does not change the hash of older worlds
+    w.at(3, 3).roadType = sim::kRoadStone;
     CHECK(sim::worldHash(w) == h0);
-    w.at(3, 3).reserved0 = 0;
+    w.at(3, 3).roadType = sim::kRoadDirt;
     // roadOwner aendert den worldHash, nicht den terrainHash (Mapgen-Vertrag)
     w.at(3, 3).roadOwner = 1;
     const u64 h1 = sim::worldHash(w);
@@ -859,7 +859,7 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
     for (const sim::Tile& t : w.tiles)
         if (t.roadOwner != 0) CHECK(t.building == 0);
     // Derselbe Weltzustand wie der migrierte v5-Fixture (gleiche Demo, gleicher Tick) — und ein fester Wert
-    CHECK(hex16(sim::worldHash(w)) == "b622504fd2fe4abf"); // M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58 ; Devlog 044: zweiter Markthaus-Karren beim Laden ergaenzt
+    CHECK(hex16(sim::worldHash(w)) == "34cda15450442a10"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: b622504fd2fe4abf · M19: 64f3b5ae8e27c0c2; M20: 119263820b6f1f7a; M21 (trade/wait im Hash): 5bc7256dd0112d58 ; Devlog 044: zweiter Markthaus-Karren beim Laden ergaenzt
 
     // Laeuft weiter und speichert als aktuelle Version rund
     const sim::SimDefs sd = defs.simDefs();

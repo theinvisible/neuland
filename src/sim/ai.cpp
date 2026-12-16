@@ -40,6 +40,8 @@ struct AiScratch {
     std::vector<IRect> chainWins;
     std::vector<IVec2> tmpPath;
     std::vector<IVec2> fieldSpots; // Kandidaten fuer die Felder *eines* Hofs, ringweise von innen nach aussen
+    std::vector<u32> traffic;                  // phasePave: tile index per cart and road tile on its way
+    std::vector<std::pair<u32, u32>> busy;     // ... counted: (carts, tile index)
 };
 AiScratch& scratch() {
     static thread_local AiScratch s;
@@ -1316,6 +1318,55 @@ struct AiRound {
         }
     }
 
+    // --- 5. Pave busy roads (Devlog 071) ------------------------------------------------------------------------
+    // Where the carts are right now says where a faster road pays off: near hubs many ways overlap, so paving starts there
+    // and grows outwards. Counted from the snapshot, no memory — the same world always gives the same tiles.
+    void phasePave() {
+        const AiPaveDef& pave = ai.pave;
+        const i32 stone = roadDefIndex(defs, kRoadStone);
+        if (!pave.on || eco.pavePerRound == 0 || stone < 0 || emitted >= eco.maxCommands) return;
+        const BuildingDef& sd = defs[static_cast<usize>(stone)];
+        s.traffic.clear();
+        for (const Cart& c : w.carts) {
+            if (c.state == CartState::Idle || c.home >= w.buildings.size() || w.buildings[c.home].owner != player) continue;
+            for (const IVec2 t : c.path)
+                if (isRoadOfAt(s.sandbox, t.x, t.y, player) && s.sandbox.at(t.x, t.y).roadType < sd.roadLevel)
+                    s.traffic.push_back(static_cast<u32>(t.y) * static_cast<u32>(w.size.x) + static_cast<u32>(t.x));
+        }
+        if (s.traffic.empty()) return;
+        // Count equal tiles, then the busiest first; ties: the smaller tile index.
+        std::sort(s.traffic.begin(), s.traffic.end());
+        s.busy.clear();
+        for (usize i = 0; i < s.traffic.size();) {
+            usize j = i;
+            while (j < s.traffic.size() && s.traffic[j] == s.traffic[i]) ++j;
+            if (static_cast<i32>(j - i) >= pave.minTraffic) s.busy.push_back({static_cast<u32>(j - i), s.traffic[i]});
+            i = j;
+        }
+        if (s.busy.empty()) return;
+        std::sort(s.busy.begin(), s.busy.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+        roadReach(s.sandbox, defs, s.layout.roads); // the round has built in between
+        u32 paved = 0;
+        for (const auto& [count, idx] : s.busy) {
+            if (paved >= eco.pavePerRound || emitted >= eco.maxCommands) break;
+            const IVec2 t{static_cast<i32>(idx % static_cast<u32>(w.size.x)), static_cast<i32>(idx / static_cast<u32>(w.size.x))};
+            const BuildingDef::Cost& cost = costAt(s.sandbox, sd, t);
+            if (s.sandbox.player(player).money - cost.money < std::max(eco.reserveMoney, pave.reserveMoney)) continue;
+            u8 island = 0;
+            if (canPlace(s.sandbox, defs, static_cast<u16>(stone), t, player, s.layout.roads.hubActive, false, &island) != PlaceError::None) continue;
+            const IslandCity& city = s.sandbox.city(island, player);
+            bool spare = true;
+            for (const GoodAmount& m : cost.materials)
+                spare = spare && (m.first < 0 || city.stock[static_cast<usize>(m.first)] - m.second >= pave.reserveMaterial);
+            if (!spare) continue;
+            placeRoad(s.sandbox, t, player, sd.roadLevel);
+            payCost(s.sandbox, cost, island, player);
+            out.push_back(PlaceBuilding{static_cast<u16>(stone), t});
+            ++emitted;
+            ++paved;
+        }
+    }
+
     void run() {
         phaseDemolish();
         phaseConnect();
@@ -1326,6 +1377,7 @@ struct AiRound {
         phaseExpand();
         phaseGrowth();
         phaseTaxes();
+        phasePave();
     }
 };
 

@@ -41,7 +41,8 @@
 //    weiter und faellt zuletzt auf den naechsten per Strasse erreichbaren zurueck — sonst hungert ein Haus bei
 //    vollem Lager.
 //  Idle-Karren suchen nur alle retryTicks Ticks (gestaffelt nach Karren-Index) — BFS nur bei echtem Dispatch.
-//  Fahrzeit: progress += cartSpeed pro Tick, Weglaenge (path.size()+1)*100. Alles Integer, deterministisch.
+//  Fahrzeit: progress += cartStep(...) pro Tick, Weglaenge (path.size()+1)*100. Alles Integer, deterministisch. The step is
+//    cartSpeed scaled by the surface of the road tile under the cart (Devlog 071): stone roads are faster than dirt.
 //  Quelle waehrend der Fahrt abgerissen/ersetzt (alive/sourceOrigin/Ware) -> Karren faehrt leer zurueck.
 namespace neuland::sim {
 

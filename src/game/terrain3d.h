@@ -2,91 +2,98 @@
 #include "core/math.h"
 #include "core/types.h"
 #include "gfx/mesh_builder.h"
+#include "sim/buildings.h"
 #include "sim/world.h"
 
+#include <array>
 #include <span>
 
-// Gelaendenetz der 3D-Szene (Devlog 052, Kueste seit Devlog 058): aus dem Tile-Gitter der Sim wird ein Hoehenfeld.
-// Die Sim kennt keine Hoehen — alles hier ist reine Darstellung, abgeleitet aus Terrain-Typ und Nachbarschaft,
-// und deshalb eine Funktion der Welt allein (kein Zustand, kein Zufall ausser einem Hash der Tile-Koordinate).
-// SDL-frei und in sim_tests geprueft.
+// Terrain mesh of the 3D scene (devlog 052, coast since 058, roads since 071): the tile grid of the sim becomes a height
+// field. The sim knows no heights — everything here is presentation only, derived from terrain type and neighbourhood, and
+// therefore a function of the world alone (no state, no randomness except a hash of the tile coordinate).
+// Free of SDL and tested in sim_tests.
 //
-// Die Uferlinie folgt nicht den Kachelkanten. "Land oder Wasser" wird als Feld gelesen: 1 bzw. 0 in jeder
-// Kachelmitte, dazwischen bilinear interpoliert — die Uferlinie ist die Linie, auf der dieses Feld 0.5 ist.
-//   * An gerader Kueste liegt sie genau auf der Kachelkante; Aussenecken werden rund abgeschnitten, Innenecken
-//     aufgefuellt, eine Treppe wird zur Schraege.
-//   * Die Mitte einer Landkachel ist immer trocken, die einer Wasserkachel immer nass. Ein Fluss bleibt eine Kachel breit.
-// Hoehe = Profil(Landanteil) + Relief: ab kPlateau Landanteil eben auf 0 (plus Vorberge und Berge), darunter faellt
-// der Strand bis zur Wasserlinie bei 0.5, dann der Meeresboden bis zur Tiefe der Wasserkacheln — die ist genauso
-// zwischen den Kachelmitten interpoliert, flach und tief gehen also weich ineinander ueber.
+// The shore line does not follow the tile edges. "Land or water" is read as a field: 1 or 0 in the middle of every tile,
+// bilinear in between — the shore line is where this field is 0.5.
+//   * On a straight coast it lies exactly on the tile edge; outer corners are cut off round, inner corners filled in, and a
+//     staircase becomes a slope.
+//   * The middle of a land tile is always dry, that of a water tile always wet. A river stays one tile wide.
+// Height = profile(share of land) + relief: level at 0 from a share of kPlateau on (plus foothills and mountains), below that
+// the beach falls to the water line at 0.5, then the sea floor to the depth of the water tiles — which is interpolated
+// between the middles of the tiles in the same way, so shallow and deep blend softly.
 //
-// Netz: Kacheln, deren 3x3-Umgebung nicht einheitlich ist (Land / flach / tief / Fluss gemischt), bekommen ein
-// Raster aus kFine x kFine Feldern; alle anderen sind dort eben bzw. ein Faecher aus vier Dreiecken um ihre Mitte
-// (Berge) und bleiben es. Jeder Punkt beider Netze ist ein Knoten eines weltweiten Rasters mit kFine Knoten je
-// Kachel und haengt nur an diesem Knoten — Nachbarkacheln schliessen deshalb bitgleich aneinander an.
-// Ueber allem liegt eine einzige halbtransparente Wasserebene (kWaterY).
+// Mesh: tiles whose 3x3 neighbourhood is not uniform (land / shallow / deep / river mixed) get a grid of kFine x kFine
+// cells; all others are level there, or a fan of four triangles around their middle (mountains), and stay so. Every point of
+// both meshes is a node of a world-wide grid with kFine nodes per tile and depends on this node alone — neighbouring tiles
+// therefore join bit for bit.
+// Above everything lies a single translucent water plane (kWaterY).
+//
+// Roads lie on top as their own thin mesh: cut out of a distance field with round turns and a rim that fades into the
+// ground, and reaching up to the buildings they serve (RoadShape in terrain3d.cpp).
 namespace neuland::terrain3d {
 
-constexpr i32 kChunk = 32;            // Kacheln je Chunk-Kante
-constexpr i32 kFine = 4;              // Felder je Kante einer fein vernetzten Kachel (gerade: die Mitte ist ein Knoten)
-constexpr f32 kWaterY = -0.12f;       // Hoehe der Wasserebene — und der Uferlinie
-constexpr f32 kPlateau = 0.8f;        // Landanteil, ab dem das Land eben ist (0.5 = Uferlinie)
-constexpr f32 kShallowY = -0.42f;     // Boden im flachen Wasser
-constexpr f32 kRiverY = -0.34f;       // Flussbett
-constexpr f32 kDeepY = -0.90f;        // Boden im tiefen Wasser
-constexpr f32 kSeaFloorY = -0.93f;    // grosse Bodenebene unter allem (ersetzt die Netze reiner Tiefsee)
-constexpr f32 kMaxY = 3.0f;           // obere Schranke fuer alles, was im Chunk steht (Culling-Box)
-constexpr f32 kRoadLift = 0.03f;      // so weit liegt eine Strasse ueber dem Boden
-constexpr f32 kBridgeY = 0.05f;       // Deck einer Bruecke
-// Der Meeresboden ist ueberall derselbe helle Sand; dunkel macht ihn allein das Wasser darueber (mesh.frag schluckt
-// Licht mit der Tiefe). Eine eigene dunkle Farbe fuer die Tiefsee zoege eine zweite Kante durch den Uebergang.
+constexpr i32 kChunk = 32;            // tiles per chunk edge
+constexpr i32 kFine = 4;              // cells per edge of a tile with the fine mesh (even: the middle is a node)
+constexpr f32 kWaterY = -0.12f;       // height of the water plane — and of the shore line
+constexpr f32 kPlateau = 0.8f;        // share of land from which on the land is level (0.5 = shore line)
+constexpr f32 kShallowY = -0.42f;     // ground in shallow water
+constexpr f32 kRiverY = -0.34f;       // river bed
+constexpr f32 kDeepY = -0.90f;        // ground in deep water
+constexpr f32 kSeaFloorY = -0.93f;    // large ground plane below everything (replaces the meshes of pure deep sea)
+constexpr f32 kMaxY = 3.0f;           // upper bound for everything in a chunk (culling box)
+constexpr f32 kRoadLift = 0.03f;      // a road lies this far above the ground
+constexpr f32 kBridgeY = 0.05f;       // deck of a bridge
+// The sea floor is the same light sand everywhere; only the water above makes it dark (mesh.frag absorbs light with
+// depth). A dark colour of its own for the deep sea would draw a second edge through the transition.
 constexpr u32 kSeaFloorColor = gfx::rgb3(204, 194, 148);
 
-// Die Flaeche einer Kachel, so wie sie gezeichnet wird — die eine Quelle fuer Netz (buildChunk), Fahrhoehe
-// (groundHeight) und Mausstrahl (rayHit).
+// The surface of a tile as it is drawn — the one source for the mesh (buildChunk), the driving height (groundHeight) and the
+// mouse ray (rayHit).
 struct TileSurface {
     bool fine = false;
-    f32 corner[4] = {0, 0, 0, 0}; // Ecken (0,0), (1,0), (1,1), (0,1) (lokal x, z)
-    f32 center = 0.f;             // !fine: Mitte des Faechers
-    f32 grid[(kFine + 1) * (kFine + 1)] = {}; // fine: Knoten, grid[j * (kFine + 1) + i] bei lokal (i / kFine, j / kFine)
+    f32 corner[4] = {0, 0, 0, 0}; // corners (0,0), (1,0), (1,1), (0,1) (local x, z)
+    f32 center = 0.f;             // !fine: middle of the fan
+    f32 grid[(kFine + 1) * (kFine + 1)] = {}; // fine: nodes, grid[j * (kFine + 1) + i] at local (i / kFine, j / kFine)
 };
 TileSurface tileSurface(const sim::World& w, i32 tx, i32 ty);
-// Hoehe an der lokalen Stelle (lx, lz) in [0, 1]^2 — auf den Dreiecken des Netzes, nicht auf dem glatten Feld dahinter.
+// Height at the local position (lx, lz) in [0, 1]^2 — on the triangles of the mesh, not on the smooth field behind it.
 f32 heightAt(const TileSurface& s, f32 lx, f32 lz);
-// Welche Diagonale ein Feld des feinen Rasters teilt: true = (0,0)-(1,1). Die mit dem kleineren Hoehenunterschied,
-// damit Uferlinie und Strand moeglichst wenig zacken. Netz, heightAt und rayHit fragen alle hier.
+// Which diagonal splits a cell of the fine grid: true = (0,0)-(1,1). The one with the smaller difference in height, so that
+// shore line and beach are as little jagged as possible. Mesh, heightAt and rayHit all ask here.
 constexpr bool splitsMainDiagonal(f32 h00, f32 h10, f32 h11, f32 h01) {
     const f32 a = h00 > h11 ? h00 - h11 : h11 - h00, b = h10 > h01 ? h10 - h01 : h01 - h10;
     return a <= b;
 }
-// Gelaendehoehe an einer kontinuierlichen Welt-Tile-Position. Ausserhalb der Karte: Meeresboden.
+// Terrain height at a continuous world tile position. Off the map: sea floor.
 f32 groundHeight(const sim::World& w, Vec2 tile);
-// Hoehe, auf der Karren und Laeufer dort unterwegs sind: auf der Strasse (die nie unter Null sinkt) bzw. dem
-// Brueckendeck, sonst knapp ueber dem Boden.
+// Height at which carts and walkers move there: on the road (which never sinks below zero) or the deck of a bridge,
+// otherwise just above the ground.
 f32 walkHeight(const sim::World& w, Vec2 tile);
 
-// Wo ein Strahl (Ursprung `o`, Richtung `d`, nicht normiert, muss nach unten zeigen) zuerst auf die Welt trifft: auf
-// das Gelaende oder — wo der Boden darunter liegt — auf die Wasserflaeche. Liefert die kontinuierliche
-// Welt-Tile-Position; sie kann ausserhalb der Karte liegen (offenes Meer). false nur, wenn der Strahl nicht faellt.
-// Das ist der Bodentreffer der Maus (Devlog 055): gegen die flache Ebene y = 0 laege er an Bergen und ueber Wasser
-// sichtbar daneben.
+// Where a ray (origin `o`, direction `d`, not normalised, must point down) first hits the world: the terrain or — where the
+// ground lies below it — the water surface. Returns the continuous world tile position; it can be off the map (open sea).
+// false only if the ray does not fall. This is the ground hit of the mouse (devlog 055): against the flat plane y = 0 it
+// would be visibly off at mountains and above water.
 bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out);
 
-// Chunk (cx, cy) deckt die Kacheln [cx*kChunk, (cx+1)*kChunk) x [cy*kChunk, (cy+1)*kChunk) ab.
-// Pruefsumme ueber alles, wovon sein Netz abhaengt (Terrain und Strassen, mit zwei Kacheln Rand: die Form einer
-// Kachel haengt an ihren Nachbarn, und ob die fein vernetzt sind, an deren Nachbarn) — aendert sie sich, muss das
-// Netz neu gebaut werden (Wald pflanzen/roden, Strassenbau).
-u64 chunkHash(const sim::World& w, i32 cx, i32 cy);
-// Haengt das Netz des Chunks an `out` an: Boden, Waldbaeume, Berge, Strassen und Bruecken. Tiefsee ohne Kueste in
-// der Naehe laesst es aus (die Bodenebene deckt sie) — ein Chunk mitten im Meer liefert ein leeres Netz.
-// `trees`: Baumvarianten (Netze um den Ursprung, Fuss auf y = 0, aus models.json), die je Waldkachel gedreht,
-// skaliert und leicht umgefaerbt eingebacken werden. Leer = ein schlichter Kegel je Baum.
-// Texturen (Devlog 056): der Boden traegt je Ecke die Gewichte der vier Gelaende-Schichten (gfx::matSplat) — aus
-// denselben vier Kacheln gemittelt wie seine Farbe, die Texturen gehen also mit der Farbe ineinander ueber.
-// Strassen und Bruecken bekommen die Schichten aus `tex` (0 = keine).
+// Chunk (cx, cy) covers the tiles [cx*kChunk, (cx+1)*kChunk) x [cy*kChunk, (cy+1)*kChunk).
+// Checksum over everything its mesh depends on (terrain and roads, with a rim of two tiles: the shape of a tile depends on its
+// neighbours, and whether those have the fine mesh on theirs) — if it changes, the mesh must be rebuilt (planting/clearing
+// forest, building roads).
+// `defs` tells which neighbouring buildings a road leads to (Devlog 071); empty = every building of the same owner.
+u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs = {});
+// Appends the mesh of the chunk to `out`: ground, trees, mountains, roads and bridges. It leaves out deep sea without a coast
+// nearby (covered by the ground plane) — a chunk in the middle of the sea gives an empty mesh.
+// `trees`: tree variants (meshes around the origin, foot at y = 0, from models.json) that are baked in per forest tile,
+// rotated, scaled and slightly recoloured. Empty = a plain cone per tree.
+// Textures (devlog 056): the ground carries the weights of the four terrain layers per corner (gfx::matSplat) — averaged from
+// the same four tiles as its colour, so the textures blend along with the colour. Roads and bridges get the layers from
+// `tex` (0 = none).
 struct ChunkTextures {
-    u8 road = 0, bridge = 0;
+    std::array<u8, sim::kRoadTypes> road{}; // index = Tile::roadType
+    u8 bridge = 0;                          // wooden deck; a stone bridge has the texture of its road
 };
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkTextures tex = {});
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkTextures tex = {},
+                sim::BuildingDefs defs = {});
 
 } // namespace neuland::terrain3d

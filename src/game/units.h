@@ -2,28 +2,29 @@
 #include "core/math.h"
 #include "core/types.h"
 #include "sim/buildings.h"
+#include "sim/roads.h"
 #include "sim/ship.h"
 #include "sim/world.h"
 
-// Wo eine bewegte Einheit *zwischen* zwei Sim-Ticks steht. Reine Ansichtsrechnung ohne eigenen Zustand: die Sim
-// bestimmt alles, `alpha` (0..1, Anteil des laufenden 10-Hz-Ticks) schiebt nur vor, damit die Bewegung bei hoher
-// Bildrate glatt statt in 10-Hz-Spruengen erscheint. SDL-frei. Bis Devlog 054 lagen diese Funktionen als
-// CartRenderer::position / ShipRenderer::position neben dem Sprite-Zeichencode.
+// Where a moving unit is *between* two sim ticks. Pure view maths without any state: the sim decides everything, `alpha`
+// (0..1, share of the current 10 Hz tick) only pushes ahead, so that movement is smooth at a high frame rate instead of
+// jumping at 10 Hz. Free of SDL.
 namespace neuland {
 
-// Lage eines Karrens (oder Einwohners) auf seinem Weg.
+// Where a cart (or resident) is on its way.
 struct CartPose {
-    Vec2 pos{};          // kontinuierliche Welt-Tile-Position (Fusspunkt)
-    Vec2 dir{};          // Richtung des aktiven Wegsegments in Welt-Tiles, unnormiert; {0,0}, wenn er steht
-    f32 travelled = 0.f; // Bogenlaenge seit Fahrtbeginn in Tiles -> Antrieb der Raeder (game/anim.h distancePhase)
+    Vec2 pos{};          // continuous world tile position (foot point)
+    Vec2 dir{};          // direction of travel in world tiles, not normalised; {0,0} when it stands
+    f32 travelled = 0.f; // arc length since the start in tiles -> drives the wheels (game/anim.h distancePhase)
 };
-// Position = Bogenlaenge entlang Home-Mitte -> Strassen-Mitten -> Ziel-Mitte, skaliert mit progress/total (Rueckweg
-// umgekehrt), am Wegende geklemmt. false, wenn der Karren nicht unterwegs ist. Bei Pause steht `progress` still —
-// und damit auch alles, was an `travelled` haengt.
-bool cartPose(const sim::World& w, sim::BuildingDefs defs, const sim::Cart& c, f32 alpha, CartPose& out);
+// Position = arc length along middle of home -> middles of the road tiles -> middle of the target, scaled by progress/total
+// (way back: reversed), clamped at the end. Corners are cut within their tile, so the cart follows the curve of the road
+// (Devlog 071, terrain3d.cpp). false if the cart is not under way. While paused `progress` stands still — and so does
+// everything that depends on `travelled`. `speeds` from sim::roadSpeeds, once per frame.
+bool cartPose(const sim::World& w, sim::BuildingDefs defs, const sim::RoadSpeeds& speeds, const sim::Cart& c, f32 alpha, CartPose& out);
 
-// Interpolierte Tile-Position (kontinuierlich) eines Schiffs: in Richtung des naechsten Wegpunkts weitergeschoben
-// (alpha * speedQ, gekappt auf die Restdistanz).
+// Interpolated (continuous) tile position of a ship: pushed ahead towards the next waypoint (alpha * speedQ, capped at the
+// remaining distance).
 Vec2 shipPosition(const sim::Ship& s, sim::ShipDefs defs, f32 alpha);
 
 } // namespace neuland

@@ -25,6 +25,7 @@
     "terrain:rock":   {"pattern": "noise", "size": [3, 1.5], "count": [5, 14], "octaves": 4, "strength": 0.30, "seed": 13},
     "terrain:forest": {"pattern": "noise", "size": 2, "count": 10, "octaves": 4, "strength": 0.22, "seed": 14},
     "terrain:road":   {"pattern": "cobble", "size": 1, "count": 7, "gap": 0.16, "vary": 0.35, "grain": 0.15, "strength": 0.30, "seed": 15},
+    "terrain:dirt":   {"pattern": "noise", "size": 1.5, "count": 12, "octaves": 4, "strength": 0.20, "seed": 17},
     "terrain:bridge": {"pattern": "planks", "size": 1, "count": [2, 6], "gap": 0.10, "vary": 0.30, "grain": 0.30, "strength": 0.34, "seed": 16},
     "plaster":  {"pattern": "noise", "size": 1.5, "count": 9, "octaves": 4, "strength": 0.10, "seed": 21},
     "stone":    {"pattern": "bricks", "size": 1, "count": [4, 8], "gap": 0.10, "vary": 0.40, "grain": 0.25, "strength": 0.22, "seed": 22},
@@ -159,8 +160,16 @@
       "_": "Strassen sind Gelaende und werden nie als Gebaeude gezeichnet — dieses Modell ist nur das Bild im Bau-Menue.",
       "parts": [
         {"box": [0.04, 0.04, 0.96, 0.96], "y": [-0.12, 0.02], "color": "#8fae5c"},
-        {"box": [0.26, 0.04, 0.74, 0.96], "y": [0.02, 0.05], "color": "#b09870", "tex": "terrain:road"},
-        {"box": [0.04, 0.26, 0.96, 0.74], "y": [0.02, 0.05], "color": "#b09870", "tex": "terrain:road"}
+        {"box": [0.26, 0.04, 0.74, 0.96], "y": [0.02, 0.05], "color": "#9e7e54", "tex": "terrain:dirt"},
+        {"box": [0.04, 0.26, 0.96, 0.74], "y": [0.02, 0.05], "color": "#9e7e54", "tex": "terrain:dirt"}
+      ]
+    },
+    "road_stone": {
+      "_": "The stone road (Devlog 071), like 'road' only a picture for the build menu.",
+      "parts": [
+        {"box": [0.04, 0.04, 0.96, 0.96], "y": [-0.12, 0.02], "color": "#8fae5c"},
+        {"box": [0.24, 0.04, 0.76, 0.96], "y": [0.02, 0.06], "color": "#b0a694", "tex": "terrain:road"},
+        {"box": [0.04, 0.24, 0.96, 0.76], "y": [0.02, 0.06], "color": "#b0a694", "tex": "terrain:road"}
       ]
     },
 

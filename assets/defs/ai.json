@@ -11,6 +11,9 @@
   "_upgrade": "Ausbau von Kontor und Markthaus (Devlog 065), fuer alle Stufen gleich. Karren: ein eigener Hub ist ueberlastet (Auslastung >= maxHubLoad %; mit minHubJam > 0 zusaetzlich so viele wartende Betriebe im Radius wie bei der Markthaus-Regel) und die naechste Stufe hat mehr Karren — der Ausbau geht dann vor einem Entlastungs-Markthaus. minHubJam 0: ein Ausbau kostet kein Land, und der Stau zeigt sich mit den 1602-Ketten oft als 'Rohstoff fehlt' beim Verarbeiter statt als voller Puffer beim Erzeuger. Lager: eine Ware steht bei >= fillPercent % der Inselkapazitaet und die naechste Stufe hat mehr Lager. Bezahlt wird ueber reserveMoney, die Bevoelkerungsbedingung steht in buildings.json.",
   "upgrade": { "maxHubLoad": 85, "minHubJam": 0, "fillPercent": 90 },
 
+  "_pave": "Upgrading busy dirt roads to stone (Devlog 071). A tile is busy if at least minTraffic own carts and residents have it on their current way. Paving only spends what is left above reserveMoney gold and reserveMaterial of each material on the island (30 bricks = the most expensive upgrade of a trading post). How many tiles per round is pavePerRound of the economy level.",
+  "pave": { "minTraffic": 2, "reserveMoney": 800, "reserveMaterial": 30 },
+
   "presets": {
     "easy":   { "name": "Easy", "economy": 1, "expansion": 1, "combat": 1 },
     "normal": { "name": "Normal", "economy": 2, "expansion": 2, "combat": 2 },
@@ -19,8 +22,8 @@
 
   "economy": [
     { "thinkTicks": 120, "maxCommands": 8, "reserveMoney": 400, "fieldTarget": 60, "fieldsPerRound": 2, "fieldRoom": false, "spotSamples": 1, "resourceCheck": false, "keepForest": false, "demolish": false },
-    { "fieldTarget": 100, "fieldsPerRound": 6, "fieldRoom": true, "spotSamples": 2, "chainRadii": [10], "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 3000, "demolishCooldown": 6000 },
-    { "thinkTicks": 60, "maxCommands": 18, "reserveMoney": 100, "fieldsPerRound": 12, "fieldRoom": true, "spotSamples": 6, "chainRadii": [5, 7, 9, 11, 12], "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 1800, "demolishCooldown": 6000 }
+    { "fieldTarget": 100, "fieldsPerRound": 6, "fieldRoom": true, "spotSamples": 2, "chainRadii": [10], "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 3000, "demolishCooldown": 6000, "pavePerRound": 2 },
+    { "thinkTicks": 60, "maxCommands": 18, "reserveMoney": 100, "fieldsPerRound": 12, "fieldRoom": true, "spotSamples": 6, "chainRadii": [5, 7, 9, 11, 12], "resourceCheck": true, "keepForest": true, "demolish": true, "demolishAfterTicks": 1800, "demolishCooldown": 6000, "pavePerRound": 4 }
   ],
   "expansion": [
     { "sea": false, "trade": false },

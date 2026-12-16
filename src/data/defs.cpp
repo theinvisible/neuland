@@ -205,6 +205,15 @@ void Defs::loadAi(const std::string& file) {
         ai_.upgrade.fillPercent = std::clamp(u.value("fillPercent", ai_.upgrade.fillPercent), 0, 100);
     }
 
+    // Paving busy roads (Devlog 071). Without the block the AI stays with dirt roads.
+    if (j.contains("pave") && j["pave"].is_object()) {
+        const json& p = j["pave"];
+        ai_.pave.on = p.value("on", true);
+        ai_.pave.minTraffic = std::max(1, p.value("minTraffic", ai_.pave.minTraffic));
+        ai_.pave.reserveMoney = p.value("reserveMoney", ai_.pave.reserveMoney);
+        ai_.pave.reserveMaterial = std::max(0, p.value("reserveMaterial", ai_.pave.reserveMaterial));
+    }
+
     // Stufen: jede startet als Kopie der Grundwerte, der Block "economy": [{...},{...},{...}] ueberschreibt je Stufe.
     // Ohne Block sind die drei Stufen identisch — ai.json von M14 verhaelt sich also unveraendert.
     const json eco = j.value("economy", json::array());
@@ -232,6 +241,7 @@ void Defs::loadAi(const std::string& file) {
         e.demolish = o.value("demolish", e.demolish);
         e.demolishAfterTicks = static_cast<u32>(std::max(0, o.value("demolishAfterTicks", static_cast<int>(e.demolishAfterTicks))));
         e.demolishCooldown = static_cast<u32>(std::max(0, o.value("demolishCooldown", static_cast<int>(e.demolishCooldown))));
+        e.pavePerRound = static_cast<u8>(std::clamp(o.value("pavePerRound", static_cast<int>(e.pavePerRound)), 0, 64));
         e.demolishPerRound = static_cast<u8>(std::clamp(o.value("demolishPerRound", static_cast<int>(e.demolishPerRound)), 0, 8));
     }
     const json exp = j.value("expansion", json::array());
@@ -777,6 +787,16 @@ bool Defs::loadBuildings(const std::string& file) {
             def.upgrades.clear();
             def.hub = def.kontor = def.pier = def.field = def.residence = false;
             def.fieldFor = -1;
+            // Surface and speed (Devlog 071): "roadLevel" 0 = dirt, 1 = stone; "speed" in percent of the cart speed.
+            int level = b.value("roadLevel", 0);
+            if (level < 0 || level >= static_cast<int>(sim::kRoadTypes)) {
+                log::warn("defs: road '{}' has roadLevel {}, allowed are 0..{}", def.id, level, sim::kRoadTypes - 1);
+                level = 0;
+            }
+            for (const sim::BuildingDef& o : buildings_)
+                if (o.road && o.roadLevel == level) log::warn("defs: roads '{}' and '{}' have the same roadLevel {}", o.id, def.id, level);
+            def.roadLevel = static_cast<u8>(level);
+            def.roadSpeed = std::clamp(b.value("speed", 100), 10, 1000);
         }
         if (buildingIndex(def.id) >= 0) log::warn("defs: doppelte Gebaeude-id '{}'", def.id);
         buildings_.push_back(std::move(def));

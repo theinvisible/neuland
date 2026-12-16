@@ -342,14 +342,14 @@ TEST_CASE("terrain3d: der Boden traegt die Gewichte seiner Schichten, Strassen u
             CHECK(kindOf(v.mat) == gfx::kMatSplat);
         }
     }
-    CHECK(road == 4);   // ein einzelnes Strassenstueck ohne Nachbarn
+    CHECK(road > 12);   // one piece of road without neighbours: a round patch (Devlog 071)
     CHECK(trees >= 14); // mindestens zwei Baeume auf der einen Waldspalte
 
     // Bruecke: Bohlen quer zur Fahrtrichtung (u und v getauscht, wenn die Strasse entlang x laeuft).
     for (i32 x = 0; x < 6; ++x) w.at(x, 2).terrain = x == 1 ? sim::Terrain::River : sim::Terrain::Grass;
     w.at(0, 2).roadOwner = w.at(1, 2).roadOwner = w.at(2, 2).roadOwner = 1;
     gfx::MeshBuilder br;
-    terrain3d::buildChunk(w, 0, 0, br, {}, {7, 8});
+    terrain3d::buildChunk(w, 0, 0, br, {}, {{7, 6}, 8});
     bool bridge = false;
     for (const gfx::MeshVertex& v : br.verts)
         if (kindOf(v.mat) == gfx::kMatPlanar && layerOf(v.mat) == 8) {

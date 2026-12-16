@@ -106,8 +106,12 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
 } // namespace
 
 i32 roadDefIndex(BuildingDefs defs) {
+    return roadDefIndex(defs, kRoadDirt);
+}
+
+i32 roadDefIndex(BuildingDefs defs, u8 level) {
     for (usize i = 0; i < defs.size(); ++i)
-        if (defs[i].road) return static_cast<i32>(i);
+        if (defs[i].road && defs[i].roadLevel == level) return static_cast<i32>(i);
     return -1;
 }
 

@@ -39,8 +39,8 @@ TEST_CASE("defs: buildings laden") {
         while (i < d.name.size()) CHECK(utf8Next(d.name, i) != kReplacementChar);
         CHECK_FALSE(d.name.empty());
     }
-    CHECK(b[static_cast<usize>(road)].name == "Road");
-    CHECK(asciiFold(b[static_cast<usize>(road)].name) == "Road");
+    CHECK(b[static_cast<usize>(road)].name == "Dirt road");
+    CHECK(asciiFold(b[static_cast<usize>(road)].name) == "Dirt road");
 }
 
 TEST_CASE("buildings: canPlace prueft Terrain, Belegung, Inseln, Fruchtbarkeit, Kueste") {

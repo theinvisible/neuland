@@ -640,6 +640,7 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
     s.consumerMemo.assign(w.buildings.size(), 0);
     buildClaims(w, sd, s);
 
+    const RoadSpeeds speeds = roadSpeeds(defs);
     for (usize ci = 0; ci < w.carts.size(); ++ci) {
         Cart& c = w.carts[ci];
         Building& home = w.buildings[c.home];
@@ -650,11 +651,11 @@ void runCarts(World& w, const SimDefs& sd, ProduceScratch& s) {
             if ((w.tick + ci) % static_cast<u64>(std::max(1, hd.retryTicks)) == 0) dispatch(w, sd, s, c);
             break;
         case CartState::ToSource:
-            c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));
+            c.progress += cartStep(w, speeds, c, hd.cartSpeed);
             if (c.progress >= c.total()) load(w, sd, s, c, home, hd);
             break;
         case CartState::ToHome:
-            c.progress += static_cast<u32>(std::max(1, hd.cartSpeed));
+            c.progress += cartStep(w, speeds, c, hd.cartSpeed);
             if (c.progress >= c.total()) {
                 unload(w, s, c, home, hd);
                 c.state = CartState::Idle;

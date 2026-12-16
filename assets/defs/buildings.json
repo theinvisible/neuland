@@ -12,8 +12,10 @@
       ] },
     { "id": "pier", "name": "Pier", "category": "infrastructure", "footprint": [1, 1], 
       "terrain": ["water"], "indestructible": true, "buildable": false, "pier": true },
-    { "id": "road", "name": "Road", "category": "infrastructure", "footprint": [1, 1], 
-      "cost": { "money": 5 }, "road": true, "bridge": { "money": 40, "wood": 3 } },
+    { "id": "road", "name": "Dirt road", "category": "infrastructure", "footprint": [1, 1], 
+      "cost": { "money": 5 }, "road": true, "roadLevel": 0, "speed": 100, "bridge": { "money": 40, "wood": 3 } },
+    { "id": "road_stone", "name": "Stone road", "category": "infrastructure", "footprint": [1, 1], 
+      "cost": { "money": 10, "bricks": 1 }, "road": true, "roadLevel": 1, "speed": 150, "bridge": { "money": 60, "bricks": 4 } },
     { "id": "markthaus", "name": "Market house", "category": "infrastructure", "footprint": [2, 2], 
       "cost": { "money": 200, "wood": 10 }, "hub": true, "radius": 10, "storage": 0, "carts": 2, "upkeep": 10,
       "upgrades": [

@@ -686,8 +686,10 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(st.cartBlockedShare));
         usize dead = 0;
         for (usize i = 1; i < world.buildings.size(); ++i) dead += !world.buildings[i].alive;
-        std::printf("  Building-Slots %zu (%zu tot)  Strassen-Tiles %zu  sizeof(Tile) %zu  sizeof(Building) %zu\n",
-                    world.buildings.size() - 1, dead, roads, sizeof(sim::Tile), sizeof(sim::Building));
+        usize stone = 0;
+        for (const sim::Tile& t : world.tiles) stone += t.roadOwner != 0 && t.roadType == sim::kRoadStone;
+        std::printf("  Building-Slots %zu (%zu tot)  Strassen-Tiles %zu (davon Stein %zu)  sizeof(Tile) %zu  sizeof(Building) %zu\n",
+                    world.buildings.size() - 1, dead, roads, stone, sizeof(sim::Tile), sizeof(sim::Building));
         std::printf("  teuerster Tick %llu: %.1f us  |  Peak Working Set %.1f MiB\n", static_cast<unsigned long long>(maxTick), maxTickUs,
                     peakWorkingSetMiB());
     }

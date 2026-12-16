@@ -59,5 +59,7 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
 
 // Def-Index der (ersten) Strasse in den Defs, -1 wenn keine.
 i32 roadDefIndex(BuildingDefs defs);
+// The road def that lays a given surface (Devlog 071), -1 if there is none. The variant without a level means the dirt road.
+i32 roadDefIndex(BuildingDefs defs, u8 level);
 
 } // namespace neuland::sim

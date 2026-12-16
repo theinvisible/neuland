@@ -23,6 +23,8 @@ u64 worldHash(const World& w) {
         const u32 idx = static_cast<u32>(i);
         h = fnv1a(&idx, sizeof idx, h);
         h = fnv1a(&w.tiles[i].roadOwner, sizeof w.tiles[i].roadOwner, h);
+        // Only where it is not the default (Devlog 071): a world of dirt roads keeps the hash it had before.
+        if (w.tiles[i].roadType != kRoadDirt) h = fnv1a(&w.tiles[i].roadType, sizeof w.tiles[i].roadType, h);
     }
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];

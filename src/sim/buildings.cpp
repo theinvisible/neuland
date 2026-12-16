@@ -51,7 +51,9 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
             if (!(d.terrainMask & terrainBit(eff))) return PlaceError::BadTerrain;
             // Bruecke (Devlog 029): River steht nur bei Strassen mit bridge in der Maske; Ufer-Regel siehe hasBank
             if (isRiver(t.terrain) && !hasBank(w, p, t.island)) return PlaceError::NoBank;
-            if (t.building != 0 || t.roadOwner != 0) return PlaceError::Occupied; // Gebaeude oder Strasse (M19)
+            // A better road over an own one is an upgrade (Devlog 071); any other road or building blocks (M19).
+            const bool upgrade = d.road && t.roadOwner != 0 && t.roadOwner == player && t.roadType < d.roadLevel;
+            if (t.building != 0 || (t.roadOwner != 0 && !upgrade)) return PlaceError::Occupied;
             if (isLand(t.terrain)) {
                 if (island == 0) island = t.island;
                 else if (island != t.island) return PlaceError::MixedIsland;
@@ -447,7 +449,7 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
 
 bool placeAny(World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 owner, u8 rot) {
     if (def >= defs.size()) return false;
-    if (defs[def].road) return placeRoad(w, origin, owner); // Strassen sind richtungslos, `rot` faellt weg
+    if (defs[def].road) return placeRoad(w, origin, owner, defs[def].roadLevel); // Strassen sind richtungslos, `rot` faellt weg
     return placeBuilding(w, defs, def, origin, island, owner, rot) != 0;
 }
 

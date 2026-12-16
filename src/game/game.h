@@ -8,6 +8,7 @@
 #include "game/build_mode.h"
 #include "game/minimap.h"
 #include "game/sim_runner.h"
+#include "game/terrain3d.h"
 #include "game/units.h"
 #include "gfx/camera3d.h"
 #include "gfx/font.h"
@@ -150,7 +151,7 @@ private:
         std::vector<WorkerLook> workerLook;
         std::vector<IVec2> workerTiles; // Arbeitsspeicher fuer workerTrip
         std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
-        u8 roadLayer = 0, bridgeLayer = 0;         // Texturschichten fuer Strasse und Bruecke (models.json), 0 = keine
+        terrain3d::ChunkTextures roadLayers;       // texture layers of roads and bridges (models.json), 0 = none
         u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
         // Schatten (Devlog 056): die Sonne zeichnet vor dem Szene-Pass eine Tiefenkarte des sichtbaren Ausschnitts.
         // Hinein gehen auch Chunks und Gebaeude knapp ausserhalb des Bildes, deren Schatten hineinfaellt.

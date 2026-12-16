@@ -204,7 +204,7 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
 - **Rotors** turn a part of the mesh around an axis: `work` follows the production progress (mill), `distance` the
   distance travelled (cart wheels), `time` runs freely. No state — pause and speed come out right by themselves.
 - **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; variants as
-  `<id>#2`, `<id>#3`, … The road is terrain; its model `road` is only the picture in the build menu.
+  `<id>#2`, `<id>#3`, … Roads are terrain; their models `road` and `road_stone` are only the pictures in the build menu.
 - **Materials** ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` describes textures as numbers —
   `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`), `size` (tiles per repetition), `count` (cells),
   `strength`. On loading, this becomes a seamless greyscale tile that only modulates the colour of the surface; there
@@ -238,7 +238,7 @@ without a restart — to materials and light as well.
 The sim knows seven terrain types and no heights. The scene's terrain is derived from that (`game/terrain3d.*`): land
 lies at 0, water tiles form the sea floor below a translucent water plane; rivers are channels, bridges a deck above
 them, mountains one peak per tile. It is built in 32×32 chunks as soon as they come into view; a chunk is rebuilt when
-its terrain or its roads change.
+its terrain, its roads or the buildings they lead to change.
 
 **The coast does not follow the tile edges** ([devlog 058](docs/devlog/058-wasser-und-kueste.md)). "Land or water" is
 read as a field — 1 or 0 at each tile centre, interpolated in between — and the shoreline is its 0.5 line: straight
@@ -251,7 +251,12 @@ for the mesh, the driving height and the mouse ray.
 
 The ground carries four textures — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` from
 `models.json` — weighted at each corner by the four tiles that share it: they blend into each other as the colours do.
-Roads take `terrain:road`, bridges `terrain:bridge`.
+Dirt roads take `terrain:dirt`, stone roads `terrain:road`, wooden bridges `terrain:bridge`.
+
+**Roads are cut out of a distance field** ([devlog 071](docs/devlog/071-strassen-organisch-und-steinweg.md)): turns are
+quarter circles, crossings are rounded, and the rim fades into exactly the ground below it. A road runs right up to the
+buildings it serves — at its end with its own width, along a building flush with the wall. It only connects to buildings
+of the same owner (no fields, no piers), so what looks connected is connected. Display only; for the sim a road is a tile.
 
 ### Light and shadow
 
@@ -388,7 +393,8 @@ house that extends its reach. Both are *hubs*.
 |---|---|
 | `footprint [w,h]`, `category`, `name` | Floor area, build menu category, display name (the look is under the def ID in `models.json`) |
 | `terrain [...]` | Terrain it can be built on (default `grass`, `beach`; names `deep_water`, `water`, `beach`, `grass`, `forest`, `mountain`, `river`) · `coast: true` = needs a water neighbour (a river does not count). Forest counts as grass and is cleared on placement (devlog 027) |
-| `bridge { money, <good>: n }` | Only on the road (`road`): the road may go on `river`, where it costs this bridge price instead of `cost` (devlog 029); bank rule `hasBank` |
+| `roadLevel`, `speed` | Only on a road (devlog 071): surface (`0` = dirt, `1` = stone; a higher one may be built over your own lower one at full cost) and speed of carts and residents on it in percent of their `cartSpeed` |
+| `bridge { money, <good>: n }` | Only on a road (`road`): the road may go on `river`, where it costs this bridge price instead of `cost` (devlog 029); bank rule `hasBank` |
 | `fertility "grain"` | The island must have this fertility |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` is the **building and connection radius** (Chebyshev, footprint to footprint) — you can only build within the radius of a hub on the same island, roads and market houses included (so the building radius only grows through further market houses); `storage` adds storage capacity per good |
 | `resource { terrain [...], buildings [...], radius, tiles }` | Efficiency: number of matching tiles in the radius ÷ `tiles` (clamped to 1–100 %; 0 tiles = "Kein Rohstoff"); what counts is terrain (woodcutter: 20 forest tiles in r3, fisher: 12 water tiles in r3) **or** living buildings of the named defs (grain farm: 12 `field_grain` in r3, sheep farm: 12 `pasture`). Recomputed every tick |
@@ -444,7 +450,7 @@ never on the eight tiles that touch it directly — this road collar stays free 
 **Rivers and bridges (devlog 029):** Every island has rivers (`islands*.json`: `twoRiversRadius` 25 — large islands two,
 small ones one; can be overridden per island with `rivers`). They rise from a mountain, run 1–2 tiles wide to the coast
 and flow into the sea; they are not navigable, do not count as coast and can only be built on as a **bridge**: dragging a
-road across the river places bridges on the river tiles (`buildings.json` road `bridge {money 40, wood 3}`, status line
+road across the river places bridges on the river tiles (`buildings.json` `bridge`: dirt road 40 gold + 3 wood, stone road 60 gold + 4 bricks; status line
 "Brücke möglich · …"). Bridges need a bank within reach and can be demolished like roads, and the path search of scenario
 and AI only bridges when there is no way without a river. Kontore keep away from river mouths within 5 tiles.
 
@@ -468,6 +474,11 @@ every level; every party starts with 20 wood, 20 tools and 30 food (`population.
 **Steinmetz** (stonemason, `stonemason`, 2.9/min) from the mountain tiles in its radius — so bricks are only available on
 islands with mountains. The production rates follow the building ratios of the Vorbild (4 farms : 2 mills : 1 bakery, 2
 sheep farms : 1 weaver, a good 2 sugar farms : 1 distillery), conversion always 1:1.
+
+**Dirt and stone roads (devlog 071):** the dirt road costs 5 gold per tile, the stone road 10 gold and a brick. Carts and
+residents are 50 % faster on stone and choose the **fastest** way, not the shortest. Build the stone road straight over
+your dirt road to upgrade it. The AI (normal/hard) paves the tiles most of its carts are using right now, but only with
+what is left above a reserve (`ai.json` `pave`, `economy[].pavePerRound`).
 
 **Scenario timeline** (`assets/scenarios/*.json`, optional `timeline`): steps at fixed sim ticks for ship 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,

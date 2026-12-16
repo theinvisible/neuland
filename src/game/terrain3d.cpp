@@ -15,8 +15,8 @@ constexpr i32 kN = kFine;
 constexpr f32 kInvN = 1.f / static_cast<f32>(kFine);
 static_assert(kFine >= 2 && kFine % 2 == 0, "die Kachelmitte muss ein Knoten des feinen Rasters sein");
 
-// Deterministischer Hash einer Tile-Koordinate -> [0, 1). Nur Darstellung (Farbrauschen, Baumstellung, Gipfelhoehe);
-// mit dem Sim-RNG hat das nichts zu tun.
+// Deterministic hash of a tile coordinate -> [0, 1). Only for looks (colour noise, placing of trees, height of peaks);
+// it has nothing to do with the RNG of the sim.
 f32 hash01(i32 x, i32 y, u32 salt) {
     u32 h = static_cast<u32>(x) * 0x9E3779B1u ^ static_cast<u32>(y) * 0x85EBCA77u ^ salt * 0xC2B2AE3Du;
     h ^= h >> 15;
@@ -29,7 +29,7 @@ f32 hash01(i32 x, i32 y, u32 salt) {
 
 Terrain terrainAt(const sim::World& w, i32 x, i32 y) { return w.inBounds(x, y) ? w.at(x, y).terrain : Terrain::DeepWater; }
 
-// Was fuer die Form zaehlt: Land oder eine der drei Arten Wasser.
+// What counts for the shape: land or one of the three kinds of water.
 enum class Kind : u8 { Land, Shallow, Deep, River };
 Kind kindOf(Terrain t) {
     switch (t) {
@@ -40,11 +40,11 @@ Kind kindOf(Terrain t) {
     }
 }
 Kind kindAt(const sim::World& w, i32 x, i32 y) { return kindOf(terrainAt(w, x, y)); }
-// Bodentiefe, auf die das Profil unter einer Kachelmitte zulaeuft. Land zaehlt als flaches Wasser: der Boden vor
-// einer Kueste ist flach, auch wenn dahinter gleich Tiefsee liegt.
+// Depth of the ground the profile runs towards below the middle of a tile. Land counts as shallow water: the ground in
+// front of a coast is shallow, even if the deep sea begins right behind it.
 f32 floorOf(Kind k) { return k == Kind::Deep ? kDeepY : (k == Kind::River ? kRiverY : kShallowY); }
 
-// Fein vernetzt wird, wo in der 3x3-Umgebung mehr als eine Art vorkommt — dort ist das Feld nicht eben.
+// The fine mesh is used where the 3x3 neighbourhood holds more than one kind — there the field is not level.
 bool fineTile(const sim::World& w, i32 tx, i32 ty) {
     const Kind k = kindAt(w, tx, ty);
     for (i32 dy = -1; dy <= 1; ++dy)
@@ -54,39 +54,52 @@ bool fineTile(const sim::World& w, i32 tx, i32 ty) {
 }
 
 constexpr u32 kBase[sim::kTerrainCount] = {
-    kSeaFloorColor,            // DeepWater: derselbe Sandboden wie im Flachen, die Tiefe faerbt ihn im Shader (mesh.frag)
+    kSeaFloorColor,            // DeepWater: the same sandy ground as in the shallows, the depth colours it in the shader (mesh.frag)
     kSeaFloorColor,            // Water
     gfx::rgb3(226, 208, 150),  // Beach
     gfx::rgb3(104, 158, 72),   // Grass
-    gfx::rgb3(70, 118, 58),    // Forest (Boden)
+    gfx::rgb3(70, 118, 58),    // Forest (ground)
     gfx::rgb3(138, 132, 124),  // Mountain
-    gfx::rgb3(160, 156, 124),  // River (Bett)
+    gfx::rgb3(160, 156, 124),  // River (bed)
 };
-constexpr u32 kRoadColor = gfx::rgb3(176, 152, 112);
 constexpr u32 kBridgeColor = gfx::rgb3(146, 108, 70);
+// Look of a road surface (Devlog 071), index = Tile::roadType. Lengths in tiles.
+struct RoadLook {
+    f32 half;       // half width of the carriageway
+    f32 rim;        // width of the rim in which it fades into the ground
+    f32 wobble;     // how far the edge strays
+    u32 color;      // carriageway
+    u32 edge;       // ... and at its edge, where the rim begins
+    u32 bridge;     // deck of a bridge
+};
+constexpr RoadLook kRoadLook[sim::kRoadTypes] = {
+    {0.22f, 0.13f, 0.035f, gfx::rgb3(158, 126, 84), gfx::rgb3(146, 126, 78), kBridgeColor},
+    {0.26f, 0.05f, 0.012f, gfx::rgb3(176, 166, 148), gfx::rgb3(132, 116, 84), gfx::rgb3(164, 156, 142)},
+};
+constexpr f32 kBridgeHalf = 0.26f;
 constexpr u32 kSnowColor = gfx::rgb3(236, 236, 240);
 
 u32 baseColor(const sim::World& w, i32 x, i32 y) {
     const Terrain t = terrainAt(w, x, y);
     const u32 c = kBase[static_cast<usize>(t)];
-    // Leichtes Helligkeitsrauschen je Kachel bricht die Flaechen auf; Wasserboden bleibt ruhig.
+    // A little brightness noise per tile breaks up the surfaces; the ground under water stays calm.
     if (t == Terrain::Grass || t == Terrain::Forest || t == Terrain::Mountain) return gfx::scaleRgb(c, 0.94f + 0.12f * hash01(x, y, 1));
     return c;
 }
 
-// Welche der vier Gelaende-Schichten eine Kachel traegt: 0 Gras, 1 Sand, 2 Fels, 3 Waldboden.
+// Which of the four terrain layers a tile carries: 0 grass, 1 sand, 2 rock, 3 forest floor.
 int splatLayer(Terrain t) {
     switch (t) {
     case Terrain::Grass: return 0;
     case Terrain::Mountain: return 2;
     case Terrain::Forest: return 3;
-    default: return 1; // Strand, Flussbett, Meeresboden
+    default: return 1; // beach, river bed, sea floor
     }
 }
 
-// --- Relief: Vorberge und Berge ueber dem ebenen Land -------------------------------------------------------------
-// Ecke (cx, cy) ist die gemeinsame Ecke der Kacheln (cx-1, cy-1), (cx, cy-1), (cx-1, cy), (cx, cy). Beruehrt sie
-// Wasser, bleibt sie unten — die Form der Kueste macht das Profil, nicht das Relief.
+// --- Relief: foothills and mountains above the level land ------------------------------------------------------------
+// Corner (cx, cy) is the common corner of the tiles (cx-1, cy-1), (cx, cy-1), (cx-1, cy), (cx, cy). If it touches
+// water it stays down — the shape of the coast comes from the profile, not from the relief.
 f32 cornerRelief(const sim::World& w, i32 cx, i32 cy) {
     int mountain = 0;
     for (int k = 0; k < 4; ++k) {
@@ -94,12 +107,12 @@ f32 cornerRelief(const sim::World& w, i32 cx, i32 cy) {
         if (kindOf(t) != Kind::Land) return 0.f;
         mountain += t == Terrain::Mountain;
     }
-    constexpr f32 kFoot[4] = {0.f, 0.12f, 0.30f, 0.55f}; // Vorberge: je mehr Bergkacheln an der Ecke, desto hoeher
+    constexpr f32 kFoot[4] = {0.f, 0.12f, 0.30f, 0.55f}; // foothills: the more mountain tiles at the corner, the higher
     if (mountain == 4) return 0.95f + 0.5f * hash01(cx, cy, 2);
     return kFoot[mountain];
 }
 
-struct Fan { // vier Ecken (0,0), (1,0), (1,1), (0,1) und die Mitte
+struct Fan { // four corners (0,0), (1,0), (1,1), (0,1) and the middle
     f32 corner[4];
     f32 center;
 };
@@ -110,32 +123,32 @@ Fan reliefFan(const sim::World& w, i32 tx, i32 ty) {
     f.corner[2] = cornerRelief(w, tx + 1, ty + 1);
     f.corner[3] = cornerRelief(w, tx, ty + 1);
     f.center = (f.corner[0] + f.corner[1] + f.corner[2] + f.corner[3]) * 0.25f;
-    if (terrainAt(w, tx, ty) == Terrain::Mountain) f.center += 0.45f + 0.6f * hash01(tx, ty, 3); // der Gipfel
+    if (terrainAt(w, tx, ty) == Terrain::Mountain) f.center += 0.45f + 0.6f * hash01(tx, ty, 3); // the peak
     return f;
 }
-// Hoehe im Faecher an der lokalen Stelle (lx, lz) in [0, 1]^2.
+// Height in the fan at the local position (lx, lz) in [0, 1]^2.
 f32 fanAt(const f32 corner[4], f32 center, f32 lx, f32 lz) {
     const f32 dx = lx - 0.5f, dz = lz - 0.5f;
     const f32 ax = std::abs(dx), az = std::abs(dz);
-    // u = Anteil des Wegs Mitte -> Kante, t = Lage entlang der Kante zwischen deren beiden Ecken a und b.
+    // u = share of the way from the middle to the edge, t = position along the edge between its two corners a and b.
     f32 u, t, a, b;
     if (ax >= az) {
         u = ax * 2.f;
         t = u > 1e-6f ? dz / u + 0.5f : 0.5f;
-        if (dx >= 0) { a = corner[1]; b = corner[2]; } // Kante x = 1: (1,0) -> (1,1)
-        else         { a = corner[0]; b = corner[3]; } // Kante x = 0: (0,0) -> (0,1)
+        if (dx >= 0) { a = corner[1]; b = corner[2]; } // edge x = 1: (1,0) -> (1,1)
+        else         { a = corner[0]; b = corner[3]; } // edge x = 0: (0,0) -> (0,1)
     } else {
         u = az * 2.f;
         t = dx / u + 0.5f;
-        if (dz >= 0) { a = corner[3]; b = corner[2]; } // Kante z = 1: (0,1) -> (1,1)
-        else         { a = corner[0]; b = corner[1]; } // Kante z = 0: (0,0) -> (1,0)
+        if (dz >= 0) { a = corner[3]; b = corner[2]; } // edge z = 1: (0,1) -> (1,1)
+        else         { a = corner[0]; b = corner[1]; } // edge z = 0: (0,0) -> (1,0)
     }
-    // Als gewichtete Summe statt "Mitte + Differenz": an Ecke und Kante kommt so exakt der Eckwert heraus.
+    // As a weighted sum instead of "middle + difference": at a corner or edge exactly the corner value comes out.
     return (1.f - u) * center + u * ((1.f - t) * a + t * b);
 }
 
-// --- Das Feld: Landanteil und Bodentiefe, bilinear zwischen den Kachelmitten --------------------------------------
-// Die vier Kacheln, zwischen deren Mitten der Punkt liegt, und seine Lage dazwischen.
+// --- The field: share of land and depth of the ground, bilinear between the middles of the tiles ---------------------
+// The four tiles between whose middles the point lies, and its position in between.
 struct Cell {
     i32 x0, y0;
     f32 fx, fz;
@@ -150,26 +163,26 @@ f32 bilerp(f32 v00, f32 v10, f32 v01, f32 v11, f32 fx, f32 fz) {
     return a + (b - a) * fz;
 }
 
-// Hoehe aus Landanteil, Bodentiefe und Relief. Bei Landanteil 1 kommt exakt das Relief heraus, bei 0 exakt die
-// Bodentiefe — darauf verlassen sich die einfachen Kacheln (sie rechnen dieses Profil nur an Ecken und Mitte).
+// Height from share of land, depth of the ground and relief. Share 1 gives exactly the relief, share 0 exactly the depth
+// of the ground — the plain tiles rely on that (they compute this profile only at corners and middle).
 f32 profile(f32 land, f32 floor, f32 relief) {
     if (land >= 0.5f) {
         const f32 t = std::min((land - 0.5f) / (kPlateau - 0.5f), 1.f);
         const f32 s = t * t * (3.f - 2.f * t);
-        return kWaterY + (0.f - kWaterY) * s + relief * s; // Strand: von der Wasserlinie hinauf aufs ebene Land
+        return kWaterY + (0.f - kWaterY) * s + relief * s; // beach: from the water line up to the level land
     }
-    return floor + (kWaterY - floor) * (land * 2.f); // Meeresboden: von der Tiefe der Wasserkacheln hinauf zur Wasserlinie
+    return floor + (kWaterY - floor) * (land * 2.f); // sea floor: from the depth of the water tiles up to the water line
 }
 
-// --- Knoten des weltweiten feinen Rasters (kFine je Kachel). Alles haengt nur am Knoten: wer denselben Punkt von
-// zwei Kacheln aus fragt, bekommt dieselben Bits. ------------------------------------------------------------------
+// --- Nodes of the world-wide fine grid (kFine per tile). Everything depends on the node alone: asking for the same point
+// from two tiles gives the same bits. -----------------------------------------------------------------------------------
 i32 floorDiv(i32 a, i32 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
 f32 nodeRelief(const sim::World& w, i32 gi, i32 gj) {
     const i32 tx = floorDiv(gi, kN), ty = floorDiv(gj, kN);
     const i32 i = gi - tx * kN, j = gj - ty * kN;
     if (i == 0 && j == 0) return cornerRelief(w, tx, ty);
-    // Auf einer Kachelkante: zwischen ihren beiden Ecken, immer von der kleineren Koordinate aus gerechnet.
+    // On a tile edge: between its two corners, always computed from the smaller coordinate.
     if (i == 0) {
         const f32 a = cornerRelief(w, tx, ty), b = cornerRelief(w, tx, ty + 1);
         return a + (b - a) * (static_cast<f32>(j) * kInvN);
@@ -188,18 +201,18 @@ f32 nodeHeight(const sim::World& w, i32 gi, i32 gj) {
     auto land = [](Kind k) { return k == Kind::Land ? 1.f : 0.f; };
     const f32 l = bilerp(land(k00), land(k10), land(k01), land(k11), c.fx, c.fz);
     const f32 fl = bilerp(floorOf(k00), floorOf(k10), floorOf(k01), floorOf(k11), c.fx, c.fz);
-    // Das Relief nur holen, wo es zaehlt (unter der Uferlinie traegt es nichts bei).
+    // Fetch the relief only where it counts (below the shore line it adds nothing).
     return profile(l, fl, l > 0.5f ? nodeRelief(w, gi, gj) : 0.f);
 }
 
-// Farbe und Gewichte der Gelaende-Schichten an einem Knoten: dieselbe Interpolation zwischen den Kachelmitten wie
-// der Landanteil. An einer Kachelecke ist das das Mittel der vier Kacheln, in der Mitte die Kachel selbst.
+// Colour and weights of the terrain layers at a point: the same interpolation between the middles of the tiles as the
+// share of land. At a tile corner that is the mean of the four tiles, in the middle the tile itself.
 struct Look {
     u32 color;
     u32 mat;
 };
-Look nodeLook(const sim::World& w, i32 gi, i32 gj) {
-    const Cell c = cellAt(static_cast<f32>(gi) * kInvN, static_cast<f32>(gj) * kInvN);
+Look lookAt(const sim::World& w, f32 px, f32 pz) {
+    const Cell c = cellAt(px, pz);
     const f32 wt[4] = {(1.f - c.fx) * (1.f - c.fz), c.fx * (1.f - c.fz), (1.f - c.fx) * c.fz, c.fx * c.fz};
     f32 r = 0.f, g = 0.f, b = 0.f, layer[4] = {0.f, 0.f, 0.f, 0.f};
     for (int k = 0; k < 4; ++k) {
@@ -215,13 +228,314 @@ Look nodeLook(const sim::World& w, i32 gi, i32 gj) {
     return {gfx::rgb3(static_cast<u8>(byte(r)), static_cast<u8>(byte(g)), static_cast<u8>(byte(b))),
             gfx::matSplat(byte(layer[1] * 255.f), byte(layer[2] * 255.f), byte(layer[3] * 255.f))};
 }
+Look nodeLook(const sim::World& w, i32 gi, i32 gj) { return lookAt(w, static_cast<f32>(gi) * kInvN, static_cast<f32>(gj) * kInvN); }
 
-// Die beiden Dreiecke eines Felds des feinen Rasters, in der Reihenfolge der Ecken 00, 10, 11, 01 (Index 0..3).
+// The two triangles of a cell of the fine grid, in the order of the corners 00, 10, 11, 01 (index 0..3).
 struct CellTris {
     int a[3], b[3];
 };
 constexpr CellTris cellTris(f32 h00, f32 h10, f32 h11, f32 h01) {
     return splitsMainDiagonal(h00, h10, h11, h01) ? CellTris{{0, 1, 2}, {0, 2, 3}} : CellTris{{0, 1, 3}, {1, 2, 3}};
+}
+
+// --- Roads (Devlog 071) --------------------------------------------------------------------------------------------
+// The outline of a road is the zero line of a distance field: negative on the carriageway, 0..1 across the rim, in which
+// it fades into the ground. The field is made of simple shapes that melt into each other:
+//   * the centre line — straight through, a crossing, or a quarter circle where the road merely turns,
+//   * towards a building the road leads to, the centre line simply continues up to its wall,
+//   * along a building the road passes, a wide area up to the wall.
+// Every tile computes its field from itself and its four neighbours. At an edge two road tiles share, both must get the
+// same values, otherwise the outline would jump there: widths meet in the middle, and nothing but the centre line (or an
+// area both tiles have) reaches the edge.
+
+constexpr IVec2 kDir4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}; // k ^ 1 is the opposite direction
+constexpr i32 kRoadCells = 8;          // cells of the cutting grid per tile edge: a multiple of kFine, so it follows the ground
+static_assert(kRoadCells % kFine == 0);
+constexpr f32 kRoadReach = 0.08f;      // a road goes this far into the footprint: the yard of the models starts 0.05 inside
+constexpr f32 kRimDip = 0.004f;        // the outer end of the rim lies this far below the ground
+constexpr f32 kFrontInset = 0.22f;     // the area along a building ends this far before the tile edge (unless it goes on)
+constexpr f32 kMelt = 0.14f;           // radius in which the shapes melt into each other
+
+// Bit k = in direction kDir4[k] there is a building this road serves: one of the same owner. Fields and piers need no road.
+// So what looks connected is connected (sim::hasRoadAccess asks for the same neighbourhood).
+u32 roadJoins(const sim::World& w, sim::BuildingDefs defs, i32 x, i32 y) {
+    const u8 owner = w.inBounds(x, y) ? w.at(x, y).roadOwner : u8{0};
+    if (owner == 0) return 0;
+    u32 mask = 0;
+    for (u32 k = 0; k < 4; ++k) {
+        const sim::Building* b = w.inBounds(x + kDir4[k].x, y + kDir4[k].y) ? w.buildingAt(x + kDir4[k].x, y + kDir4[k].y) : nullptr;
+        if (!b || b->owner != owner) continue;
+        if (b->def < defs.size() && (defs[b->def].field || defs[b->def].pier)) continue;
+        mask |= 1u << k;
+    }
+    return mask;
+}
+
+// Smooth minimum: like min(a, b), but rounded where both are similar (closer than k).
+f32 melt(f32 a, f32 b, f32 k) {
+    const f32 h = std::max(k - std::abs(a - b), 0.f) / k;
+    return std::min(a, b) - h * h * k * 0.25f;
+}
+
+// Smooth noise in world coordinates, -1..1. Continuous across tiles.
+f32 wobble(f32 x, f32 z, f32 freq, u32 salt) {
+    const f32 u = x * freq, v = z * freq, fu = std::floor(u), fv = std::floor(v);
+    const i32 i = static_cast<i32>(fu), j = static_cast<i32>(fv);
+    auto ease = [](f32 t) { return t * t * (3.f - 2.f * t); };
+    return bilerp(hash01(i, j, salt), hash01(i + 1, j, salt), hash01(i, j + 1, salt), hash01(i + 1, j + 1, salt), ease(u - fu), ease(v - fv)) * 2.f - 1.f;
+}
+
+class RoadShape {
+public:
+    RoadShape(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty) : fx(static_cast<f32>(tx)), fz(static_cast<f32>(ty)), look(lookOf(w, tx, ty)) {
+        joins = roadJoins(w, defs, tx, ty);
+        for (u32 k = 0; k < 4; ++k) {
+            const i32 nx = tx + kDir4[k].x, ny = ty + kDir4[k].y;
+            if (!sim::isRoadAt(w, nx, ny)) continue;
+            arms |= 1u << k;
+            const bool bridge = sim::isBridgeAt(w, nx, ny);
+            const RoadLook& other = lookOf(w, nx, ny);
+            dHalf[k] = ((bridge ? kBridgeHalf : other.half) - look.half) * 0.5f;
+            dRim[k] = ((bridge ? look.rim * 0.5f : other.rim) - look.rim) * 0.5f;
+        }
+        for (u32 k = 0; k < 4; ++k) {
+            if (!(joins & (1u << k))) continue;
+            const u32 side = k < 2 ? 2u : 0u; // the two directions across k: side, side + 1
+            if (!(arms & (3u << side))) { // the road leads up to the building
+                lead |= 1u << k;
+                continue;
+            }
+            front |= 1u << k; // the road passes it
+            for (u32 l = side; l < side + 2; ++l)
+                if ((arms & (1u << l)) && !sim::isBridgeAt(w, tx + kDir4[l].x, ty + kDir4[l].y) && (roadJoins(w, defs, tx + kDir4[l].x, ty + kDir4[l].y) & (1u << k))) frontGoesOn[k][l - side] = true;
+        }
+        const u32 line = arms | lead;
+        auto has = [&](u32 k) { return (line & (1u << k)) != 0; };
+        // A mere turn between two roads becomes a quarter circle around the tile corner between them.
+        turn = joins == 0 && (has(0) != has(1)) && (has(2) != has(3));
+        turnX = has(0) ? 1.f : 0.f;
+        turnZ = has(2) ? 1.f : 0.f;
+        alongX = has(0) || has(1);
+        alongZ = has(2) || has(3);
+        auto end = [&](u32 k, f32 edge, f32 beyond) { return has(k) ? ((lead & (1u << k)) ? beyond : edge) : 0.5f; };
+        x1 = end(0, 1.f, 1.5f);
+        x0 = end(1, 0.f, -0.5f);
+        z1 = end(2, 1.f, 1.5f);
+        z0 = end(3, 0.f, -0.5f);
+    }
+
+    // Where the point lies: < 0 on the carriageway, 0..1 in the rim, > 1 outside. Local tile coordinates; up to kRoadReach beyond
+    // the tile where a building follows. `inner` = distance to the edge on the carriageway (for shading).
+    f32 at(f32 lx, f32 lz, f32& inner) const {
+        f32 d;
+        if (turn) {
+            d = std::abs(std::hypot(lx - turnX, lz - turnZ) - 0.5f);
+        } else {
+            auto segX = [&] { return std::hypot(lx - std::clamp(lx, x0, x1), lz - 0.5f); };
+            auto segZ = [&] { return std::hypot(lx - 0.5f, lz - std::clamp(lz, z0, z1)); };
+            if (alongX && alongZ) d = melt(segX(), segZ(), kMelt);
+            else if (alongX) d = segX();
+            else if (alongZ) d = segZ();
+            else d = std::hypot(lx - 0.5f, lz - 0.5f);
+        }
+        // Widths run from the middle of the tile to the mean of both tiles at the edge.
+        const f32 toward[4] = {lx - 0.5f, 0.5f - lx, lz - 0.5f, 0.5f - lz};
+        f32 half = look.half, rim = look.rim;
+        for (u32 k = 0; k < 4; ++k) {
+            const f32 t = std::clamp(toward[k] * 2.f, 0.f, 1.f);
+            half += dHalf[k] * t;
+            rim += dRim[k] * t;
+        }
+        f32 f = d - half;
+        for (u32 k = 0; k < 4; ++k) {
+            if (!(front & (1u << k))) continue;
+            // Rounded rectangle from the centre line to behind the wall. u across, v towards the building.
+            const f32 u = k < 2 ? lz : lx, v = toward[k];
+            constexpr f32 kRound = 0.10f;
+            const f32 u0 = (frontGoesOn[k][1] ? -1.f : kFrontInset) + kRound, u1 = (frontGoesOn[k][0] ? 2.f : 1.f - kFrontInset) - kRound;
+            const f32 du = std::max({u0 - u, u - u1, 0.f}), dv = std::max(-v, 0.f);
+            const f32 in = std::min(0.f, std::max(u0 - u, u - u1)); // inside: only the distance across matters
+            f = melt(f, std::hypot(du, dv) + (du == 0.f && dv == 0.f ? in : 0.f) - kRound, kMelt);
+        }
+        f += look.wobble * wobble(fx + lx, fz + lz, 2.6f, 60);
+        inner = -f;
+        return f / rim;
+    }
+    bool reaches(u32 k) const { return (joins & (1u << k)) != 0; } // up to the building in direction k
+
+private:
+    static const RoadLook& lookOf(const sim::World& w, i32 x, i32 y) { return kRoadLook[std::min<usize>(w.at(x, y).roadType, sim::kRoadTypes - 1)]; }
+    f32 fx, fz;
+    const RoadLook& look;
+    u32 arms = 0, joins = 0, lead = 0, front = 0; // bit = direction: road, building, road ends at it, road passes it
+    bool frontGoesOn[4][2] = {};                  // the area along the building continues on the next tile (towards +, -)
+    f32 dHalf[4] = {}, dRim[4] = {};
+    bool turn = false, alongX = false, alongZ = false;
+    f32 turnX = 0.f, turnZ = 0.f, x0 = 0.5f, x1 = 0.5f, z0 = 0.5f, z1 = 0.5f;
+};
+
+// Colour and texture weights of the ground exactly as its mesh shows them, so that the rim of a road ends in the very same
+// colour: the fine grid interpolates the field, a plain tile its fan of four corners and the middle.
+class GroundLook {
+public:
+    GroundLook(const sim::World& world, const TileSurface& surface, i32 tx, i32 ty) : w(world), s(surface), fx(static_cast<f32>(tx)), fz(static_cast<f32>(ty)) {
+        if (s.fine) return;
+        corner[0] = nodeLook(w, tx * kN, ty * kN);
+        corner[1] = nodeLook(w, (tx + 1) * kN, ty * kN);
+        corner[2] = nodeLook(w, (tx + 1) * kN, (ty + 1) * kN);
+        corner[3] = nodeLook(w, tx * kN, (ty + 1) * kN);
+        int own[4] = {0, 0, 0, 0};
+        own[splatLayer(terrainAt(w, tx, ty))] = 255;
+        center = {baseColor(w, tx, ty), gfx::matSplat(static_cast<u32>(own[1]), static_cast<u32>(own[2]), static_cast<u32>(own[3]))};
+    }
+    Look at(f32 lx, f32 lz) const {
+        lx = std::clamp(lx, 0.f, 1.f);
+        lz = std::clamp(lz, 0.f, 1.f);
+        if (s.fine) return lookAt(w, fx + lx, fz + lz);
+        auto bytes = [&](u32 Look::* m) {
+            u32 out = 0;
+            for (int shift = 0; shift < 24; shift += 8) {
+                f32 c[4];
+                for (int k = 0; k < 4; ++k) c[k] = static_cast<f32>((corner[k].*m >> shift) & 0xFF);
+                out |= static_cast<u32>(std::clamp(fanAt(c, static_cast<f32>((center.*m >> shift) & 0xFF), lx, lz) + 0.5f, 0.f, 255.f)) << shift;
+            }
+            return out | (center.*m & 0xFF000000u);
+        };
+        return {bytes(&Look::color), bytes(&Look::mat)};
+    }
+
+private:
+    const sim::World& w;
+    const TileSurface& s;
+    f32 fx, fz;
+    Look corner[4]{};
+    Look center{};
+};
+
+// Carriageway and rim of one road tile (not a bridge): a grid of kRoadCells x kRoadCells cells, cut along the lines 0 and 1
+// of the field. Where a building follows, one more row reaches into its footprint.
+void addRoad(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out, u32 layer) {
+    const RoadShape shape(w, defs, tx, ty);
+    const GroundLook ground(w, s, tx, ty);
+    const RoadLook& look = kRoadLook[std::min<usize>(w.at(tx, ty).roadType, sim::kRoadTypes - 1)];
+    const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
+
+    constexpr i32 kSide = kRoadCells + 3; // nodes per edge with the extra row on both sides
+    struct Pt {
+        f32 x, z, g, inner; // local position, field
+    };
+    Pt pts[kSide * kSide]{};
+    u32 coreV[kSide * kSide], rimV[kSide * kSide];
+    std::fill(std::begin(coreV), std::end(coreV), ~0u);
+    std::fill(std::begin(rimV), std::end(rimV), ~0u);
+    auto coord = [](i32 i) { return i == 0 ? -kRoadReach : i == kSide - 1 ? 1.f + kRoadReach : static_cast<f32>(i - 1) / static_cast<f32>(kRoadCells); };
+    for (i32 j = 0; j < kSide; ++j)
+        for (i32 i = 0; i < kSide; ++i) {
+            Pt& p = pts[j * kSide + i];
+            p.x = coord(i);
+            p.z = coord(j);
+            const bool unused = (i == kSide - 1 && !shape.reaches(0)) || (i == 0 && !shape.reaches(1)) || (j == kSide - 1 && !shape.reaches(2)) || (j == 0 && !shape.reaches(3));
+            if (unused) continue; // the row into a footprint only where there is a building
+            p.g = shape.at(p.x, p.z, p.inner);
+        }
+
+    auto emit = [&](const Pt& p, bool core) {
+        // The carriageway follows the ground just above it but never sinks below zero: towards a bank the beach falls away,
+        // the road runs on level up to the bridge. The rim slopes down and ends just below the ground: a step there, however
+        // small, would throw a dark line of shadow along the road.
+        const f32 ground0 = heightAt(s, std::clamp(p.x, 0.f, 1.f), std::clamp(p.z, 0.f, 1.f));
+        const f32 fade = core ? 0.f : std::clamp(p.g, 0.f, 1.f);
+        const gfx::Vec3 at{fx + p.x, std::max(ground0, 0.f) * (1.f - fade) + ground0 * fade + kRoadLift - (kRoadLift + kRimDip) * fade, fz + p.z};
+        const f32 blend = std::min(1.f, fade * 1.2f); // fully the ground before the rim dips into it
+        if (core) {
+            out.setMaterial(gfx::matLayer(layer, gfx::kMatPlanar));
+            const u32 c = gfx::mixRgb(look.edge, look.color, std::clamp(p.inner / 0.10f, 0.f, 1.f));
+            return out.v(at, gfx::scaleRgb(c, 1.f + 0.06f * wobble(at.x, at.z, 1.7f, 61)));
+        }
+        const Look l = ground.at(p.x, p.z);
+        out.setMaterial(gfx::mixRgb(gfx::matSplat(255, 0, 0), l.mat, blend)); // the weights are bytes like a colour, the kind stays
+        return out.v(at, gfx::mixRgb(gfx::scaleRgb(look.edge, 1.f + 0.06f * wobble(at.x, at.z, 1.7f, 61)), l.color, blend));
+    };
+
+    // Cuts a triangle to lo <= g <= hi and adds the rest as a fan. Uncut corners are shared between the cells.
+    auto cut = [&](const int (&tri)[3], f32 lo, f32 hi, bool core) {
+        u32* shared = core ? coreV : rimV;
+        struct Corner {
+            Pt p;
+            int node; // -1 = point on a cutting line
+        };
+        Corner poly[8], next[8];
+        int n = 3;
+        for (int k = 0; k < 3; ++k) poly[k] = {pts[tri[k]], tri[k]};
+        auto clip = [&](f32 limit, f32 sign) { // keeps sign * (g - limit) >= 0
+            int m = 0;
+            for (int k = 0; k < n; ++k) {
+                const Corner &a = poly[k], &b = poly[(k + 1) % n];
+                const f32 da = sign * (a.p.g - limit), db = sign * (b.p.g - limit);
+                if (da >= 0.f) next[m++] = a;
+                if ((da >= 0.f) != (db >= 0.f)) {
+                    const f32 t = da / (da - db);
+                    next[m++] = {{a.p.x + (b.p.x - a.p.x) * t, a.p.z + (b.p.z - a.p.z) * t, limit, a.p.inner + (b.p.inner - a.p.inner) * t}, -1};
+                }
+            }
+            n = m;
+            std::copy(next, next + n, poly);
+        };
+        if (!core) clip(lo, 1.f);
+        clip(hi, -1.f);
+        if (n < 3) return;
+        u32 v[8];
+        for (int k = 0; k < n; ++k) {
+            if (poly[k].node < 0) {
+                v[k] = emit(poly[k].p, core);
+                continue;
+            }
+            u32& slot = shared[poly[k].node];
+            if (slot == ~0u) slot = emit(poly[k].p, core);
+            v[k] = slot;
+        }
+        for (int k = 1; k + 1 < n; ++k) out.tri(v[0], v[k], v[k + 1]);
+    };
+
+    for (i32 j = 0; j + 1 < kSide; ++j)
+        for (i32 i = 0; i + 1 < kSide; ++i) {
+            const bool left = i == 0, right = i == kSide - 2, up = j == 0, down = j == kSide - 2;
+            const bool beyond = left || right || up || down;
+            if ((left || right) && (up || down)) continue;
+            if ((right && !shape.reaches(0)) || (left && !shape.reaches(1)) || (down && !shape.reaches(2)) || (up && !shape.reaches(3))) continue;
+            const int a = j * kSide + i, b = a + 1, c = b + kSide, d = a + kSide; // corners (0,0), (1,0), (1,1), (0,1)
+            if (std::min({pts[a].g, pts[b].g, pts[c].g, pts[d].g}) >= 1.f) continue;
+            // Split the cells the way the ground is folded, so that it does not poke through: a plain tile along its own diagonals.
+            const bool main = s.fine || ((i - 1 < kRoadCells / 2) == (j - 1 < kRoadCells / 2));
+            const int t0[3] = {a, b, main ? c : d}, t1[3] = {main ? a : b, c, d};
+            for (const auto* t : {&t0, &t1}) {
+                cut(*t, 0.f, 0.f, true);
+                if (!beyond) cut(*t, 0.f, 1.f, false); // in front of the wall there is a yard, no grass to fade into
+            }
+        }
+    out.setMaterial(0);
+}
+
+// A bridge is a straight level deck above the river; its planks lie across the direction of travel.
+void addBridge(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, gfx::MeshBuilder& out, const ChunkTextures& tex) {
+    const u8 type = std::min<u8>(w.at(tx, ty).roadType, sim::kRoadTypes - 1);
+    const u32 joins = roadJoins(w, defs, tx, ty);
+    auto open = [&](u32 k) { return sim::isRoadAt(w, tx + kDir4[k].x, ty + kDir4[k].y) || (joins & (1u << k)); };
+    const bool alongX = open(0) || open(1);
+    out.setMaterial(type == sim::kRoadDirt ? gfx::matLayer(tex.bridge, gfx::kMatPlanar, alongX) : gfx::matLayer(tex.road[type], gfx::kMatPlanar));
+    const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
+    auto piece = [&](f32 lx0, f32 lz0, f32 lx1, f32 lz1) {
+        auto p = [&](f32 lx, f32 lz) { return gfx::Vec3{fx + lx, kBridgeY, fz + lz}; };
+        out.quad(p(lx0, lz0), p(lx0, lz1), p(lx1, lz1), p(lx1, lz0), kRoadLook[type].bridge);
+    };
+    constexpr f32 a = 0.5f - kBridgeHalf, b = 0.5f + kBridgeHalf;
+    auto far = [&](u32 k) { return 1.f + ((joins & (1u << k)) ? kRoadReach : 0.f); };
+    piece(a, a, b, b);
+    if (open(0)) piece(b, a, far(0), b);
+    if (open(1)) piece(1.f - far(1), a, a, b);
+    if (open(2)) piece(a, b, b, far(2));
+    if (open(3)) piece(a, 1.f - far(3), b, a);
+    out.setMaterial(0);
 }
 
 } // namespace
@@ -251,10 +565,10 @@ f32 heightAt(const TileSurface& s, f32 lx, f32 lz) {
     const f32 u = gx - static_cast<f32>(i), v = gz - static_cast<f32>(j);
     const f32 h00 = s.grid[j * (kN + 1) + i], h10 = s.grid[j * (kN + 1) + i + 1];
     const f32 h01 = s.grid[(j + 1) * (kN + 1) + i], h11 = s.grid[(j + 1) * (kN + 1) + i + 1];
-    // Gewichte der drei Ecken des Dreiecks (an einem Knoten genau 1 und 0: dort kommt bitgenau der Knotenwert heraus).
-    if (splitsMainDiagonal(h00, h10, h11, h01)) // Dreiecke 00-10-11 (u >= v) und 00-11-01
+    // Weights of the three corners of the triangle (at a node exactly 1 and 0: there the value of the node comes out bit for bit).
+    if (splitsMainDiagonal(h00, h10, h11, h01)) // triangles 00-10-11 (u >= v) and 00-11-01
         return u >= v ? (1.f - u) * h00 + (u - v) * h10 + v * h11 : (1.f - v) * h00 + (v - u) * h01 + u * h11;
-    // Dreiecke 00-10-01 (u + v <= 1) und 10-11-01
+    // triangles 00-10-01 (u + v <= 1) and 10-11-01
     return u + v <= 1.f ? (1.f - u - v) * h00 + u * h10 + v * h01 : (u + v - 1.f) * h11 + (1.f - v) * h10 + (1.f - u) * h01;
 }
 
@@ -268,20 +582,20 @@ f32 walkHeight(const sim::World& w, Vec2 tile) {
     const i32 tx = static_cast<i32>(std::floor(tile.x)), ty = static_cast<i32>(std::floor(tile.y));
     const f32 ground = groundHeight(w, tile);
     if (!w.inBounds(tx, ty) || w.at(tx, ty).roadOwner == 0) return ground + kRoadLift;
-    if (sim::isRiver(w.at(tx, ty).terrain)) return kBridgeY + kRoadLift; // auf dem Deck, nicht im Flussbett darunter
+    if (sim::isRiver(w.at(tx, ty).terrain)) return kBridgeY + kRoadLift; // on the deck, not in the river bed below it
     return std::max(ground, 0.f) + kRoadLift;
 }
 
 bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out) {
     if (!(d.y < -1e-6f)) return false;
-    // Zwischen der Oberkante alles Gelaendes und der Wasserlinie kann der Strahl Land treffen; faellt er durch,
-    // trifft er das Wasser. Er faellt monoton, also ist der erste Dreieckstreffer entlang des Wegs der naechste.
+    // Between the top of all terrain and the water line the ray can hit land; if it falls through, it hits the water. It
+    // falls monotonically, so the first triangle hit along the way is the nearest.
     const f32 t0 = std::max(0.f, (kMaxY - o.y) / d.y), t1 = (kWaterY - o.y) / d.y;
     const gfx::Vec3 end = o + d * t1;
     out = {end.x, end.z};
-    if (t1 <= t0) return true; // Auge unter der Wasserlinie: kommt mit den Kameragrenzen nicht vor
+    if (t1 <= t0) return true; // eye below the water line: cannot happen within the limits of the camera
     const gfx::Vec3 start = o + d * t0;
-    // Gitterdurchlauf (Amanatides/Woo) ueber die Kacheln unter dem Strahlstueck [t0, t1], s = Anteil daran.
+    // Grid traversal (Amanatides/Woo) over the tiles below the piece of ray [t0, t1], s = share of it.
     const f32 dx = end.x - start.x, dz = end.z - start.z;
     i32 tx = static_cast<i32>(std::floor(start.x)), tz = static_cast<i32>(std::floor(start.z));
     const i32 ex = static_cast<i32>(std::floor(end.x)), ez = static_cast<i32>(std::floor(end.z));
@@ -313,7 +627,7 @@ bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out) {
                         const f32 z0 = fz + static_cast<f32>(j) * kInvN, z1 = fz + static_cast<f32>(j + 1) * kInvN;
                         const f32 h00 = s.grid[j * (kN + 1) + i], h10 = s.grid[j * (kN + 1) + i + 1];
                         const f32 h01 = s.grid[(j + 1) * (kN + 1) + i], h11 = s.grid[(j + 1) * (kN + 1) + i + 1];
-                        if (std::max(std::max(h00, h10), std::max(h01, h11)) <= kWaterY) continue; // ganz unter Wasser: die Wasserflaeche gewinnt
+                        if (std::max(std::max(h00, h10), std::max(h01, h11)) <= kWaterY) continue; // entirely under water: the water surface wins
                         const gfx::Vec3 p[4] = {{x0, h00, z0}, {x1, h10, z0}, {x1, h11, z1}, {x0, h01, z1}};
                         const CellTris tr = cellTris(h00, h10, h11, h01);
                         test(p[tr.a[0]], p[tr.a[1]], p[tr.a[2]]);
@@ -335,10 +649,10 @@ bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out) {
             sz += invZ;
         }
     }
-    return true; // kein Land im Weg: Wasserflaeche (oder offenes Meer ausserhalb der Karte)
+    return true; // no land in the way: water surface (or open sea off the map)
 }
 
-u64 chunkHash(const sim::World& w, i32 cx, i32 cy) {
+u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs) {
     u64 h = 1469598103934665603ull; // FNV-1a
     constexpr i32 kRim = 2;
     for (i32 y = cy * kChunk - kRim; y < (cy + 1) * kChunk + kRim; ++y)
@@ -349,23 +663,26 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy) {
                 v = static_cast<u8>(static_cast<u8>(t.terrain) | (t.roadOwner != 0 ? 0x80 : 0));
             }
             h = (h ^ v) * 1099511628211ull;
+            // Roads also depend on their surface and on the buildings they lead to (Devlog 071). Other buildings do not change
+            // the mesh and must not cause a rebuild.
+            if (v != 0xFF && (v & 0x80)) h = (h ^ (w.at(x, y).roadType | (roadJoins(w, defs, x, y) << 4))) * 1099511628211ull;
         }
     return h;
 }
 
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees, ChunkTextures tex) {
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees, ChunkTextures tex,
+                sim::BuildingDefs defs) {
     const i32 x0 = cx * kChunk, y0 = cy * kChunk;
     const i32 x1 = std::min(x0 + kChunk, w.size.x), y1 = std::min(y0 + kChunk, w.size.y);
     if (x0 >= x1 || y0 >= y1 || x0 < 0 || y0 < 0) return;
 
-    // Ein Knoten des feinen Rasters als Vertex.
+    // A node of the fine grid as a vertex.
     auto node = [&](i32 gi, i32 gj, f32 h) {
         const Look l = nodeLook(w, gi, gj);
         out.mat = l.mat;
         return out.v({static_cast<f32>(gi) * kInvN, h, static_cast<f32>(gj) * kInvN}, l.color);
     };
 
-    constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     for (i32 ty = y0; ty < y1; ++ty)
         for (i32 tx = x0; tx < x1; ++tx) {
             const sim::Tile& tile = w.at(tx, ty);
@@ -375,13 +692,13 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             const i32 gx = tx * kN, gy = ty * kN;
 
             if (s.fine) {
-                // Raster aus kFine x kFine Feldern; jedes Feld entlang der flacheren Diagonale geteilt.
+                // Grid of kFine x kFine cells; each is split along the flatter diagonal.
                 const u32 first = static_cast<u32>(out.verts.size());
                 for (i32 j = 0; j <= kN; ++j)
                     for (i32 i = 0; i <= kN; ++i) {
                         const f32 h = s.grid[j * (kN + 1) + i];
                         const u32 v = node(gx + i, gy + j, h);
-                        // Schnee nur auf Knoten im Inneren: die am Rand teilt sich die Kachel mit ihren Nachbarn.
+                        // Snow only on nodes inside: those at the rim are shared with the neighbouring tiles.
                         if (t == Terrain::Mountain && i > 0 && j > 0 && i < kN && j < kN)
                             out.verts[v].color = gfx::mixRgb(out.verts[v].color, kSnowColor, std::clamp((h - 1.45f) / 0.7f, 0.f, 1.f));
                     }
@@ -393,18 +710,18 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                         out.tri(q[tr.a[0]], q[tr.a[1]], q[tr.a[2]]);
                         out.tri(q[tr.b[0]], q[tr.b[1]], q[tr.b[2]]);
                     }
-            } else if (kindOf(t) != Kind::Deep) { // Tiefsee ohne Kueste in der Naehe: die Bodenebene deckt sie, kein Netz
-                // Faecher um die Mitte. Wo der Nachbar fein vernetzt ist, bekommt die gemeinsame Kante dessen Knoten —
-                // sonst stiesse eine lange Kante auf drei kurze (T-Stoss) und beim Rastern blitzten Luecken auf.
+            } else if (kindOf(t) != Kind::Deep) { // deep sea without a coast nearby: covered by the ground plane, no mesh
+                // Fan around the middle. Where the neighbour has the fine mesh, the common edge gets its nodes — otherwise one
+                // long edge would meet three short ones (T-junction) and gaps would flash when rasterising.
                 u32 mid = baseColor(w, tx, ty);
                 if (t == Terrain::Mountain) mid = gfx::mixRgb(mid, kSnowColor, std::clamp((s.center - 1.45f) / 0.7f, 0.f, 1.f));
                 int own[4] = {0, 0, 0, 0};
                 own[splatLayer(t)] = 255;
                 out.mat = gfx::matSplat(static_cast<u32>(own[1]), static_cast<u32>(own[2]), static_cast<u32>(own[3]));
                 const u32 center = out.v({fx + 0.5f, s.center, fz + 0.5f}, mid);
-                // Ecken (0,0), (1,0), (1,1), (0,1) als Knoten; Kanten in dieser Umlaufrichtung: z = 0, x = 1, z = 1, x = 0.
+                // Corners (0,0), (1,0), (1,1), (0,1) as nodes; edges in this order: z = 0, x = 1, z = 1, x = 0.
                 constexpr struct {
-                    i32 si, sj, di, dj, nx, ny; // Start-Knoten, Schritt entlang der Kante, Nachbar gegenueber
+                    i32 si, sj, di, dj, nx, ny; // start node, step along the edge, neighbour across it
                 } kEdges[4] = {{0, 0, 1, 0, 0, -1}, {kN, 0, 0, 1, 1, 0}, {kN, kN, -1, 0, 0, 1}, {0, kN, 0, -1, -1, 0}};
                 u32 cornerV[4];
                 for (int e = 0; e < 4; ++e) cornerV[e] = node(gx + kEdges[e].si, gy + kEdges[e].sj, s.corner[e]);
@@ -424,12 +741,12 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             out.mat = 0;
 
             if (t == Terrain::Forest && tile.roadOwner == 0) {
-                // Zwei bis drei Tannen je Kachel; Stellung, Groesse und Gruenton aus dem Koordinaten-Hash.
+                // Two or three trees per tile; position, size and shade of green from the hash of the coordinate.
                 const int n = 2 + (hash01(tx, ty, 10) > 0.5f ? 1 : 0);
                 for (int k = 0; k < n; ++k) {
                     const u32 salt = 20u + static_cast<u32>(k) * 8u;
                     f32 lx = 0.18f + 0.64f * hash01(tx, ty, salt), lz = 0.18f + 0.64f * hash01(tx, ty, salt + 1);
-                    // An der Kueste ist die Spitze einer Kachel abgeschnitten: wer dort im Wasser stuende, rueckt zur Mitte.
+                    // At the coast the tip of a tile is cut off: whoever would stand in the water there moves towards the middle.
                     for (int pull = 0; pull < 3 && heightAt(s, lx, lz) < kWaterY + 0.05f; ++pull) {
                         lx = 0.5f + (lx - 0.5f) * 0.5f;
                         lz = 0.5f + (lz - 0.5f) * 0.5f;
@@ -441,12 +758,12 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                         out.cone(foot, 0.19f + 0.07f * r, 0.f, 0.55f + 0.4f * r, 6, gfx::scaleRgb(gfx::rgb3(46, 104, 52), shade));
                         continue;
                     }
-                    // Variante, Drehung und Groesse aus dem Hash: derselbe Wald sieht bei jedem Neubau gleich aus.
+                    // Variant, rotation and size from the hash: the same forest looks the same on every rebuild.
                     const gfx::MeshBuilder& tree = trees[static_cast<usize>(hash01(tx, ty, salt + 4) * static_cast<f32>(trees.size())) % trees.size()];
                     const f32 ang = hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), scale = 0.8f + 0.45f * r;
                     const f32 ca = std::cos(ang) * scale, sa = std::sin(ang) * scale;
                     const u32 base = static_cast<u32>(out.verts.size());
-                    // Die Textur eines Baums haengt hier an Weltkoordinaten: entlang der Achsen statt in der Flaeche (kMatBox).
+                    // The texture of a tree hangs on world coordinates here: along the axes instead of in the surface (kMatBox).
                     for (const gfx::MeshVertex& v : tree.verts)
                         out.verts.push_back({foot.x + v.x * ca - v.z * sa, foot.y + v.y * scale, foot.z + v.x * sa + v.z * ca,
                                              gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox)});
@@ -455,28 +772,8 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             }
 
             if (tile.roadOwner != 0) {
-                const bool bridge = sim::isRiver(t);
-                const u32 color = bridge ? kBridgeColor : kRoadColor;
-                // Pflaster liegt in der Bodenebene und schliesst von Kachel zu Kachel an; die Bohlen einer Bruecke
-                // liegen quer zur Fahrtrichtung.
-                const bool alongX = sim::isRoadAt(w, tx + 1, ty) || sim::isRoadAt(w, tx - 1, ty);
-                out.setMaterial(bridge ? gfx::matLayer(tex.bridge, gfx::kMatPlanar, alongX) : gfx::matLayer(tex.road, gfx::kMatPlanar));
-                constexpr f32 a = 0.26f, b = 0.74f; // Fahrbahn: mittleres Quadrat, Arme zu jedem Strassen-Nachbarn
-                auto piece = [&](f32 lx0, f32 lz0, f32 lx1, f32 lz1) {
-                    // Die Strasse folgt dem Gelaende knapp darueber, sinkt aber nie unter Null: zum Ufer hin faellt der
-                    // Strand ab, die Strasse laeuft eben weiter bis an die Bruecke. Die liegt als flaches Deck ueber dem Fluss.
-                    auto p = [&](f32 lx, f32 lz) { return gfx::Vec3{fx + lx, bridge ? kBridgeY : std::max(heightAt(s, lx, lz), 0.f) + kRoadLift, fz + lz}; };
-                    out.quad(p(lx0, lz0), p(lx0, lz1), p(lx1, lz1), p(lx1, lz0), color);
-                };
-                piece(a, a, b, b);
-                for (const IVec2 d : kN4) {
-                    if (!sim::isRoadAt(w, tx + d.x, ty + d.y)) continue;
-                    if (d.x > 0) piece(b, a, 1.f, b);
-                    else if (d.x < 0) piece(0.f, a, a, b);
-                    else if (d.y > 0) piece(a, b, b, 1.f);
-                    else piece(a, 0.f, b, a);
-                }
-                out.setMaterial(0);
+                if (sim::isRiver(t)) addBridge(w, defs, tx, ty, out, tex);
+                else addRoad(w, defs, tx, ty, s, out, tex.road[std::min<usize>(tile.roadType, sim::kRoadTypes - 1)]);
             }
         }
 }

@@ -255,7 +255,7 @@ TEST_CASE("terrain3d: Fluss bleibt eine Kachel breit, Strassen und Bruecken lieg
     CHECK(walkHeight(w, {3.5f, 3.5f}) == doctest::Approx(kBridgeY + kRoadLift));
     CHECK(walkHeight(w, {2.5f, 1.5f}) == doctest::Approx(kRoadLift)); // ohne Strasse: knapp ueber dem Boden
     gfx::MeshBuilder mb;
-    buildChunk(w, 0, 0, mb, {}, {7, 8});
+    buildChunk(w, 0, 0, mb, {}, {{7, 9}, 8});
     for (const gfx::MeshVertex& v : mb.verts)
         if ((v.mat >> 24) == gfx::kMatPlanar) CHECK(v.y >= kRoadLift - 1e-5f); // kein Strassenstueck unter Null
 }

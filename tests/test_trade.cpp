@@ -194,7 +194,7 @@ TEST_CASE("m21: save v9 — handelsauftraege und wartebedingung im round-trip, v
     sim::step(rw.w, rw.sd, c);
     REQUIRE(rw.w.ships[0].route.active);
     const nlohmann::json doc = data::worldToJson(rw.w, saveDefs, data::SaveMeta{});
-    CHECK(doc["version"] == 9);
+    CHECK(doc["version"] == data::kSaveVersion);
     CHECK(doc["world"]["islands"][0]["cities"][0]["trade"]["wood"] == 20);
     CHECK(doc["world"]["islands"][1]["cities"][0]["trade"]["tobacco"] == sim::encodeSell(4));
     CHECK(doc["world"]["islands"][0]["cities"][1]["trade"].empty());
@@ -251,7 +251,7 @@ TEST_CASE("m21: echter v8-spielstand (tests/fixtures/v8_demo.sav) laedt migriert
         CHECK(s.route.stops.size() == 2);
         for (const sim::RouteStop& st : s.route.stops) CHECK(st.waitGood == -1);
     }
-    CHECK(hex16(sim::worldHash(w)) == "034ebae1bca52d95"); // M21 (trade/wait im Hash) ; Devlog 044: zweiter Markthaus-Karren: ed5a79ae74411384
+    CHECK(hex16(sim::worldHash(w)) == "facb9920214bed2e"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: 034ebae1bca52d95 · M21 (trade/wait im Hash) ; Devlog 044: zweiter Markthaus-Karren: ed5a79ae74411384
     // Devlog 044: markthaus.carts ging 1 -> 2. Karren entstehen nur beim Bauen, ein laufender Spielstand
     // behielte seine alte Zahl also fuer immer — der Abgleich beim Laden gibt bestehenden Hubs den zweiten.
     auto cartsOfDef = [&](const sim::World& world, const char* id) {

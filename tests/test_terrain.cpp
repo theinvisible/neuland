@@ -728,8 +728,8 @@ TEST_CASE("fluss: textmodell, minimap und save — 'Fluss', 'Brücke möglich', 
     REQUIRE(sim::placeRoad(w, {8, 4}, kP1));
     REQUIRE(sim::placeRoad(w, {7, 4}, kP1));
     sim::publish(w, sd, 1, scratch, snap);
-    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Bridge of party 1") != std::string::npos);
-    CHECK(joined(ui::islandInfoLines(defs, snap, {7, 4}, 1)).find("Road of party 1") != std::string::npos);
+    CHECK(joined(ui::islandInfoLines(defs, snap, {8, 4}, 1)).find("Wooden bridge of party 1") != std::string::npos);
+    CHECK(joined(ui::islandInfoLines(defs, snap, {7, 4}, 1)).find("Dirt road of party 1") != std::string::npos);
     // Minimap: eigene Klasse, Farbe, ein Fluss-Tile dominiert den 4x4-Block ohne Gebautes; Bruecke zaehlt als Strasse
     CHECK(ui::minimapTileClass(w, bd, 9, 4) == ui::MinimapClass::River);
     CHECK(ui::minimapTileClass(w, bd, 8, 4) == ui::MinimapClass::Road);

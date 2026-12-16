@@ -25,6 +25,8 @@ struct BuildingDef {
     bool road = false;          // Strasse (M19): keine Instanz, sondern Tile::roadOwner. Die Def traegt nur Kosten,
                                 // Terrain, Sprite, Kategorie. Regel (data::loadBuildings erzwingt sie): Footprint 1x1,
                                 // keine Produktion, keine Karren, kein Unterhalt, keine Puffer, kein Hub/Kontor/Anleger/Feld/Haus.
+    u8 roadLevel = kRoadDirt;   // road only (Devlog 071): surface it lays (Tile::roadType). A higher level may be built over an own lower one.
+    i32 roadSpeed = 100;        // road only: speed of carts and residents on it, percent of their cartSpeed
     bool kontor = false;        // setzt IslandCity::kontor
     bool pier = false;          // Anleger: Schiffe docken im Chebyshev-Abstand <= 1 an (sim/ship.h)
     bool hub = false;           // Kontor/Markthaus: bindet Gebaeude in `radius` an, `storage` = Lagerkapazitaet

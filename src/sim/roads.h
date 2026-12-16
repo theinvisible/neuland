@@ -5,66 +5,86 @@
 #include "sim/visited.h"
 #include "sim/world.h"
 
+#include <array>
 #include <vector>
 
-// Strassennetz: Erreichbarkeit von Hubs (Kontor/Markthaus) ueber Strassen-Tiles (4er-Nachbarschaft) und
-// Pfadsuche fuer Karren. Alles abgeleitet aus World + Defs, kein Zustand; wird pro Tick neu berechnet.
+// Road network: which hubs (trading post/market house) are reachable over road tiles (4-neighbourhood), and the path
+// search for carts. Everything is derived from World + defs, there is no state; it is recomputed every tick.
 //
-// Besitz (M12): Strassennetze verschiedener Parteien sind getrennt — eine fremde Strasse verbindet nichts.
-// Weil jedes Strassen-Tile genau einen Besitzer hat (Tile::roadOwner, M19), sind die BFS-Baeume der Parteien
-// disjunkt: ein einziger Durchlauf ab allen Kontoren genuegt, es braucht keinen Lauf je Spieler.
+// Ownership (M12): the networks of different parties are separate — a foreign road connects nothing. Every road tile has
+// exactly one owner (Tile::roadOwner, M19), so the BFS trees of the parties are disjoint: one pass from all trading posts
+// is enough, there is no pass per player.
+//
+// Surfaces (Devlog 071): a road is dirt or stone (Tile::roadType). Both connect alike; the surface only decides how fast
+// carts and residents are (roadSpeeds, cartStep) and therefore which way they take.
 namespace neuland::sim {
 
 struct RoadScratch {
-    std::vector<u32> queue;
-    std::vector<i32> parent;   // nur gueltig, wo visited.seen() — siehe sim/visited.h
-    Visited visited;           // spart das Loeschen von parent je Pfadsuche
-    std::vector<u8> reach;     // Index = Tile, Wert = Island::id, von deren Kontor die Strasse erreichbar ist (0 = nein).
-                               // Die Partei steht nicht hier — sie ist Tile::roadOwner (M19).
-    std::vector<u8> hubActive; // Index = Building-Handle, 1 = Hub zaehlt (Kontor immer; Markthaus nur mit eigener Strasse zum eigenen Kontor)
+    std::vector<u32> queue;    // roadReach
+    // Path search: one FIFO per surface, see fastestPath in roads.cpp.
+    struct Node {
+        u32 tile;
+        u32 cost;
+    };
+    std::array<std::vector<Node>, kRoadTypes> fronts;
+    std::vector<i32> parent;   // only valid where visited.seen() — see sim/visited.h
+    Visited visited;           // saves clearing `parent` for every path search
+    std::vector<u8> reach;     // index = tile, value = Island::id of the trading post that reaches this road (0 = none).
+                               // The party is not stored here — it is Tile::roadOwner (M19).
+    std::vector<u8> hubActive; // index = building handle, 1 = the hub counts (trading post: always; market house: only with its own road to the own trading post)
 };
 
-// Die eine Wahrheit ueber Strassen (M19): Besitzer der Strasse auf (x, y), 0 = keine Strasse oder ausserhalb.
-// Strassen sind ein Byte im Tile (Tile::roadOwner), keine Gebaeude — deshalb braucht keine Abfrage BuildingDefs.
+// The one truth about roads (M19): owner of the road at (x, y), 0 = no road or off the map.
+// Roads are a byte in the tile (Tile::roadOwner), not buildings — so no query needs BuildingDefs.
 u8 roadOwnerAt(const World& w, i32 x, i32 y);
-// Strasse irgendeiner Partei (Render-Arme verbinden auch zu fremden Strassen, Pfad-Rueckweg im Layout).
+// Road of any party (the mesh connects to foreign roads too, way back in the layout).
 bool isRoadAt(const World& w, i32 x, i32 y);
-// Strasse von `player` — Strassennetze verschiedener Parteien sind getrennt (M12).
+// Road of `player` — the networks of different parties are separate (M12).
 bool isRoadOfAt(const World& w, i32 x, i32 y, u8 player);
-// Bruecke (Devlog 029): Strasse irgendeiner Partei auf einem Fluss-Tile (Renderer, Textmodell, Report).
+// Bridge (Devlog 029): road of any party on a river tile (renderer, text model, report).
 bool isBridgeAt(const World& w, i32 x, i32 y);
-// Strasse setzen/entfernen. placeRoad prueft nur die Invarianten (innerhalb, Tile frei von Gebaeude und Strasse,
-// gueltige Partei) — Terrain, Kosten, Territorium prueft vorher canPlace mit der road-Def. Wald unter der Strasse wird
-// Gras (Rodung). false = nichts geaendert.
-bool placeRoad(World& w, IVec2 t, u8 owner);
+// Lay/remove a road. placeRoad only checks the invariants (on the map, no building, valid party; an existing road must be
+// an own one with a lower surface — that is the upgrade from dirt to stone, Devlog 071). Terrain, cost and territory are
+// checked before by canPlace with the road def. Forest under the road becomes grass. false = nothing changed.
+bool placeRoad(World& w, IVec2 t, u8 owner, u8 type = kRoadDirt);
 bool removeRoad(World& w, IVec2 t);
 
-// BFS ueber Strassen-Tiles ab den Kontoren: Strassen neben einem Kontor sind erreichbar, sofern sie
-// **demselben Besitzer** gehoeren; trifft die Suche eine Strasse neben einem Markthaus derselben Insel *und
-// derselben Partei*, wird das Markthaus *aktiv* und seine Nachbarstrassen werden weitere Quellen (Kette
-// Kontor -> Markthaus -> Markthaus). Ein Markthaus ohne eigene Strassenverbindung zum eigenen Kontor ist
-// inaktiv: kein Bauradius, keine Anbindung, keine Lagerkapazitaet. Fuellt s.reach und s.hubActive.
-// Eingeborenendoerfer (M21, BuildingDef::village) sind wie Kontore Quellen ihres eigenen Netzes (die Dorfstrassen).
+// Speed per surface in percent of cartSpeed (BuildingDef::roadSpeed). A surface without a def counts as 100.
+using RoadSpeeds = std::array<i32, kRoadTypes>;
+RoadSpeeds roadSpeeds(BuildingDefs defs);
+
+// Hundredths of a tile the cart advances this tick: `cartSpeed` scaled by the surface of the road tile under it. On the
+// first and last stretch (inside the buildings) the nearest road tile counts; a road that was demolished under way counts
+// as dirt. The view interpolates with the same function (game/units.cpp), otherwise the cart would jitter.
+u32 cartStep(const World& w, const RoadSpeeds& speeds, const Cart& c, i32 cartSpeed);
+
+// BFS over road tiles from the trading posts: roads next to a trading post are reachable if they belong to the **same
+// owner**; where the search meets a road next to a market house of the same island *and party*, the market house becomes
+// *active* and its neighbouring roads become further sources (chain trading post -> market house -> market house). A
+// market house without its own road to the own trading post is inactive: no build radius, no connection, no storage.
+// Fills s.reach and s.hubActive.
+// Native villages (M21, BuildingDef::village) are, like trading posts, sources of their own network (the village roads).
 void roadReach(const World& w, BuildingDefs defs, RoadScratch& s);
 
-// Hat der Footprint einen 4er-Nachbarn, der eine vom eigenen Kontor erreichbare **eigene** Strasse ist?
+// Does the footprint have a 4-neighbour that is an **own** road reachable from the own trading post?
 bool hasRoadAccess(const World& w, const std::vector<u8>& reach, u8 island, u8 player, IVec2 origin, IVec2 fp);
 
-// Liegt auf `p` eine **eigene, vom eigenen Kontor erreichbare** Strasse? Dieselbe Bedingung, die
-// hasRoadAccess je Nachbartile prueft — als Einzelabfrage fuer die Wegsuche (sim/layout.cpp): dort ist
-// "Anschluss" das Ziel, und eine abgehaengte eigene Strasse ist keiner.
+// Is there an **own road reachable from the own trading post** on `p`? The condition hasRoadAccess checks per neighbour,
+// as a single query for the route search (sim/layout.cpp): there "connection" is the goal, and a cut-off own road is none.
 bool isConnectedRoadAt(const World& w, const std::vector<u8>& reach, u8 island, u8 player, IVec2 p);
 
-// Kuerzester Strassenweg (BFS) von einer eigenen Strasse neben dem Footprint zu einer Strasse neben einem
-// eigenen Hub der Insel. `path` = Strassen-Tiles vom Gebaeude zum Hub; `hubOut` = Handle des erreichten Hubs.
+// Fastest way over roads from an own road next to the footprint to a road next to an own hub of the island.
+// `path` = road tiles from the building to the hub; `hubOut` = handle of the hub that was reached.
 bool roadPathToHub(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u8 player, RoadScratch& s,
                    std::vector<IVec2>& path, BuildingHandle* hubOut = nullptr);
 
-// Kuerzester Strassenweg (BFS) von einer Strasse neben `from` zu einer Strasse neben `to` (Karren-Fahrten), nur
-// ueber erreichbare **eigene** Strassen (s.reach == island, aus roadReach) — **nicht** ueber Hub-Footprints:
-// trennt ein Kontor/Markthaus zwei Aeste, gibt es keine direkte Verbindung. `path` = Strassen-Tiles von from nach to.
-// `viaOwner` (M21, Handel): zusaetzlich begehbar sind die erreichbaren Strassen dieser Partei — Kaeufer-Karren laufen
-// ueber die Dorfstrassen bis ans Dorf, Dorf-Karren ueber die Strassen des Verkaeufers bis an sein Kontor.
+// Fastest way over roads from a road next to `from` to a road next to `to` (cart trips), only over reachable **own**
+// roads (s.reach == island, from roadReach) — **not** across hub footprints: if a trading post/market house separates two
+// branches, there is no direct connection. `path` = road tiles from `from` to `to`.
+// Fastest, not shortest (Devlog 071): a detour over stone wins if it saves time. With a single surface it is the same
+// breadth-first search, tile for tile, as before.
+// `viaOwner` (M21, trade): the reachable roads of this party can be used as well — the buyer's carts walk over the village
+// roads up to the village, village carts over the seller's roads up to the trading post.
 bool roadPath(const World& w, BuildingDefs defs, IVec2 fromOrigin, IVec2 fromFp, IVec2 toOrigin, IVec2 toFp, u8 island,
               u8 player, RoadScratch& s, std::vector<IVec2>& path, u8 viaOwner = 0);
 

@@ -225,9 +225,12 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     const sim::BuildingDef& d = b[def];
     add(out, Tone::Title, trName(d.name));
     add(out, Tone::Dim, fmt(tr("%d×%d tiles"), d.footprint.x, d.footprint.y));
-    std::string cost = fmt(tr("Cost: %d gold"), d.cost.money);
-    for (const sim::GoodAmount& m : d.cost.materials) cost += fmt(", %d %s", m.second, trName(defs.goodName(m.first)));
-    add(out, Tone::Normal, cost);
+    auto withMaterials = [&](std::string text, const sim::BuildingDef::Cost& c) {
+        for (const sim::GoodAmount& m : c.materials) text += fmt(", %d %s", m.second, trName(defs.goodName(m.first)));
+        return text;
+    };
+    add(out, Tone::Normal, withMaterials(fmt(tr("Cost: %d gold"), d.cost.money), d.cost));
+    if (d.bridge) add(out, Tone::Normal, withMaterials(fmt(tr("Bridge over a river: %d gold"), d.bridgeCost.money), d.bridgeCost));
     if (d.upkeepH > 0) add(out, Tone::Normal, fmt(tr("Upkeep: %.1f gold / min"), static_cast<f64>(d.upkeepH) / 100.0));
     if (d.residence && !defs.population().tiers.empty())
         add(out, Tone::Dim, fmt(tr("House: %s, up to %d residents"), trName(defs.population().tiers[0].name), defs.population().tiers[0].maxResidents));
@@ -249,6 +252,8 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     }
     if (d.field && d.fieldFor >= 0 && static_cast<usize>(d.fieldFor) < b.size())
         add(out, Tone::Dim, fmt(tr("only in range of: %s (drag = several tiles)"), trName(b[static_cast<usize>(d.fieldFor)].name)));
+    if (d.road && d.roadSpeed > 100) add(out, Tone::Ok, fmt(tr("Carts and residents are %d %% faster on it"), d.roadSpeed - 100));
+    if (d.road && d.roadLevel > 0) add(out, Tone::Dim, tr("Can be built over your own simpler roads"));
     if (d.road) add(out, Tone::Dim, tr("Drag = L-shaped line"));
     if (d.coast) add(out, Tone::Dim, tr("needs a coast"));
     if (d.fertilityGood >= 0) add(out, Tone::Dim, fmt(tr("needs fertility: %s"), trName(defs.goodName(d.fertilityGood))));
@@ -294,8 +299,11 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVe
     if (const sim::Island* isl = snap.world.islandAt(tile.x, tile.y)) {
         add(out, Tone::Title, isl->name);
         add(out, Tone::Dim, fmt(tr("Tile %d/%d: %s · island %u"), tile.x, tile.y, tr(kTerrainDisplay[static_cast<usize>(t.terrain)]), isl->id));
-        if (t.roadOwner != 0) // Strasse ist ein Tile-Byte (M19); auf Fluss eine Bruecke (Devlog 029)
-            add(out, Tone::Normal, fmt(sim::isRiver(t.terrain) ? tr("Bridge of %s") : tr("Road of %s"), ownerText(defs, snap.world, t.roadOwner)));
+        if (t.roadOwner != 0) { // a road is bytes in the tile (M19, surface: Devlog 071); on a river it is a bridge (Devlog 029)
+            const bool stone = t.roadType == sim::kRoadStone;
+            const char* text = sim::isRiver(t.terrain) ? (stone ? tr("Stone bridge of %s") : tr("Wooden bridge of %s")) : (stone ? tr("Stone road of %s") : tr("Dirt road of %s"));
+            add(out, Tone::Normal, fmt(text, ownerText(defs, snap.world, t.roadOwner)));
+        }
         add(out, Tone::Normal, fmt(tr("Land: %u tiles"), isl->landTiles));
         add(out, Tone::Normal, fmt(tr("Fertility: %s"), fertilityText(defs, isl->fertilityMask)));
         const i32 cap = sim::islandCapacity(snap.world, bd, isl->id, player, snap.hubActive);
@@ -326,12 +334,14 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
     for (i32 dy = 0; dy < gfp.y; ++dy)
         for (i32 dx = 0; dx < gfp.x; ++dx)
             if (snap.world.inBounds(tile.x + dx, tile.y + dy) && snap.world.at(tile.x + dx, tile.y + dy).terrain == sim::Terrain::Forest) ++forest;
-    if (d.road && sim::isRiver(snap.world.at(tile.x, tile.y).terrain)) { // Bruecke (Devlog 029): eigener Preis
+    const bool bridge = sim::isRiver(snap.world.at(tile.x, tile.y).terrain);
+    const bool upgrade = snap.world.at(tile.x, tile.y).roadOwner != 0; // canPlace only lets a better road over an own one (Devlog 071)
+    if (d.road && (bridge || upgrade)) { // a bridge has its own price (Devlog 029)
         const sim::BuildingDef::Cost& c = sim::costAt(snap.world, d, tile);
         std::string cost = fmt(tr("%d gold"), c.money);
         for (const sim::GoodAmount& m : c.materials)
             if (m.first >= 0 && static_cast<usize>(m.first) < defs.goods().size()) cost += fmt(", %d %s", m.second, trName(defs.goods()[static_cast<usize>(m.first)].name));
-        return {fmt(tr("Bridge possible · %s"), cost.c_str()), Tone::Ok};
+        return {fmt(upgrade ? tr("Upgrade possible · %s") : tr("Bridge possible · %s"), cost.c_str()), Tone::Ok};
     }
     std::string text = d.resource.active() ? fmt(tr("Building site free · efficiency %u %%"), sim::resourceEfficiency(snap.world, bd, def, tile, player, rot)) : std::string(tr("Building site free"));
     if (forest > 0) text += fmt(trn(forest, " · clears %d forest tile", " · clears %d forest tiles"), forest);

@@ -414,7 +414,7 @@ TEST_CASE("m22: SaveMeta::name geht durch den round-trip, aeltere staende liefer
     data::SaveMeta metaOut;
     REQUIRE(data::worldFromJson(doc, saveDefs, r, metaOut) == data::LoadError::None);
     CHECK(metaOut.name == "Bäckerei-Stand");
-    CHECK(data::kSaveVersion == 9); // M22 bricht das Format nicht: `name` ist optional angehaengt
+    CHECK(data::kSaveVersion == 10); // M22 bricht das Format nicht: `name` ist optional angehaengt
 
     // Stand ohne den Schluessel (so sehen v5..v9 aus): Name bleibt leer, alles andere laedt
     nlohmann::json old = doc;
@@ -467,7 +467,7 @@ TEST_CASE("drehung: SaveMeta::camRot geht durch den round-trip, aeltere staende 
     metaIn.camRot = 3;
     const nlohmann::json doc = data::worldToJson(w, saveDefs, metaIn);
     CHECK(doc["meta"]["camera"]["rot"] == 3);
-    CHECK(data::kSaveVersion == 9); // optional angehaengt wie SaveMeta::name (M22): kein Versionssprung
+    CHECK(data::kSaveVersion == 10); // optional angehaengt wie SaveMeta::name (M22): kein Versionssprung
 
     sim::World r;
     data::SaveMeta metaOut;
@@ -507,7 +507,7 @@ TEST_CASE("save: 3D-Kamera geht durch den round-trip, aeltere staende haben kein
     metaIn.camera3 = data::SaveMeta::Camera3{41.5f, 77.25f, 2.1f, 0.6f, 55.f};
     const nlohmann::json doc = data::worldToJson(w, saveDefs, metaIn);
     CHECK(doc["meta"]["camera"].contains("view3d"));
-    CHECK(data::kSaveVersion == 9); // optional angehaengt: kein Versionssprung
+    CHECK(data::kSaveVersion == 10); // optional angehaengt: kein Versionssprung
 
     sim::World r;
     data::SaveMeta metaOut;

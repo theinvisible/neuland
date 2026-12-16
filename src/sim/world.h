@@ -102,15 +102,19 @@ constexpr bool isLand(Terrain t) { return t >= Terrain::Beach; }
 constexpr bool isWater(Terrain t) { return t <= Terrain::Water; }
 constexpr bool isRiver(Terrain t) { return t == Terrain::River; }
 
+// Road surfaces (Devlog 071). Speed and cost of each come from the road defs in buildings.json.
+constexpr u8 kRoadDirt = 0, kRoadStone = 1;
+constexpr usize kRoadTypes = 2;
+
 struct Tile {
     Terrain terrain = Terrain::DeepWater;
     u8 island = 0;               // 0 = kein Land / niemandes Insel, sonst Island::id
     u8 roadOwner = 0;            // M19: 0 = keine Strasse, sonst Partei (1-basiert). Strasse und Gebaeude schliessen sich aus.
-    u8 reserved0 = 0;            // frei (spaeter z. B. roadType); bleibt 0, wird weder gehasht noch gespeichert
+    u8 roadType = 0;             // surface of the road (Devlog 071): 0 = dirt, 1 = stone, see BuildingDef::roadLevel. 0 without a road.
     BuildingHandle building = 0; // 0 = frei, sonst Handle in World::buildings
 };
-// Die beiden Bytes liegen im Padding vor dem u32-Handle: das Tile-Feld kostet keinen Speicher (M12: 8 Byte je Tile).
-static_assert(sizeof(Tile) == 8 && offsetof(Tile, building) == 4, "Tile: roadOwner muss im Padding liegen");
+// Both road bytes sit in the padding before the u32 handle: they cost no memory (M12: 8 bytes per tile).
+static_assert(sizeof(Tile) == 8 && offsetof(Tile, building) == 4, "Tile: the road bytes must fit into the padding");
 
 // Niederlassung einer Partei auf einer Insel (M12): eigenes Lager, eigene Steuersaetze, eigenes Kontor.
 // Grundsatz 4 aus PLAN.md gilt damit als "Lager pro (Insel, Spieler)" — mehrere Parteien duerfen dieselbe

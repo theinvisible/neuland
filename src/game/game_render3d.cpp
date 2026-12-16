@@ -200,8 +200,7 @@ void Game::buildModels3d() {
     const gfx::MaterialAtlas atlas = gfx::buildMaterialAtlas(md.materials);
     S.mesh.setMaterials(atlas);
     S.texLayers = atlas.layers;
-    S.roadLayer = md.layerOf("terrain:road");
-    S.bridgeLayer = md.layerOf("terrain:bridge");
+    S.roadLayers = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:road")}, md.layerOf("terrain:bridge")};
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
     S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};
@@ -561,7 +560,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         auto rebuild = [&](Scene3D::Chunk& c, i32 cx, i32 cy, u64 hash) {
             S.mesh.release(c.mesh);
             S.scratch.clear();
-            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees, {S.roadLayer, S.bridgeLayer});
+            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees, S.roadLayers, bd);
             c.mesh = S.mesh.createMesh(S.scratch); // reine Tiefsee: leeres, ungueltiges Netz — gebaut ist es trotzdem
             c.hash = hash;
             c.built = true;
@@ -577,7 +576,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
                 if (!c.built) {
                     const f64 ms = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - tBuild0).count();
                     if (builds >= kMinBuilds && ms > kBuildBudgetMs) continue; // naechster Frame
-                    rebuild(c, cx, cy, terrain3d::chunkHash(w, cx, cy));
+                    rebuild(c, cx, cy, terrain3d::chunkHash(w, cx, cy, bd));
                 }
                 S.visible.push_back(idx);
             }
@@ -608,7 +607,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
                         if (!c.built) {
                             const f64 ms = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - tBuild0).count();
                             if (builds >= kMinBuilds && ms > kBuildBudgetMs) continue; // naechster Frame
-                            rebuild(c, cx, cy, terrain3d::chunkHash(w, cx, cy));
+                            rebuild(c, cx, cy, terrain3d::chunkHash(w, cx, cy, bd));
                         }
                         if (c.mesh.valid()) S.shadowChunks.push_back(idx);
                     }
@@ -617,7 +616,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         for (u32 k = 0; k < std::min(n, kHashChecksPerFrame); ++k) {
             const u32 idx = S.visible[(S.hashCursor + k) % n];
             const i32 cx = static_cast<i32>(idx) % S.grid.x, cy = static_cast<i32>(idx) / S.grid.x;
-            if (const u64 h = terrain3d::chunkHash(w, cx, cy); h != S.chunks[idx].hash) rebuild(S.chunks[idx], cx, cy, h);
+            if (const u64 h = terrain3d::chunkHash(w, cx, cy, bd); h != S.chunks[idx].hash) rebuild(S.chunks[idx], cx, cy, h);
         }
         S.hashCursor = n ? (S.hashCursor + kHashChecksPerFrame) % n : 0;
         // Dasselbe, sparsamer, fuer die Chunks der Schattenkarte: ein gerodeter Wald neben dem Bild soll nicht weiter
@@ -626,7 +625,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         for (u32 k = 0; k < std::min(m, kShadowHashChecksPerFrame); ++k) {
             const u32 idx = S.shadowChunks[(S.shadowHashCursor + k) % m];
             const i32 cx = static_cast<i32>(idx) % S.grid.x, cy = static_cast<i32>(idx) / S.grid.x;
-            if (const u64 h = terrain3d::chunkHash(w, cx, cy); h != S.chunks[idx].hash) rebuild(S.chunks[idx], cx, cy, h);
+            if (const u64 h = terrain3d::chunkHash(w, cx, cy, bd); h != S.chunks[idx].hash) rebuild(S.chunks[idx], cx, cy, h);
         }
         S.shadowHashCursor = m ? (S.shadowHashCursor + kShadowHashChecksPerFrame) % m : 0;
     }
@@ -752,6 +751,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
 
     // Karren und Laeufer (Einwohner): Position und Richtung aus game/units.h; die Raeder drehen ueber die
     // zurueckgelegte Strecke.
+    const sim::RoadSpeeds speeds = sim::roadSpeeds(bd);
     for (usize ci = 0; ci < w.carts.size(); ++ci) {
         const sim::Cart& c = w.carts[ci];
         if (c.state == sim::CartState::Idle) continue;
@@ -762,7 +762,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         const i32 pad = static_cast<i32>(c.path.size()) + 2;
         if (home->origin.x + pad < x0 || home->origin.x - pad > x1 || home->origin.y + pad < y0 || home->origin.y - pad > y1) continue;
         CartPose pose;
-        if (!cartPose(w, bd, c, tickAlpha_, pose)) continue;
+        if (!cartPose(w, bd, speeds, c, tickAlpha_, pose)) continue;
         const Vec3 pos{pose.pos.x, terrain3d::walkHeight(w, pose.pos), pose.pos.y}; // auf Strasse bzw. Brueckendeck
         if (!frustum.intersectsBox({pos.x - 0.3f, pos.y, pos.z - 0.3f}, {pos.x + 0.3f, pos.y + 0.5f, pos.z + 0.3f})) continue;
         const std::vector<u32>& set = bd[home->def].residence ? S.walkerModels : S.cartModels;

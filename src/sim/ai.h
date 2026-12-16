@@ -112,6 +112,7 @@ struct AiEconomyDef {
     u32 demolishAfterTicks = 3000; // Karenz ab Bauzeit, bevor ein nutzloser Betrieb faellt
     u32 demolishCooldown = 6000;   // so lange wird dieselbe Def nach einem Abriss nicht neu gebaut
     u8 demolishPerRound = 1;
+    u8 pavePerRound = 0;        // upgrade at most this many dirt road tiles to stone per round (Devlog 071), 0 = never
 };
 
 // Expansions-Achse: ob und wie die KI zur See geht.
@@ -140,6 +141,16 @@ struct AiUpgradeDef {
     i32 fillPercent = 90; // 0 = Lager-Ausloeser aus
 };
 
+// Upgrading busy dirt roads to stone (Devlog 071), the same for all levels; how much per round is AiEconomyDef::pavePerRound.
+// Busy = at least `minTraffic` own carts and residents have the tile on their current way. Paving comes last: it only
+// spends what is left above both reserves, so it never competes with the upgrade of a trading post for its bricks.
+struct AiPaveDef {
+    bool on = false;
+    i32 minTraffic = 2;
+    i64 reserveMoney = 800;
+    i32 reserveMaterial = 30; // of every material the stone road costs, per island
+};
+
 // Kampf-Achse: M20 nur Platzhalter — geparst, gespeichert, angezeigt, ohne Wirkung.
 struct AiCombatDef {};
 
@@ -147,6 +158,7 @@ struct AiDef {
     std::vector<AiRule> rules;
     std::vector<u8> opponents; // Insel-IDs, auf denen beim Weltbau je eine KI-Partei entsteht (Default-Partie)
     AiUpgradeDef upgrade;      // Devlog 065
+    AiPaveDef pave;            // Devlog 071
 
     // M20: je Achse drei Stufen (Index = Stufe - 1) und benannte Voreinstellungen. Die Werte von M14 (thinkTicks,
     // maxCommands, ...) stehen nur noch hier — in ai.json auf oberster Ebene als Grundlage aller drei Stufen.
