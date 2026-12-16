@@ -4,13 +4,13 @@
   "seed": 20260902,
   "map": { "width": 512, "height": 512 },
   "forestThreshold": 0.54,
-  "mountainThreshold": 0.62,
+  "mountains": { "length": 1.2, "width": 0.12, "aside": 0.42 },
   "islands": [
-    { "name": "Nordland", "center": [0.32, 0.30], "radius": 40, "fertility": ["grain", "wool"] },
-    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 34, "fertility": ["tobacco", "sugar"], "village": "village_south" },
-    { "name": "Ostwacht", "center": [0.80, 0.24], "radius": 32, "fertility": ["grain", "wool"] },
-    { "name": "Westkap",  "center": [0.16, 0.70], "radius": 30, "fertility": ["tobacco", "sugar"], "village": "village_north" },
-    { "name": "Mittland", "center": [0.52, 0.48], "radius": 28, "fertility": ["grain", "wool"] },
-    { "name": "Suedriff", "center": [0.44, 0.86], "radius": 26, "fertility": ["tobacco", "sugar"] }
+    { "name": "Nordland", "center": [0.32, 0.30], "radius": 43, "fertility": ["grain", "wool"] },
+    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 37, "fertility": ["tobacco", "sugar"], "village": "village_south" },
+    { "name": "Ostwacht", "center": [0.80, 0.24], "radius": 35, "fertility": ["grain", "wool"] },
+    { "name": "Westkap",  "center": [0.16, 0.70], "radius": 33, "fertility": ["tobacco", "sugar"], "village": "village_north" },
+    { "name": "Mittland", "center": [0.52, 0.48], "radius": 30, "fertility": ["grain", "wool"] },
+    { "name": "Suedriff", "center": [0.44, 0.86], "radius": 28, "fertility": ["tobacco", "sugar"] }
   ]
 }

@@ -301,13 +301,13 @@ TEST_CASE("fluss: mapgen — quelle am berg, 4-verbunden, muendung im meer, inse
     sim::World w2;
     sim::generateWorld(w2, cfg);
     CHECK(sim::terrainHash(w) == sim::terrainHash(w2));
-    // Kontrollkarte: ohne Fluesse ist die Karte die von M21 (terrainHash vor Devlog 029)
+    // Control map without rivers: pins the shape of coasts, forest and mountain ranges (Devlog 076; before 8e32aa899116d68e)
     sim::MapGenConfig dry = cfg;
     for (sim::IslandGenDef& isl : dry.islands) isl.rivers = 0;
     sim::World w0;
     sim::generateWorld(w0, dry);
     CHECK(countTerrain(w0, sim::Terrain::River) == 0);
-    CHECK(hex16(sim::terrainHash(w0)) == "8e32aa899116d68e");
+    CHECK(hex16(sim::terrainHash(w0)) == "cfaa4c15c328f7d9");
     CHECK(sim::terrainHash(w0) != sim::terrainHash(w));
     data::Defs d2;
     REQUIRE(d2.load(kDefsDir));
@@ -327,7 +327,7 @@ TEST_CASE("fluss: mapgen — insel ohne berg bekommt an der quelle ein kleines m
     sim::MapGenConfig cfg;
     cfg.seed = 7;
     cfg.size = {96, 96};
-    cfg.mountainThreshold = 2.f; // nie Berg
+    cfg.rangeWidth = 0.f; // no mountain range
     sim::IslandGenDef isl;
     isl.name = "Flach";
     isl.center = {0.5f, 0.5f};
@@ -351,6 +351,62 @@ TEST_CASE("fluss: mapgen — insel ohne berg bekommt an der quelle ein kleines m
     CHECK(countTerrain(w0, sim::Terrain::River) == 0);
     // Struct-Default: handgebaute Configs bleiben flusslos
     CHECK(sim::IslandGenDef{}.rivers == 0);
+}
+
+// Devlog 076: one range per island instead of scattered patches. Checked over many seeds: the shape comes from noise.
+TEST_CASE("mapgen: every island carries one connected mountain range with room for mines at its foot (Devlog 076)") {
+    for (const char* map : {"islands.json", "islands_512.json"}) {
+        data::Defs defs;
+        REQUIRE(defs.load(kDefsDir));
+        REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/" + map));
+        sim::MapGenConfig cfg = defs.mapgen();
+        for (u64 k = 0; k < 24; ++k) {
+            cfg.seed = defs.mapgen().seed + k * 7919;
+            sim::World w;
+            sim::generateWorld(w, cfg);
+            for (const sim::Island& isl : w.islands) {
+                INFO(map << ", seed " << cfg.seed << ", island " << isl.name);
+                std::vector<IVec2> all;
+                for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y)
+                    for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x)
+                        if (w.at(x, y).island == isl.id && w.at(x, y).terrain == sim::Terrain::Mountain) all.push_back({x, y});
+                REQUIRE_FALSE(all.empty());
+                // Connected: from any of its tiles the whole range can be reached, but for a few specks at its rim.
+                std::vector<u8> seen(w.tiles.size(), 0);
+                usize largest = 0;
+                for (const IVec2 start : all) {
+                    std::vector<IVec2> open;
+                    auto visit = [&](IVec2 p) {
+                        u8& s = seen[static_cast<usize>(p.y) * static_cast<usize>(w.size.x) + static_cast<usize>(p.x)];
+                        if (s || w.at(p.x, p.y).terrain != sim::Terrain::Mountain || w.at(p.x, p.y).island != isl.id) return;
+                        s = 1;
+                        open.push_back(p);
+                    };
+                    visit(start);
+                    for (usize i = 0; i < open.size(); ++i)
+                        for (const IVec2 d : {IVec2{1, 0}, IVec2{-1, 0}, IVec2{0, 1}, IVec2{0, -1}}) visit(open[i] + d);
+                    largest = std::max(largest, open.size());
+                }
+                CHECK(largest * 20 >= all.size() * 19);
+                // A range, but not the whole island
+                const f32 share = static_cast<f32>(all.size()) / static_cast<f32>(isl.landTiles);
+                CHECK(share > 0.045f);
+                CHECK(share < 0.20f);
+                // Room for mines: 2x2 tiles of mountain with two tiles of level ground in front of one side
+                int sites = 0;
+                auto is = [&](i32 x, i32 y, bool mountain) {
+                    const sim::Terrain t = w.at(x, y).terrain;
+                    return mountain ? t == sim::Terrain::Mountain : (t == sim::Terrain::Grass || t == sim::Terrain::Forest || t == sim::Terrain::Beach);
+                };
+                for (const IVec2 p : all) {
+                    if (!is(p.x + 1, p.y, true) || !is(p.x, p.y + 1, true) || !is(p.x + 1, p.y + 1, true)) continue;
+                    sites += (is(p.x - 1, p.y, false) && is(p.x - 1, p.y + 1, false)) || (is(p.x + 2, p.y, false) && is(p.x + 2, p.y + 1, false)) ||
+                             (is(p.x, p.y - 1, false) && is(p.x + 1, p.y - 1, false)) || (is(p.x, p.y + 2, false) && is(p.x + 1, p.y + 2, false));
+                }
+                CHECK(sites >= 12);
+            }
+        }
+    }
 }
 
 TEST_CASE("fluss: schiffe koennen den fluss nicht befahren — isNavigable, findWaterPath, nearestWater") {

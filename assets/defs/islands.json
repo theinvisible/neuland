@@ -3,10 +3,10 @@
   "seed": 20260827,
   "map": { "width": 160, "height": 160 },
   "forestThreshold": 0.54,
-  "mountainThreshold": 0.62,
+  "mountains": { "length": 1.2, "width": 0.12, "aside": 0.42 },
   "islands": [
     { "name": "Nordland", "center": [0.32, 0.30], "radius": 27, "fertility": ["grain", "wool"] },
-    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 21, "fertility": ["tobacco", "sugar"], "village": "village_south" },
-    { "name": "Ostwacht", "center": [0.76, 0.26], "radius": 20, "fertility": ["grain", "wool"] }
+    { "name": "Suedgold", "center": [0.68, 0.70], "radius": 23, "fertility": ["tobacco", "sugar"], "village": "village_south" },
+    { "name": "Ostwacht", "center": [0.76, 0.26], "radius": 22, "fertility": ["grain", "wool"] }
   ]
 }

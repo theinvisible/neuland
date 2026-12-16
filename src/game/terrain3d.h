@@ -18,12 +18,12 @@
 //   * On a straight coast it lies exactly on the tile edge; outer corners are cut off round, inner corners filled in, and a
 //     staircase becomes a slope.
 //   * The middle of a land tile is always dry, that of a water tile always wet. A river stays one tile wide.
-// Height = profile(share of land) + relief: level at 0 from a share of kPlateau on (plus foothills and mountains), below that
+// Height = profile(share of land) + relief: level at 0 from a share of kPlateau on (plus the mountains), below that
 // the beach falls to the water line at 0.5, then the sea floor to the depth of the water tiles — which is interpolated
 // between the middles of the tiles in the same way, so shallow and deep blend softly.
 //
-// Mesh: tiles whose 3x3 neighbourhood is not uniform (land / shallow / deep / river mixed) get a grid of kFine x kFine
-// cells; all others are level there, or a fan of four triangles around their middle (mountains), and stay so. Every point of
+// Mesh: tiles whose 3x3 neighbourhood is not uniform (land / shallow / deep / river mixed) or holds a mountain get a grid of
+// kFine x kFine cells; all others are level, a fan of four triangles around their middle. Every point of
 // both meshes is a node of a world-wide grid with kFine nodes per tile and depends on this node alone — neighbouring tiles
 // therefore join bit for bit.
 // Above everything lies a single translucent water plane (kWaterY).
@@ -40,7 +40,7 @@ constexpr f32 kShallowY = -0.42f;     // ground in shallow water
 constexpr f32 kRiverY = -0.34f;       // river bed
 constexpr f32 kDeepY = -0.90f;        // ground in deep water
 constexpr f32 kSeaFloorY = -0.93f;    // large ground plane below everything (replaces the meshes of pure deep sea)
-constexpr f32 kMaxY = 3.0f;           // upper bound for everything in a chunk (culling box)
+constexpr f32 kMaxY = 6.5f;           // upper bound for everything in a chunk (culling box)
 constexpr f32 kRoadLift = 0.03f;      // a road lies this far above the ground
 constexpr f32 kBridgeY = 0.05f;       // deck of a bridge
 // The sea floor is the same light sand everywhere; only the water above makes it dark (mesh.frag absorbs light with
@@ -77,7 +77,7 @@ f32 walkHeight(const sim::World& w, Vec2 tile);
 bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out);
 
 // Chunk (cx, cy) covers the tiles [cx*kChunk, (cx+1)*kChunk) x [cy*kChunk, (cy+1)*kChunk).
-// Checksum over everything its mesh depends on (terrain, roads and what is built, with a rim of two tiles: the shape of a tile depends on its
+// Checksum over everything its mesh depends on (terrain, roads and what is built, with a rim of two tiles, five for mountains: the shape of a tile depends on its
 // neighbours, and whether those have the fine mesh on theirs) — if it changes, the mesh must be rebuilt (planting/clearing
 // forest, building roads).
 // `defs` tells which neighbouring buildings a road leads to (Devlog 071); empty = every building of the same owner.

@@ -44,12 +44,14 @@ Kind kindAt(const sim::World& w, i32 x, i32 y) { return kindOf(terrainAt(w, x, y
 // front of a coast is shallow, even if the deep sea begins right behind it.
 f32 floorOf(Kind k) { return k == Kind::Deep ? kDeepY : (k == Kind::River ? kRiverY : kShallowY); }
 
-// The fine mesh is used where the 3x3 neighbourhood holds more than one kind — there the field is not level.
+// The fine mesh is used where the 3x3 neighbourhood holds more than one kind or a mountain — there the ground is not level.
 bool fineTile(const sim::World& w, i32 tx, i32 ty) {
     const Kind k = kindAt(w, tx, ty);
     for (i32 dy = -1; dy <= 1; ++dy)
-        for (i32 dx = -1; dx <= 1; ++dx)
-            if (kindAt(w, tx + dx, ty + dy) != k) return true;
+        for (i32 dx = -1; dx <= 1; ++dx) {
+            const Terrain t = terrainAt(w, tx + dx, ty + dy);
+            if (kindOf(t) != k || t == Terrain::Mountain) return true;
+        }
     return false;
 }
 
@@ -59,7 +61,7 @@ constexpr u32 kBase[sim::kTerrainCount] = {
     gfx::rgb3(226, 208, 150),  // Beach
     gfx::rgb3(104, 158, 72),   // Grass
     gfx::rgb3(70, 118, 58),    // Forest (ground)
-    gfx::rgb3(138, 132, 124),  // Mountain
+    gfx::rgb3(104, 158, 72),   // Mountain: the meadow at its foot; rock and snow follow from the height (Devlog 076)
     gfx::rgb3(160, 156, 124),  // River (bed)
 };
 constexpr u32 kBridgeColor = gfx::rgb3(146, 108, 70);
@@ -83,8 +85,8 @@ constexpr u32 kRutColor = gfx::rgb3(124, 94, 60);
 constexpr f32 kBridgeHalf = 0.26f;
 constexpr u32 kSunnyGrass = gfx::rgb3(142, 172, 74), kLushGrass = gfx::rgb3(82, 144, 70);
 constexpr u32 kLitter = gfx::rgb3(112, 96, 58); // forest floor without moss
-constexpr f32 kSnowY = 1.58f;                   // snow line; above every tile corner of a mountain (cornerRelief stays below 1.45)
-constexpr u32 kSnowColor = gfx::rgb3(236, 236, 240);
+constexpr u32 kSnowColor = gfx::rgb3(220, 225, 234);
+constexpr u32 kRockLow = gfx::rgb3(132, 120, 104), kRockHigh = gfx::rgb3(152, 149, 146); // earthy at the foot, pale at the top
 
 f32 bilerp(f32 v00, f32 v10, f32 v01, f32 v11, f32 fx, f32 fz) {
     const f32 a = v00 + (v10 - v00) * fx, b = v01 + (v11 - v01) * fx;
@@ -104,7 +106,7 @@ u32 baseColor(const sim::World& w, i32 x, i32 y) {
     const u32 c = kBase[static_cast<usize>(t)];
     // A little brightness noise per tile breaks up the surfaces; the ground under water stays calm.
     // Grass also has sunny and lush patches many tiles wide (Devlog 073): they hide that its texture repeats.
-    if (t == Terrain::Grass) {
+    if (t == Terrain::Grass || t == Terrain::Mountain) {
         const f32 patch = wobble(static_cast<f32>(x), static_cast<f32>(y), 0.19f, 100) + 0.5f * wobble(static_cast<f32>(x), static_cast<f32>(y), 0.43f, 101);
         const u32 tinted = patch > 0.f ? gfx::mixRgb(c, kSunnyGrass, std::min(0.42f * patch, 0.5f)) : gfx::mixRgb(c, kLushGrass, std::min(-0.50f * patch, 0.6f));
         return gfx::scaleRgb(tinted, 0.96f + 0.08f * hash01(x, y, 1));
@@ -113,49 +115,71 @@ u32 baseColor(const sim::World& w, i32 x, i32 y) {
         const f32 litter = 0.5f + 0.5f * wobble(static_cast<f32>(x), static_cast<f32>(y), 0.55f, 105);
         return gfx::scaleRgb(gfx::mixRgb(c, kLitter, 0.15f + 0.55f * litter), 0.94f + 0.12f * hash01(x, y, 1));
     }
-    if (t == Terrain::Mountain) return gfx::scaleRgb(c, 0.94f + 0.12f * hash01(x, y, 1));
     return c;
 }
 
-// Which of the four terrain layers a tile carries: 0 grass, 1 sand, 2 rock, 3 forest floor.
+// Which of the four terrain layers a tile carries: 0 grass, 1 sand, 2 rock, 3 forest floor. A mountain stands on grass.
 int splatLayer(Terrain t) {
     switch (t) {
-    case Terrain::Grass: return 0;
-    case Terrain::Mountain: return 2;
+    case Terrain::Grass:
+    case Terrain::Mountain: return 0;
     case Terrain::Forest: return 3;
     default: return 1; // beach, river bed, sea floor
     }
 }
 
-// --- Relief: foothills and mountains above the level land ------------------------------------------------------------
-// Corner (cx, cy) is the common corner of the tiles (cx-1, cy-1), (cx, cy-1), (cx-1, cy), (cx, cy). If it touches
-// water it stays down — the shape of the coast comes from the profile, not from the relief.
-f32 cornerRelief(const sim::World& w, i32 cx, i32 cy) {
-    int mountain = 0;
-    for (int k = 0; k < 4; ++k) {
-        const Terrain t = terrainAt(w, cx - 1 + (k & 1), cy - 1 + (k >> 1));
-        if (kindOf(t) != Kind::Land) return 0.f;
-        mountain += t == Terrain::Mountain;
-    }
-    constexpr f32 kFoot[4] = {0.f, 0.12f, 0.30f, 0.55f}; // foothills: the more mountain tiles at the corner, the higher
-    if (mountain == 4) return 0.95f + 0.5f * hash01(cx, cy, 2);
-    return kFoot[mountain];
+// The four tiles between whose middles the point lies, and its position in between.
+struct Cell {
+    i32 x0, y0;
+    f32 fx, fz;
+};
+Cell cellAt(f32 x, f32 z) {
+    const f32 u = x - 0.5f, v = z - 0.5f;
+    const f32 fu = std::floor(u), fv = std::floor(v);
+    return {static_cast<i32>(fu), static_cast<i32>(fv), u - fu, v - fv};
 }
 
-struct Fan { // four corners (0,0), (1,0), (1,1), (0,1) and the middle
-    f32 corner[4];
-    f32 center;
-};
-Fan reliefFan(const sim::World& w, i32 tx, i32 ty) {
-    Fan f;
-    f.corner[0] = cornerRelief(w, tx, ty);
-    f.corner[1] = cornerRelief(w, tx + 1, ty);
-    f.corner[2] = cornerRelief(w, tx + 1, ty + 1);
-    f.corner[3] = cornerRelief(w, tx, ty + 1);
-    f.center = (f.corner[0] + f.corner[1] + f.corner[2] + f.corner[3]) * 0.25f;
-    if (terrainAt(w, tx, ty) == Terrain::Mountain) f.center += 0.45f + 0.6f * hash01(tx, ty, 3); // the peak
-    return f;
+// --- Relief: the mountains above the level land (Devlog 076) -----------------------------------------------------------
+// A range is one body, not one peak per tile: it rises with the distance to its own rim, so the ridge runs where it is
+// widest, and narrow spurs stay low. Noise in world coordinates breaks it into peaks, saddles and gullies. Outside the mountain
+// tiles the land stays level (but for filled-in inner corners) — houses and roads can stand right at the foot.
+constexpr i32 kRangeReach = 4; // from this distance to the rim on (tiles) a range gains no more height
+
+f32 mountainRelief(const sim::World& w, f32 x, f32 z) {
+    // Share of mountain between the middles of the tiles: 0.5 is the rim. It rounds the steps of the tile grid.
+    const Cell c = cellAt(x, z);
+    auto is = [&](i32 tx, i32 ty) { return terrainAt(w, tx, ty) == Terrain::Mountain; };
+    const f32 share = bilerp(is(c.x0, c.y0), is(c.x0 + 1, c.y0), is(c.x0, c.y0 + 1), is(c.x0 + 1, c.y0 + 1), c.fx, c.fz);
+    if (share <= 0.5f) return 0.f;
+    // Distance to the nearest tile that is no mountain: ring by ring around the own one, until no closer one can follow
+    const i32 tx = static_cast<i32>(std::floor(x)), ty = static_cast<i32>(std::floor(z));
+    f32 nearest = static_cast<f32>(kRangeReach * kRangeReach);
+    auto look = [&](i32 nx, i32 ny) {
+        if (is(nx, ny)) return;
+        const f32 dx = std::max({static_cast<f32>(nx) - x, x - static_cast<f32>(nx + 1), 0.f});
+        const f32 dz = std::max({static_cast<f32>(ny) - z, z - static_cast<f32>(ny + 1), 0.f});
+        nearest = std::min(nearest, dx * dx + dz * dz);
+    };
+    look(tx, ty);
+    for (i32 r = 1; r <= kRangeReach && static_cast<f32>((r - 1) * (r - 1)) < nearest; ++r) {
+        for (i32 k = -r; k <= r; ++k) look(tx + k, ty - r), look(tx + k, ty + r);
+        for (i32 k = -r + 1; k < r; ++k) look(tx - r, ty + k), look(tx + r, ty + k);
+    }
+    const f32 inside = std::sqrt(nearest), t = (share - 0.5f) * 2.f, foot = t * t * (3.f - 2.f * t);
+    // Ridged noise: 1 along winding lines, falling off to both sides. The second octave runs across the first.
+    const f32 r1 = 1.f - std::abs(wobble(x + 0.3f * z, z - 0.3f * x, 0.36f, 130));
+    const f32 r2 = 1.f - std::abs(wobble(x - 0.6f * z, z + 0.6f * x, 0.75f, 131));
+    const f32 crags = wobble(x, z, 1.6f, 132);
+    // Gentle at the foot, steep further up: 1 tile from the rim 0.45, 2 -> 1.2, 3 -> 2.1, 4 -> 3.2 (times the noise)
+    const f32 rise = 0.45f * inside * std::sqrt(inside) * (1.f - 0.03f * inside);
+    const f32 peaks = 1.f + 0.42f * wobble(x, z, 0.21f, 139); // summits and saddles along the ridge
+    return foot * (0.20f + 0.06f * crags) + rise * peaks * (0.40f + 0.62f * r1 + 0.22f * r2 + 0.10f * crags);
 }
+
+// Height above which the ground is bare rock, and above which snow lies. Both lines stray, and they never touch.
+f32 rockLine(f32 x, f32 z) { return 0.34f + 0.24f * wobble(x, z, 0.8f, 133) + 0.07f * wobble(x, z, 2.7f, 134); }
+f32 snowLine(f32 x, f32 z) { return 2.20f + 0.34f * wobble(x, z, 0.7f, 135) + 0.26f * wobble(x, z, 2.3f, 136); }
+
 // Height in the fan at the local position (lx, lz) in [0, 1]^2.
 f32 fanAt(const f32 corner[4], f32 center, f32 lx, f32 lz) {
     const f32 dx = lx - 0.5f, dz = lz - 0.5f;
@@ -178,17 +202,6 @@ f32 fanAt(const f32 corner[4], f32 center, f32 lx, f32 lz) {
 }
 
 // --- The field: share of land and depth of the ground, bilinear between the middles of the tiles ---------------------
-// The four tiles between whose middles the point lies, and its position in between.
-struct Cell {
-    i32 x0, y0;
-    f32 fx, fz;
-};
-Cell cellAt(f32 x, f32 z) {
-    const f32 u = x - 0.5f, v = z - 0.5f;
-    const f32 fu = std::floor(u), fv = std::floor(v);
-    return {static_cast<i32>(fu), static_cast<i32>(fv), u - fu, v - fv};
-}
-
 // Height from share of land, depth of the ground and relief. Share 1 gives exactly the relief, share 0 exactly the depth
 // of the ground — the plain tiles rely on that (they compute this profile only at corners and middle).
 f32 profile(f32 land, f32 floor, f32 relief) {
@@ -202,33 +215,15 @@ f32 profile(f32 land, f32 floor, f32 relief) {
 
 // --- Nodes of the world-wide fine grid (kFine per tile). Everything depends on the node alone: asking for the same point
 // from two tiles gives the same bits. -----------------------------------------------------------------------------------
-i32 floorDiv(i32 a, i32 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
-
-f32 nodeRelief(const sim::World& w, i32 gi, i32 gj) {
-    const i32 tx = floorDiv(gi, kN), ty = floorDiv(gj, kN);
-    const i32 i = gi - tx * kN, j = gj - ty * kN;
-    if (i == 0 && j == 0) return cornerRelief(w, tx, ty);
-    // On a tile edge: between its two corners, always computed from the smaller coordinate.
-    if (i == 0) {
-        const f32 a = cornerRelief(w, tx, ty), b = cornerRelief(w, tx, ty + 1);
-        return a + (b - a) * (static_cast<f32>(j) * kInvN);
-    }
-    if (j == 0) {
-        const f32 a = cornerRelief(w, tx, ty), b = cornerRelief(w, tx + 1, ty);
-        return a + (b - a) * (static_cast<f32>(i) * kInvN);
-    }
-    const Fan f = reliefFan(w, tx, ty);
-    return fanAt(f.corner, f.center, static_cast<f32>(i) * kInvN, static_cast<f32>(j) * kInvN);
-}
-
 f32 nodeHeight(const sim::World& w, i32 gi, i32 gj) {
-    const Cell c = cellAt(static_cast<f32>(gi) * kInvN, static_cast<f32>(gj) * kInvN);
+    const f32 x = static_cast<f32>(gi) * kInvN, z = static_cast<f32>(gj) * kInvN;
+    const Cell c = cellAt(x, z);
     const Kind k00 = kindAt(w, c.x0, c.y0), k10 = kindAt(w, c.x0 + 1, c.y0), k01 = kindAt(w, c.x0, c.y0 + 1), k11 = kindAt(w, c.x0 + 1, c.y0 + 1);
     auto land = [](Kind k) { return k == Kind::Land ? 1.f : 0.f; };
     const f32 l = bilerp(land(k00), land(k10), land(k01), land(k11), c.fx, c.fz);
     const f32 fl = bilerp(floorOf(k00), floorOf(k10), floorOf(k01), floorOf(k11), c.fx, c.fz);
     // Fetch the relief only where it counts (below the shore line it adds nothing).
-    return profile(l, fl, l > 0.5f ? nodeRelief(w, gi, gj) : 0.f);
+    return profile(l, fl, l > 0.5f ? mountainRelief(w, x, z) : 0.f);
 }
 
 // Colour and weights of the terrain layers at a point: the same interpolation between the middles of the tiles as the
@@ -262,6 +257,91 @@ struct CellTris {
 };
 constexpr CellTris cellTris(f32 h00, f32 h10, f32 h11, f32 h01) {
     return splitsMainDiagonal(h00, h10, h11, h01) ? CellTris{{0, 1, 2}, {0, 2, 3}} : CellTris{{0, 1, 3}, {1, 2, 3}};
+}
+
+// --- Mesh of the mountains (Devlog 076) ------------------------------------------------------------------------------
+// Meadow, rock and snow meet in hard, ragged lines: the triangles of the fine grid are cut where the height crosses the line
+// in question. Everything along an edge depends on its two end points alone, so neighbouring tiles cut it at the same point.
+bool raised(const TileSurface& s) { return std::any_of(std::begin(s.grid), std::end(s.grid), [](f32 h) { return h > 0.f; }); }
+
+void addMountain(const sim::World& w, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+    enum Cover : u32 { Meadow, Rock, Snow };
+    struct Point {
+        gfx::Vec3 p;
+        f32 rock, snow; // height above the two lines
+        i32 node;       // index into the grid, -1 = on a cut
+    };
+    struct Poly {
+        Point v[6];
+        int n = 0;
+        void add(const Point& q) { v[n++] = q; }
+    };
+    constexpr i32 kRow = kN + 1;
+    u32 made[3][kRow * kRow];
+    std::fill(&made[0][0], &made[0][0] + 3 * kRow * kRow, ~0u);
+    auto away = [](f32 f) { return std::abs(f) < 0.004f ? 0.004f : f; }; // no slivers at the nodes
+    auto point = [&](i32 i, i32 j) {
+        const f32 x = static_cast<f32>(tx * kN + i) * kInvN, z = static_cast<f32>(ty * kN + j) * kInvN, h = s.grid[j * kRow + i];
+        return Point{{x, h, z}, away(h - rockLine(x, z)), away(h - snowLine(x, z)), j * kRow + i};
+    };
+    auto vertex = [&](const Point& q, Cover cover) {
+        u32 fresh = 0;
+        u32& id = q.node >= 0 ? made[cover][q.node] : fresh;
+        if (q.node >= 0 && id != ~0u) return id;
+        u32 color;
+        if (cover == Meadow) {
+            const Look l = lookAt(w, q.p.x, q.p.z);
+            color = l.color;
+            out.mat = l.mat;
+        } else if (cover == Rock) {
+            // Bands of darker and lighter stone, tilted a little
+            const f32 band = wobble(q.p.y * 2.6f + 0.25f * q.p.x, 0.17f * q.p.z, 1.f, 137);
+            color = gfx::scaleRgb(gfx::mixRgb(kRockLow, kRockHigh, std::clamp(q.p.y * 0.45f, 0.f, 1.f)), 1.f + 0.10f * band);
+            out.mat = gfx::matSplat(0, 255, 0);
+        } else {
+            color = kSnowColor;
+            out.mat = gfx::matLayer(0, gfx::kMatBox); // no texture: the ground would show rock on steep faces
+        }
+        return id = out.v(q.p, color);
+    };
+    auto emit = [&](const Poly& g, Cover cover) {
+        for (int k = 2; k < g.n; ++k) {
+            const u32 a = vertex(g.v[0], cover), b = vertex(g.v[k - 1], cover), c = vertex(g.v[k], cover);
+            out.tri(a, b, c);
+        }
+    };
+    // Cuts a polygon along the zero line of `f` into the part below and the part above it.
+    auto split = [](const Poly& g, f32 Point::* f, Poly& below, Poly& above) {
+        for (int k = 0; k < g.n; ++k) {
+            const Point &a = g.v[k], &b = g.v[(k + 1) % g.n];
+            (a.*f < 0.f ? below : above).add(a);
+            if ((a.*f < 0.f) == (b.*f < 0.f)) continue;
+            const bool order = a.p.x != b.p.x ? a.p.x < b.p.x : a.p.z < b.p.z; // the same way round from both sides of the edge
+            const Point &lo = order ? a : b, &hi = order ? b : a;
+            const f32 t = (lo.*f) / (lo.*f - hi.*f);
+            Point m{lo.p + (hi.p - lo.p) * t, lo.rock + (hi.rock - lo.rock) * t, lo.snow + (hi.snow - lo.snow) * t, -1};
+            m.*f = 0.f;
+            below.add(m);
+            above.add(m);
+        }
+    };
+    auto triangle = [&](const Point& a, const Point& b, const Point& c) {
+        Poly g, meadow, bare, rock, snow;
+        g.add(a), g.add(b), g.add(c);
+        split(g, &Point::rock, meadow, bare);
+        split(bare, &Point::snow, rock, snow);
+        emit(meadow, Meadow);
+        emit(rock, Rock);
+        emit(snow, Snow);
+    };
+    for (i32 j = 0; j < kN; ++j)
+        for (i32 i = 0; i < kN; ++i) {
+            const Point q[4] = {point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)};
+            const CellTris tr = cellTris(q[0].p.y, q[1].p.y, q[2].p.y, q[3].p.y);
+            triangle(q[tr.a[0]], q[tr.a[1]], q[tr.a[2]]);
+            triangle(q[tr.b[0]], q[tr.b[1]], q[tr.b[2]]);
+        }
+    out.mat = 0;
 }
 
 // --- Roads (Devlog 071) --------------------------------------------------------------------------------------------
@@ -513,11 +593,12 @@ void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const Til
         maybe(160, 0.05f, look.stones, 0.7f, 1.6f);
         break;
     case Terrain::Mountain:
-        highest = kSnowY - 0.12f; // bare rock only: crags would poke dark through the snow
-        for (u32 k = 0; k < 3; ++k) maybe(110 + 8 * k, 0.42f, look.crags, 0.6f, 1.5f);
-        maybe(140, 0.35f, look.stones, 1.5f, 3.5f);
-        highest = 0.8f;
-        maybe(150, 0.30f, look.tufts, 0.8f, 1.2f, kTuftLight);
+        highest = 1.95f; // below the snow: crags would poke dark through it
+        for (u32 k = 0; k < 2; ++k) maybe(110 + 8 * k, 0.30f, look.crags, 0.6f, 1.5f);
+        highest = 0.7f; // boulders and grass gather at the foot
+        for (u32 k = 0; k < 2; ++k) maybe(130 + 8 * k, 0.5f, look.stones, 1.5f, 4.f);
+        for (u32 k = 0; k < 2; ++k) maybe(150 + 8 * k, 0.5f, look.tufts, 0.8f, 1.2f, kTuftLight);
+        maybe(170, 0.15f, look.bushes, 0.8f, 1.3f, 1.1f);
         break;
     default: break;
     }
@@ -905,6 +986,13 @@ bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out) {
 u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs) {
     u64 h = 1469598103934665603ull; // FNV-1a
     constexpr i32 kRim = 2;
+    // The height of a range depends on tiles further away (the fine mesh next door, plus kRangeReach) — on whether they are mountain.
+    constexpr i32 kFar = 1 + kRangeReach;
+    for (i32 y = cy * kChunk - kFar; y < (cy + 1) * kChunk + kFar; ++y)
+        for (i32 x = cx * kChunk - kFar; x < (cx + 1) * kChunk + kFar; ++x) {
+            if (x == cx * kChunk - kRim && y >= cy * kChunk - kRim && y < (cy + 1) * kChunk + kRim) x = (cx + 1) * kChunk + kRim; // covered below
+            if (terrainAt(w, x, y) == Terrain::Mountain) h = (h ^ static_cast<u64>((x - cx * kChunk + kFar) * 64 + y - cy * kChunk + kFar)) * 1099511628211ull;
+        }
     for (i32 y = cy * kChunk - kRim; y < (cy + 1) * kChunk + kRim; ++y)
         for (i32 x = cx * kChunk - kRim; x < (cx + 1) * kChunk + kRim; ++x) {
             u8 v = 0xFF;
@@ -942,16 +1030,15 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
             const i32 gx = tx * kN, gy = ty * kN;
 
-            if (s.fine) {
+            if (s.fine && raised(s)) {
+                addMountain(w, tx, ty, s, out);
+            } else if (s.fine) {
                 // Grid of kFine x kFine cells; each is split along the flatter diagonal.
                 const u32 first = static_cast<u32>(out.verts.size());
                 for (i32 j = 0; j <= kN; ++j)
                     for (i32 i = 0; i <= kN; ++i) {
                         const f32 h = s.grid[j * (kN + 1) + i];
-                        const u32 v = node(gx + i, gy + j, h);
-                        // Snow only on nodes inside: those at the rim are shared with the neighbouring tiles.
-                        if (t == Terrain::Mountain && i > 0 && j > 0 && i < kN && j < kN)
-                            out.verts[v].color = gfx::mixRgb(out.verts[v].color, kSnowColor, std::clamp((h - kSnowY) / 0.2f, 0.f, 1.f));
+                        node(gx + i, gy + j, h);
                     }
                 for (i32 j = 0; j < kN; ++j)
                     for (i32 i = 0; i < kN; ++i) {
@@ -969,60 +1056,13 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                 own[splatLayer(t)] = 255;
                 out.mat = gfx::matSplat(static_cast<u32>(own[1]), static_cast<u32>(own[2]), static_cast<u32>(own[3]));
                 const u32 center = out.v({fx + 0.5f, s.center, fz + 0.5f}, mid);
-                // A peak wears a cap of snow with a hard, jagged edge (Devlog 074): its faces are cut at the snow line. The line
-                // crosses only the spokes from the rim to the peak, never the rim itself — no neighbour has to know about it.
-                const bool snow = t == Terrain::Mountain && s.center > kSnowY + 0.2f;
-                const u32 rockMat = out.mat, snowMat = gfx::matSplat(255, 0, 0);
-                u32 snowPeak = 0;
-                if (snow) {
-                    out.mat = snowMat;
-                    snowPeak = out.v({fx + 0.5f, s.center, fz + 0.5f}, kSnowColor);
-                    out.mat = rockMat;
-                }
-                struct Cut {
-                    u32 rock, snow;
-                };
-                auto both = [&](gfx::Vec3 p, u32 color) { // the same point once as rock, once as snow
-                    Cut c;
-                    out.mat = rockMat;
-                    c.rock = out.v(p, color);
-                    out.mat = snowMat;
-                    c.snow = out.v(p, gfx::scaleRgb(kSnowColor, 0.97f));
-                    out.mat = rockMat;
-                    return c;
-                };
-                auto point = [&](u32 v) { return gfx::Vec3{out.verts[v].x, out.verts[v].y, out.verts[v].z}; };
-                auto spoke = [&](u32 v) { // where the spoke from rim vertex v crosses the snow line, a little higher or lower each time
-                    const gfx::Vec3 a = point(v), b = point(center);
-                    const f32 line = kSnowY + 0.16f * (hash01(static_cast<i32>(std::lround(a.x * kInvN * 64.f)), static_cast<i32>(std::lround(a.z * kInvN * 64.f)), 106) - 0.5f);
-                    const f32 k = std::clamp((line - a.y) / (b.y - a.y), 0.05f, 0.95f);
-                    return both(a + (b - a) * k, gfx::mixRgb(out.verts[v].color, mid, k));
-                };
-                Cut prevCut{}, firstCut{};
-                auto face = [&](u32 a, u32 b, bool first, bool last) {
-                    if (!snow) {
-                        out.tri(a, b, center);
-                        return;
-                    }
-                    if (first) prevCut = firstCut = spoke(a);
-                    const Cut p = prevCut, q = last ? firstCut : spoke(b);
-                    // A tongue of snow hangs down in the middle of the face (in its plane, so the shape stays the same)
-                    const gfx::Vec3 pa = point(p.rock), pb = point(q.rock), foot = (point(a) + point(b)) * 0.5f, top = (pa + pb) * 0.5f;
-                    const Cut m = both(top + (foot - top) * (0.10f + 0.30f * hash01(static_cast<i32>(a % 4096u) + tx * 7, ty, 107)), mid);
-                    out.tri(a, b, m.rock);
-                    out.tri(a, m.rock, p.rock);
-                    out.tri(b, q.rock, m.rock);
-                    out.tri(snowPeak, p.snow, m.snow);
-                    out.tri(snowPeak, m.snow, q.snow);
-                    prevCut = q;
-                };
+                auto face = [&](u32 a, u32 b) { out.tri(a, b, center); };
                 // Corners (0,0), (1,0), (1,1), (0,1) as nodes; edges in this order: z = 0, x = 1, z = 1, x = 0.
                 constexpr struct {
                     i32 si, sj, di, dj, nx, ny; // start node, step along the edge, neighbour across it
                 } kEdges[4] = {{0, 0, 1, 0, 0, -1}, {kN, 0, 0, 1, 1, 0}, {kN, kN, -1, 0, 0, 1}, {0, kN, 0, -1, -1, 0}};
                 u32 cornerV[4];
                 for (int e = 0; e < 4; ++e) cornerV[e] = node(gx + kEdges[e].si, gy + kEdges[e].sj, s.corner[e]);
-                bool started = false;
                 for (int e = 0; e < 4; ++e) {
                     const auto& ed = kEdges[e];
                     u32 prev = cornerV[e];
@@ -1030,12 +1070,10 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                         for (i32 k = 1; k < kN; ++k) {
                             const i32 gi = gx + ed.si + ed.di * k, gj = gy + ed.sj + ed.dj * k;
                             const u32 v = node(gi, gj, nodeHeight(w, gi, gj));
-                            face(prev, v, e == 0 && k == 1, false);
-                            started = true;
+                            face(prev, v);
                             prev = v;
                         }
-                    face(prev, cornerV[(e + 1) & 3], e == 0 && !started, e == 3);
-                    started = true;
+                    face(prev, cornerV[(e + 1) & 3]);
                 }
             }
             out.mat = 0;
@@ -1073,6 +1111,17 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     bake(out, tree, foot, hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), 0.8f + 0.45f * r, shade);
                 }
             }
+
+            // Conifers climb the lower slopes in loose groups and get smaller on the way up (Devlog 076).
+            if (t == Terrain::Mountain && tile.building == 0 && !trees.empty())
+                for (u32 k = 0; k < 3; ++k) {
+                    const u32 salt = 140u + k * 8u;
+                    const f32 lx = 0.1f + 0.8f * hash01(tx, ty, salt), lz = 0.1f + 0.8f * hash01(tx, ty, salt + 1), y = heightAt(s, lx, lz);
+                    if (y > 1.35f || hash01(tx, ty, salt + 2) > 0.40f + 0.55f * wobble(fx + lx, fz + lz, 0.33f, 138)) continue;
+                    const usize kind = static_cast<usize>(hash01(tx, ty, salt + 3) * static_cast<f32>(trees.size())) % trees.size();
+                    bake(out, trees[kind], {fx + lx, y - 0.05f, fz + lz}, hash01(tx, ty, salt + 4) * (2.f * gfx::kPi), 0.85f - 0.28f * y + 0.2f * hash01(tx, ty, salt + 5),
+                         0.85f + 0.3f * hash01(tx, ty, salt + 6));
+                }
 
             if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(tex, t, tx, ty, s, out);
 

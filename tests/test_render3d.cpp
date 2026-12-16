@@ -331,7 +331,9 @@ TEST_CASE("terrain3d: das Netz ist dicht — jede Kante gehoert zu genau zwei Dr
     };
     std::vector<std::pair<P, P>> edges;
     for (usize i = 0; i + 2 < mb.indices.size(); i += 3) {
-        if ((mb.verts[mb.indices[i]].mat >> 24) != gfx::kMatSplat) continue; // nur der Boden; die Baeume darauf sind unten offen
+        // Only the ground: the trees on it are open at the bottom. Snow is ground without a texture (Devlog 076).
+        const u32 mat = mb.verts[mb.indices[i]].mat;
+        if ((mat >> 24) != gfx::kMatSplat && mat != gfx::matLayer(0, gfx::kMatBox)) continue;
         for (int e = 0; e < 3; ++e) {
             const gfx::MeshVertex& a = mb.verts[mb.indices[i + static_cast<usize>(e)]];
             const gfx::MeshVertex& b = mb.verts[mb.indices[i + static_cast<usize>((e + 1) % 3)]];
@@ -500,6 +502,62 @@ TEST_CASE("terrain3d: Chunk-Netz ist deterministisch, gueltig und folgt der Prue
     gfx::MeshBuilder outside;
     terrain3d::buildChunk(w, 3, 3, outside);
     CHECK(outside.empty());
+}
+
+// Devlog 076: a range is one body that rises towards its middle, and the land in front of it stays level.
+TEST_CASE("terrain3d: a mountain range rises towards its ridge, wears rock and snow, and leaves the land at its foot level") {
+    sim::World w;
+    w.size = {40, 24};
+    w.tiles.assign(40 * 24, {});
+    for (sim::Tile& t : w.tiles) t.terrain = sim::Terrain::Grass;
+    for (i32 y = 6; y < 16; ++y)
+        for (i32 x = 4; x < 36; ++x) w.at(x, y).terrain = sim::Terrain::Mountain;
+    w.at(20, 20).terrain = sim::Terrain::Mountain; // a single rock
+    using namespace terrain3d;
+    // Mean height along lines parallel to the rim: higher with every tile
+    auto mean = [&](f32 z) {
+        f32 sum = 0.f;
+        for (i32 k = 0; k < 96; ++k) sum += groundHeight(w, {8.f + 0.25f * static_cast<f32>(k), z});
+        return sum / 96.f;
+    };
+    CHECK(mean(6.5f) > 0.1f);
+    CHECK(mean(6.5f) < 0.8f); // gentle at the foot
+    CHECK(mean(7.5f) > mean(6.5f) + 0.3f);
+    CHECK(mean(8.5f) > mean(7.5f) + 0.3f);
+    CHECK(mean(10.5f) > mean(8.5f) + 0.5f);
+    f32 top = 0.f;
+    for (f32 z = 6.f; z < 16.f; z += 0.25f)
+        for (f32 x = 4.f; x < 36.f; x += 0.25f) top = std::max(top, groundHeight(w, {x, z}));
+    CHECK(top > 3.f);
+    CHECK(top < kMaxY - 0.3f); // room for what stands on it
+    // Level right up to the rim: houses and roads stand at the foot without sinking into it
+    for (f32 x = 4.f; x < 36.f; x += 0.25f)
+        for (const f32 z : {5.f, 5.5f, 6.f, 16.f, 16.5f}) CHECK(groundHeight(w, {x, z}) == 0.f);
+    CHECK(groundHeight(w, {20.5f, 20.5f}) > 0.15f);
+
+    gfx::MeshBuilder mb;
+    buildChunk(w, 0, 0, mb);
+    usize rock = 0, snow = 0, meadow = 0;
+    f32 lowestSnow = 100.f, highestMeadow = 0.f;
+    for (const gfx::MeshVertex& v : mb.verts) {
+        CHECK(v.y <= kMaxY);
+        if (v.mat == gfx::matLayer(0, gfx::kMatBox)) ++snow, lowestSnow = std::min(lowestSnow, v.y);
+        else if (v.mat == gfx::matSplat(0, 255, 0)) ++rock;
+        else if (v.y > 0.f) ++meadow, highestMeadow = std::max(highestMeadow, v.y);
+    }
+    CHECK(rock > 500);
+    CHECK(snow > 100);
+    CHECK(meadow > 50);
+    CHECK(lowestSnow > 1.5f);
+    CHECK(highestMeadow < 0.8f);
+
+    // The height depends on tiles up to kRangeReach beyond the next one: the checksum has to notice them across the border of a chunk.
+    const u64 h0 = chunkHash(w, 0, 0);
+    w.at(36, 10).terrain = sim::Terrain::Mountain; // five tiles beyond the border at x = 32
+    CHECK(chunkHash(w, 0, 0) != h0);
+    w.at(36, 10).terrain = sim::Terrain::Grass;
+    w.at(37, 10).terrain = sim::Terrain::Mountain;
+    CHECK(chunkHash(w, 0, 0) == h0);
 }
 
 TEST_CASE("terrain3d: reine Tiefsee baut kein Netz") {

@@ -19,10 +19,13 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Changed
 
+- **Mountain ranges:** every island now has one connected range with peaks, saddles, spurs and snowy ridges instead of many
+  small hills. It is larger than the old mountains and lies to one side, so that a wide plain remains; most islands have grown
+  a little to make room. Conifers climb its slopes. Savegames keep their map and show it in the new look.
 - **Roads look natural:** they curve instead of turning at right angles and run right up to the buildings they serve. Dirt
   roads have wheel ruts, gravel and tufts of grass, stone roads are lined with kerb stones. Carts follow the curves.
 - **The landscape is alive:** crisp grass with sunny and lush patches, flowers, bushes and stones; ferns, fallen trunks and
-  mushrooms in the forest; rippled sand with shells, starfish and driftwood on the beach; craggy mountains with caps of snow.
+  mushrooms in the forest; rippled sand with shells, starfish and driftwood on the beach; crags and boulders in the mountains.
 - **New trees:** fir, spruce, pine, oak, birch, linden and apple trees, each with a shape of its own, stand in groups; look
   for the rare copper beech and the dead tree.
 - Roads in existing savegames become dirt roads. Carts are as fast on them as before.

@@ -237,7 +237,7 @@ without a restart — to materials and light as well.
 
 The sim knows seven terrain types and no heights. The scene's terrain is derived from that (`game/terrain3d.*`): land
 lies at 0, water tiles form the sea floor below a translucent water plane; rivers are channels, bridges a deck above
-them, mountains one peak per tile. It is built in 32×32 chunks as soon as they come into view; a chunk is rebuilt when
+them, mountains rise with the distance to their own rim. It is built in 32×32 chunks as soon as they come into view; a chunk is rebuilt when
 its terrain, its roads or the buildings they lead to change.
 
 **The coast does not follow the tile edges** ([devlog 058](docs/devlog/058-wasser-und-kueste.md)). "Land or water" is
@@ -253,7 +253,12 @@ for the mesh, the driving height and the mouse ray.
 [074](docs/devlog/074-strand-wald-und-berge.md)): tufts, drifts of flowers, bushes and stones on meadows; ferns, logs and
 mushrooms in the forest; shells, driftwood and dune grass on the beach; crags on the mountains (`meadow:*`, `forest:*`,
 `beach:*`, `mountain:*`, `roadside:tuft`, `roadside:stone` in `models.json`). Their place comes from a hash of the tile, they are baked into the chunk and only stand where nothing is
-built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats. Peaks are cut at the snow line, so their caps have a hard edge.
+built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats.
+
+**Every island has one mountain range** ([devlog 076](docs/devlog/076-gebirgsketten.md)): a winding ridge with spurs, set
+to one side so that a large plain remains. `"mountains"` in `islands*.json` sets `length`, `width` (mean half width) and
+`aside` (distance of the ridge from the middle), all as shares of the island radius; length or width 0 = none. Meadow, rock and
+snow meet in hard lines because the triangles are cut there. The land at the foot stays level.
 
 The ground carries four textures — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` from
 `models.json` — weighted at each corner by the four tiles that share it: they blend into each other as the colours do.

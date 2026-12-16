@@ -448,7 +448,11 @@ bool Defs::loadIslandsFrom(const std::string& file) {
         mapgen_.size.y = j["map"].value("height", 160);
     }
     mapgen_.forestThreshold = j.value("forestThreshold", mapgen_.forestThreshold);
-    mapgen_.mountainThreshold = j.value("mountainThreshold", mapgen_.mountainThreshold);
+    if (j.contains("mountains")) { // shares of the island radius (Devlog 076)
+        mapgen_.rangeLength = j["mountains"].value("length", mapgen_.rangeLength);
+        mapgen_.rangeWidth = j["mountains"].value("width", mapgen_.rangeWidth);
+        mapgen_.rangeAside = j["mountains"].value("aside", mapgen_.rangeAside);
+    }
     mapgen_.twoRiversRadius = j.value("twoRiversRadius", mapgen_.twoRiversRadius); // Fluesse (Devlog 029)
     for (const json& i : j.value("islands", json::array())) {
         sim::IslandGenDef def;
