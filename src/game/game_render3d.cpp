@@ -196,7 +196,9 @@ void Game::buildModels3d() {
             if (opts_.modelSheet) S.modelSet.add(*def); // only for the model sheet also as a model of its own
         }
     };
-    baked("tree", S.trees);
+    baked("tree", S.trees); // conifers; broadleaf and rare trees beside them (Devlog 075)
+    baked("tree:leaf", S.leafTrees);
+    baked("tree:rare", S.rareTrees);
     baked("roadside:tuft", S.tufts); // along the roads (Devlog 072)
     baked("roadside:stone", S.roadStones);
     baked("roadside:kerb", S.kerbs);
@@ -215,7 +217,7 @@ void Game::buildModels3d() {
     const gfx::MaterialAtlas atlas = gfx::buildMaterialAtlas(md.materials);
     S.mesh.setMaterials(atlas);
     S.texLayers = atlas.layers;
-    S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms,
+    S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.leafTrees, S.rareTrees, S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms,
                   S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags};
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};

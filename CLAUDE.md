@@ -37,7 +37,8 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    ist das Skript die Quelle. Ausbaustufen (Devlog 065) haben je ein Modell `<id>@<stufe>` (z. B. `kontor@3`); die
    Bauskripte von Kontor und Markthaus bauen sie mit `LEVEL` (`kontor_3.blend` → `kontor_3.glb`). Jedes Gebäude hat eine
    verspielte Animation (Clip `spiel`, `drive: time`, Test); Arbeits-Animationen laufen in einem eigenen `work`-Clip
-   (`"clip"` als Liste, Devlog 066). Bäume sind Netze ohne Animation (≤ 70 Dreiecke, sie werden ins Gelände gebacken).
+   (`"clip"` als Liste, Devlog 066). Bäume (Devlog 075: `tree` = Nadelbäume, `tree:leaf`,
+   `tree:rare`, aus `build_tree.py` mit `KIND`) sind Netze ohne Animation (≤ 160 Dreiecke, sie werden ins Gelände gebacken).
    Arbeiter (Devlog 067): `worker:<id>`/`workspot:<id>`, Weg und Ziel zustandslos aus dem Snapshot (`game/workers.h`).
    `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
    Straßen (Devlog 071) sind Gelände: Form in `terrain3d.cpp` (`RoadShape`), Art und Tempo über `roadLevel`/`speed` der

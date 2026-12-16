@@ -526,7 +526,11 @@ TEST_CASE("roads: mesh — ruts in the gauge of the cart on dirt, kerb stones wi
     const auto kerbs = block(0.066f, gfx::rgb3(0, 0, 200)), tufts = block(0.01f, gfx::rgb3(0, 200, 0)), stones = block(0.01f, gfx::rgb3(200, 0, 0));
     const auto build = [&](const sim::World& w) {
         gfx::MeshBuilder mb;
-        terrain3d::buildChunk(w, 0, 0, mb, {}, {{7, 9}, 8, tufts, stones, kerbs}, defs);
+        terrain3d::ChunkLook look{{7, 9}, 8};
+        look.tufts = tufts;
+        look.stones = stones;
+        look.kerbs = kerbs;
+        terrain3d::buildChunk(w, 0, 0, mb, {}, look, defs);
         return mb;
     };
     const auto count = [](const gfx::MeshBuilder& mb, int channel) { // baked blocks of one colour, only along the road: the meadow has its own (devlog 073)

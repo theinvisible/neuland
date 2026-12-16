@@ -1045,7 +1045,10 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                 const int n = 2 + (hash01(tx, ty, 10) > 0.5f ? 1 : 0);
                 for (int k = 0; k < n; ++k) {
                     const u32 salt = 20u + static_cast<u32>(k) * 8u;
-                    f32 lx = 0.18f + 0.64f * hash01(tx, ty, salt), lz = 0.18f + 0.64f * hash01(tx, ty, salt + 1);
+                    // Each in its own sector around the middle, so that no tree stands inside another.
+                    const f32 angle = (2.f * gfx::kPi) * (hash01(tx, ty, 11) + (static_cast<f32>(k) + 0.5f * hash01(tx, ty, salt)) / static_cast<f32>(n));
+                    const f32 away = 0.23f + 0.13f * hash01(tx, ty, salt + 1);
+                    f32 lx = 0.5f + away * std::cos(angle), lz = 0.5f + away * std::sin(angle);
                     // At the coast the tip of a tile is cut off: whoever would stand in the water there moves towards the middle.
                     for (int pull = 0; pull < 3 && heightAt(s, lx, lz) < kWaterY + 0.05f; ++pull) {
                         lx = 0.5f + (lx - 0.5f) * 0.5f;
@@ -1058,8 +1061,15 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                         out.cone(foot, 0.19f + 0.07f * r, 0.f, 0.55f + 0.4f * r, 6, gfx::scaleRgb(gfx::rgb3(46, 104, 52), shade));
                         continue;
                     }
-                    // Variant, rotation and size from the hash: the same forest looks the same on every rebuild.
-                    const gfx::MeshBuilder& tree = trees[static_cast<usize>(hash01(tx, ty, salt + 4) * static_cast<f32>(trees.size())) % trees.size()];
+                    // Kinds stand together (Devlog 075): stretches of conifers and of broadleaf trees, and within them groups of the same
+                    // variant; a few stragglers everywhere and now and then something special. Everything from the hash and the
+                    // place: the same forest looks the same on every rebuild.
+                    const f32 chance = hash01(tx, ty, salt + 4), px = foot.x, pz = foot.z;
+                    std::span<const gfx::MeshBuilder> kind = trees;
+                    if (!tex.rareTrees.empty() && hash01(tx, ty, salt + 6) < 0.014f) kind = tex.rareTrees;
+                    else if (!tex.leafTrees.empty() && wobble(px, pz, 0.14f, 120) + 0.7f * (hash01(tx, ty, salt + 7) - 0.5f) > 0.f) kind = tex.leafTrees;
+                    const f32 group = std::clamp(0.5f + 0.75f * wobble(px, pz, 0.27f, 121) + 0.7f * (chance - 0.5f), 0.f, 0.999f);
+                    const gfx::MeshBuilder& tree = kind[static_cast<usize>((kind.data() == trees.data() || kind.data() == tex.leafTrees.data() ? group : chance) * static_cast<f32>(kind.size())) % kind.size()];
                     bake(out, tree, foot, hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), 0.8f + 0.45f * r, shade);
                 }
             }

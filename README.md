@@ -203,7 +203,7 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
 - **Colours:** `#rrggbb`, a name from `palette`, or `party` / `party_dark` (party colour).
 - **Rotors** turn a part of the mesh around an axis: `work` follows the production progress (mill), `distance` the
   distance travelled (cart wheels), `time` runs freely. No state — pause and speed come out right by themselves.
-- **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; variants as
+- **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`, `tree:leaf`, `tree:rare`; variants as
   `<id>#2`, `<id>#3`, … Roads are terrain; their models `road` and `road_stone` are only the pictures in the build menu.
 - **Materials** ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` describes textures as numbers —
   `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`, `gravel`, `meadow`, `sand`, `rock`), `size` (tiles per repetition), `count` (cells),
@@ -222,7 +222,7 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
   felled). Walking/rowing clip with `drive: distance` (whole steps per trip), work with `drive: work, cycles: 1`.
   Since devlog 066 all models except the road are such meshes; buildings, fields and trees come from build scripts
   (`tools/blender/build_<id>.py`, variants through `LEVEL`/`TIER`/`KIND`/`VARIANT`). Trees are baked into the terrain
-  with their static parts. Rigid parts are animated (one per Blender object), there are no bones.
+  with their static parts; ten kinds stand in groups ([devlog 075](docs/devlog/075-baeume.md)). Rigid parts are animated (one per Blender object), there are no bones.
   The sources are in `art/models/*.blend` (metres, z up, +x forward, collection `modell`); export with
   `blender -b art/models/cart.blend --python tools/blender/export_glb.py -- assets/models/cart.glb`.
 - **Light:** `light` sets the sun's direction, sun, sky and ground light, and the strength of the shadows.

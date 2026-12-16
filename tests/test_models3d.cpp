@@ -255,7 +255,29 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
         CAPTURE(id);
         CHECK(std::abs((cm.lo.x + cm.hi.x) * 0.5f) < 0.2f); // steht um den Ursprung
         CHECK(std::abs((cm.lo.z + cm.hi.z) * 0.5f) < 0.2f);
-        CHECK(cm.lo.y >= -0.01f);
+        CHECK(cm.lo.y >= -0.011f); // the foot of a tree reaches 5 cm into the ground
+    }
+    // Trees (Devlog 075): ten kinds, baked into the terrain by the ten thousand. They must stand on their own foot and leave room
+    // for their neighbours (two or three per tile).
+    for (const char* key : {"tree", "tree#2", "tree#3", "tree#4", "tree:leaf", "tree:leaf#2", "tree:leaf#3", "tree:leaf#4", "tree:rare", "tree:rare#2"}) {
+        CAPTURE(key);
+        const data::ModelDef* def = md.find(key);
+        REQUIRE(def != nullptr);
+        gfx::MeshBuilder mb;
+        gfx::buildStatic(*def, mb);
+        CHECK(mb.indices.size() / 3 >= 40);
+        CHECK(mb.indices.size() / 3 <= 160);
+        f32 top = 0.f, bottom = 1.f, reach = 0.f;
+        for (const gfx::MeshVertex& v : mb.verts) {
+            top = std::max(top, v.y);
+            bottom = std::min(bottom, v.y);
+            reach = std::max(reach, std::hypot(v.x, v.z));
+        }
+        CHECK(top > 0.4f);
+        CHECK(top < 1.4f);
+        CHECK(bottom < 0.f);
+        CHECK(bottom > -0.03f);
+        CHECK(reach < 0.45f);
     }
     // Along the roads (Devlog 072): baked into the terrain by the thousand, so every triangle counts. They stand around the origin.
     for (const char* id : {"roadside:tuft", "roadside:stone", "roadside:kerb"})
@@ -342,6 +364,64 @@ TEST_CASE("models: Ersatzmodell ist ein gueltiger Quader im Footprint") {
     CHECK(cm.hi.x <= 3.f);
     CHECK(cm.hi.z <= 2.f);
     CHECK(cm.hi.y > 0.3f);
+}
+
+TEST_CASE("terrain3d: kinds of trees stand in groups and not inside each other (devlog 075)") {
+    sim::World w;
+    w.size = {32, 32};
+    w.tiles.assign(32 * 32, {});
+    for (sim::Tile& t : w.tiles) t.terrain = sim::Terrain::Forest;
+    const auto tree = [](u32 layer) { // a thin cone shows where the tree stands, its texture layer what it is
+        gfx::MeshBuilder m;
+        m.setMaterial(gfx::matLayer(layer));
+        m.cone({0, 0, 0}, 0.01f, 0.f, 0.5f, 4, gfx::rgb3(40, 100, 50));
+        return std::vector<gfx::MeshBuilder>{m};
+    };
+    const auto conifer = tree(11), leaf = tree(12), rare = tree(13);
+    terrain3d::ChunkLook look;
+    look.leafTrees = leaf;
+    look.rareTrees = rare;
+    gfx::MeshBuilder mb;
+    terrain3d::buildChunk(w, 0, 0, mb, conifer, look);
+    struct Stand {
+        f32 x, z;
+        u32 kind;
+    };
+    std::vector<Stand> trees; // one entry per tree: the mean of its vertices
+    const usize per = conifer[0].verts.size();
+    for (usize i = 0; i < mb.verts.size();) {
+        if ((mb.verts[i].mat >> 24) != gfx::kMatBox) {
+            ++i;
+            continue;
+        }
+        Stand s{0.f, 0.f, mb.verts[i].mat & 0xFFu};
+        for (usize k = 0; k < per; ++k) s.x += mb.verts[i + k].x / static_cast<f32>(per), s.z += mb.verts[i + k].z / static_cast<f32>(per);
+        trees.push_back(s);
+        i += per;
+    }
+    REQUIRE(trees.size() > 2000);
+    usize n[3] = {}, same = 0;
+    for (usize i = 0; i < trees.size(); ++i) {
+        ++n[trees[i].kind - 11];
+        f32 nearest = 10.f;
+        for (usize j = 0; j < trees.size(); ++j) {
+            if (i == j) continue;
+            const f32 d = std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z);
+            nearest = std::min(nearest, d);
+            // Two trees of one tile keep their distance
+            if (std::floor(trees[i].x) == std::floor(trees[j].x) && std::floor(trees[i].z) == std::floor(trees[j].z)) CHECK(d > 0.2f);
+        }
+        for (usize j = 0; j < trees.size(); ++j)
+            if (i != j && std::hypot(trees[i].x - trees[j].x, trees[i].z - trees[j].z) == nearest) {
+                same += trees[i].kind == trees[j].kind;
+                break;
+            }
+    }
+    CHECK(n[0] * 5 > trees.size()); // both kinds have their share of the forest
+    CHECK(n[1] * 5 > trees.size());
+    CHECK(n[2] > 0);
+    CHECK(n[2] * 30 < trees.size());
+    CHECK(same * 10 > trees.size() * 6); // mixed at random about half of all neighbours would be alike
 }
 
 TEST_CASE("terrain3d: Baumvarianten werden in den Chunk gebacken, deterministisch und im Rahmen") {

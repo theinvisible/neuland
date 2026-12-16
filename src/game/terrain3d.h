@@ -93,6 +93,7 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs = {});
 struct ChunkLook {
     std::array<u8, sim::kRoadTypes> road{}; // index = Tile::roadType
     u8 bridge = 0;                          // wooden deck; a stone bridge has the texture of its road
+    std::span<const gfx::MeshBuilder> leafTrees{}, rareTrees{}; // broadleaf trees and rare ones; `trees` of buildChunk are the conifers (devlog 075)
     std::span<const gfx::MeshBuilder> tufts{}, stones{}, kerbs{}; // grass and field stones (dirt road, meadow), kerb stones along x (stone road)
     std::span<const gfx::MeshBuilder> flowers{}, bushes{}, mushrooms{}; // on meadows and in the forest (devlog 073)
     std::span<const gfx::MeshBuilder> ferns{}, logs{}, shells{}, driftwood{}, duneGrass{}, crags{}; // forest, beach, mountains (074)

@@ -23,6 +23,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   roads have wheel ruts, gravel and tufts of grass, stone roads are lined with kerb stones. Carts follow the curves.
 - **The landscape is alive:** crisp grass with sunny and lush patches, flowers, bushes and stones; ferns, fallen trunks and
   mushrooms in the forest; rippled sand with shells, starfish and driftwood on the beach; craggy mountains with caps of snow.
+- **New trees:** fir, spruce, pine, oak, birch, linden and apple trees, each with a shape of its own, stand in groups; look
+  for the rare copper beech and the dead tree.
 - Roads in existing savegames become dirt roads. Carts are as fast on them as before.
 - The number keys in the build menu have moved by one from the market house on (2 is now the stone road).
 - While you drag a road, tiles you have no more material for are shown in red.

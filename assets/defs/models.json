@@ -2,7 +2,7 @@
   "_": "Modelle des 3D-Renderpfads (Devlog 053). Reine Ansichtsdaten: die Sim liest diese Datei nie, Aenderungen beruehren weder worldHash noch Spielstand — im Spiel mit F1 -> \"Modelle neu laden\" ohne Neustart ansehen, alle auf einmal mit --model-sheet.",
   "_einheiten": "1 = 1 Tile, y nach oben. Gebaeude: x in [0, w], z in [0, h] des ungedrehten Footprints (die Tuer zeigt ueblicherweise nach +z). Einheiten, Schiffe, Baeume: um den Ursprung, +x = Fahrtrichtung.",
   "_netze": "Statt (oder neben) parts darf ein Modell ein in Blender gebautes Netz nennen (Devlog 060): mesh = Dateiname einer .glb in assets/models · scale = Tiles je Meter der Datei (0.2: 1 Tile = 5 m) · clip { name, drive work|distance|time, period, cycles } = die Animation der Datei und ihr Antrieb, ein Umlauf je period (ohne clip steht das Modell in seiner Ruhelage) · colors { Materialname aus Blender: Farbe oder { color, tex } } faerbt um; ohne Eintrag gilt die Grundfarbe aus Blender, ein Material namens party / party_dark traegt die Parteifarbe.",
-  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · Baum = tree · Along the roads (Devlog 072) = roadside:tuft, roadside:stone, roadside:kerb · Meadow and forest (Devlog 073) = meadow:flower, meadow:bush, meadow:mushroom, forest:fern, forest:log · Beach and mountains (Devlog 074) = beach:shell, beach:drift, beach:grass, mountain:crag. Arbeiter (Devlog 067) = worker:<id> (geht zum Rohstoff und zurueck, trip/reach) und workspot:<id> (steht am Ziel). Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Ausbaustufen (Devlog 065): <id>@2, <id>@3, ... = Stufe II, III, ... einer Def mit upgrades; fehlt eine, gilt das Modell der Stufe darunter. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
+  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · trees (Devlog 075) = tree (conifers), tree:leaf, tree:rare · Along the roads (Devlog 072) = roadside:tuft, roadside:stone, roadside:kerb · Meadow and forest (Devlog 073) = meadow:flower, meadow:bush, meadow:mushroom, forest:fern, forest:log · Beach and mountains (Devlog 074) = beach:shell, beach:drift, beach:grass, mountain:crag. Arbeiter (Devlog 067) = worker:<id> (geht zum Rohstoff und zurueck, trip/reach) und workspot:<id> (steht am Ziel). Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Ausbaustufen (Devlog 065): <id>@2, <id>@3, ... = Stufe II, III, ... einer Def mit upgrades; fehlt eine, gilt das Modell der Stufe darunter. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
   "_teile": "box [x0,z0,x1,z1] + y [unten,oben] (+ top, taper) · gable [..] + y [Traufe,First] + end (+ axis x|z) · hip [..] + y · cone [x,z] + r (Zahl oder [unten,oben]) + y (+ sides, top) · quad [[x,y,z] x4] · decal \"+x|-x|+z|-z\" + u [von,bis] + y (+ of: Index des Quaders, sonst der letzte davor) · blade <Anzahl> + r [innen,aussen] + width (+ at, axis) · disc [x,y,z] + axis + r + width.",
   "_farben": "#rrggbb, ein Name aus palette, oder \"party\" / \"party_dark\" = Parteifarbe der Instanz. Ein Paletteneintrag darf auch { color, tex } sein und bringt dann sein Material mit.",
   "_texturen": "tex am Teil: Name aus materials (\"none\" = ausdruecklich keine). Als [\"a\", \"b\"] traegt die Zweitfarbe (top beim Quader, end beim Satteldach) das zweite Material; ohne eigene Zweitfarbe gilt das erste fuer alles.",
@@ -481,7 +481,7 @@
       "_": "Baum am Arbeitsplatz des Holzfaellers (Devlog 067) aus Blender (art/models/workspot_woodcutter.blend, gebaut von tools/blender/build_workspot_woodcutter.py), steht am Ziel-Tile um den Ursprung, der Holzfaeller davor bei -x. 'arbeit' (work, synchron zu dessen Hieben): zittert, Spaene spritzen, kippt nach +x, liegt, schrumpft weg; der Stumpf bleibt.",
       "mesh": "workspot_woodcutter.glb", "scale": 0.2,
       "clip": [{"name": "arbeit", "drive": "work", "cycles": 1}],
-      "colors": {"stamm": "#5a4030", "laub": {"color": "#2e6834", "tex": "foliage"}, "laub_hell": {"color": "#357a3c", "tex": "foliage"}}
+      "colors": {"stamm": {"color": "#5e4632", "tex": "soil"}, "laub_dunkel": {"color": "#24583a", "tex": "foliage"}, "laub": {"color": "#2f6b3c", "tex": "foliage"}, "laub_hell": {"color": "#3f8246", "tex": "foliage"}}
     },
 
     "worker:fisher": {
@@ -493,30 +493,47 @@
     },
 
     "tree": {
-      "_": "Baeume aus Blender (art/models/tree*.blend, gebaut von tools/blender/build_tree.py, VARIANT 1..3), um den Ursprung; sie werden in das Gelaende gebacken (gedreht, skaliert, leicht umgefaerbt), darum hoechstens 70 Dreiecke und keine Animation. 1: Nadelbaum mit drei unregelmaessigen Stufen.",
-      "mesh": "tree.glb", "scale": 0.2,
-      "colors": {
-        "stamm": "#5a4030", "laub": {"color": "#2e6834", "tex": "foliage"},
-        "laub_hell": {"color": "#357a3c", "tex": "foliage"}
-      }
+      "_": "Trees from Blender (Devlog 075; art/models/tree_<kind>.blend, built by tools/blender/build_tree.py), around the origin. They are baked into the terrain (turned, scaled, slightly recoloured), hence at most 160 triangles and no animation. tree = conifers: fir, spruce, Scots pine, young fir.",
+      "mesh": "tree_fir.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#5e4632", "tex": "soil"}, "laub_dunkel": {"color": "#24583a", "tex": "foliage"}, "laub": {"color": "#2f6b3c", "tex": "foliage"}, "laub_hell": {"color": "#3f8246", "tex": "foliage"}, "zapfen": "#8a5a34"}
     },
-
     "tree#2": {
-      "_": "Schlanke Fichte mit vier Stufen (VARIANT 2).",
-      "mesh": "tree_2.glb", "scale": 0.2,
-      "colors": {
-        "stamm": "#55402f", "laub": {"color": "#2a6030", "tex": "foliage"},
-        "laub_hell": {"color": "#3d8444", "tex": "foliage"}
-      }
+      "mesh": "tree_spruce.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#5e4632", "tex": "soil"}, "laub_dunkel": {"color": "#235a3a", "tex": "foliage"}, "laub": {"color": "#2d6c44", "tex": "foliage"}, "laub_hell": {"color": "#42864e", "tex": "foliage"}}
     },
-
     "tree#3": {
-      "_": "Laubbaum: Stamm und facettierte, rundliche Krone mit Buckel (VARIANT 3).",
-      "mesh": "tree_3.glb", "scale": 0.2,
-      "colors": {
-        "stamm": "#5a4030", "laub": {"color": "#3f7f38", "tex": "foliage"},
-        "laub_hell": {"color": "#4a8f40", "tex": "foliage"}
-      }
+      "mesh": "tree_pine.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#a8663c", "tex": "soil"}, "rinde_dunkel": "#4a3626", "laub_dunkel": {"color": "#3a6236", "tex": "foliage"}, "laub": {"color": "#4d7c40", "tex": "foliage"}, "laub_hell": {"color": "#6a9a4c", "tex": "foliage"}}
+    },
+    "tree#4": {
+      "mesh": "tree_sapling.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#5e4632", "tex": "soil"}, "laub_dunkel": {"color": "#35723c", "tex": "foliage"}, "laub": {"color": "#468a44", "tex": "foliage"}, "laub_hell": {"color": "#62a552", "tex": "foliage"}}
+    },
+    "tree:leaf": {
+      "_": "Broadleaf trees: oak, birch, apple tree, linden.",
+      "mesh": "tree_oak.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#5f4a36", "tex": "soil"}, "laub_dunkel": {"color": "#3c6a2e", "tex": "foliage"}, "laub": {"color": "#4f8438", "tex": "foliage"}, "laub_hell": {"color": "#6da146", "tex": "foliage"}}
+    },
+    "tree:leaf#2": {
+      "mesh": "tree_birch.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#f4f1ea", "tex": "plaster"}, "rinde_dunkel": "#3a3632", "laub_dunkel": {"color": "#6a963c", "tex": "foliage"}, "laub": {"color": "#86b048", "tex": "foliage"}, "laub_hell": {"color": "#a6c85a", "tex": "foliage"}}
+    },
+    "tree:leaf#3": {
+      "mesh": "tree_apple.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#5e4632", "tex": "soil"}, "laub_dunkel": {"color": "#44782f", "tex": "foliage"}, "laub": {"color": "#5a933a", "tex": "foliage"}, "laub_hell": {"color": "#79ae49", "tex": "foliage"}, "apfel": "#cc3a2c"}
+    },
+    "tree:leaf#4": {
+      "mesh": "tree_linden.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#5e4632", "tex": "soil"}, "laub_dunkel": {"color": "#3f7a35", "tex": "foliage"}, "laub": {"color": "#55953f", "tex": "foliage"}, "laub_hell": {"color": "#78b34e", "tex": "foliage"}}
+    },
+    "tree:rare": {
+      "_": "Rare trees, about one in seventy: copper beech and a dead tree.",
+      "mesh": "tree_beech.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#7a7068", "tex": "soil"}, "laub_dunkel": {"color": "#4a2028", "tex": "foliage"}, "laub": {"color": "#5c2830", "tex": "foliage"}, "laub_hell": {"color": "#743840", "tex": "foliage"}}
+    },
+    "tree:rare#2": {
+      "mesh": "tree_snag.glb", "scale": 0.2,
+      "colors": {"rinde": {"color": "#8c8274", "tex": "soil"}, "rinde_dunkel": "#3a322a", "laub": {"color": "#5c6b3a", "tex": "foliage"}, "pilz": "#d89a58"}
     },
 
     "roadside:tuft": {
