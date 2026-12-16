@@ -128,6 +128,4 @@ Windows: `tools\build-win.cmd setup` (see "Setup EXE" in the README).
 
 ## Visibility
 
-The repository is private, so only people with access to it can see releases and their files. To supply testers
-without access, download the files from the release and pass them on yourself. Actions minutes of private repositories
-count against the quota, Windows minutes twice.
+The repository is public: everybody can see a release and download its files the moment `publish` has run.

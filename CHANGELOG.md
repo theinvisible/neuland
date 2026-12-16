@@ -6,6 +6,15 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+A new landscape, better roads, and the whole game in English and German.
+
+**Your savegames from 0.1.0 still load.** They keep their map, including its old mountains, and show it in the new look; start a new
+game to see the mountain ranges. Their roads become dirt roads, on which carts are as fast as before. Version 0.1.0 cannot open
+savegames from this version.
+
+
 ### Added
 
 - **The whole game is now available in English and German.** It starts in the language of your operating system, or in
@@ -21,7 +30,7 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 - **Mountain ranges:** every island now has one connected range with peaks, saddles, spurs and snowy ridges instead of many
   small hills. It is larger than the old mountains and lies to one side, so that a wide plain remains; most islands have grown
-  a little to make room. Conifers climb its slopes. Savegames keep their map and show it in the new look.
+  a little to make room. Conifers climb its slopes.
 - **Life in the coastal water:** the shallows are clear and turquoise now, with coral reefs, meadows of seagrass, giant clams, sea
   urchins and starfish. Water plants sway in the current, and sunlight dances over the sea floor.
 - **Roads look natural:** they curve instead of turning at right angles and run right up to the buildings they serve. Dirt
@@ -30,7 +39,6 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   mushrooms in the forest; rippled sand with shells, starfish and driftwood on the beach; crags and boulders in the mountains.
 - **New trees:** fir, spruce, pine, oak, birch, linden and apple trees, each with a shape of its own, stand in groups; look
   for the rare copper beech and the dead tree.
-- Roads in existing savegames become dirt roads. Carts are as fast on them as before.
 - The number keys in the build menu have moved by one from the market house on (2 is now the stone road).
 - While you drag a road, tiles you have no more material for are shown in red.
 - The interface needs 60 MB less graphics memory, and changing the HUD size no longer adds 64 MB each time.

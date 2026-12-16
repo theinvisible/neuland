@@ -1,6 +1,6 @@
 ================================================================================
-  Neuland @PROJECT_VERSION@  -  Testversion
-  Ein Aufbauspiel-Prototyp, inspiriert von Anno 1602.
+  Neuland @PROJECT_VERSION@
+  Ein Aufbauspiel, inspiriert von Anno 1602.
 ================================================================================
 
 STARTEN
@@ -32,17 +32,17 @@ VORAUSSETZUNGEN
   Ein Visual-C++-Redistributable wird NICHT gebraucht - die Laufzeit steckt
   in der Exe.
 
-ERSTER START
-  Dauert ein paar Sekunden laenger als die folgenden: die Sprites werden
-  einmalig aus SVG in Grafikatlanten gerastert und zwischengespeichert.
+SPRACHE
+  Das Spiel startet in der Sprache des Betriebssystems (Deutsch oder
+  Englisch). Umstellen: Einstellungen -> Allgemein -> Sprache.
 
 WO LIEGEN SPIELSTAENDE
   Unter %APPDATA%\neuland\ - also nicht im Spielordner:
     saves\     Spielstaende (F5 = schnell speichern, F9 = laden)
-    atlas\     Grafik-Cache (darf geloescht werden, wird neu gebaut)
+    lang\      eigene Uebersetzungen
     settings.json
   Zum kompletten Zuruecksetzen einfach den Ordner neuland loeschen.
-  Die Deinstallation loescht nur den Grafik-Cache, Spielstaende bleiben.
+  Spielstaende bleiben bei der Deinstallation erhalten.
 
 STEUERUNG
   Im Spiel  H  oder  ?  druecken - das blendet die Tastenuebersicht ein.
@@ -63,13 +63,13 @@ STEUERUNG
 STARTPARAMETER (optional, aus einer Eingabeaufforderung)
   neuland.exe --size 1920x1080     Fenstergroesse
   neuland.exe --novsync            ohne VSync, zeigt die echte Bildrate
-  neuland.exe --zoom 0..7          Startzoom
+  neuland.exe --lang en            Sprache (de oder en)
   neuland.exe --nosound            ohne Ton
   neuland.exe --demo               vorgebaute Siedlung zum Anschauen
 
   Eine vollstaendige Liste steht in der README des Projekts.
 
-ES IST EIN PROTOTYP
-  Kein Spielende, keine Kampagne, kein Tutorial. Abstuerze, fehlende Bilanz
-  und seltsames Verhalten der Gegner sind moeglich und interessant - bitte
-  melden, moeglichst mit dem, was unmittelbar davor passiert ist.
+NOCH NICHT ENTHALTEN
+  Kampagne, Tutorial und ein Spielende gibt es noch nicht. Abstuerze und
+  seltsames Verhalten der Gegner bitte melden, moeglichst mit dem, was
+  unmittelbar davor passiert ist.

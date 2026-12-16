@@ -1,6 +1,6 @@
 # neuland — Hinweise für Claude
 
-Neuland: Aufbauspiel-POC, eigene Engine: C++20, SDL3 + SDL_GPU, Win + Linux. Die Welt ist eine **3D-Szene**
+Neuland: Aufbauspiel mit eigener Engine: C++20, SDL3 + SDL_GPU, Win + Linux. Die Welt ist eine **3D-Szene**
 (freie Kamera, Modelle aus `assets/defs/models.json`), das HUD eine Schicht aus SVG-Sprites darüber. Den
 Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 

@@ -1,15 +1,37 @@
 # Neuland
 
-City-builder proof of concept with its own engine. C++20, SDL3 + SDL_GPU (Vulkan/D3D12), the world as a 3D scene with
-a camera you can rotate and zoom freely (models from `assets/defs/models.json`), the HUD made of SVG sprites,
-Windows + Linux, single binary.
+A city builder for Windows and Linux, inspired by Anno 1602: settle islands, build production chains, satisfy your residents
+and trade across the sea.
 
-Inspired by Anno 1602. Where PLAN, the devlogs and the defs speak of the **Vorbild** (the model), they mean this game
-(for food consumption, for example, devlog 042). Neuland takes only game ideas and ratios from it, no names, graphics
-or data.
+![A town with farms, houses and a mill on the coast](docs/images/town.jpg)
 
-The game's interface is in German. This file quotes its labels as they appear on screen. PLAN.md, THREADING.md and the
-devlogs are written in German as well.
+- **Islands** with mountain ranges, rivers, forests and coral reefs, on a map with three islands or a large one with six.
+- **Production chains** for food, cloth, tobacco, alcohol and bricks. Carts fetch every good over your roads; on stone
+  roads they are faster than on dirt roads.
+- **Residents** advance from pioneers to settlers to citizens, want more at each step and pay more taxes.
+- **Computer opponents** in three strengths that build and trade by the same rules as you, plus native villages to trade with.
+- **Ships** found new settlements and run trade routes between your islands.
+- **A 3D world** you can rotate, tilt and zoom freely, with animated buildings and workers.
+- **English and German**; [more languages](assets/lang/README.md) need no programming.
+
+![An island with a mountain range, a river and a coral reef along its coast](docs/images/island.jpg)
+
+There is no campaign, tutorial or ending yet. What changed between versions is in the [changelog](CHANGELOG.md).
+
+## Download
+
+The [releases](https://github.com/theinvisible/neuland/releases) have a setup for Windows 10/11, a package for Ubuntu 26.04 and
+newer, and a Flatpak for any other Linux distribution. The release text explains how to install each of them. You need a
+graphics card with Vulkan, or on Windows with Direct3D 12.
+
+## About the project
+
+Neuland has its own engine: C++20, SDL3 + SDL_GPU (Vulkan/D3D12), models from `assets/defs/models.json`, a HUD made of SVG
+sprites, a single binary. The rest of this file is for developers and for those who want to tune the game.
+
+Where PLAN, the devlogs and the defs speak of the **Vorbild** (the model), they mean Anno 1602 (for food consumption, for
+example, devlog 042). Neuland takes only game ideas and ratios from it, no names, graphics or data. PLAN.md, THREADING.md and
+the devlogs are written in German; the debug panel and the output of `sim_headless` are partly German too.
 
 ## Build
 
@@ -37,7 +59,7 @@ driver crashes the TSan runtime). Suppressions for third-party code are in `tool
 `LSAN_OPTIONS=suppressions=tools/sanitizers/lsan.supp`, `TSAN_OPTIONS=suppressions=tools/sanitizers/tsan.supp`.
 Time budgets in `sim_tests` are relaxed by a factor of 10 under a sanitizer (`kTimeBudgetScale`).
 
-### Distribution (test package)
+### Distribution
 
 Everything is linked statically — SDL3, Dear ImGui, plutosvg **and** the Visual C++ runtime
 (`CMAKE_MSVC_RUNTIME_LIBRARY` = `/MT` or `/MTd`, set in the `if(MSVC)` block of `CMakeLists.txt`, which has to come
@@ -49,11 +71,11 @@ under `<exe>/../share/neuland` (installed on Linux, see below), and otherwise fa
 `NEULAND_SOURCE_DIR` — on someone else's machine it finds nothing there. The `dist` target packs both together:
 
 ```
-cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64.zip
-cmake --build --preset linux-gcc-dist      # -> .../neuland-0.1.0-linux64.zip
+cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.2.0-win64.zip
+cmake --build --preset linux-gcc-dist      # -> .../neuland-0.2.0-linux64.zip
 ```
 
-The ZIP contains `neuland.exe`, `assets/`, `shaders/compiled/` and a `LIESMICH.txt` for the tester (template
+The ZIP contains `neuland.exe`, `assets/`, `shaders/compiled/` and a `LIESMICH.txt` for the player (in German, template
 `cmake/LIESMICH.txt.in` — controls, `%APPDATA%\neuland\`, and the note about **Smart App Control**, which hard-blocks
 unsigned EXEs on Windows 11). The PDB is left out on purpose (61 MB against an 8 MB EXE).
 
@@ -65,7 +87,7 @@ is not part of ALL.
 
 ```
 tools\build-win.cmd setup                   # build + test release, then:
-cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/neuland-0.1.0-win64-setup.exe
+cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/neuland-0.2.0-win64-setup.exe
 ```
 
 The `setup` target (`cmake/Dist.cmake`) uses the same stage folder as the ZIP (`dist-stage`) and passes it to
@@ -95,8 +117,7 @@ flatpak-builder --user --install-deps-from=flathub --force-clean --install \
 ```
 
 The .deb only runs on the glibc it was built against or a newer one, which is why the release builds it in
-`ubuntu:26.04`. The Flatpak is built from the working tree (the repo is private, so a tag archive would need a token)
-and may use the network while building (FetchContent). Savegames are in `~/.local/share/neuland/`, for the Flatpak in
+`ubuntu:26.04`. The Flatpak is built from the working tree and may use the network while building (FetchContent). Savegames are in `~/.local/share/neuland/`, for the Flatpak in
 `~/.var/app/io.github.theinvisible.Neuland/data/neuland/`.
 
 #### GitHub release
@@ -118,8 +139,7 @@ bin\sim_headless [--minutes 10 | --ticks N] [--scenario assets/scenarios/demo.js
 Since M21, `--village N[:profile]` places native villages instead of the map's own (`islands*.json` `village`), and
 `--no-villages` leaves them out (control map without trade). The final table shows each village's stock and connected
 parties, "Handel gesamt" (total trade), and for each ship its route with all stops.
-`--no-rivers` (devlog 029) leaves out the map's rivers — the control map that reproduces all reference hashes up to
-M21; the report counts river tiles and bridges per island.
+`--no-rivers` (devlog 029) leaves out the map's rivers as a control map; the report counts river tiles and bridges per island.
 
 Since M20, `--human-island`/`--opponent` set up the match (starting island, opponents per island with a preset;
 replaces `ai.json` `opponents`), and `--ai-profile` gives one to every opponent without a preset of its own.
@@ -141,7 +161,7 @@ ticks (600 ticks = 1 game minute) and prints, per island, the storage table, a s
 ticks/s and the `worldHash` (two runs must give the same hash). `--csv` writes a line
 `tick,island,capacity,money,residents,houses,working,idle,<goods...>` every `--every` ticks — for tuning
 `buildings.json`/`population.json`; `--report` prints gold, balance, residents per tier, houses and active producers
-per game minute. Scenarios: `demo.json` (complete loop with a trade route from tick 4500), `start.json` (starting
+per game minute. Scenarios: `demo.json` (complete loop with a trade route from tick 12600), `start.json` (starting
 layout without a timeline), `bis_buerger.json` (the demo without sea trade — stays at settlers).
 `--sail X,Y` sends the starting ship there at tick 1 (land → nearest water); the final output shows each ship's state,
 position, heading, remaining waypoints and hold, plus "erster Buerger bei Tick N" (first citizen at tick N) and the
@@ -237,8 +257,8 @@ without a restart — to materials and light as well.
 
 The sim knows seven terrain types and no heights. The scene's terrain is derived from that (`game/terrain3d.*`): land
 lies at 0, water tiles form the sea floor below a translucent water plane; rivers are channels, bridges a deck above
-them, mountains rise with the distance to their own rim. It is built in 32×32 chunks as soon as they come into view; a chunk is rebuilt when
-its terrain, its roads or the buildings they lead to change.
+them, mountains rise with the distance to their own rim. It is built in 32×32 chunks as soon as they come into view; a chunk
+is rebuilt when its terrain, its roads or the buildings they lead to change.
 
 **The coast does not follow the tile edges** ([devlog 058](docs/devlog/058-wasser-und-kueste.md)). "Land or water" is
 read as a field — 1 or 0 at each tile centre, interpolated in between — and the shoreline is its 0.5 line: straight
@@ -258,8 +278,8 @@ lets the water swallow red first, so the shallows are clear and turquoise.
 **Every kind of ground carries small things** ([devlog 073](docs/devlog/073-wiese-mit-blumen.md),
 [074](docs/devlog/074-strand-wald-und-berge.md)): tufts, drifts of flowers, bushes and stones on meadows; ferns, logs and
 mushrooms in the forest; shells, driftwood and dune grass on the beach; crags on the mountains (`meadow:*`, `forest:*`,
-`beach:*`, `mountain:*`, `roadside:tuft`, `roadside:stone` in `models.json`). Their place comes from a hash of the tile, they are baked into the chunk and only stand where nothing is
-built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats.
+`beach:*`, `mountain:*`, `roadside:tuft`, `roadside:stone` in `models.json`). Their place comes from a hash
+of the tile, they are baked into the chunk and only stand where nothing is built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats.
 
 **Every island has one mountain range** ([devlog 076](docs/devlog/076-gebirgsketten.md)): a winding ridge with spurs, set
 to one side so that a large plain remains. `"mountains"` in `islands*.json` sets `length`, `width` (mean half width) and
@@ -417,12 +437,12 @@ house that extends its reach. Both are *hubs*.
 | `bridge { money, <good>: n }` | Only on a road (`road`): the road may go on `river`, where it costs this bridge price instead of `cost` (devlog 029); bank rule `hasBank` |
 | `fertility "grain"` | The island must have this fertility |
 | `hub: true`, `radius`, `storage` | Kontor/Markthaus: `radius` is the **building and connection radius** (Chebyshev, footprint to footprint) — you can only build within the radius of a hub on the same island, roads and market houses included (so the building radius only grows through further market houses); `storage` adds storage capacity per good |
-| `resource { terrain [...], buildings [...], radius, tiles }` | Efficiency: number of matching tiles in the radius ÷ `tiles` (clamped to 1–100 %; 0 tiles = "Kein Rohstoff"); what counts is terrain (woodcutter: 20 forest tiles in r3, fisher: 12 water tiles in r3) **or** living buildings of the named defs (grain farm: 12 `field_grain` in r3, sheep farm: 12 `pasture`). Recomputed every tick |
-| `field: true`, `for: "<farm>"` | Field/pasture: a flat 1×1 tile without production, only buildable within the `resource` radius of a living farm of the def `for` ("kein passender Betrieb im Radius"); in a scenario without spacing/road |
-| `production { input {good: n}, output "good", outputAmount, cycleTicks }` | One cycle = `cycleTicks` ticks (0.1 s); inputs are taken from the building's own input buffer at the start of the cycle (max. 2 inputs), output goes to its own output buffer at the end (full ⇒ "Lager voll") |
-| `upgrades` | Upgrade levels of a hub (devlog 065): list `{ name, cost, requires { tier, residents }, storage, carts, upkeep }` — level II, III, …; each replaces the storage/carts/upkeep of the level before (missing values are inherited). `requires`: this many residents of the party in houses of this tier or a higher one. Upgrading happens in the info panel ("Ausbauen zu …", command `UpgradeBuilding`); the building radius stays the same |
+| `resource { terrain [...], buildings [...], radius, tiles }` | Efficiency: number of matching tiles in the radius ÷ `tiles` (clamped to 1–100 %; 0 tiles = "No resource"); what counts is terrain (woodcutter: 20 forest tiles in r3, fisher: 12 water tiles in r3) **or** living buildings of the named defs (grain farm: 12 `field_grain` in r3, sheep farm: 12 `pasture`). Recomputed every tick |
+| `field: true`, `for: "<farm>"` | Field/pasture: a flat 1×1 tile without production, only buildable within the `resource` radius of a living farm of the def `for` ("no matching workshop in range"); in a scenario without spacing/road |
+| `production { input {good: n}, output "good", outputAmount, cycleTicks }` | One cycle = `cycleTicks` ticks (0.1 s); inputs are taken from the building's own input buffer at the start of the cycle (max. 2 inputs), output goes to its own output buffer at the end (full ⇒ "Storage full") |
+| `upgrades` | Upgrade levels of a hub (devlog 065): list `{ name, cost, requires { tier, residents }, storage, carts, upkeep }` — level II, III, …; each replaces the storage/carts/upkeep of the level before (missing values are inherited). `requires`: this many residents of the party in houses of this tier or a higher one. Upgrading happens in the info panel ("Upgrade to …", command `UpgradeBuilding`); the building radius stays the same |
 | `carts`, `buffer`, `inputBuffer`, `fetchRadius` | Logistics per def: carts (Kontor 2, Markthaus 2, processors default 1), output buffer, input buffer per input, pick-up radius of the processor. Global defaults in the top-level block `logistics { cartSpeed (tiles/s), cartCapacity, outputBuffer, inputBuffer, fetchRadius, retryTicks }` |
-| `cost { money, <good>: n }` | Building cost: money is deducted on placement (may go negative), goods have to be in the island's storage ("Material fehlt") |
+| `cost { money, <good>: n }` | Building cost: money is deducted on placement (may go negative), goods have to be in the island's storage ("materials missing") |
 | `residence: true`, `upkeep` | House (tiers from `population.json`, residents' cart) · upkeep in gold/min |
 | `kontor`, `pier`, `indestructible`, `buildable`, `road` | Flags (`pier`: landing stage — ships dock at a distance ≤ 1; `road`: road — since M19 not a building instance but `Tile::roadOwner`; the def only carries cost, terrain, sprite, category, and everything else — footprint ≠ 1×1, production, carts, upkeep, hub … — is dropped with a warning on loading) |
 
@@ -471,7 +491,7 @@ never on the eight tiles that touch it directly — this road collar stays free 
 small ones one; can be overridden per island with `rivers`). They rise from a mountain, run 1–2 tiles wide to the coast
 and flow into the sea; they are not navigable, do not count as coast and can only be built on as a **bridge**: dragging a
 road across the river places bridges on the river tiles (`buildings.json` `bridge`: dirt road 40 gold + 3 wood, stone road 60 gold + 4 bricks; status line
-"Brücke möglich · …"). Bridges need a bank within reach and can be demolished like roads, and the path search of scenario
+"Bridge possible · …"). Bridges need a bank within reach and can be demolished like roads, and the path search of scenario
 and AI only bridges when there is no way without a river. Kontore keep away from river mouths within 5 tiles.
 
 **Trade & prices (M21):** On Suedgold there is a **native village** (`assets/defs/trade.json`, profile `village_south`;
@@ -479,19 +499,18 @@ on the 512 map also the hill village on Westkap). It belongs to a neutral party 
 replenishment/consumption per minute) at **static prices** (`goods.json` `price`, buying `sellPercent` 50 %). Trade runs
 **over land only**: a Kontor of your own on the village's island (coexistence is allowed, the village area only blocks
 its own building area) and a road of your own up to one of the village's four road arms. In the village panel you set an
-order per good ("Kaufen bis Lagerstand", buy up to a stock level; "Verkaufen, N behalten", sell but keep N; command
-`SetTrade`); your own hub carts fetch the goods at the village and pay when loading (no credit), the village's carts
+order per good (buy up to a stock level, or sell but keep N; command `SetTrade`); your own hub carts fetch the goods at the village and pay when loading (no credit), the village's carts
 collect sales at the Kontor. The AI (normal/hard, `ai.json expansion[].trade`) builds the connecting road and buys what
-none of its own islands makes — through the same commands. The **Kleine Werft** (small shipyard, `shipyard`, coast) builds
+none of its own islands makes — through the same commands. The **small shipyard** (`shipyard`, coast) builds
 a schooner from 12 wood + 8 cloth in 300 s (200 gold per order, command `BuildShip`); its carts fetch the material, and
 the ship is launched at the neighbouring water tile.
 
-**Upgrades & bricks (devlog 065):** Kontor (I–IV) and Markthaus (I–III) can be upgraded in the info panel ("Ausbauen zu
-Kontor II", command `UpgradeBuilding`). Every level adds carts, and the Kontor also storage per good for the whole island
+**Upgrades & bricks (devlog 065):** Kontor (I–IV) and Markthaus (I–III) can be upgraded in the info panel ("Upgrade to
+Trading post II", command `UpgradeBuilding`). Every level adds carts, and the Kontor also storage per good for the whole island
 (100/170/250/330); unlocked by population (30 settlers, 100 or 250 citizens, all islands, higher tiers count as well),
 paid with gold, wood and, from Kontor III/Markthaus II, with **bricks**. The Kontor costs 15 gold of upkeep per minute at
 every level; every party starts with 20 wood, 20 tools and 30 food (`population.json`, all maps). Bricks are made by the
-**Steinmetz** (stonemason, `stonemason`, 2.9/min) from the mountain tiles in its radius — so bricks are only available on
+**stonemason** (`stonemason`, 2.9/min) from the mountain tiles in its radius — so bricks are only available on
 islands with mountains. The production rates follow the building ratios of the Vorbild (4 farms : 2 mills : 1 bakery, 2
 sheep farms : 1 weaver, a good 2 sugar farms : 1 distillery), conversion always 1:1.
 
@@ -531,7 +550,7 @@ full house with **all** needs met for `advanceTicks` ⇒ next tier (the model ch
 unmet for `declineTicks` ⇒ one tier back. Taxes: `residents × taxPerResidentPerMinute × Island::taxRate[tier]` — the rate
 applies **per city/island** (command `SetTax{island, tier, percent}`, one HUD slider per tier); upkeep: `upkeep`
 (gold/min) per building in `buildings.json`; building cost on placement (`cost.money` — money may go negative;
-`cost.<good>` has to be in the island's storage, otherwise "Material fehlt").
+`cost.<good>` has to be in the island's storage, otherwise "materials missing").
 
 ### Logistics (pull model)
 
@@ -541,7 +560,7 @@ Nothing is delivered, everything is **fetched** (`sim/logistics.h`, carts are si
   with the largest buffer, on a tie the **nearest** one ([devlog 059](docs/devlog/059-abholreihenfolge-und-auslastung.md);
   full buffers are all the same size, and before that the oldest producer always won) — and bring the goods to the
   island's storage as long as there is room. The sim also measures, per hub, what share of its carts is under way; the
-  info panel of Kontor and Markthaus shows this **utilisation** ("Auslastung") and how many producers are waiting with a
+  info panel of Kontor and Markthaus shows this **utilisation** ("Cart load") and how many producers are waiting with a
   full buffer. **Processors have priority:** if a processor of this good can reach the producer directly by road, the hub
   only collects there once the producer's buffer is full. The amount is reserved on departure (no double pick-up). What
   no longer fits when unloading is dropped.
@@ -555,7 +574,7 @@ Nothing is delivered, everything is **fetched** (`sim/logistics.h`, carts are si
 - Carts travel along the road path at `cartSpeed`; distance costs time. Only a **direct** road connection counts — if a
   Kontor/Markthaus separates two road branches, the hub collects and the processor helps itself from the storage. Free
   carts look for a target every `retryTicks` ticks.
-- A producer that nobody collects from fills its buffer (`buffer`) and stops ("Lager voll"). Demolition deletes buffers
+- A producer that nobody collects from fills its buffer (`buffer`) and stops ("Storage full"). Demolition deletes buffers
   and the building's own carts; carts on their way to a demolished target return empty.
 
 **The island's storage is shared and scarce** — all of a city's own hubs depend on it equally. Three rules distribute it
@@ -580,12 +599,12 @@ the radius decides where you may build, the route decides where the goods come f
 that reach no hub at all as "ohne Karrenweg zum Hub".
 
 Building rule: every buildable def needs a living **active** hub on the same island whose `radius` contains the footprint
-(`PlaceError::OutOfReach`, "ausserhalb des Bauradius"); Kontor and landing stage (`buildable: false`) are exempt. The
+(`PlaceError::OutOfReach`, "outside the build radius"); Kontor and landing stage (`buildable: false`) are exempt. The
 Kontor is always active; a **Markthaus only if a road connects it to the Kontor** (also through other connected market
 houses, `sim/roads.h: roadReach -> hubActive`). A Markthaus without a road connection is inactive: no building radius, no
 connection, no storage capacity, status "No road" (red icon, panel line "Road to the trading post: no").
 A production building only works if there is an active hub within the radius **and** a road (4-neighbour of the footprint)
-leads to the Kontor through the road network — otherwise status "Keine Strasse". Efficiency scales the progress per tick
+leads to the Kontor through the road network — otherwise status "No road". Efficiency scales the progress per tick
 (`progress += efficiency`, cycle complete at `cycleTicks × 100`). The island's storage is an integer per good
 (`Island::stock`), capacity = sum of the `storage` of all active hubs on the island; only carts fill it (see Logistics).
 Each party's starting package (wood, tools, food) has been in `assets/defs/population.json` (`economy.startStock`) since
@@ -597,7 +616,7 @@ and on the right the role per island — "Player" (exactly one), "free" or "AI
 Easy/Normal/Hard" (click to change), with the three axes of the focused AI below. The menu is open at start-up (the world
 of the standard map is paused behind it), and Esc in the game opens it again (continue/new game/load/options/quit);
 `--demo`, `--load`, `--map`, `--skip`, `--human-island` and `--opponent` skip it. `settings.json` remembers the last setup
-(`newGame`). Today: `islands.json` ("Kleine See", 160², standard) and `islands_512.json` ("Neuland", 512², 6 islands).
+(`newGame`). Today: `islands.json` ("Small Sea", 160², 3 islands, standard) and `islands_512.json` ("Neuland", 512², 6 islands).
 
 ## Keys & arguments
 
@@ -634,7 +653,7 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 `--map` starts on a different map (instead of through the main menu), `--human-island`/`--opponent` (repeatable) set up the match without the menu (M20), `--village N[:profile]`/`--no-villages` the native villages (M21), `--no-rivers` leaves out the rivers (devlog 029), `--scenario` chooses the scenario file for `--demo` (e.g. `demo_512.json`);
 **`--version`** prints the version and exits before SDL starts (devlog 068);
 **`--lang de`** chooses the language for this start, `--lang pseudo` shows every translatable text in [brackets];
-`--new-lang`/`--check-lang` are the tools for translators (see "Languages" below);
+`--new-lang`/`--check-lang` are the tools for translators (see "Languages" above);
 **`--msaa 1|2|4|8`** sets the scene's anti-aliasing, **`--shadows 0|2048|4096|…`** the edge length of the shadow map
 (0 = no shadows) — both for this start, instead of the values from Settings → Graphics;
 **`--settings grafik`** opens the settings window in a group at start-up, **`--gfx-cycle`** steps to the next graphics
@@ -667,8 +686,8 @@ houses/supplied/residents and a tax slider 0–200 % in steps of ten — takes e
 building with footprint, building radius/storage for hubs, production, status, efficiency, progress bar, buffers, inputs,
 for houses tier/needs/advancement bar, cart list and the buttons "Plant forest"/"Place <field>"/"Demolish"/"Close"; village with supply/demand/prices, connection status and buy/sell sliders; shipyard
 with orders and "Build Schooner"; ship with state, hold slots, the table "Transfer" at the
-Kontor's landing stage with +10/+50 (storage → ship) and −10/all (ship → storage), the block "Unbesiedelte Insel"
-(unsettled island) with a material list and "Found trading post" → ghost on the coast, buttons stop / to the
+Kontor's landing stage with +10/+50 (storage → ship) and −10/all (ship → storage), the block "Unsettled island"
+with a material list and "Found trading post" → ghost on the coast, buttons stop / to the
 landing stage / close; without a selection, the island under the mouse). A selection switches to "Info", clearing it
 switches back; the hotkeys 1–9/X switch to "Build". The contents of every tab scroll with the mouse wheel. The camera
 centres (Tab/N/start) on the middle of the free viewport to the left of the bar. Behind `F1` there is a single ImGui debug
@@ -683,7 +702,7 @@ scripted run.
 "Spielminuten vorspulen" (fast-forward game minutes). A click discards the running world, rebuilds it from the scenario and
 fast-forwards — the same chain as `--demo --skip`, only at run time. It is meant for manual testing, so that a developed
 settlement does not have to be built by hand every time. The path is deterministic: the `worldHash` in the panel matches
-`sim_headless --minutes N` (last checked: `demo` + 15 minutes ⇒ `e5546846861baa8b` in both, devlog 065 (start with 20 wood), with and without `--sync-sim --sync-ai`; before that `f5ad57089d6dd738` (upgrade levels), devlog 059: `2388e97031de06fc`, `88a0da3e33ea6b87` (AI market houses for logistics reasons, devlog 044; distribution of goods, devlog 043: `e687813120e35127`; food consumption after the Vorbild, devlog 042: `9c9e40eada07ed22`; AI fields, devlog 041: `2bb7d3587191a7cc`; buffer cap, devlog 040: `c727504e883af865`; AI connection/bridges, devlog 039: `358835ef457d4f3c`; AI production chains, devlog 037: `d82f95beabe8bfb6`; working radius, devlog 031: `25c0d277dc175a44`; AI building pace: `ad9589c38247ee11`; rivers: `04064303312fd940`; M21: `b78bf50b72a28f2b`, clearing: `bf14b2d2dfaded3c`, M20: `b0c665dfc0682000`), with
+`sim_headless --minutes N` (`demo` + 15 minutes: `5559730d85678045` since devlog 076; `sim_tests` pins this value), with
 and without the sim thread; `neuland --demo --skip N` logs the value at start-up as well). An icon appears above buildings
 with a problem: red = not connected / no road / no raw material, yellow = input good missing / buffer full. The carts
 drawn are the sim's carts (position from path and progress).
@@ -717,24 +736,24 @@ names (since devlog 029 also `river`, without a version bump), building handles 
 file shows up as "file checksum does not match" / "state hash does not match". The camera, the storage
 island shown, the speed and whether the demo timeline is running are saved as well. Saving happens at the tick boundary
 (commands of the current frame that have not been applied yet are not included). `sim_headless --save a.sav` / `--load a.sav`
-check the round trip headless (same `worldHash`). The save version is **9** (M21: trade orders per city, routes with 2..8
-stops and a wait condition); versions 5 (M14–M17), 6 (M18), 7 (M19: roads as the RLE field `world.roads`) and 8 (M20:
-`builtTick`, AI profile/sea automaton) are read through the migration chain (`kMinReadableVersion`, `migrate5to6` → … →
-`migrate8to9`: road buildings become dead slots before the free list, `builtTick` 0, profile normal, empty orders, no wait
-condition); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
+check the round trip headless (same `worldHash`). The save version is **10** (devlog 071: the surface of roads, `world.roadTypes`);
+versions 5 (M14–M17), 6 (M18), 7 (M19: roads as the RLE field `world.roads`), 8 (M20: `builtTick`, AI profile/sea automaton) and 9
+(M21: trade orders per city, routes with 2..8 stops and a wait condition; version 0.1.0 of the game) are read through the
+migration chain (`kMinReadableVersion`, `migrate5to6` → … → `migrate9to10`: road buildings become dead slots before the free list,
+`builtTick` 0, profile normal, empty orders, no wait condition, all roads of dirt); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
 "savegame version does not match". Since v6 the map's name and size are in the savegame
 (the slot list shows them, a v5 save is called "unbekannt", unknown), and the slot list is only re-read on opening and after
 saving.
 
-**Trade route** (M9, `sim/route.*`; M21: 2..8 stops): in a ship's info tab, section "Handelsroute" — list of stops (the row
+**Trade route** (M9, `sim/route.*`; M21: 2..8 stops): in a ship's info tab, section "Trade route" — list of stops (the row
 selects the stop, `>` switches to the next island, `×` removes it, "+ Stop" up to eight; consecutive stops on different
-islands), for each good of the selected stop "–/Laden/Entladen" (–/load/unload) with an amount slider (steps of five: fill
+islands), for each good of the selected stop "–/Load/Unload" with an amount slider (steps of five: fill
 up or unload to that amount) and "Wait until on board" (good + amount: the ship stays put and keeps
 loading), "Start route"/"Stop route", "Clear". The ship shuttles on its own (2 s at each stop,
-retry after 5 s without a sea route); a manual sailing order or "Kontor gründen" stops the route, the configuration stays.
+retry after 5 s without a sea route); a manual sailing order or "Found trading post" stops the route, the configuration stays.
 Active routes appear as a dotted loop on the minimap. Scenarios can set a route with a timeline step
-`{ "tick": 4500, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` —
-`demo.json` uses that from tick 4500 instead of single trips.
+`{ "tick": 12600, "route": { "stops": [ { "island": 2, "load": {...}, "wait": { "tobacco": 20 } }, { "island": 1, "unload": {...} } ] } }` —
+`demo.json` uses that instead of single trips.
 
 **Feedback** (M9): building/demolishing is acknowledged by a short flash on the footprint, a wrong click by a toast with the
 reason; status icons hover gently above the buildings.
@@ -759,6 +778,8 @@ sprite renderer removed, 3D is the renderer ✅ (devlog 054) · interaction: out
 ground hits ✅ (devlog 055) · animated models from Blender: carts, residents ✅ (devlog 060), schooner ✅ (devlog 061),
 Kontor and Markthaus ✅ (devlog 062), all other models with playful animations ✅ (devlog 066) ·
 upgrade levels and bricks ✅ (devlog 065) · visible workers and efficiency sign ✅ (devlog 067) ·
-GitHub releases ✅ (devlog 068).
+GitHub releases ✅ (devlog 068) · translation ✅ (devlog 069) · curved roads and stone roads ✅ (devlog 071, 072) ·
+landscape: meadows, beach, forest, trees, mountain ranges, coastal water ✅ (devlog 073–077). Open: M23 polish; M17 network play
+is on hold.
 
 Development diary: **[docs/devlog/](docs/devlog/)** — one entry per step (decisions, measurements, pitfalls), in German.

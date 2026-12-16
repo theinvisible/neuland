@@ -18,7 +18,7 @@
 
   <description>
     <p>
-      Neuland is a city-builder prototype inspired by Anno 1602. Settlers land on an island, clear forest,
+      Neuland is a city builder inspired by Anno 1602. Settlers land on an island, clear forest,
       fish, lay out fields and set up production chains. Satisfied residents advance from pioneers to
       citizens and demand new goods in return.
     </p>
@@ -31,7 +31,7 @@
       <li>Ships, trade routes and savegames</li>
       <li>3D view you can rotate freely, with animated buildings and workers</li>
     </ul>
-    <p>This is a prototype: no ending, no campaign, no tutorial. The interface is in German only.</p>
+    <p>The interface is in English and German. There is no campaign, tutorial or ending yet.</p>
   </description>
 
   <url type="homepage">https://github.com/theinvisible/neuland</url>
@@ -49,6 +49,13 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.2.0" date="2026-12-16">
+      <description>
+        <p>A new landscape with mountain ranges, coral reefs, flower meadows and ten kinds of trees, curved
+        roads that reach up to the buildings, and stone roads on which carts and residents are faster. The game
+        is now available in English and German. Savegames from 0.1.0 still load.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-15">
       <description>
         <p>First test version: settling islands, production chains, three population tiers,

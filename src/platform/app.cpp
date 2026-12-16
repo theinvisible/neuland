@@ -15,7 +15,7 @@
 namespace neuland {
 
 bool App::init(const AppConfig& cfg) {
-    SDL_SetAppMetadata(cfg.title, "0.1.0", "neuland");
+    SDL_SetAppMetadata(cfg.title, NEULAND_VERSION, "neuland");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
