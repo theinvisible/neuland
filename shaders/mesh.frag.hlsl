@@ -101,7 +101,8 @@ float4 main(PSInput input) : SV_Target
     // Der Strand (Boden unter Null, Devlog 058) ist fein vernetzt, damit die Uferlinie rund laeuft — seine kleinen
     // Facetten sollen aber nicht einzeln aufleuchten: auch dort kippt die Normale weitgehend nach oben.
     float beach = terrain * saturate(-input.wpos.y * 50.0);
-    n = normalize(lerp(n, float3(0.0, 1.0, 0.0), max(saturate(depth * 14.0), beach * 0.85)));
+    // (Nur der Boden selbst: Korallen und Ruempfe behalten unter Wasser ihre Form.)
+    n = normalize(lerp(n, float3(0.0, 1.0, 0.0), max(terrain * saturate(depth * 14.0), beach * 0.85)));
     // Nasser Sand: ein dunklerer Saum knapp ueber der Wasserlinie.
     albedo *= 1.0 - 0.20 * terrain * (1.0 - smoothstep(0.0, 0.045, -depth)) * step(depth, 0.0);
 
@@ -117,8 +118,20 @@ float4 main(PSInput input) : SV_Target
 
     if (depth > 0.0)
     {
-        // Wasser schluckt Licht mit der Tiefe: flach scheint der Sand durch, tief bleibt nur die Wasserfarbe.
-        c = lerp(c, waterDeep, 1.0 - exp(-depth * 4.5));
+        // Caustics (Devlog 077): the waves gather the sunlight into a net of bright lines that wanders over the ground. Two nets
+        // at an angle; only where both are bright does a line show. Gone where its lines would be thinner than a few pixels.
+        float2 q = input.wpos.xz * 7.0;
+        q += 0.9 * sin(q.yx * 0.43 + float2(time * 0.5, -time * 0.4));
+        float net1 = 1.0 - abs(sin(q.x + 0.35 * q.y + time * 0.6) + sin(q.y * 0.9 - 0.3 * q.x - time * 0.5)) * 0.5;
+        float net2 = 1.0 - abs(sin(q.x * 0.7 - 0.8 * q.y - time * 0.4) + sin(q.x * 0.8 + q.y * 0.6 + time * 0.7)) * 0.5;
+        float caustic = pow(saturate(net1 * net2), 5.0) * saturate(1.4 - fwidth(q.x) - fwidth(q.y));
+        c += albedo * sunColor * sun * caustic * 0.75 * smoothstep(0.03, 0.12, depth) * saturate(n.y);
+        // Water scatters light to all sides: walls down there are brighter than in the air, not darker.
+        c *= 1.0 + (1.0 - terrain) * lerp(0.95, 0.25, saturate(n.y * 1.6)) * smoothstep(0.0, 0.06, depth);
+        // Water swallows light with the depth, red first: the shallows are clear and turquoise, below them only the colour of the
+        // water is left. The curve is flat at the start, so that what grows on the ground there can be seen (Devlog 077).
+        c *= exp(-depth * float3(lerp(0.7, 1.8, terrain), 0.12, 0.10)); // things keep more of their colour than the sand
+        c = lerp(c, waterDeep, 1.0 - exp(-pow(depth * 2.0, 2.7)));
         // Schaumsaum direkt an der Wasserlinie, leicht atmend (Frequenz 1.9 laeuft in 20*pi rund).
         float edge = 0.030 + 0.012 * sin(time * 1.9 + (input.wpos.x + input.wpos.z) * 3.1);
         float foam = (1.0 - smoothstep(0.0, edge, depth)) * 0.85;
@@ -128,7 +141,7 @@ float4 main(PSInput input) : SV_Target
         float along = sin(input.wpos.x * 1.7 + input.wpos.z * 1.3) + sin(input.wpos.x * 0.6 - input.wpos.z * 0.9 + time * 0.4);
         float surf = smoothstep(0.55, 1.0, sin(depth * 52.0 + time * 1.3 + along * 1.4));
         surf *= smoothstep(0.02, 0.05, depth) * (1.0 - smoothstep(0.10, 0.20, depth));
-        c = lerp(c, float3(0.93, 0.96, 1.0), max(foam, surf * 0.38));
+        c = lerp(c, float3(0.93, 0.96, 1.0), max(foam, surf * 0.38 * terrain));
     }
 
     float fog = saturate((dist - fogStart) / max(fogEnd - fogStart, 1e-3)) * 0.55;

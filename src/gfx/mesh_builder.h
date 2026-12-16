@@ -35,6 +35,9 @@ static_assert(sizeof(MeshVertex) == 20);
 // Bei kMatAuto/kMatPlanar/kMatBox tauscht Byte 1 != 0 u und v (Brueckenbohlen quer zur Fahrtrichtung).
 constexpr u32 kMatAuto = 0, kMatPlanar = 1, kMatSplat = 2, kMatBox = 3;
 constexpr u32 matLayer(u32 layer, u32 kind = kMatAuto, bool swapUv = false) { return (layer & 0xFFu) | (swapUv ? 0xFF00u : 0u) | (kind << 24); }
+// Byte 2 of kMatBox: height above the foot in 1/255 of kSwayReach tiles. mesh.vert bends such a vertex in the current (water plants).
+constexpr f32 kSwayReach = 0.4f;
+constexpr u32 matSway(f32 height) { return static_cast<u32>(height <= 0.f ? 0.f : (height >= kSwayReach ? 255.f : height / kSwayReach * 255.f)) << 16; }
 constexpr u32 matSplat(u32 sand, u32 rock, u32 forest) { return (sand & 0xFFu) | ((rock & 0xFFu) << 8) | ((forest & 0xFFu) << 16) | (kMatSplat << 24); }
 
 constexpr u32 rgb3(u8 r, u8 g, u8 b, u8 a = 255) {

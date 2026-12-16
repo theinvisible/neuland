@@ -249,6 +249,12 @@ for the mesh, the driving height and the mouse ray.
 `shaders/mesh.frag.hlsl` computes the depth gradient, the foam edge and the surf on the sea floor,
 `shaders/water3d.frag.hlsl` the waves — curved, and faded out in the distance so that they do not show up as stripes.
 
+**The shallows are alive** ([devlog 077](docs/devlog/077-leben-im-kuestenwasser.md)): coral reefs, meadows of seagrass and sand with
+shells and giant clams by turns, kelp where the ground falls off to the deep sea (`addReef` in `terrain3d.cpp`, models `reef:*`,
+built by `tools/blender/build_reef.py`). Nothing reaches the surface. Water plants carry their height in the material
+(`gfx::matSway`), and `mesh.vert` bends them in the current. `mesh.frag` draws the moving net of light on the ground and
+lets the water swallow red first, so the shallows are clear and turquoise.
+
 **Every kind of ground carries small things** ([devlog 073](docs/devlog/073-wiese-mit-blumen.md),
 [074](docs/devlog/074-strand-wald-und-berge.md)): tufts, drifts of flowers, bushes and stones on meadows; ferns, logs and
 mushrooms in the forest; shells, driftwood and dune grass on the beach; crags on the mountains (`meadow:*`, `forest:*`,

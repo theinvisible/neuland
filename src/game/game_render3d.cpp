@@ -211,6 +211,12 @@ void Game::buildModels3d() {
     baked("beach:drift", S.driftwood);
     baked("beach:grass", S.duneGrass);
     baked("mountain:crag", S.crags);
+    baked("reef:coral", S.corals); // under water along the coast (Devlog 077)
+    baked("reef:weed", S.weed);
+    baked("reef:seagrass", S.seagrass);
+    baked("reef:clam", S.clams);
+    baked("reef:urchin", S.urchins);
+    baked("reef:rock", S.reefRocks);
 
     S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
     // Materialien und Licht kommen aus derselben Datei und werden mit den Modellen neu geladen.
@@ -218,7 +224,7 @@ void Game::buildModels3d() {
     S.mesh.setMaterials(atlas);
     S.texLayers = atlas.layers;
     S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.leafTrees, S.rareTrees, S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms,
-                  S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags};
+                  S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags, S.corals, S.weed, S.seagrass, S.clams, S.urchins, S.reefRocks};
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
     S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};
@@ -957,7 +963,7 @@ void Game::drawScene3d(gfx::Frame& f) {
     Scene3D& S = s3_;
     // Schattenkarte zuerst: nur Tiefe, aus Sicht der Sonne. Hinein geht alles Feste — Gelaende samt Baeumen und
     // Strassen, die Modelle im Bild und die Gebaeude knapp daneben. Wasser, Overlays und Ghosts werfen keinen Schatten.
-    if (S.shadowPass && S.mesh.beginShadow(f.cmd, S.lightViewProj)) {
+    if (S.shadowPass && S.mesh.beginShadow(f.cmd, S.lightViewProj, S.params.time)) {
         for (const u32 idx : S.shadowChunks) S.mesh.drawShadow(S.chunks[idx].mesh);
         S.mesh.drawModelsShadow(S.modelMesh, S.solidDraws);
         S.mesh.drawModelsShadow(S.modelMesh, S.casterDraws);

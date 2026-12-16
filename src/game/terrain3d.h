@@ -97,6 +97,8 @@ struct ChunkLook {
     std::span<const gfx::MeshBuilder> tufts{}, stones{}, kerbs{}; // grass and field stones (dirt road, meadow), kerb stones along x (stone road)
     std::span<const gfx::MeshBuilder> flowers{}, bushes{}, mushrooms{}; // on meadows and in the forest (devlog 073)
     std::span<const gfx::MeshBuilder> ferns{}, logs{}, shells{}, driftwood{}, duneGrass{}, crags{}; // forest, beach, mountains (074)
+    // In the shallow water along the coast (devlog 077); weed, seagrass: they sway in the current
+    std::span<const gfx::MeshBuilder> corals{}, weed{}, seagrass{}, clams{}, urchins{}, reefRocks{};
 };
 void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkLook tex = {},
                 sim::BuildingDefs defs = {});

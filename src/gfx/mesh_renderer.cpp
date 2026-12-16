@@ -39,6 +39,15 @@ void put3(f32 dst[3], Vec3 v) {
     dst[1] = v.y;
     dst[2] = v.z;
 }
+
+// cbuffer Scene of mesh.vert (model.vert reads only the matrix)
+void pushSceneUniforms(SDL_GPUCommandBuffer* cmd, const Mat4& viewProj, f32 time) {
+    f32 u[20] = {};
+    static_assert(sizeof viewProj.m == 16 * sizeof(f32));
+    std::memcpy(u, viewProj.m, sizeof viewProj.m);
+    u[16] = time;
+    SDL_PushGPUVertexUniformData(cmd, 0, u, sizeof u);
+}
 } // namespace
 
 bool MeshRenderer::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color, SDL_GPUTextureFormat depth, SDL_GPUSampleCount samples,
@@ -541,7 +550,7 @@ void MeshRenderer::begin(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, con
     std::memcpy(fu.shadowViewProj, p.shadowViewProj.m, sizeof fu.shadowViewProj);
     std::memcpy(fu.layerInfo, layerInfo_, sizeof fu.layerInfo);
     // Uniform-Slots gelten ueber Pipeline-Wechsel hinweg fuer den ganzen Command-Buffer: einmal reicht.
-    SDL_PushGPUVertexUniformData(cmd, 0, p.viewProj.m, sizeof p.viewProj.m);
+    pushSceneUniforms(cmd, p.viewProj, p.time);
     SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof fu);
     // Ebenso die beiden Texturen: Schattenkarte auf Platz 0, Texturschichten auf Platz 1 (mesh.frag liest beide,
     // water3d.frag nur die erste, mask.frag keine).
@@ -550,7 +559,7 @@ void MeshRenderer::begin(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, con
     bound_ = nullptr;
 }
 
-bool MeshRenderer::beginShadow(SDL_GPUCommandBuffer* cmd, const Mat4& lightViewProj) {
+bool MeshRenderer::beginShadow(SDL_GPUCommandBuffer* cmd, const Mat4& lightViewProj, f32 time) {
     if (!shadowOn_ || !shadowTex_ || !shadowPipelines_[0] || !shadowPipelines_[1]) return false;
     SDL_GPUDepthStencilTargetInfo depth{};
     depth.texture = shadowTex_;
@@ -564,7 +573,7 @@ bool MeshRenderer::beginShadow(SDL_GPUCommandBuffer* cmd, const Mat4& lightViewP
     if (!pass_) return false;
     cmd_ = cmd;
     bound_ = nullptr;
-    SDL_PushGPUVertexUniformData(cmd, 0, lightViewProj.m, sizeof lightViewProj.m);
+    pushSceneUniforms(cmd, lightViewProj, time);
     return true;
 }
 

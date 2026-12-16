@@ -522,14 +522,15 @@ private:
 };
 
 // Bakes a small model into the mesh: foot at `foot`, turned by `ang`, scaled (`along` only lengthwise), brightness `shade`.
-void bake(gfx::MeshBuilder& out, const gfx::MeshBuilder& model, gfx::Vec3 foot, f32 ang, f32 scale, f32 shade, f32 along = 1.f) {
+// `sways`: the vertex shader bends it in the current, the more the higher a vertex lies (gfx::matSway).
+void bake(gfx::MeshBuilder& out, const gfx::MeshBuilder& model, gfx::Vec3 foot, f32 ang, f32 scale, f32 shade, f32 along = 1.f, bool sways = false) {
     const f32 ca = std::cos(ang) * scale, sa = std::sin(ang) * scale;
     const u32 base = static_cast<u32>(out.verts.size());
     // The texture hangs on world coordinates here: along the axes instead of in the surface (kMatBox).
     for (const gfx::MeshVertex& v : model.verts) {
         const f32 x = v.x * along;
         out.verts.push_back({foot.x + x * ca - v.z * sa, foot.y + v.y * scale, foot.z + x * sa + v.z * ca,
-                             gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox)});
+                             gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox) | (sways ? gfx::matSway(v.y * scale) : 0u)});
     }
     for (const u32 idx : model.indices) out.indices.push_back(base + idx);
 }
@@ -602,6 +603,61 @@ void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const Til
         break;
     default: break;
     }
+}
+
+// Life under water (Devlog 077): coral reefs and meadows of seagrass, both in patches many tiles wide, and on the sand between
+// them shells, starfish and giant clams. Kelp grows where the ground falls off to the deep sea. Rivers have a little weed and stones.
+void addReef(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+    const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
+    u32 salt = 0;
+    auto roll = [&] { return hash01(tx, ty, salt++); };
+    // `kind` picks the variant: < 0 at random. What would reach the surface is made smaller, or left out where it is too shallow.
+    // Upright faces catch little light down there: without `kLight` they are dark specks from afar.
+    constexpr f32 kLight = 1.3f;
+    f32 cx = 0.5f, cz = 0.5f, spread = 0.90f; // where on the tile: in a square of this size around that point
+    auto maybe = [&](u32 at, f32 chance, std::span<const gfx::MeshBuilder> models, f32 small, f32 large, f32 kind = -1.f, bool sways = false, f32 highest = 0.f) {
+        salt = at;
+        if (roll() >= chance || models.empty()) return;
+        const f32 lx = std::clamp(cx + spread * (roll() - 0.5f), 0.02f, 0.98f), lz = std::clamp(cz + spread * (roll() - 0.5f), 0.02f, 0.98f);
+        const f32 ang = roll() * (2.f * gfx::kPi), shade = kLight * (0.88f + 0.24f * roll()), size = roll(), any = roll();
+        const gfx::MeshBuilder& m = models[std::min(models.size() - 1, static_cast<usize>((kind < 0.f ? any : kind) * static_cast<f32>(models.size())))];
+        const f32 y = heightAt(s, lx, lz), room = kWaterY - 0.035f - y;
+        if (y > highest || room < 0.07f) return;
+        f32 top = 0.01f;
+        for (const gfx::MeshVertex& v : m.verts) top = std::max(top, v.y);
+        bake(out, m, {fx + lx, y - 0.004f, fz + lz}, ang, std::min(small + (large - small) * size, room / top), shade, 1.f, sways);
+    };
+    if (terrain == Terrain::River) {
+        for (u32 k = 0; k < 2; ++k) maybe(200 + 8 * k, 0.22f, look.seagrass, 0.7f, 1.1f, -1.f, true);
+        maybe(220, 0.16f, look.reefRocks, 0.35f, 0.6f);
+        return;
+    }
+    const f32 reef = wobble(fx, fz, 0.17f, 190), meadow = wobble(fx, fz, 0.21f, 191);
+    if (reef > 0.05f) {
+        // A clump of corals around a point of the tile, with bare sand between the clumps. Neighbours are mostly of the same kind,
+        // with strangers in between.
+        cx = 0.25f + 0.5f * hash01(tx, ty, 256);
+        cz = 0.25f + 0.5f * hash01(tx, ty, 257);
+        spread = 0.62f;
+        const f32 dense = std::min(0.35f + 1.1f * reef, 0.9f);
+        maybe(232, 0.55f * dense, look.reefRocks, 0.8f, 1.4f);
+        for (u32 k = 0; k < 4; ++k) {
+            const f32 group = 0.5f + 0.8f * wobble(fx, fz, 0.45f, 192) + 0.8f * (hash01(tx, ty, 260 + k) - 0.5f);
+            maybe(200 + 8 * k, dense, look.corals, 0.6f, 1.15f, std::clamp(group, 0.f, 0.999f));
+        }
+        spread = 0.90f;
+        maybe(240, 0.22f, look.urchins, 0.8f, 1.3f);
+        maybe(248, 0.10f, look.clams, 0.9f, 1.4f);
+    } else if (meadow > -0.1f) {
+        for (u32 k = 0; k < 5; ++k) maybe(200 + 8 * k, std::min(0.45f + 0.8f * meadow, 0.90f), look.seagrass, 1.1f, 1.8f, -1.f, true);
+        maybe(248, 0.06f, look.reefRocks, 0.6f, 1.0f);
+    } else {
+        for (u32 k = 0; k < 2; ++k) maybe(200 + 8 * k, 0.16f, look.shells, 1.3f, 2.2f);
+        maybe(216, 0.10f, look.reefRocks, 0.5f, 1.1f);
+        maybe(224, 0.06f, look.clams, 0.9f, 1.4f);
+        maybe(232, 0.10f, look.seagrass, 0.8f, 1.2f, -1.f, true);
+    }
+    for (u32 k = 0; k < 3; ++k) maybe(270 + 8 * k, 0.45f, look.weed, 1.0f, 1.7f, -1.f, true, kShallowY - 0.06f); // only on the slope to the deep
 }
 
 // What stands along a road (Devlog 072): kerb stones on a stone road, tufts of grass and field stones on a dirt road.
@@ -1124,6 +1180,8 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                 }
 
             if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(tex, t, tx, ty, s, out);
+
+            if (t == Terrain::Water || t == Terrain::River) addReef(tex, t, tx, ty, s, out);
 
             if (tile.roadOwner != 0) {
                 if (sim::isRiver(t)) addBridge(w, defs, tx, ty, out, tex);

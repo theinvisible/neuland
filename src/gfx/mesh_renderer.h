@@ -91,7 +91,7 @@ public:
     // Schattenkarte: ein eigener Pass, der nur Tiefe schreibt, aus Sicht der Sonne (`lightViewProj`). Zwischen
     // beginShadow und endShadow nur drawShadow/drawModelsShadow; false = keine Karte, dann nichts davon aufrufen.
     // Muss vor dem Pass liegen, der die Karte liest (begin mit SceneParams::shadowViewProj = dieselbe Matrix).
-    bool beginShadow(SDL_GPUCommandBuffer* cmd, const Mat4& lightViewProj);
+    bool beginShadow(SDL_GPUCommandBuffer* cmd, const Mat4& lightViewProj, f32 time);
     void drawShadow(const Mesh& m);
     void drawModelsShadow(const Mesh& models, std::span<const ModelDraw> draws);
     void endShadow();

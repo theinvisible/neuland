@@ -677,6 +677,89 @@
     "mountain:crag#3": {
       "mesh": "nature_crag_3.glb", "scale": 0.2,
       "colors": {"fels": {"color": "#8a847c", "tex": "terrain:rock"}, "fels_hell": {"color": "#a09a90", "tex": "terrain:rock"}}
+    },
+
+    "reef:coral": {
+      "_": "Corals, from Blender (art/models/reef_*.blend, built by tools/blender/build_reef.py). Baked into the terrain like the trees, hence few triangles. The order matters: neighbours in this list grow next to each other.",
+      "mesh": "reef_coral_1.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#f0684c", "tex": "plaster"}, "koralle_hell": {"color": "#ffc8b0", "tex": "plaster"}}
+    },
+    "reef:coral#2": {
+      "mesh": "reef_coral_4.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#f08c70", "tex": "plaster"}, "koralle_hell": {"color": "#ffd0b8", "tex": "plaster"}}
+    },
+    "reef:coral#3": {
+      "mesh": "reef_coral_3.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#b850c8", "tex": "plaster"}, "koralle_hell": {"color": "#e49cec", "tex": "plaster"}}
+    },
+    "reef:coral#4": {
+      "mesh": "reef_coral_1.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#f4c040", "tex": "plaster"}, "koralle_hell": {"color": "#fff0b0", "tex": "plaster"}}
+    },
+    "reef:coral#5": {
+      "mesh": "reef_coral_2.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#e0b040", "tex": "plaster"}, "koralle_hell": {"color": "#f8e08c", "tex": "plaster"}}
+    },
+    "reef:coral#6": {
+      "mesh": "reef_coral_5.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#f09a2c", "tex": "plaster"}, "koralle_hell": {"color": "#5c2c18", "tex": "plaster"}}
+    },
+    "reef:coral#7": {
+      "mesh": "reef_coral_4.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#58c4ac", "tex": "plaster"}, "koralle_hell": {"color": "#b0f0dc", "tex": "plaster"}}
+    },
+    "reef:coral#8": {
+      "mesh": "reef_coral_3.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#f05880", "tex": "plaster"}, "koralle_hell": {"color": "#ffa4b8", "tex": "plaster"}}
+    },
+    "reef:coral#9": {
+      "mesh": "reef_coral_2.glb", "scale": 0.2,
+      "colors": {"koralle": {"color": "#e06ca0", "tex": "plaster"}, "koralle_hell": {"color": "#ffb4d0", "tex": "plaster"}}
+    },
+    "reef:weed": {
+      "_": "Kelp and red algae, from Blender (art/models/reef_*.blend, built by tools/blender/build_reef.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "reef_weed_1.glb", "scale": 0.2,
+      "colors": {"tang": {"color": "#5c7a2c", "tex": "foliage"}, "tang_hell": {"color": "#94ac48", "tex": "foliage"}}
+    },
+    "reef:weed#2": {
+      "mesh": "reef_weed_1.glb", "scale": 0.2,
+      "colors": {"tang": {"color": "#6c6a28", "tex": "foliage"}, "tang_hell": {"color": "#a89c44", "tex": "foliage"}}
+    },
+    "reef:weed#3": {
+      "mesh": "reef_weed_3.glb", "scale": 0.2,
+      "colors": {"tang": {"color": "#b03c50", "tex": "foliage"}, "tang_hell": {"color": "#e07470", "tex": "foliage"}}
+    },
+    "reef:seagrass": {
+      "_": "Seagrass, from Blender (art/models/reef_*.blend, built by tools/blender/build_reef.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "reef_weed_2.glb", "scale": 0.2,
+      "colors": {"tang": {"color": "#4cac58", "tex": "foliage"}, "tang_hell": {"color": "#98e880", "tex": "foliage"}}
+    },
+    "reef:seagrass#2": {
+      "mesh": "reef_weed_2.glb", "scale": 0.2,
+      "colors": {"tang": {"color": "#68a848", "tex": "foliage"}, "tang_hell": {"color": "#c0e478", "tex": "foliage"}}
+    },
+    "reef:clam": {
+      "_": "Giant clams, from Blender (art/models/reef_*.blend, built by tools/blender/build_reef.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "reef_clam_1.glb", "scale": 0.2,
+      "colors": {"schale": {"color": "#f0e8d4", "tex": "plaster"}, "schale_dunkel": {"color": "#cdbca0", "tex": "plaster"}, "mantel": {"color": "#2c98e0", "tex": "plaster"}}
+    },
+    "reef:clam#2": {
+      "mesh": "reef_clam_1.glb", "scale": 0.2,
+      "colors": {"schale": {"color": "#f0e8d4", "tex": "plaster"}, "schale_dunkel": {"color": "#cdbca0", "tex": "plaster"}, "mantel": {"color": "#8c50d0", "tex": "plaster"}}
+    },
+    "reef:urchin": {
+      "_": "Sea urchin, from Blender (art/models/reef_*.blend, built by tools/blender/build_reef.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "reef_urchin_1.glb", "scale": 0.2,
+      "colors": {"igel": {"color": "#3a2850", "tex": "plaster"}, "igel_hell": {"color": "#7850a4", "tex": "plaster"}}
+    },
+    "reef:rock": {
+      "_": "Boulders with algae, from Blender (art/models/reef_*.blend, built by tools/blender/build_reef.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "reef_rock_1.glb", "scale": 0.2,
+      "colors": {"stein": {"color": "#7c8480", "tex": "terrain:rock"}, "stein_hell": {"color": "#a0a69c", "tex": "terrain:rock"}, "algen": {"color": "#5c8c40", "tex": "foliage"}, "algen_hell": {"color": "#84b058", "tex": "foliage"}}
+    },
+    "reef:rock#2": {
+      "mesh": "reef_rock_2.glb", "scale": 0.2,
+      "colors": {"stein": {"color": "#7c8480", "tex": "terrain:rock"}, "stein_hell": {"color": "#a0a69c", "tex": "terrain:rock"}, "algen": {"color": "#5c8c40", "tex": "foliage"}, "algen_hell": {"color": "#84b058", "tex": "foliage"}}
     }
   }
 }

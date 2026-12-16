@@ -665,6 +665,59 @@ TEST_CASE("nature: every kind of ground has its own small things, but not where 
     for (const u32 layer : {21u, 22u, 23u, 24u}) CHECK(count(built, layer, 20.f, 24.f) == count(wild, layer, 20.f, 24.f));
 }
 
+TEST_CASE("nature: corals, weed and shells live under water, stay below the surface, and only water plants sway (devlog 077)") {
+    const auto defs = roadDefs();
+    sim::World w = makeFlatWorld(60, 30, sim::Terrain::DeepWater);
+    for (i32 y = 0; y < 30; ++y)
+        for (i32 x = 0; x < 28; ++x) w.at(x, y).terrain = x < 6 ? sim::Terrain::Beach : sim::Terrain::Water;
+    for (i32 y = 0; y < 30; ++y) w.at(2, y).terrain = sim::Terrain::River;
+    const auto thing = [](u8 layer, f32 high) {
+        gfx::MeshBuilder m;
+        m.setMaterial(gfx::matLayer(layer));
+        m.box(gfx::Xform{}, -0.01f, -0.01f, 0.01f, 0.01f, 0.f, high, gfx::rgb3(200, 100, 100));
+        return std::vector<gfx::MeshBuilder>{m};
+    };
+    const auto corals = thing(21, 0.2f), weed = thing(22, 0.25f), seagrass = thing(23, 0.15f), clams = thing(24, 0.08f), urchins = thing(25, 0.07f), rocks = thing(26, 0.1f), shells = thing(27, 0.02f);
+    terrain3d::ChunkLook look{{7, 9}, 8};
+    look.corals = corals;
+    look.weed = weed;
+    look.seagrass = seagrass;
+    look.clams = clams;
+    look.urchins = urchins;
+    look.reefRocks = rocks;
+    look.shells = shells;
+    gfx::MeshBuilder mb;
+    terrain3d::buildChunk(w, 0, 0, mb, {}, look, defs);
+    usize sea[32] = {}, river[32] = {};
+    bool bent = false;
+    for (const gfx::MeshVertex& v : mb.verts) {
+        if ((v.mat >> 24) != gfx::kMatBox) continue;
+        const u32 layer = v.mat & 0xFF, sway = (v.mat >> 16) & 0xFF;
+        REQUIRE(layer < 32);
+        if (layer == 27 && v.x < 6.f) continue; // shells lie on the beach too
+        CHECK(v.y < terrain3d::kWaterY - 0.03f); // nothing breaks the surface
+        (v.x > 2.f && v.x < 3.f ? river : sea)[layer] += 1;
+        if (layer == 22 || layer == 23) bent = bent || sway > 0; // the foot stays where it is, the tip moves
+        else CHECK(sway == 0);
+    }
+    for (usize layer = 21; layer <= 27; ++layer) {
+        CAPTURE(layer);
+        CHECK(sea[layer] > 0);
+    }
+    CHECK(bent);
+    CHECK(river[23] + river[26] > 0); // seagrass and stones, but no reef in fresh water
+    CHECK(river[21] + river[22] + river[24] + river[25] == 0);
+    // Kelp stands only where the ground falls off to the deep sea (which also begins beyond the upper and lower rim of the map)
+    for (const gfx::MeshVertex& v : mb.verts)
+        if ((v.mat >> 24) == gfx::kMatBox && (v.mat & 0xFF) == 22 && v.z > 1.5f && v.z < 28.5f) CHECK(v.x > 27.f);
+    gfx::MeshBuilder again;
+    terrain3d::buildChunk(w, 0, 0, again, {}, look, defs);
+    REQUIRE(again.verts.size() == mb.verts.size());
+    CHECK(std::memcmp(again.verts.data(), mb.verts.data(), mb.verts.size() * sizeof(gfx::MeshVertex)) == 0);
+    CHECK(gfx::matSway(-0.1f) == 0);
+    CHECK(gfx::matSway(gfx::kSwayReach * 2.f) == (255u << 16));
+}
+
 TEST_CASE("nature: peaks wear a cap of snow with a hard edge, and the cut does not change the shape of the mountain (devlog 074)") {
     sim::World w = makeFlatWorld(60, 30, sim::Terrain::Mountain);
     gfx::MeshBuilder mb;
