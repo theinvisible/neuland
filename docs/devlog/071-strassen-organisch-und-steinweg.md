@@ -62,5 +62,9 @@ Linux, GCC Release:
 - Die Zifferntasten im Baumenü sind ab dem Markthaus um eins gerückt.
 - Deutsche Kommentare sind in `roads.*`, `units.*`, `terrain3d.*` und `build_mode.cpp` übersetzt, in den übrigen
   geänderten Dateien noch nicht.
-- `src/ui/hud.cpp:610` gibt mit diesem GCC eine `format-truncation`-Warnung und bricht damit `NEULAND_WERROR=ON` ab. Das
-  war schon vorher so.
+
+## Nebenbei behoben
+
+`Hud::gridCell` schrieb die Zifferntaste mit `snprintf` in vier Byte. GCC kennt den Wertebereich nicht und warnte
+(`format-truncation`), mit `NEULAND_WERROR=ON` brach der Build ab. Im Spiel ist nie etwas abgeschnitten worden, es kommen
+nur 1 bis 9 an. Jetzt `std::to_string`.

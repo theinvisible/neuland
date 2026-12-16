@@ -606,9 +606,7 @@ bool Hud::gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int h
         const f32 b = s(14);
         const Rect badge{r.x + s(3), r.y + s(3), b, b};
         fill(badge, col::badge, Layer::Icon);
-        char t[4];
-        std::snprintf(t, sizeof t, "%d", hotkey);
-        textCentered(t, badge, smallPx(), col::textTitle);
+        textCentered(std::to_string(hotkey), badge, smallPx(), col::textTitle);
     }
     return clicked;
 }
