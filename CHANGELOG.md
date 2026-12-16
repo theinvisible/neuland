@@ -21,6 +21,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 - **Roads look natural:** they curve instead of turning at right angles and run right up to the buildings they serve. Dirt
   roads have wheel ruts, gravel and tufts of grass, stone roads are lined with kerb stones. Carts follow the curves.
+- **Meadows and forests are alive:** crisp grass with sunny and lush patches, flowers, bushes, stones, and mushrooms under
+  the trees.
 - Roads in existing savegames become dirt roads. Carts are as fast on them as before.
 - The number keys in the build menu have moved by one from the market house on (2 is now the stone road).
 - While you drag a road, tiles you have no more material for are shown in red.

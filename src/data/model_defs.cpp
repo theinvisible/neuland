@@ -286,7 +286,7 @@ MaterialPattern patternByName(const std::string& s, bool& ok) {
         MaterialPattern pattern;
     } kPatterns[] = {{"noise", MaterialPattern::Noise},   {"bricks", MaterialPattern::Bricks}, {"shingles", MaterialPattern::Shingles},
                      {"planks", MaterialPattern::Planks}, {"cobble", MaterialPattern::Cobble}, {"rows", MaterialPattern::Rows},
-                     {"gravel", MaterialPattern::Gravel}};
+                     {"gravel", MaterialPattern::Gravel}, {"meadow", MaterialPattern::Meadow}};
     for (const auto& k : kPatterns)
         if (s == k.name) {
             ok = true;
@@ -320,7 +320,7 @@ bool parseMaterial(const json& j, const Ctx& c, MaterialDef& m) {
     const std::string pattern = j.value("pattern", std::string("noise"));
     m.pattern = patternByName(pattern, ok);
     if (!ok) {
-        c.warn("pattern '" + pattern + "' unbekannt (noise, bricks, shingles, planks, cobble, rows, gravel)");
+        c.warn("pattern '" + pattern + "' unbekannt (noise, bricks, shingles, planks, cobble, rows, gravel, meadow)");
         return false;
     }
     if (!pairOf(j, "size", m.size) || !(m.size[0] > 0.01f) || !(m.size[1] > 0.01f)) {

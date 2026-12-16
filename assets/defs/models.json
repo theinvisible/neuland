@@ -2,13 +2,13 @@
   "_": "Modelle des 3D-Renderpfads (Devlog 053). Reine Ansichtsdaten: die Sim liest diese Datei nie, Aenderungen beruehren weder worldHash noch Spielstand — im Spiel mit F1 -> \"Modelle neu laden\" ohne Neustart ansehen, alle auf einmal mit --model-sheet.",
   "_einheiten": "1 = 1 Tile, y nach oben. Gebaeude: x in [0, w], z in [0, h] des ungedrehten Footprints (die Tuer zeigt ueblicherweise nach +z). Einheiten, Schiffe, Baeume: um den Ursprung, +x = Fahrtrichtung.",
   "_netze": "Statt (oder neben) parts darf ein Modell ein in Blender gebautes Netz nennen (Devlog 060): mesh = Dateiname einer .glb in assets/models · scale = Tiles je Meter der Datei (0.2: 1 Tile = 5 m) · clip { name, drive work|distance|time, period, cycles } = die Animation der Datei und ihr Antrieb, ein Umlauf je period (ohne clip steht das Modell in seiner Ruhelage) · colors { Materialname aus Blender: Farbe oder { color, tex } } faerbt um; ohne Eintrag gilt die Grundfarbe aus Blender, ein Material namens party / party_dark traegt die Parteifarbe.",
-  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · Baum = tree · Along the roads (Devlog 072) = roadside:tuft, roadside:stone, roadside:kerb. Arbeiter (Devlog 067) = worker:<id> (geht zum Rohstoff und zurueck, trip/reach) und workspot:<id> (steht am Ziel). Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Ausbaustufen (Devlog 065): <id>@2, <id>@3, ... = Stufe II, III, ... einer Def mit upgrades; fehlt eine, gilt das Modell der Stufe darunter. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
+  "_schluessel": "Gebaeude = Def-ID · Wohnstufe = tier:<id> · Schiff = ship:<id> · Einheiten = unit:cart, unit:walker · Baum = tree · Along the roads (Devlog 072) = roadside:tuft, roadside:stone, roadside:kerb · Meadow and forest (Devlog 073) = meadow:flower, meadow:bush, meadow:mushroom. Arbeiter (Devlog 067) = worker:<id> (geht zum Rohstoff und zurueck, trip/reach) und workspot:<id> (steht am Ziel). Varianten: <id>#2, <id>#3, ... bis zur ersten Luecke. Ausbaustufen (Devlog 065): <id>@2, <id>@3, ... = Stufe II, III, ... einer Def mit upgrades; fehlt eine, gilt das Modell der Stufe darunter. Dorf-Profile ohne eigenes Modell nehmen \"village\". Fehlt ein Modell, erscheint ein lila Ersatzquader und eine Zeile im Log.",
   "_teile": "box [x0,z0,x1,z1] + y [unten,oben] (+ top, taper) · gable [..] + y [Traufe,First] + end (+ axis x|z) · hip [..] + y · cone [x,z] + r (Zahl oder [unten,oben]) + y (+ sides, top) · quad [[x,y,z] x4] · decal \"+x|-x|+z|-z\" + u [von,bis] + y (+ of: Index des Quaders, sonst der letzte davor) · blade <Anzahl> + r [innen,aussen] + width (+ at, axis) · disc [x,y,z] + axis + r + width.",
   "_farben": "#rrggbb, ein Name aus palette, oder \"party\" / \"party_dark\" = Parteifarbe der Instanz. Ein Paletteneintrag darf auch { color, tex } sein und bringt dann sein Material mit.",
   "_texturen": "tex am Teil: Name aus materials (\"none\" = ausdruecklich keine). Als [\"a\", \"b\"] traegt die Zweitfarbe (top beim Quader, end beim Satteldach) das zweite Material; ohne eigene Zweitfarbe gilt das erste fuer alles.",
   "_rotoren": "rotors: [{ pivot [x,y,z], axis x|y|z (mit \"-\" davor: andersherum), drive work|distance|time, cycles (work: Umdrehungen je Produktionszyklus), period (distance: Tiles, time: Sekunden je Umdrehung), parts }]. blade/disc ohne at/axis nehmen pivot/axis des Rotors.",
 
-  "_materialien": "materials: Name -> Textur (Devlog 056). Eine Textur ist eine nahtlose Graustufen-Kachel, die beim Laden aus diesen Zahlen entsteht und die Farbe der Flaeche nur moduliert — die Farbe bleibt beim Teil. pattern noise|bricks|shingles|planks|cobble|rows|gravel · size: Tiles je Wiederholung (Zahl oder [u, v]) · count: Zellen je Wiederholung (Steine, Schindeln, Bretter, Furchen; bei noise die Grundfrequenz, ungleich = gerichtet) · strength 0..1 · gap: Fugenbreite als Anteil der Zelle · vary: Streuung von Zelle zu Zelle · grain: feines Korn · relief 0..1 (cobble, gravel): stones look domed, lit from the side of the sun · octaves (noise) · seed. u laeuft waagerecht, v die Wand bzw. das Dach hinauf. Die Namen terrain:grass/sand/rock/forest (Boden, ineinander ueberblendet) und terrain:road/bridge sind fest. Hoechstens 31.",
+  "_materialien": "materials: Name -> Textur (Devlog 056). Eine Textur ist eine nahtlose Graustufen-Kachel, die beim Laden aus diesen Zahlen entsteht und die Farbe der Flaeche nur moduliert — die Farbe bleibt beim Teil. pattern noise|bricks|shingles|planks|cobble|rows|gravel|meadow · size: Tiles je Wiederholung (Zahl oder [u, v]) · count: Zellen je Wiederholung (Steine, Schindeln, Bretter, Furchen; bei noise die Grundfrequenz, ungleich = gerichtet) · strength 0..1 · gap: Fugenbreite als Anteil der Zelle · vary: Streuung von Zelle zu Zelle · grain: feines Korn · relief 0..1 (cobble, gravel): stones look domed, lit from the side of the sun · octaves (noise) · seed. u laeuft waagerecht, v die Wand bzw. das Dach hinauf. Die Namen terrain:grass/sand/rock/forest (Boden, ineinander ueberblendet) und terrain:road/bridge sind fest. Hoechstens 31.",
   "_licht": "light: sun_dir = Richtung zur Sonne (y > 0), sun/sky/ground = Licht der Sonne, des Himmels (auf Flaechen nach oben) und vom Boden (nach unten) als [r, g, b], shadow 0..1 = wie viel Sonne ein Schatten wegnimmt.",
 
   "light": {
@@ -20,7 +20,7 @@
   },
 
   "materials": {
-    "terrain:grass":  {"pattern": "noise", "size": 3, "count": 14, "octaves": 4, "strength": 0.16, "seed": 11},
+    "terrain:grass":  {"pattern": "meadow", "size": 1.3, "count": 17, "gap": 0.13, "vary": 0.40, "grain": 0.12, "strength": 0.26, "seed": 11},
     "terrain:sand":   {"pattern": "noise", "size": 2, "count": 26, "octaves": 3, "strength": 0.10, "seed": 12},
     "terrain:rock":   {"pattern": "noise", "size": [3, 1.5], "count": [5, 14], "octaves": 4, "strength": 0.30, "seed": 13},
     "terrain:forest": {"pattern": "noise", "size": 2, "count": 10, "octaves": 4, "strength": 0.22, "seed": 14},
@@ -557,6 +557,38 @@
     "roadside:kerb#3": {
       "mesh": "roadside_kerb_3.glb", "scale": 0.2,
       "colors": {"stein": {"color": "#8f897d", "tex": "plaster"}, "stein_hell": {"color": "#b4ad9e", "tex": "plaster"}}
+    },
+
+    "meadow:flower": {
+      "_": "Daisies, buttercups, poppies, from Blender (art/models/meadow_*.blend, built by tools/blender/build_meadow.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "meadow_flower_1.glb", "scale": 0.2,
+      "colors": {"halm": {"color": "#5f9038", "tex": "foliage"}, "bluete": "#f4f1e6", "mitte": "#e8b020"}
+    },
+    "meadow:flower#2": {
+      "mesh": "meadow_flower_2.glb", "scale": 0.2,
+      "colors": {"halm": {"color": "#5f9038", "tex": "foliage"}, "bluete": "#f2c832", "mitte": "#d89a18"}
+    },
+    "meadow:flower#3": {
+      "mesh": "meadow_flower_3.glb", "scale": 0.2,
+      "colors": {"halm": {"color": "#5f9038", "tex": "foliage"}, "bluete": "#d8402e", "mitte": "#3a2420"}
+    },
+    "meadow:bush": {
+      "_": "Low shrubs, from Blender (art/models/meadow_*.blend, built by tools/blender/build_meadow.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "meadow_bush_1.glb", "scale": 0.2,
+      "colors": {"laub": {"color": "#43803a", "tex": "foliage"}, "laub_hell": {"color": "#5c9a44", "tex": "foliage"}}
+    },
+    "meadow:bush#2": {
+      "mesh": "meadow_bush_2.glb", "scale": 0.2,
+      "colors": {"laub": {"color": "#4a8438", "tex": "foliage"}, "laub_hell": {"color": "#69a348", "tex": "foliage"}, "beere": "#c83848"}
+    },
+    "meadow:mushroom": {
+      "_": "Toadstools and ceps, from Blender (art/models/meadow_*.blend, built by tools/blender/build_meadow.py). Baked into the terrain like the trees, hence few triangles.",
+      "mesh": "meadow_mushroom_1.glb", "scale": 0.2,
+      "colors": {"stiel": {"color": "#e8dcc4", "tex": "plaster"}, "hut": "#c8382c"}
+    },
+    "meadow:mushroom#2": {
+      "mesh": "meadow_mushroom_2.glb", "scale": 0.2,
+      "colors": {"stiel": {"color": "#e8dcc4", "tex": "plaster"}, "hut": "#8a5a34"}
     }
   }
 }

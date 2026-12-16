@@ -77,7 +77,7 @@ f32 walkHeight(const sim::World& w, Vec2 tile);
 bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out);
 
 // Chunk (cx, cy) covers the tiles [cx*kChunk, (cx+1)*kChunk) x [cy*kChunk, (cy+1)*kChunk).
-// Checksum over everything its mesh depends on (terrain and roads, with a rim of two tiles: the shape of a tile depends on its
+// Checksum over everything its mesh depends on (terrain, roads and what is built, with a rim of two tiles: the shape of a tile depends on its
 // neighbours, and whether those have the fine mesh on theirs) — if it changes, the mesh must be rebuilt (planting/clearing
 // forest, building roads).
 // `defs` tells which neighbouring buildings a road leads to (Devlog 071); empty = every building of the same owner.
@@ -89,11 +89,12 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs = {});
 // Textures (devlog 056): the ground carries the weights of the four terrain layers per corner (gfx::matSplat) — averaged from
 // the same four tiles as its colour, so the textures blend along with the colour. Roads and bridges get the layers from
 // `tex` (0 = none).
-// What stands along the roads (devlog 072) is baked in like the trees: variants around the origin, foot at y = 0. Empty = nothing.
+// What stands along the roads (devlog 072) and on the meadows (073) is baked in like the trees: variants around the origin, foot at y = 0. Empty = nothing.
 struct ChunkLook {
     std::array<u8, sim::kRoadTypes> road{}; // index = Tile::roadType
     u8 bridge = 0;                          // wooden deck; a stone bridge has the texture of its road
-    std::span<const gfx::MeshBuilder> tufts{}, stones{}, kerbs{}; // grass and field stones (dirt road), kerb stones along x (stone road)
+    std::span<const gfx::MeshBuilder> tufts{}, stones{}, kerbs{}; // grass and field stones (dirt road, meadow), kerb stones along x (stone road)
+    std::span<const gfx::MeshBuilder> flowers{}, bushes{}, mushrooms{}; // on meadows and in the forest (devlog 073)
 };
 void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkLook tex = {},
                 sim::BuildingDefs defs = {});

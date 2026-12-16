@@ -136,6 +136,29 @@ f32 texel(const MaterialDef& m, f32 u, f32 v) {
         const f32 domed = stone + m.relief * (0.5f * kSunU * toX + 0.5f * kSunV * toY) / half - m.relief * 0.35f * (1.f - smooth(0.f, half * 0.7f, edge));
         return 0.22f + (domed - 0.22f) * smooth(gapW * 0.25f, gapW * 0.9f, edge);
     }
+    case MaterialPattern::Meadow: {
+        // One blade per cell and layer, the upper layer over the lower one. Each is a narrow triangle: broad at the foot,
+        // lighter towards the tip, with a dark line of shadow beside it.
+        f32 t = 0.40f + 0.22f * (fbm(u, v, 4, 4, 3, m.seed + 9u) - 0.5f) + m.grain * fine;
+        const f32 x = u * static_cast<f32>(cu), y = v * static_cast<f32>(cv);
+        const i32 ix = static_cast<i32>(std::floor(x)), iy = static_cast<i32>(std::floor(y));
+        for (u32 layer = 0; layer < 2; ++layer)
+            for (i32 oy = -1; oy <= 1; ++oy)
+                for (i32 ox = -1; ox <= 1; ++ox) {
+                    const i32 gx = ix + ox, gy = iy + oy, wx = wrap(gx, cu), wy = wrap(gy, cv);
+                    const u32 sd = m.seed + 31u * layer;
+                    const f32 ang = kTwoPi * hash01(wx, wy, sd), len = 0.55f + 0.40f * hash01(wx, wy, sd + 1u);
+                    const f32 dx = std::cos(ang), dy = std::sin(ang);
+                    const f32 px = x - (static_cast<f32>(gx) + 0.2f + 0.6f * hash01(wx, wy, sd + 2u)), py = y - (static_cast<f32>(gy) + 0.2f + 0.6f * hash01(wx, wy, sd + 3u));
+                    const f32 along = (px * dx + py * dy) / len, across = px * dy - py * dx;
+                    if (along < 0.f || along > 1.f) continue;
+                    const f32 half = m.gap * (1.f - along);
+                    t -= 0.14f * (1.f - smooth(half, half + 0.07f, std::abs(across + 0.05f)));
+                    const f32 blade = 0.52f + m.vary * (hash01(wx, wy, sd + 4u) - 0.35f) + 0.18f * along;
+                    t += (blade - t) * (1.f - smooth(half * 0.8f, half + 0.02f, std::abs(across)));
+                }
+        return t;
+    }
     case MaterialPattern::Gravel: {
         // Earth: fine grain with darker, damp patches. On it at most one pebble per cell: an angular shape with a hard edge, a
         // light and a dark side and a little shadow.

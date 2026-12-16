@@ -339,18 +339,19 @@ TEST_CASE("roads: mesh — a road goes up to the buildings it serves and to no o
     const u64 h2 = terrain3d::chunkHash(w, 0, 0, defs);
     REQUIRE(sim::demolish(w, defs, end));
     CHECK(terrain3d::chunkHash(w, 0, 0, defs) != h2);
-    // Foreign houses, fields and buildings away from any road neither connect nor cause a rebuild
+    // Foreign houses and fields do not connect. The chunk is rebuilt all the same: what grew there has to go (devlog 073)
     const u64 h3 = terrain3d::chunkHash(w, 0, 0, defs);
     REQUIRE(sim::placeBuilding(w, defs, kHouse, {9, 5}, 1, 2) != 0);
     REQUIRE(sim::placeBuilding(w, defs, kField, {7, 6}, 1, kP1) != 0);
     REQUIRE(sim::placeBuilding(w, defs, kHouse, {14, 14}, 1, kP1) != 0);
-    CHECK(terrain3d::chunkHash(w, 0, 0, defs) == h3);
+    const u64 h4 = terrain3d::chunkHash(w, 0, 0, defs);
+    CHECK(h4 != h3);
     const gfx::MeshBuilder other = meshOf(w, defs);
     CHECK_FALSE(pavedAt(other, 8.98f, 5.5f));
     CHECK_FALSE(pavedAt(other, 7.5f, 5.95f));
     // The surface changes checksum and material
     REQUIRE(sim::placeRoad(w, {4, 5}, kP1, sim::kRoadStone));
-    CHECK(terrain3d::chunkHash(w, 0, 0, defs) != h3);
+    CHECK(terrain3d::chunkHash(w, 0, 0, defs) != h4);
     const gfx::MeshBuilder stone = meshOf(w, defs);
     CHECK(std::any_of(stone.verts.begin(), stone.verts.end(), [](const gfx::MeshVertex& v) { return v.mat == gfx::matLayer(9, gfx::kMatPlanar); }));
     CHECK(std::none_of(other.verts.begin(), other.verts.end(), [](const gfx::MeshVertex& v) { return v.mat == gfx::matLayer(9, gfx::kMatPlanar); }));
@@ -528,10 +529,10 @@ TEST_CASE("roads: mesh — ruts in the gauge of the cart on dirt, kerb stones wi
         terrain3d::buildChunk(w, 0, 0, mb, {}, {{7, 9}, 8, tufts, stones, kerbs}, defs);
         return mb;
     };
-    const auto count = [](const gfx::MeshBuilder& mb, int channel) { // baked blocks of one colour
+    const auto count = [](const gfx::MeshBuilder& mb, int channel) { // baked blocks of one colour, only along the road: the meadow has its own (devlog 073)
         usize n = 0;
         for (const gfx::MeshVertex& v : mb.verts)
-            n += (v.mat >> 24) == gfx::kMatBox && ((v.color >> (8 * channel)) & 0xFF) > 100;
+            n += v.x > 3.f && v.x < 13.f && v.z > 5.f && v.z < 6.f && (v.mat >> 24) == gfx::kMatBox && ((v.color >> (8 * channel)) & 0xFF) > 100;
         return n;
     };
     const auto road = [&](u8 type, sim::Terrain ground) {
@@ -568,7 +569,7 @@ TEST_CASE("roads: mesh — ruts in the gauge of the cart on dirt, kerb stones wi
     std::vector<f32> north;
     for (usize i = 0; i < stone.verts.size(); ++i) {
         const gfx::MeshVertex& v = stone.verts[i];
-        if ((v.mat >> 24) != gfx::kMatBox) continue;
+        if ((v.mat >> 24) != gfx::kMatBox || v.z < 5.f || v.z > 6.f) continue;
         if (v.x > 4.f && v.x < 12.f) CHECK(std::abs(v.z - 5.5f) > 0.2f);
         if (v.z < 5.5f && v.x > 4.f && v.x < 12.f) north.push_back(v.x);
     }
@@ -581,4 +582,64 @@ TEST_CASE("roads: mesh — ruts in the gauge of the cart on dirt, kerb stones wi
     const gfx::MeshBuilder again = build(road(sim::kRoadStone, sim::Terrain::Grass));
     REQUIRE(again.verts.size() == stone.verts.size());
     CHECK(std::memcmp(again.verts.data(), stone.verts.data(), stone.verts.size() * sizeof(gfx::MeshVertex)) == 0);
+}
+
+TEST_CASE("meadow: small things grow on grass and in the forest, but not where something is built (devlog 073)") {
+    const auto defs = roadDefs();
+    sim::World w = makeFlatWorld(60, 30);
+    for (i32 y = 0; y < 30; ++y)
+        for (i32 x = 0; x < 8; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+    for (i32 y = 0; y < 30; ++y)
+        for (i32 x = 24; x < 30; ++x) w.at(x, y).terrain = sim::Terrain::Beach;
+    const auto thing = [](u8 red) { // told apart by the texture layer
+        gfx::MeshBuilder m;
+        m.setMaterial(gfx::matLayer(red));
+        m.box(gfx::Xform{}, -0.01f, -0.01f, 0.01f, 0.01f, 0.f, 0.03f, gfx::rgb3(200, 100, 100));
+        return std::vector<gfx::MeshBuilder>{m};
+    };
+    const auto tufts = thing(21), stones = thing(22), flowers = thing(23), bushes = thing(24), mushrooms = thing(25);
+    std::vector<gfx::MeshBuilder> noTree(1); // a tree without triangles: only the small things are of interest here
+    const auto build = [&] {
+        gfx::MeshBuilder mb;
+        terrain3d::ChunkLook look{{7, 9}, 8};
+        look.tufts = tufts;
+        look.stones = stones;
+        look.flowers = flowers;
+        look.bushes = bushes;
+        look.mushrooms = mushrooms;
+        terrain3d::buildChunk(w, 0, 0, mb, noTree, look, defs);
+        return mb;
+    };
+    const auto count = [](const gfx::MeshBuilder& mb, u32 layer, f32 x0, f32 x1, f32 z0 = 0.f, f32 z1 = 30.f) {
+        return std::count_if(mb.verts.begin(), mb.verts.end(), [&](const gfx::MeshVertex& v) {
+            return (v.mat >> 24) == gfx::kMatBox && (v.mat & 0xFF) == layer && v.x > x0 && v.x < x1 && v.z > z0 && v.z < z1;
+        });
+    };
+    const gfx::MeshBuilder wild = build();
+    for (const u32 layer : {21u, 22u, 23u, 24u}) {
+        CAPTURE(layer);
+        CHECK(count(wild, layer, 8.f, 24.f) > 0);
+    }
+    CHECK(count(wild, 25, 0.f, 8.f) > 0);
+    CHECK(count(wild, 25, 8.f, 30.f) == 0); // mushrooms only under trees, flowers only outside
+    CHECK(count(wild, 23, 0.f, 8.f) == 0);
+    for (const u32 layer : {21u, 22u, 23u, 24u, 25u}) CHECK(count(wild, layer, 24.f, 30.f) == 0); // nothing on the beach
+    const gfx::MeshBuilder same = build();
+    REQUIRE(same.verts.size() == wild.verts.size());
+    CHECK(std::memcmp(same.verts.data(), wild.verts.data(), wild.verts.size() * sizeof(gfx::MeshVertex)) == 0);
+
+    // A field and a house clear their tiles, everything else stays as it was; the checksum sees it
+    const auto inside = [&](const gfx::MeshBuilder& mb) {
+        std::ptrdiff_t n = 0;
+        for (const u32 layer : {21u, 22u, 23u, 24u}) n += count(mb, layer, 10.f, 20.f, 10.f, 20.f);
+        return n;
+    };
+    REQUIRE(inside(wild) > 0);
+    const u64 h0 = terrain3d::chunkHash(w, 0, 0, defs);
+    for (i32 y = 10; y < 20; ++y)
+        for (i32 x = 10; x < 20; ++x) REQUIRE(sim::placeBuilding(w, defs, kField, {x, y}, 1, kP1) != 0);
+    CHECK(terrain3d::chunkHash(w, 0, 0, defs) != h0);
+    const gfx::MeshBuilder built = build();
+    CHECK(inside(built) == 0);
+    for (const u32 layer : {21u, 22u, 23u, 24u}) CHECK(count(built, layer, 20.f, 24.f) == count(wild, layer, 20.f, 24.f));
 }

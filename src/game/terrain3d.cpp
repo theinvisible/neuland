@@ -81,13 +81,33 @@ constexpr RoadLook kRoadLook[sim::kRoadTypes] = {
 constexpr f32 kRutAt = 0.138f, kRutHalf = 0.036f, kRutDepth = 0.016f;
 constexpr u32 kRutColor = gfx::rgb3(124, 94, 60);
 constexpr f32 kBridgeHalf = 0.26f;
+constexpr u32 kSunnyGrass = gfx::rgb3(142, 172, 74), kLushGrass = gfx::rgb3(82, 144, 70);
 constexpr u32 kSnowColor = gfx::rgb3(236, 236, 240);
+
+f32 bilerp(f32 v00, f32 v10, f32 v01, f32 v11, f32 fx, f32 fz) {
+    const f32 a = v00 + (v10 - v00) * fx, b = v01 + (v11 - v01) * fx;
+    return a + (b - a) * fz;
+}
+
+// Smooth noise in world coordinates, -1..1. Continuous across tiles.
+f32 wobble(f32 x, f32 z, f32 freq, u32 salt) {
+    const f32 u = x * freq, v = z * freq, fu = std::floor(u), fv = std::floor(v);
+    const i32 i = static_cast<i32>(fu), j = static_cast<i32>(fv);
+    auto ease = [](f32 t) { return t * t * (3.f - 2.f * t); };
+    return bilerp(hash01(i, j, salt), hash01(i + 1, j, salt), hash01(i, j + 1, salt), hash01(i + 1, j + 1, salt), ease(u - fu), ease(v - fv)) * 2.f - 1.f;
+}
 
 u32 baseColor(const sim::World& w, i32 x, i32 y) {
     const Terrain t = terrainAt(w, x, y);
     const u32 c = kBase[static_cast<usize>(t)];
     // A little brightness noise per tile breaks up the surfaces; the ground under water stays calm.
-    if (t == Terrain::Grass || t == Terrain::Forest || t == Terrain::Mountain) return gfx::scaleRgb(c, 0.94f + 0.12f * hash01(x, y, 1));
+    // Grass also has sunny and lush patches many tiles wide (Devlog 073): they hide that its texture repeats.
+    if (t == Terrain::Grass) {
+        const f32 patch = wobble(static_cast<f32>(x), static_cast<f32>(y), 0.19f, 100) + 0.5f * wobble(static_cast<f32>(x), static_cast<f32>(y), 0.43f, 101);
+        const u32 tinted = patch > 0.f ? gfx::mixRgb(c, kSunnyGrass, std::min(0.42f * patch, 0.5f)) : gfx::mixRgb(c, kLushGrass, std::min(-0.50f * patch, 0.6f));
+        return gfx::scaleRgb(tinted, 0.96f + 0.08f * hash01(x, y, 1));
+    }
+    if (t == Terrain::Forest || t == Terrain::Mountain) return gfx::scaleRgb(c, 0.94f + 0.12f * hash01(x, y, 1));
     return c;
 }
 
@@ -161,10 +181,6 @@ Cell cellAt(f32 x, f32 z) {
     const f32 u = x - 0.5f, v = z - 0.5f;
     const f32 fu = std::floor(u), fv = std::floor(v);
     return {static_cast<i32>(fu), static_cast<i32>(fv), u - fu, v - fv};
-}
-f32 bilerp(f32 v00, f32 v10, f32 v01, f32 v11, f32 fx, f32 fz) {
-    const f32 a = v00 + (v10 - v00) * fx, b = v01 + (v11 - v01) * fx;
-    return a + (b - a) * fz;
 }
 
 // Height from share of land, depth of the ground and relief. Share 1 gives exactly the relief, share 0 exactly the depth
@@ -279,14 +295,6 @@ u32 roadJoins(const sim::World& w, sim::BuildingDefs defs, i32 x, i32 y) {
 f32 melt(f32 a, f32 b, f32 k) {
     const f32 h = std::max(k - std::abs(a - b), 0.f) / k;
     return std::min(a, b) - h * h * k * 0.25f;
-}
-
-// Smooth noise in world coordinates, -1..1. Continuous across tiles.
-f32 wobble(f32 x, f32 z, f32 freq, u32 salt) {
-    const f32 u = x * freq, v = z * freq, fu = std::floor(u), fv = std::floor(v);
-    const i32 i = static_cast<i32>(fu), j = static_cast<i32>(fv);
-    auto ease = [](f32 t) { return t * t * (3.f - 2.f * t); };
-    return bilerp(hash01(i, j, salt), hash01(i + 1, j, salt), hash01(i, j + 1, salt), hash01(i + 1, j + 1, salt), ease(u - fu), ease(v - fv)) * 2.f - 1.f;
 }
 
 class RoadShape {
@@ -438,6 +446,43 @@ void bake(gfx::MeshBuilder& out, const gfx::MeshBuilder& model, gfx::Vec3 foot, 
                              gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox)});
     }
     for (const u32 idx : model.indices) out.indices.push_back(base + idx);
+}
+
+// Small things on a tile of grass or forest (Devlog 073): tufts, drifts of flowers of one kind, now and then a bush or a stone,
+// mushrooms under the trees. Only where nothing is built: they would grow through floors and fields.
+void addMeadow(const ChunkLook& look, bool forest, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+    const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
+    u32 salt = 110;
+    auto roll = [&] { return hash01(tx, ty, salt++); };
+    // A place on the tile: away from its edges, where the road, field or house next door begins, and not in the water
+    auto put = [&](std::span<const gfx::MeshBuilder> models, f32 pick, f32 scale, f32 light = 1.f) {
+        const f32 lx = 0.10f + 0.80f * roll(), lz = 0.10f + 0.80f * roll(), ang = roll() * (2.f * gfx::kPi), shade = light * (0.88f + 0.24f * roll());
+        const f32 y = heightAt(s, lx, lz);
+        if (models.empty() || y < -0.03f) return;
+        bake(out, models[std::min(models.size() - 1, static_cast<usize>(pick * static_cast<f32>(models.size())))], {fx + lx, y - 0.003f, fz + lz}, ang, scale, shade);
+    };
+    const f32 lush = 0.5f + 0.5f * wobble(fx, fz, 0.31f, 102);
+    for (int k = 0; k < 4; ++k) {
+        const bool here = roll() < (forest ? 0.10f : 0.08f + 0.34f * lush);
+        const f32 pick = roll(), scale = 0.65f + 0.6f * roll();
+        if (here) put(look.tufts, pick, scale, 1.35f); // upright blades catch little light: without this they are dark specks from afar
+        else salt += 4; // the same numbers for the rest of the tile, whatever happened here
+    }
+    if (forest) {
+        if (roll() < 0.07f) put(look.mushrooms, roll(), 0.9f + 0.5f * roll());
+        return;
+    }
+    // Flowers grow in drifts, and neighbouring ones are of the same kind.
+    const f32 drift = wobble(fx, fz, 0.37f, 103);
+    if (roll() < (drift > 0.15f ? 0.30f + drift : 0.02f)) {
+        const f32 kind = std::clamp(0.5f + 0.9f * wobble(fx, fz, 0.13f, 104), 0.f, 0.999f);
+        const int n = 1 + static_cast<int>(roll() * 2.2f);
+        for (int k = 0; k < n; ++k) put(look.flowers, kind, 1.15f + 0.6f * roll(), 1.12f);
+    }
+    salt = 160;
+    const f32 rare = roll();
+    if (rare < 0.035f) put(look.bushes, roll(), 0.8f + 0.6f * roll(), 1.1f);
+    else if (rare < 0.070f) put(look.stones, roll(), 0.8f + 1.1f * roll());
 }
 
 // What stands along a road (Devlog 072): kerb stones on a stone road, tufts of grass and field stones on a dirt road.
@@ -830,8 +875,9 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs) {
                 v = static_cast<u8>(static_cast<u8>(t.terrain) | (t.roadOwner != 0 ? 0x80 : 0));
             }
             h = (h ^ v) * 1099511628211ull;
-            // Roads also depend on their surface and on the buildings they lead to (Devlog 071). Other buildings do not change
-            // the mesh and must not cause a rebuild.
+            // Roads also depend on their surface and on the buildings they lead to (Devlog 071).
+            // Grass and forest carry small things only where nothing is built (Devlog 073).
+            if (v != 0xFF && !(v & 0x80) && w.at(x, y).building != 0 && (w.at(x, y).terrain == Terrain::Grass || w.at(x, y).terrain == Terrain::Forest)) h = (h ^ 0x100) * 1099511628211ull;
             if (v != 0xFF && (v & 0x80)) h = (h ^ (w.at(x, y).roadType | (roadJoins(w, defs, x, y) << 4))) * 1099511628211ull;
         }
     return h;
@@ -930,6 +976,8 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     bake(out, tree, foot, hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), 0.8f + 0.45f * r, shade);
                 }
             }
+
+            if ((t == Terrain::Grass || t == Terrain::Forest) && tile.roadOwner == 0 && tile.building == 0) addMeadow(tex, t == Terrain::Forest, tx, ty, s, out);
 
             if (tile.roadOwner != 0) {
                 if (sim::isRiver(t)) addBridge(w, defs, tx, ty, out, tex);

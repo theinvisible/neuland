@@ -40,6 +40,7 @@ enum class MaterialPattern : u8 {
     Planks,   // Bretter entlang u, mit Fugen und Maserung
     Cobble,   // Pflaster: unregelmaessige Steine mit dunklen Fugen
     Rows,     // Ackerfurchen / Pflanzreihen entlang u
+    Meadow,   // short grass seen from above: crisp blades in all directions (count = blade grid, gap = width of a blade, vary = light and dark ones)
     Gravel,   // trodden earth with scattered, sharp-edged pebbles (count = pebble grid, vary = how many there are)
 };
 struct MaterialDef {
