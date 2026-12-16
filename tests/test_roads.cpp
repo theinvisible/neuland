@@ -584,13 +584,13 @@ TEST_CASE("roads: mesh — ruts in the gauge of the cart on dirt, kerb stones wi
     CHECK(std::memcmp(again.verts.data(), stone.verts.data(), stone.verts.size() * sizeof(gfx::MeshVertex)) == 0);
 }
 
-TEST_CASE("meadow: small things grow on grass and in the forest, but not where something is built (devlog 073)") {
+TEST_CASE("nature: every kind of ground has its own small things, but not where something is built (devlog 073, 074)") {
     const auto defs = roadDefs();
     sim::World w = makeFlatWorld(60, 30);
     for (i32 y = 0; y < 30; ++y)
         for (i32 x = 0; x < 8; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
     for (i32 y = 0; y < 30; ++y)
-        for (i32 x = 24; x < 30; ++x) w.at(x, y).terrain = sim::Terrain::Beach;
+        for (i32 x = 24; x < 30; ++x) w.at(x, y).terrain = y < 15 ? sim::Terrain::Beach : sim::Terrain::Mountain;
     const auto thing = [](u8 red) { // told apart by the texture layer
         gfx::MeshBuilder m;
         m.setMaterial(gfx::matLayer(red));
@@ -598,6 +598,7 @@ TEST_CASE("meadow: small things grow on grass and in the forest, but not where s
         return std::vector<gfx::MeshBuilder>{m};
     };
     const auto tufts = thing(21), stones = thing(22), flowers = thing(23), bushes = thing(24), mushrooms = thing(25);
+    const auto ferns = thing(26), logs = thing(27), shells = thing(28), driftwood = thing(29), duneGrass = thing(30), crags = thing(31);
     std::vector<gfx::MeshBuilder> noTree(1); // a tree without triangles: only the small things are of interest here
     const auto build = [&] {
         gfx::MeshBuilder mb;
@@ -607,6 +608,12 @@ TEST_CASE("meadow: small things grow on grass and in the forest, but not where s
         look.flowers = flowers;
         look.bushes = bushes;
         look.mushrooms = mushrooms;
+        look.ferns = ferns;
+        look.logs = logs;
+        look.shells = shells;
+        look.driftwood = driftwood;
+        look.duneGrass = duneGrass;
+        look.crags = crags;
         terrain3d::buildChunk(w, 0, 0, mb, noTree, look, defs);
         return mb;
     };
@@ -623,7 +630,17 @@ TEST_CASE("meadow: small things grow on grass and in the forest, but not where s
     CHECK(count(wild, 25, 0.f, 8.f) > 0);
     CHECK(count(wild, 25, 8.f, 30.f) == 0); // mushrooms only under trees, flowers only outside
     CHECK(count(wild, 23, 0.f, 8.f) == 0);
-    for (const u32 layer : {21u, 22u, 23u, 24u, 25u}) CHECK(count(wild, layer, 24.f, 30.f) == 0); // nothing on the beach
+    for (const u32 layer : {26u, 27u}) { // ferns and logs: forest only
+        CHECK(count(wild, layer, 0.f, 8.f) > 0);
+        CHECK(count(wild, layer, 8.f, 30.f) == 0);
+    }
+    for (const u32 layer : {28u, 29u, 30u}) { // shells, driftwood, dune grass: beach only
+        CHECK(count(wild, layer, 24.f, 30.f, 0.f, 15.f) > 0);
+        CHECK(count(wild, layer, 0.f, 24.f) + count(wild, layer, 24.f, 30.f, 15.f, 30.f) == 0);
+    }
+    CHECK(count(wild, 31, 24.f, 30.f, 15.f, 30.f) > 0); // crags: mountains only
+    CHECK(count(wild, 31, 0.f, 24.f) + count(wild, 31, 24.f, 30.f, 0.f, 15.f) == 0);
+    for (const u32 layer : {21u, 23u, 24u, 25u}) CHECK(count(wild, layer, 24.f, 30.f, 0.f, 15.f) == 0); // no flowers in the sand
     const gfx::MeshBuilder same = build();
     REQUIRE(same.verts.size() == wild.verts.size());
     CHECK(std::memcmp(same.verts.data(), wild.verts.data(), wild.verts.size() * sizeof(gfx::MeshVertex)) == 0);
@@ -642,4 +659,32 @@ TEST_CASE("meadow: small things grow on grass and in the forest, but not where s
     const gfx::MeshBuilder built = build();
     CHECK(inside(built) == 0);
     for (const u32 layer : {21u, 22u, 23u, 24u}) CHECK(count(built, layer, 20.f, 24.f) == count(wild, layer, 20.f, 24.f));
+}
+
+TEST_CASE("nature: peaks wear a cap of snow with a hard edge, and the cut does not change the shape of the mountain (devlog 074)") {
+    sim::World w = makeFlatWorld(60, 30, sim::Terrain::Mountain);
+    gfx::MeshBuilder mb;
+    terrain3d::buildChunk(w, 0, 0, mb);
+    const auto white = [](u32 c) { return std::min({c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF}) > 215; };
+    usize snow = 0, rock = 0;
+    f32 lowestSnow = 10.f;
+    for (usize i = 0; i + 2 < mb.indices.size(); i += 3) {
+        // Not at the rim of the map: there the sea begins, and tiles at a coast have the fine mesh, where the snow fades in
+        bool inner = true;
+        for (usize k = 0; k < 3; ++k) inner = inner && mb.verts[mb.indices[i + k]].x >= 1.f && mb.verts[mb.indices[i + k]].z >= 1.f && mb.verts[mb.indices[i + k]].z <= 29.f;
+        if (!inner) continue;
+        int n = 0;
+        for (usize k = 0; k < 3; ++k) {
+            const gfx::MeshVertex& v = mb.verts[mb.indices[i + k]];
+            n += white(v.color);
+            if (white(v.color)) lowestSnow = std::min(lowestSnow, v.y);
+            // Every point of the mesh lies on the surface that carts, the mouse and the buildings ask for
+            if (v.x < 31.9f) CHECK(terrain3d::groundHeight(w, {v.x, v.z}) == doctest::Approx(v.y).epsilon(0.002));
+        }
+        CHECK((n == 0 || n == 3)); // no triangle fades from rock to snow
+        (n == 3 ? snow : rock) += 1;
+    }
+    CHECK(snow > 100);
+    CHECK(rock > snow);
+    CHECK(lowestSnow > 1.2f);
 }

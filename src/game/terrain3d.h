@@ -89,12 +89,13 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs = {});
 // Textures (devlog 056): the ground carries the weights of the four terrain layers per corner (gfx::matSplat) — averaged from
 // the same four tiles as its colour, so the textures blend along with the colour. Roads and bridges get the layers from
 // `tex` (0 = none).
-// What stands along the roads (devlog 072) and on the meadows (073) is baked in like the trees: variants around the origin, foot at y = 0. Empty = nothing.
+// What stands along the roads (devlog 072) and in the landscape (073, 074) is baked in like the trees: variants around the origin, foot at y = 0. Empty = nothing.
 struct ChunkLook {
     std::array<u8, sim::kRoadTypes> road{}; // index = Tile::roadType
     u8 bridge = 0;                          // wooden deck; a stone bridge has the texture of its road
     std::span<const gfx::MeshBuilder> tufts{}, stones{}, kerbs{}; // grass and field stones (dirt road, meadow), kerb stones along x (stone road)
     std::span<const gfx::MeshBuilder> flowers{}, bushes{}, mushrooms{}; // on meadows and in the forest (devlog 073)
+    std::span<const gfx::MeshBuilder> ferns{}, logs{}, shells{}, driftwood{}, duneGrass{}, crags{}; // forest, beach, mountains (074)
 };
 void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkLook tex = {},
                 sim::BuildingDefs defs = {});

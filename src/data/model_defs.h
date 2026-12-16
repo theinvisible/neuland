@@ -41,6 +41,8 @@ enum class MaterialPattern : u8 {
     Cobble,   // Pflaster: unregelmaessige Steine mit dunklen Fugen
     Rows,     // Ackerfurchen / Pflanzreihen entlang u
     Meadow,   // short grass seen from above: crisp blades in all directions (count = blade grid, gap = width of a blade, vary = light and dark ones)
+    Sand,     // wind ripples along u with a sharp crest, over single grains (count = [bends, ripples], gap = share of calm areas, vary = height)
+    Rock,     // broken stone: angular faces of different brightness with cracks between them (count = faces, gap = crack, vary = contrast)
     Gravel,   // trodden earth with scattered, sharp-edged pebbles (count = pebble grid, vary = how many there are)
 };
 struct MaterialDef {

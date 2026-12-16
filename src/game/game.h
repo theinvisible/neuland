@@ -152,8 +152,9 @@ private:
         std::vector<IVec2> workerTiles; // Arbeitsspeicher fuer workerTrip
         std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
         terrain3d::ChunkLook roadLook;             // texture layers of roads and bridges (models.json), what stands beside them
-        // Variants of "roadside:*" and "meadow:*", baked into the chunks like the trees; roadLook points at them
-        std::vector<gfx::MeshBuilder> tufts, roadStones, kerbs, flowers, bushes, mushrooms;
+        // Variants of the small things (models.json: roadside, meadow, forest, beach, mountain), baked into the chunks like the
+        // trees; roadLook points at them
+        std::vector<gfx::MeshBuilder> tufts, roadStones, kerbs, flowers, bushes, mushrooms, ferns, logs, shells, driftwood, duneGrass, crags;
         u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
         // Schatten (Devlog 056): die Sonne zeichnet vor dem Szene-Pass eine Tiefenkarte des sichtbaren Ausschnitts.
         // Hinein gehen auch Chunks und Gebaeude knapp ausserhalb des Bildes, deren Schatten hineinfaellt.

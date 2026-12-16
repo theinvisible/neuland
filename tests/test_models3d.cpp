@@ -277,15 +277,17 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
             CHECK(top < 0.12f);
             CHECK(reach < 0.10f);
         }
-    // On meadows and in the forest (Devlog 073), baked in the same way; there are fewer of them, so they may cost a little more.
-    for (const char* key : {"meadow:flower", "meadow:flower#2", "meadow:flower#3", "meadow:bush", "meadow:bush#2", "meadow:mushroom", "meadow:mushroom#2"}) {
+    // On meadows, beaches and mountains and in the forest (Devlog 073, 074), baked in the same way; there are fewer of them, so they may cost a little more.
+    for (const char* key : {"meadow:flower", "meadow:flower#2", "meadow:flower#3", "meadow:bush", "meadow:bush#2", "meadow:mushroom", "meadow:mushroom#2",
+                            "forest:fern", "forest:fern#2", "forest:log", "forest:log#2", "forest:log#3", "beach:shell", "beach:shell#2", "beach:shell#3",
+                            "beach:drift", "beach:drift#2", "beach:grass", "beach:grass#2", "beach:grass#3", "mountain:crag", "mountain:crag#2", "mountain:crag#3"}) {
         CAPTURE(key);
         const data::ModelDef* def = md.find(key);
         REQUIRE(def != nullptr);
         gfx::MeshBuilder mb;
         gfx::buildStatic(*def, mb);
-        CHECK(mb.indices.size() / 3 <= 40);
-        for (const gfx::MeshVertex& v : mb.verts) CHECK(std::max(std::abs(v.x), std::abs(v.z)) < 0.13f);
+        CHECK(mb.indices.size() / 3 <= 44);
+        for (const gfx::MeshVertex& v : mb.verts) CHECK(std::max(std::abs(v.x), std::abs(v.z)) < 0.20f);
     }
     // Die Muehle dreht mit der Arbeit, der Karren rollt mit der Strecke
     const data::ModelDef* mill = md.find("mill");

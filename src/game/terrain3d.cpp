@@ -82,6 +82,8 @@ constexpr f32 kRutAt = 0.138f, kRutHalf = 0.036f, kRutDepth = 0.016f;
 constexpr u32 kRutColor = gfx::rgb3(124, 94, 60);
 constexpr f32 kBridgeHalf = 0.26f;
 constexpr u32 kSunnyGrass = gfx::rgb3(142, 172, 74), kLushGrass = gfx::rgb3(82, 144, 70);
+constexpr u32 kLitter = gfx::rgb3(112, 96, 58); // forest floor without moss
+constexpr f32 kSnowY = 1.58f;                   // snow line; above every tile corner of a mountain (cornerRelief stays below 1.45)
 constexpr u32 kSnowColor = gfx::rgb3(236, 236, 240);
 
 f32 bilerp(f32 v00, f32 v10, f32 v01, f32 v11, f32 fx, f32 fz) {
@@ -107,7 +109,11 @@ u32 baseColor(const sim::World& w, i32 x, i32 y) {
         const u32 tinted = patch > 0.f ? gfx::mixRgb(c, kSunnyGrass, std::min(0.42f * patch, 0.5f)) : gfx::mixRgb(c, kLushGrass, std::min(-0.50f * patch, 0.6f));
         return gfx::scaleRgb(tinted, 0.96f + 0.08f * hash01(x, y, 1));
     }
-    if (t == Terrain::Forest || t == Terrain::Mountain) return gfx::scaleRgb(c, 0.94f + 0.12f * hash01(x, y, 1));
+    if (t == Terrain::Forest) { // moss and bare, brown litter by turns
+        const f32 litter = 0.5f + 0.5f * wobble(static_cast<f32>(x), static_cast<f32>(y), 0.55f, 105);
+        return gfx::scaleRgb(gfx::mixRgb(c, kLitter, 0.15f + 0.55f * litter), 0.94f + 0.12f * hash01(x, y, 1));
+    }
+    if (t == Terrain::Mountain) return gfx::scaleRgb(c, 0.94f + 0.12f * hash01(x, y, 1));
     return c;
 }
 
@@ -448,41 +454,73 @@ void bake(gfx::MeshBuilder& out, const gfx::MeshBuilder& model, gfx::Vec3 foot, 
     for (const u32 idx : model.indices) out.indices.push_back(base + idx);
 }
 
-// Small things on a tile of grass or forest (Devlog 073): tufts, drifts of flowers of one kind, now and then a bush or a stone,
-// mushrooms under the trees. Only where nothing is built: they would grow through floors and fields.
-void addMeadow(const ChunkLook& look, bool forest, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+// Small things on a tile (Devlog 073/074): tufts and drifts of flowers on grass, ferns, logs and mushrooms in the forest, shells,
+// driftwood and dune grass on the beach, crags on the mountains. Only where nothing is built: they would grow through floors
+// and fields.
+void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
     const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
     u32 salt = 110;
     auto roll = [&] { return hash01(tx, ty, salt++); };
+    f32 lowest = -0.03f, highest = 10.f; // heights at which things are put down
     // A place on the tile: away from its edges, where the road, field or house next door begins, and not in the water
     auto put = [&](std::span<const gfx::MeshBuilder> models, f32 pick, f32 scale, f32 light = 1.f) {
         const f32 lx = 0.10f + 0.80f * roll(), lz = 0.10f + 0.80f * roll(), ang = roll() * (2.f * gfx::kPi), shade = light * (0.88f + 0.24f * roll());
         const f32 y = heightAt(s, lx, lz);
-        if (models.empty() || y < -0.03f) return;
+        if (models.empty() || y < lowest || y > highest) return;
         bake(out, models[std::min(models.size() - 1, static_cast<usize>(pick * static_cast<f32>(models.size())))], {fx + lx, y - 0.003f, fz + lz}, ang, scale, shade);
     };
-    const f32 lush = 0.5f + 0.5f * wobble(fx, fz, 0.31f, 102);
-    for (int k = 0; k < 4; ++k) {
-        const bool here = roll() < (forest ? 0.10f : 0.08f + 0.34f * lush);
-        const f32 pick = roll(), scale = 0.65f + 0.6f * roll();
-        if (here) put(look.tufts, pick, scale, 1.35f); // upright blades catch little light: without this they are dark specks from afar
-        else salt += 4; // the same numbers for the rest of the tile, whatever happened here
+    // Each kind has its own range of salts, so that tuning one does not move the others.
+    auto maybe = [&](u32 at, f32 chance, std::span<const gfx::MeshBuilder> models, f32 small, f32 large, f32 light = 1.f) {
+        salt = at;
+        if (roll() >= chance) return;
+        const f32 pick = roll();
+        put(models, pick, small + (large - small) * roll(), light);
+    };
+    constexpr f32 kTuftLight = 1.35f; // upright blades catch little light: without this they are dark specks from afar
+    switch (terrain) {
+    case Terrain::Grass: {
+        const f32 lush = 0.5f + 0.5f * wobble(fx, fz, 0.31f, 102);
+        for (u32 k = 0; k < 4; ++k) maybe(110 + 8 * k, 0.08f + 0.34f * lush, look.tufts, 0.65f, 1.25f, kTuftLight);
+        // Flowers grow in drifts, and neighbouring ones are of the same kind.
+        const f32 drift = wobble(fx, fz, 0.37f, 103);
+        salt = 150;
+        if (roll() < (drift > 0.15f ? 0.30f + drift : 0.02f)) {
+            const f32 kind = std::clamp(0.5f + 0.9f * wobble(fx, fz, 0.13f, 104), 0.f, 0.999f);
+            const int n = 1 + static_cast<int>(roll() * 2.2f);
+            for (int k = 0; k < n; ++k) {
+                const f32 scale = 1.15f + 0.6f * roll();
+                put(look.flowers, kind, scale, 1.12f);
+            }
+        }
+        maybe(180, 0.035f, look.bushes, 0.8f, 1.4f, 1.1f);
+        maybe(190, 0.035f, look.stones, 0.8f, 1.9f);
+        break;
     }
-    if (forest) {
-        if (roll() < 0.07f) put(look.mushrooms, roll(), 0.9f + 0.5f * roll());
-        return;
+    case Terrain::Forest:
+        for (u32 k = 0; k < 2; ++k) maybe(110 + 8 * k, 0.12f, look.tufts, 0.65f, 1.25f, kTuftLight);
+        for (u32 k = 0; k < 2; ++k) maybe(130 + 8 * k, 0.26f, look.ferns, 0.75f, 1.25f, 1.25f);
+        maybe(150, 0.09f, look.mushrooms, 0.9f, 1.4f);
+        maybe(160, 0.08f, look.logs, 0.8f, 1.1f);
+        maybe(170, 0.03f, look.stones, 1.f, 2.2f);
+        break;
+    case Terrain::Beach:
+        // Dune grass grows in the dry sand, the sea leaves the rest along its edge.
+        maybe(110, 0.30f * std::max(0.f, wobble(fx, fz, 0.41f, 108)) + 0.04f, look.duneGrass, 0.9f, 1.6f, kTuftLight);
+        maybe(120, 0.45f * std::max(0.f, wobble(fx, fz, 0.41f, 108)), look.duneGrass, 0.9f, 1.6f, kTuftLight);
+        lowest = -0.10f; // wet sand, but above the water line
+        for (u32 k = 0; k < 2; ++k) maybe(130 + 8 * k, 0.14f, look.shells, 1.3f, 2.1f, 1.1f);
+        maybe(150, 0.05f, look.driftwood, 1.0f, 1.5f);
+        maybe(160, 0.05f, look.stones, 0.7f, 1.6f);
+        break;
+    case Terrain::Mountain:
+        highest = kSnowY - 0.12f; // bare rock only: crags would poke dark through the snow
+        for (u32 k = 0; k < 3; ++k) maybe(110 + 8 * k, 0.42f, look.crags, 0.6f, 1.5f);
+        maybe(140, 0.35f, look.stones, 1.5f, 3.5f);
+        highest = 0.8f;
+        maybe(150, 0.30f, look.tufts, 0.8f, 1.2f, kTuftLight);
+        break;
+    default: break;
     }
-    // Flowers grow in drifts, and neighbouring ones are of the same kind.
-    const f32 drift = wobble(fx, fz, 0.37f, 103);
-    if (roll() < (drift > 0.15f ? 0.30f + drift : 0.02f)) {
-        const f32 kind = std::clamp(0.5f + 0.9f * wobble(fx, fz, 0.13f, 104), 0.f, 0.999f);
-        const int n = 1 + static_cast<int>(roll() * 2.2f);
-        for (int k = 0; k < n; ++k) put(look.flowers, kind, 1.15f + 0.6f * roll(), 1.12f);
-    }
-    salt = 160;
-    const f32 rare = roll();
-    if (rare < 0.035f) put(look.bushes, roll(), 0.8f + 0.6f * roll(), 1.1f);
-    else if (rare < 0.070f) put(look.stones, roll(), 0.8f + 1.1f * roll());
 }
 
 // What stands along a road (Devlog 072): kerb stones on a stone road, tufts of grass and field stones on a dirt road.
@@ -876,8 +914,8 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs) {
             }
             h = (h ^ v) * 1099511628211ull;
             // Roads also depend on their surface and on the buildings they lead to (Devlog 071).
-            // Grass and forest carry small things only where nothing is built (Devlog 073).
-            if (v != 0xFF && !(v & 0x80) && w.at(x, y).building != 0 && (w.at(x, y).terrain == Terrain::Grass || w.at(x, y).terrain == Terrain::Forest)) h = (h ^ 0x100) * 1099511628211ull;
+            // Small things grow only where nothing is built (Devlog 073).
+            if (v != 0xFF && !(v & 0x80) && w.at(x, y).building != 0 && sim::isLand(w.at(x, y).terrain)) h = (h ^ 0x100) * 1099511628211ull;
             if (v != 0xFF && (v & 0x80)) h = (h ^ (w.at(x, y).roadType | (roadJoins(w, defs, x, y) << 4))) * 1099511628211ull;
         }
     return h;
@@ -913,7 +951,7 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                         const u32 v = node(gx + i, gy + j, h);
                         // Snow only on nodes inside: those at the rim are shared with the neighbouring tiles.
                         if (t == Terrain::Mountain && i > 0 && j > 0 && i < kN && j < kN)
-                            out.verts[v].color = gfx::mixRgb(out.verts[v].color, kSnowColor, std::clamp((h - 1.45f) / 0.7f, 0.f, 1.f));
+                            out.verts[v].color = gfx::mixRgb(out.verts[v].color, kSnowColor, std::clamp((h - kSnowY) / 0.2f, 0.f, 1.f));
                     }
                 for (i32 j = 0; j < kN; ++j)
                     for (i32 i = 0; i < kN; ++i) {
@@ -927,17 +965,64 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                 // Fan around the middle. Where the neighbour has the fine mesh, the common edge gets its nodes — otherwise one
                 // long edge would meet three short ones (T-junction) and gaps would flash when rasterising.
                 u32 mid = baseColor(w, tx, ty);
-                if (t == Terrain::Mountain) mid = gfx::mixRgb(mid, kSnowColor, std::clamp((s.center - 1.45f) / 0.7f, 0.f, 1.f));
                 int own[4] = {0, 0, 0, 0};
                 own[splatLayer(t)] = 255;
                 out.mat = gfx::matSplat(static_cast<u32>(own[1]), static_cast<u32>(own[2]), static_cast<u32>(own[3]));
                 const u32 center = out.v({fx + 0.5f, s.center, fz + 0.5f}, mid);
+                // A peak wears a cap of snow with a hard, jagged edge (Devlog 074): its faces are cut at the snow line. The line
+                // crosses only the spokes from the rim to the peak, never the rim itself — no neighbour has to know about it.
+                const bool snow = t == Terrain::Mountain && s.center > kSnowY + 0.2f;
+                const u32 rockMat = out.mat, snowMat = gfx::matSplat(255, 0, 0);
+                u32 snowPeak = 0;
+                if (snow) {
+                    out.mat = snowMat;
+                    snowPeak = out.v({fx + 0.5f, s.center, fz + 0.5f}, kSnowColor);
+                    out.mat = rockMat;
+                }
+                struct Cut {
+                    u32 rock, snow;
+                };
+                auto both = [&](gfx::Vec3 p, u32 color) { // the same point once as rock, once as snow
+                    Cut c;
+                    out.mat = rockMat;
+                    c.rock = out.v(p, color);
+                    out.mat = snowMat;
+                    c.snow = out.v(p, gfx::scaleRgb(kSnowColor, 0.97f));
+                    out.mat = rockMat;
+                    return c;
+                };
+                auto point = [&](u32 v) { return gfx::Vec3{out.verts[v].x, out.verts[v].y, out.verts[v].z}; };
+                auto spoke = [&](u32 v) { // where the spoke from rim vertex v crosses the snow line, a little higher or lower each time
+                    const gfx::Vec3 a = point(v), b = point(center);
+                    const f32 line = kSnowY + 0.16f * (hash01(static_cast<i32>(std::lround(a.x * kInvN * 64.f)), static_cast<i32>(std::lround(a.z * kInvN * 64.f)), 106) - 0.5f);
+                    const f32 k = std::clamp((line - a.y) / (b.y - a.y), 0.05f, 0.95f);
+                    return both(a + (b - a) * k, gfx::mixRgb(out.verts[v].color, mid, k));
+                };
+                Cut prevCut{}, firstCut{};
+                auto face = [&](u32 a, u32 b, bool first, bool last) {
+                    if (!snow) {
+                        out.tri(a, b, center);
+                        return;
+                    }
+                    if (first) prevCut = firstCut = spoke(a);
+                    const Cut p = prevCut, q = last ? firstCut : spoke(b);
+                    // A tongue of snow hangs down in the middle of the face (in its plane, so the shape stays the same)
+                    const gfx::Vec3 pa = point(p.rock), pb = point(q.rock), foot = (point(a) + point(b)) * 0.5f, top = (pa + pb) * 0.5f;
+                    const Cut m = both(top + (foot - top) * (0.10f + 0.30f * hash01(static_cast<i32>(a % 4096u) + tx * 7, ty, 107)), mid);
+                    out.tri(a, b, m.rock);
+                    out.tri(a, m.rock, p.rock);
+                    out.tri(b, q.rock, m.rock);
+                    out.tri(snowPeak, p.snow, m.snow);
+                    out.tri(snowPeak, m.snow, q.snow);
+                    prevCut = q;
+                };
                 // Corners (0,0), (1,0), (1,1), (0,1) as nodes; edges in this order: z = 0, x = 1, z = 1, x = 0.
                 constexpr struct {
                     i32 si, sj, di, dj, nx, ny; // start node, step along the edge, neighbour across it
                 } kEdges[4] = {{0, 0, 1, 0, 0, -1}, {kN, 0, 0, 1, 1, 0}, {kN, kN, -1, 0, 0, 1}, {0, kN, 0, -1, -1, 0}};
                 u32 cornerV[4];
                 for (int e = 0; e < 4; ++e) cornerV[e] = node(gx + kEdges[e].si, gy + kEdges[e].sj, s.corner[e]);
+                bool started = false;
                 for (int e = 0; e < 4; ++e) {
                     const auto& ed = kEdges[e];
                     u32 prev = cornerV[e];
@@ -945,10 +1030,12 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                         for (i32 k = 1; k < kN; ++k) {
                             const i32 gi = gx + ed.si + ed.di * k, gj = gy + ed.sj + ed.dj * k;
                             const u32 v = node(gi, gj, nodeHeight(w, gi, gj));
-                            out.tri(prev, v, center);
+                            face(prev, v, e == 0 && k == 1, false);
+                            started = true;
                             prev = v;
                         }
-                    out.tri(prev, cornerV[(e + 1) & 3], center);
+                    face(prev, cornerV[(e + 1) & 3], e == 0 && !started, e == 3);
+                    started = true;
                 }
             }
             out.mat = 0;
@@ -977,7 +1064,7 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                 }
             }
 
-            if ((t == Terrain::Grass || t == Terrain::Forest) && tile.roadOwner == 0 && tile.building == 0) addMeadow(tex, t == Terrain::Forest, tx, ty, s, out);
+            if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(tex, t, tx, ty, s, out);
 
             if (tile.roadOwner != 0) {
                 if (sim::isRiver(t)) addBridge(w, defs, tx, ty, out, tex);

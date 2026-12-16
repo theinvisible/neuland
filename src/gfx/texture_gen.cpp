@@ -136,6 +136,49 @@ f32 texel(const MaterialDef& m, f32 u, f32 v) {
         const f32 domed = stone + m.relief * (0.5f * kSunU * toX + 0.5f * kSunV * toY) / half - m.relief * 0.35f * (1.f - smooth(0.f, half * 0.7f, edge));
         return 0.22f + (domed - 0.22f) * smooth(gapW * 0.25f, gapW * 0.9f, edge);
     }
+    case MaterialPattern::Sand: {
+        // Ripples: rising slowly, falling off sharply, bent by noise and fading out where the sand lies calm.
+        const f32 bend = 1.6f * (valueNoise(u * static_cast<f32>(cu), v * static_cast<f32>(cu), cu, cu, m.seed) - 0.5f) + 0.5f * (valueNoise(u * static_cast<f32>(3 * cu), v * static_cast<f32>(3 * cu), 3 * cu, 3 * cu, m.seed + 1u) - 0.5f);
+        const f32 f = fract(v * static_cast<f32>(cv) + bend);
+        const f32 crest = f < 0.78f ? f / 0.78f : 1.f - (f - 0.78f) / 0.22f * 1.35f;
+        const f32 calm = smooth(m.gap, m.gap + 0.25f, fbm(u, v, 3, 3, 2, m.seed + 2u));
+        // Grains: single dark and light ones, each a couple of texels wide
+        const i32 gn = 120;
+        const f32 grain = hash01(static_cast<i32>(u * static_cast<f32>(gn)), static_cast<i32>(v * static_cast<f32>(gn)), m.seed + 3u);
+        return 0.5f + m.vary * calm * (crest - 0.5f) + m.grain * ((grain > 0.93f ? 1.f : grain < 0.07f ? -1.f : 0.f) + 0.5f * (grain - 0.5f));
+    }
+    case MaterialPattern::Rock: {
+        // Two sizes of broken faces. Each face is a plane tilted its own way, so it has a light and a dark side.
+        f32 t = 0.5f + m.grain * fine;
+        for (u32 level = 0; level < 2; ++level) {
+            const i32 nu = cu * (level ? 3 : 1), nv = cv * (level ? 3 : 1);
+            const u32 sd = m.seed + 57u * level;
+            const f32 x = u * static_cast<f32>(nu), y = v * static_cast<f32>(nv);
+            const i32 ix = static_cast<i32>(std::floor(x)), iy = static_cast<i32>(std::floor(y));
+            f32 d1 = 1e9f, d2 = 1e9f, toX = 0.f, toY = 0.f;
+            i32 bx = 0, by = 0;
+            for (i32 oy = -1; oy <= 1; ++oy)
+                for (i32 ox = -1; ox <= 1; ++ox) {
+                    const i32 gx = ix + ox, gy = iy + oy, wx = wrap(gx, nu), wy = wrap(gy, nv);
+                    const f32 dx = x - (static_cast<f32>(gx) + 0.1f + 0.8f * hash01(wx, wy, sd)), dy = y - (static_cast<f32>(gy) + 0.1f + 0.8f * hash01(wx, wy, sd + 1u));
+                    const f32 d = std::abs(dx) + std::abs(dy) + 0.35f * std::max(std::abs(dx), std::abs(dy)); // not round: angular borders
+                    if (d < d1) {
+                        d2 = d1;
+                        d1 = d;
+                        bx = wx;
+                        by = wy;
+                        toX = dx;
+                        toY = dy;
+                    } else if (d < d2) {
+                        d2 = d;
+                    }
+                }
+            const f32 tilt = kTwoPi * hash01(bx, by, sd + 2u), weight = level ? 0.45f : 1.f;
+            t += weight * m.vary * ((hash01(bx, by, sd + 3u) - 0.5f) + 0.5f * (std::cos(tilt) * toX + std::sin(tilt) * toY));
+            t -= weight * 0.35f * (1.f - smooth(m.gap * 0.4f, m.gap, d2 - d1)) * smooth(0.35f, 0.6f, hash01(bx, by, sd + 4u)); // not every edge is a crack
+        }
+        return t;
+    }
     case MaterialPattern::Meadow: {
         // One blade per cell and layer, the upper layer over the lower one. Each is a narrow triangle: broad at the foot,
         // lighter towards the tip, with a dark line of shadow beside it.

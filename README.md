@@ -206,7 +206,7 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
 - **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; variants as
   `<id>#2`, `<id>#3`, … Roads are terrain; their models `road` and `road_stone` are only the pictures in the build menu.
 - **Materials** ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` describes textures as numbers —
-  `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`, `gravel`, `meadow`), `size` (tiles per repetition), `count` (cells),
+  `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`, `gravel`, `meadow`, `sand`, `rock`), `size` (tiles per repetition), `count` (cells),
   `strength`. On loading, this becomes a seamless greyscale tile that only modulates the colour of the surface; there
   are no image files. A part names its material with `"tex"` (as `["a", "b"]` also that of the second colour), or the
   palette colour brings it along. No texture coordinates are needed: masonry lies level, shingles run up the roof.
@@ -249,10 +249,11 @@ for the mesh, the driving height and the mouse ray.
 `shaders/mesh.frag.hlsl` computes the depth gradient, the foam edge and the surf on the sea floor,
 `shaders/water3d.frag.hlsl` the waves — curved, and faded out in the distance so that they do not show up as stripes.
 
-**Meadows and forests carry small things** ([devlog 073](docs/devlog/073-wiese-mit-blumen.md)): tufts of grass, flowers in
-drifts of one kind, bushes and stones, mushrooms under the trees (`meadow:*`, `roadside:tuft`, `roadside:stone` in
-`models.json`). Their place comes from a hash of the tile, they are baked into the chunk and only stand where nothing is
-built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats.
+**Every kind of ground carries small things** ([devlog 073](docs/devlog/073-wiese-mit-blumen.md),
+[074](docs/devlog/074-strand-wald-und-berge.md)): tufts, drifts of flowers, bushes and stones on meadows; ferns, logs and
+mushrooms in the forest; shells, driftwood and dune grass on the beach; crags on the mountains (`meadow:*`, `forest:*`,
+`beach:*`, `mountain:*`, `roadside:tuft`, `roadside:stone` in `models.json`). Their place comes from a hash of the tile, they are baked into the chunk and only stand where nothing is
+built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats. Peaks are cut at the snow line, so their caps have a hard edge.
 
 The ground carries four textures — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` from
 `models.json` — weighted at each corner by the four tiles that share it: they blend into each other as the colours do.

@@ -203,13 +203,20 @@ void Game::buildModels3d() {
     baked("meadow:flower", S.flowers); // on grass and in the forest (Devlog 073)
     baked("meadow:bush", S.bushes);
     baked("meadow:mushroom", S.mushrooms);
+    baked("forest:fern", S.ferns); // ... on beach and mountains too (Devlog 074)
+    baked("forest:log", S.logs);
+    baked("beach:shell", S.shells);
+    baked("beach:drift", S.driftwood);
+    baked("beach:grass", S.duneGrass);
+    baked("mountain:crag", S.crags);
 
     S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
     // Materialien und Licht kommen aus derselben Datei und werden mit den Modellen neu geladen.
     const gfx::MaterialAtlas atlas = gfx::buildMaterialAtlas(md.materials);
     S.mesh.setMaterials(atlas);
     S.texLayers = atlas.layers;
-    S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms};
+    S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms,
+                  S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags};
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
     S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};

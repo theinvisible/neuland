@@ -149,6 +149,7 @@ TEST_CASE("texture_gen: jede Kachel ist nahtlos, im Mittel neutral, nicht flach 
         material(MaterialPattern::Noise, 6, 6),     material(MaterialPattern::Noise, 20, 3), material(MaterialPattern::Bricks, 4, 8),
         material(MaterialPattern::Bricks, 3, 5),    material(MaterialPattern::Shingles, 5, 6), material(MaterialPattern::Planks, 2, 5, 1.2f, 0.8f),
         material(MaterialPattern::Cobble, 6, 6),    material(MaterialPattern::Rows, 4, 6),       material(MaterialPattern::Gravel, 11, 11),  material(MaterialPattern::Meadow, 17, 17),
+        material(MaterialPattern::Sand, 3, 14),     material(MaterialPattern::Rock, 5, 5),
     };
     for (const data::MaterialDef& m : defs) {
         CAPTURE(static_cast<int>(m.pattern));
