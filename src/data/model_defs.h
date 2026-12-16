@@ -40,6 +40,7 @@ enum class MaterialPattern : u8 {
     Planks,   // Bretter entlang u, mit Fugen und Maserung
     Cobble,   // Pflaster: unregelmaessige Steine mit dunklen Fugen
     Rows,     // Ackerfurchen / Pflanzreihen entlang u
+    Gravel,   // trodden earth with scattered, sharp-edged pebbles (count = pebble grid, vary = how many there are)
 };
 struct MaterialDef {
     std::string id;
@@ -50,6 +51,7 @@ struct MaterialDef {
     f32 gap = 0.08f;          // Fugenbreite als Anteil der Zelle
     f32 vary = 0.3f;          // Helligkeitsstreuung von Zelle zu Zelle
     f32 grain = 0.2f;         // Anteil feinen Rauschens ueber dem Muster
+    f32 relief = 0.f;         // Cobble, Gravel: stones look domed, lit from the side of the sun (for surfaces that lie on the ground)
     i32 octaves = 3;          // Noise: Zahl der Oktaven
     u32 seed = 1;
 };

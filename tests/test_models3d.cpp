@@ -257,6 +257,26 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
         CHECK(std::abs((cm.lo.z + cm.hi.z) * 0.5f) < 0.2f);
         CHECK(cm.lo.y >= -0.01f);
     }
+    // Along the roads (Devlog 072): baked into the terrain by the thousand, so every triangle counts. They stand around the origin.
+    for (const char* id : {"roadside:tuft", "roadside:stone", "roadside:kerb"})
+        for (const char* variant : {"", "#2", "#3"}) {
+            const std::string key = std::string(id) + variant;
+            CAPTURE(key);
+            const data::ModelDef* def = md.find(key);
+            REQUIRE(def != nullptr);
+            gfx::MeshBuilder mb;
+            gfx::buildStatic(*def, mb);
+            CHECK(mb.indices.size() / 3 >= 4);
+            CHECK(mb.indices.size() / 3 <= 16);
+            f32 top = 0.f, reach = 0.f;
+            for (const gfx::MeshVertex& v : mb.verts) {
+                top = std::max(top, v.y);
+                reach = std::max(reach, std::max(std::abs(v.x), std::abs(v.z)));
+            }
+            CHECK(top > 0.01f);
+            CHECK(top < 0.12f);
+            CHECK(reach < 0.10f);
+        }
     // Die Muehle dreht mit der Arbeit, der Karren rollt mit der Strecke
     const data::ModelDef* mill = md.find("mill");
     REQUIRE(mill != nullptr);

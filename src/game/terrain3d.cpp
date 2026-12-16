@@ -63,19 +63,23 @@ constexpr u32 kBase[sim::kTerrainCount] = {
     gfx::rgb3(160, 156, 124),  // River (bed)
 };
 constexpr u32 kBridgeColor = gfx::rgb3(146, 108, 70);
-// Look of a road surface (Devlog 071), index = Tile::roadType. Lengths in tiles.
+// Look of a road surface (Devlog 071/072), index = Tile::roadType. Lengths in tiles.
 struct RoadLook {
     f32 half;       // half width of the carriageway
-    f32 rim;        // width of the rim in which it fades into the ground
+    f32 rim;        // width of the rim in which it passes into the ground: narrow, the edge is meant to be seen
     f32 wobble;     // how far the edge strays
+    bool ruts;      // wheel ruts and an overgrown strip between them
     u32 color;      // carriageway
     u32 edge;       // ... and at its edge, where the rim begins
     u32 bridge;     // deck of a bridge
 };
 constexpr RoadLook kRoadLook[sim::kRoadTypes] = {
-    {0.22f, 0.13f, 0.035f, gfx::rgb3(158, 126, 84), gfx::rgb3(146, 126, 78), kBridgeColor},
-    {0.26f, 0.05f, 0.012f, gfx::rgb3(176, 166, 148), gfx::rgb3(132, 116, 84), gfx::rgb3(164, 156, 142)},
+    {0.25f, 0.035f, 0.040f, true, gfx::rgb3(166, 132, 88), gfx::rgb3(138, 108, 70), kBridgeColor},
+    {0.26f, 0.040f, 0.010f, false, gfx::rgb3(172, 164, 148), gfx::rgb3(122, 106, 80), gfx::rgb3(164, 156, 142)},
 };
+// Ruts: as far apart as the wheels of unit:cart (0.69 m from the middle, 1 tile = 5 m).
+constexpr f32 kRutAt = 0.138f, kRutHalf = 0.036f, kRutDepth = 0.016f;
+constexpr u32 kRutColor = gfx::rgb3(124, 94, 60);
 constexpr f32 kBridgeHalf = 0.26f;
 constexpr u32 kSnowColor = gfx::rgb3(236, 236, 240);
 
@@ -312,9 +316,10 @@ public:
         const u32 line = arms | lead;
         auto has = [&](u32 k) { return (line & (1u << k)) != 0; };
         // A mere turn between two roads becomes a quarter circle around the tile corner between them.
-        turn = joins == 0 && (has(0) != has(1)) && (has(2) != has(3));
+        turn = lead == 0 && (has(0) != has(1)) && (has(2) != has(3));
         turnX = has(0) ? 1.f : 0.f;
         turnZ = has(2) ? 1.f : 0.f;
+        through = turn || (has(0) && has(1) && !has(2) && !has(3)) || (has(2) && has(3) && !has(0) && !has(1));
         alongX = has(0) || has(1);
         alongZ = has(2) || has(3);
         auto end = [&](u32 k, f32 edge, f32 beyond) { return has(k) ? ((lead & (1u << k)) ? beyond : edge) : 0.5f; };
@@ -325,11 +330,17 @@ public:
     }
 
     // Where the point lies: < 0 on the carriageway, 0..1 in the rim, > 1 outside. Local tile coordinates; up to kRoadReach beyond
-    // the tile where a building follows. `inner` = distance to the edge on the carriageway (for shading).
-    f32 at(f32 lx, f32 lz, f32& inner) const {
-        f32 d;
+    // the tile where a building follows.
+    struct Field {
+        f32 g;     // see above
+        f32 inner; // distance to the edge on the carriageway (for shading)
+        f32 line;  // distance to the centre line
+        f32 strip; // < 0 on the overgrown strip between the ruts
+    };
+    Field at(f32 lx, f32 lz) const {
+        f32 d, line;
         if (turn) {
-            d = std::abs(std::hypot(lx - turnX, lz - turnZ) - 0.5f);
+            d = line = std::abs(std::hypot(lx - turnX, lz - turnZ) - 0.5f);
         } else {
             auto segX = [&] { return std::hypot(lx - std::clamp(lx, x0, x1), lz - 0.5f); };
             auto segZ = [&] { return std::hypot(lx - 0.5f, lz - std::clamp(lz, z0, z1)); };
@@ -337,6 +348,8 @@ public:
             else if (alongX) d = segX();
             else if (alongZ) d = segZ();
             else d = std::hypot(lx - 0.5f, lz - 0.5f);
+            // For the ruts with a larger radius: at a crossing they branch off in a curve, as wheels do.
+            line = alongX && alongZ ? melt(segX(), segZ(), 0.30f) : d;
         }
         // Widths run from the middle of the tile to the mean of both tiles at the edge.
         const f32 toward[4] = {lx - 0.5f, 0.5f - lx, lz - 0.5f, 0.5f - lz};
@@ -358,8 +371,10 @@ public:
             f = melt(f, std::hypot(du, dv) + (du == 0.f && dv == 0.f ? in : 0.f) - kRound, kMelt);
         }
         f += look.wobble * wobble(fx + lx, fz + lz, 2.6f, 60);
-        inner = -f;
-        return f / rim;
+        // The strip comes and goes along the way, and it ends before a crossing or the end of the road: there everybody turns.
+        f32 strip = line - (0.022f + 0.050f * wobble(fx + lx, fz + lz, 3.1f, 62));
+        if (!through) strip += 0.2f * std::clamp((0.46f - std::hypot(lx - 0.5f, lz - 0.5f)) / 0.12f, 0.f, 1.f);
+        return {f / rim, -f, line, strip};
     }
     bool reaches(u32 k) const { return (joins & (1u << k)) != 0; } // up to the building in direction k
 
@@ -370,7 +385,7 @@ private:
     u32 arms = 0, joins = 0, lead = 0, front = 0; // bit = direction: road, building, road ends at it, road passes it
     bool frontGoesOn[4][2] = {};                  // the area along the building continues on the next tile (towards +, -)
     f32 dHalf[4] = {}, dRim[4] = {};
-    bool turn = false, alongX = false, alongZ = false;
+    bool turn = false, through = false, alongX = false, alongZ = false;
     f32 turnX = 0.f, turnZ = 0.f, x0 = 0.5f, x1 = 0.5f, z0 = 0.5f, z1 = 0.5f;
 };
 
@@ -412,22 +427,130 @@ private:
     Look center{};
 };
 
+// Bakes a small model into the mesh: foot at `foot`, turned by `ang`, scaled (`along` only lengthwise), brightness `shade`.
+void bake(gfx::MeshBuilder& out, const gfx::MeshBuilder& model, gfx::Vec3 foot, f32 ang, f32 scale, f32 shade, f32 along = 1.f) {
+    const f32 ca = std::cos(ang) * scale, sa = std::sin(ang) * scale;
+    const u32 base = static_cast<u32>(out.verts.size());
+    // The texture hangs on world coordinates here: along the axes instead of in the surface (kMatBox).
+    for (const gfx::MeshVertex& v : model.verts) {
+        const f32 x = v.x * along;
+        out.verts.push_back({foot.x + x * ca - v.z * sa, foot.y + v.y * scale, foot.z + x * sa + v.z * ca,
+                             gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox)});
+    }
+    for (const u32 idx : model.indices) out.indices.push_back(base + idx);
+}
+
+// What stands along a road (Devlog 072): kerb stones on a stone road, tufts of grass and field stones on a dirt road.
+// `edge` = pieces of the outline in this tile (local coordinates). They are joined to lines first, so that kerb stones can be
+// spaced evenly: each line gets a whole number of them, which makes them continue on the next tile without a gap.
+class RoadDresser {
+public:
+    struct Piece {
+        Vec2 a, b;
+    };
+    RoadDresser(const ChunkLook& l, bool isGrass, i32 tx, i32 ty, gfx::MeshBuilder& mesh) : look(l), grass(isGrass), o{static_cast<f32>(tx), static_cast<f32>(ty)}, out(mesh) {}
+
+    template <class Height, class Outward>
+    void alongEdge(std::vector<Piece>& edge, bool stone, Height&& height, Outward&& outward) {
+        static thread_local std::vector<Vec2> line;
+        auto near = [](Vec2 p, Vec2 q) { return std::abs(p.x - q.x) + std::abs(p.y - q.y) < 1e-4f; };
+        while (!edge.empty()) {
+            line.assign({edge.back().a, edge.back().b});
+            edge.pop_back();
+            for (bool grown = true; grown;) {
+                grown = false;
+                for (usize k = 0; k < edge.size(); ++k) {
+                    const Piece e = edge[k];
+                    if (near(e.a, line.back())) line.push_back(e.b);
+                    else if (near(e.b, line.back())) line.push_back(e.a);
+                    else if (near(e.a, line.front())) line.insert(line.begin(), e.b);
+                    else if (near(e.b, line.front())) line.insert(line.begin(), e.a);
+                    else continue;
+                    edge[k] = edge.back();
+                    edge.pop_back();
+                    grown = true;
+                    break;
+                }
+            }
+            f32 total = 0.f;
+            for (usize k = 1; k < line.size(); ++k) total += length(line[k] - line[k - 1]);
+            constexpr f32 kKerb = 0.138f; // length of a kerb stone with its joint
+            const int n = std::max(1, static_cast<int>(std::lround(total / (stone ? kKerb : 0.09f))));
+            if (total < 0.04f) continue;
+            const f32 step = total / static_cast<f32>(n);
+            usize seg = 1;
+            f32 before = 0.f; // length of the line up to line[seg - 1]
+            for (int k = 0; k < n; ++k) {
+                const f32 at = (static_cast<f32>(k) + 0.5f) * step;
+                while (seg + 1 < line.size() && before + length(line[seg] - line[seg - 1]) < at) before += length(line[seg] - line[seg - 1]), ++seg;
+                const Vec2 d = line[seg] - line[seg - 1];
+                const f32 l = std::max(length(d), 1e-5f);
+                const Vec2 p = line[seg - 1] + d * ((at - before) / l);
+                // Side of the line away from the road
+                Vec2 side{-d.y / l, d.x / l};
+                if (!outward(p + side * 0.02f)) side = side * -1.f;
+                if (stone) kerb(p + side * 0.012f, std::atan2(d.y, d.x), step / kKerb, height);
+                else wild(p, side, height);
+            }
+        }
+    }
+    // Grass on the strip between the ruts
+    template <class Height>
+    void onStrip(Vec2 p, Height&& height) {
+        if (!grass || roll(p, 70) > 0.55f) return;
+        const Vec2 q{p.x + 0.05f * (roll(p, 71) - 0.5f), p.y + 0.02f * (roll(p, 72) - 0.5f)};
+        put(look.tufts, q, height(q), 0.55f + 0.3f * roll(p, 73), 74);
+    }
+
+private:
+    // Hash of the place, so that the same road looks the same after every rebuild.
+    f32 roll(Vec2 p, u32 salt) const { return hash01(static_cast<i32>(std::lround((o.x + p.x) * 256.f)), static_cast<i32>(std::lround((o.y + p.y) * 256.f)), salt); }
+    void put(std::span<const gfx::MeshBuilder> models, Vec2 p, f32 y, f32 scale, u32 salt) {
+        if (models.empty()) return;
+        const usize k = static_cast<usize>(roll(p, salt) * static_cast<f32>(models.size())) % models.size();
+        bake(out, models[k], {o.x + p.x, y, o.y + p.y}, roll(p, salt + 1) * (2.f * gfx::kPi), scale, 0.85f + 0.3f * roll(p, salt + 2));
+    }
+    template <class Height>
+    void kerb(Vec2 p, f32 ang, f32 stretch, Height&& height) {
+        if (look.kerbs.empty()) return;
+        const usize k = static_cast<usize>(roll(p, 80) * static_cast<f32>(look.kerbs.size())) % look.kerbs.size();
+        const f32 turn = (roll(p, 81) < 0.5f ? 0.f : gfx::kPi) + 0.10f * (roll(p, 82) - 0.5f);
+        bake(out, look.kerbs[k], {o.x + p.x, height(p) + kRoadLift, o.y + p.y}, ang + turn, 1.f, 0.82f + 0.3f * roll(p, 83), stretch);
+    }
+    template <class Height>
+    void wild(Vec2 p, Vec2 side, Height&& height) {
+        const f32 what = roll(p, 84);
+        const Vec2 q = p + side * (0.005f + 0.05f * roll(p, 85));
+        if (what < (grass ? 0.42f : 0.06f)) put(look.tufts, q, height(q) - 0.004f, 0.7f + 0.5f * roll(p, 86), 87);
+        else if (what > (grass ? 0.90f : 0.84f)) put(look.stones, q, height(q) - 0.004f, 0.7f + 0.6f * roll(p, 90), 91);
+    }
+    const ChunkLook& look;
+    bool grass;
+    Vec2 o;
+    gfx::MeshBuilder& out;
+};
+
 // Carriageway and rim of one road tile (not a bridge): a grid of kRoadCells x kRoadCells cells, cut along the lines 0 and 1
-// of the field. Where a building follows, one more row reaches into its footprint.
-void addRoad(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out, u32 layer) {
+// of the field. Where a building follows, one more row reaches into its footprint. A dirt road is cut further along its
+// centre line: into the two ruts, which are real dents, and the overgrown strip between them.
+void addRoad(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out, const ChunkLook& chunk) {
     const RoadShape shape(w, defs, tx, ty);
     const GroundLook ground(w, s, tx, ty);
-    const RoadLook& look = kRoadLook[std::min<usize>(w.at(tx, ty).roadType, sim::kRoadTypes - 1)];
+    const usize type = std::min<usize>(w.at(tx, ty).roadType, sim::kRoadTypes - 1);
+    const RoadLook& look = kRoadLook[type];
+    const u32 layer = chunk.road[type];
     const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
 
     constexpr i32 kSide = kRoadCells + 3; // nodes per edge with the extra row on both sides
+    constexpr int kNodes = kSide * kSide;
     struct Pt {
-        f32 x, z, g, inner; // local position, field
+        f32 x = 0.f, z = 0.f; // local position
+        RoadShape::Field f{};
     };
-    Pt pts[kSide * kSide]{};
-    u32 coreV[kSide * kSide], rimV[kSide * kSide];
-    std::fill(std::begin(coreV), std::end(coreV), ~0u);
-    std::fill(std::begin(rimV), std::end(rimV), ~0u);
+    enum Surface { Core, Rim, Strip, kSurfaces };
+    Pt pts[kNodes];
+    u32 shared[kSurfaces][kNodes]; // vertices of the uncut nodes, one per surface
+    std::fill(&shared[0][0], &shared[0][0] + kSurfaces * kNodes, ~0u);
     auto coord = [](i32 i) { return i == 0 ? -kRoadReach : i == kSide - 1 ? 1.f + kRoadReach : static_cast<f32>(i - 1) / static_cast<f32>(kRoadCells); };
     for (i32 j = 0; j < kSide; ++j)
         for (i32 i = 0; i < kSide; ++i) {
@@ -435,68 +558,85 @@ void addRoad(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, const 
             p.x = coord(i);
             p.z = coord(j);
             const bool unused = (i == kSide - 1 && !shape.reaches(0)) || (i == 0 && !shape.reaches(1)) || (j == kSide - 1 && !shape.reaches(2)) || (j == 0 && !shape.reaches(3));
-            if (unused) continue; // the row into a footprint only where there is a building
-            p.g = shape.at(p.x, p.z, p.inner);
+            if (!unused) p.f = shape.at(p.x, p.z); // the row into a footprint only where there is a building
         }
 
-    auto emit = [&](const Pt& p, bool core) {
+    auto groundAt = [&](f32 x, f32 z) { return heightAt(s, std::clamp(x, 0.f, 1.f), std::clamp(z, 0.f, 1.f)); };
+    auto emit = [&](const Pt& p, Surface surface) {
         // The carriageway follows the ground just above it but never sinks below zero: towards a bank the beach falls away,
         // the road runs on level up to the bridge. The rim slopes down and ends just below the ground: a step there, however
         // small, would throw a dark line of shadow along the road.
-        const f32 ground0 = heightAt(s, std::clamp(p.x, 0.f, 1.f), std::clamp(p.z, 0.f, 1.f));
-        const f32 fade = core ? 0.f : std::clamp(p.g, 0.f, 1.f);
-        const gfx::Vec3 at{fx + p.x, std::max(ground0, 0.f) * (1.f - fade) + ground0 * fade + kRoadLift - (kRoadLift + kRimDip) * fade, fz + p.z};
-        const f32 blend = std::min(1.f, fade * 1.2f); // fully the ground before the rim dips into it
-        if (core) {
+        const f32 y0 = groundAt(p.x, p.z), y = std::max(y0, 0.f) + kRoadLift;
+        const gfx::Vec3 at{fx + p.x, y, fz + p.z};
+        const f32 shade = 1.f + 0.06f * wobble(at.x, at.z, 1.7f, 61);
+        if (surface == Core) {
             out.setMaterial(gfx::matLayer(layer, gfx::kMatPlanar));
-            const u32 c = gfx::mixRgb(look.edge, look.color, std::clamp(p.inner / 0.10f, 0.f, 1.f));
-            return out.v(at, gfx::scaleRgb(c, 1.f + 0.06f * wobble(at.x, at.z, 1.7f, 61)));
+            const u32 c = gfx::mixRgb(look.edge, look.color, std::clamp(p.f.inner / 0.06f, 0.f, 1.f));
+            const f32 rut = look.ruts ? std::max(0.f, 1.f - std::abs(p.f.line - kRutAt) / kRutHalf) : 0.f;
+            return out.v({at.x, y - kRutDepth * rut, at.z}, gfx::scaleRgb(gfx::mixRgb(c, kRutColor, rut), shade));
         }
         const Look l = ground.at(p.x, p.z);
+        if (surface == Strip) {
+            out.setMaterial(l.mat);
+            return out.v({at.x, y + 0.002f, at.z}, gfx::scaleRgb(l.color, 0.95f));
+        }
+        const f32 fade = std::clamp(p.f.g, 0.f, 1.f);
+        const f32 blend = std::min(1.f, fade * 1.2f); // fully the ground before the rim dips into it
         out.setMaterial(gfx::mixRgb(gfx::matSplat(255, 0, 0), l.mat, blend)); // the weights are bytes like a colour, the kind stays
-        return out.v(at, gfx::mixRgb(gfx::scaleRgb(look.edge, 1.f + 0.06f * wobble(at.x, at.z, 1.7f, 61)), l.color, blend));
+        return out.v({at.x, y * (1.f - fade) + (y0 - kRimDip) * fade, at.z}, gfx::mixRgb(gfx::scaleRgb(look.edge, shade), l.color, blend));
     };
 
-    // Cuts a triangle to lo <= g <= hi and adds the rest as a fan. Uncut corners are shared between the cells.
-    auto cut = [&](const int (&tri)[3], f32 lo, f32 hi, bool core) {
-        u32* shared = core ? coreV : rimV;
-        struct Corner {
-            Pt p;
-            int node; // -1 = point on a cutting line
-        };
-        Corner poly[8], next[8];
-        int n = 3;
-        for (int k = 0; k < 3; ++k) poly[k] = {pts[tri[k]], tri[k]};
-        auto clip = [&](f32 limit, f32 sign) { // keeps sign * (g - limit) >= 0
-            int m = 0;
-            for (int k = 0; k < n; ++k) {
-                const Corner &a = poly[k], &b = poly[(k + 1) % n];
-                const f32 da = sign * (a.p.g - limit), db = sign * (b.p.g - limit);
-                if (da >= 0.f) next[m++] = a;
-                if ((da >= 0.f) != (db >= 0.f)) {
-                    const f32 t = da / (da - db);
-                    next[m++] = {{a.p.x + (b.p.x - a.p.x) * t, a.p.z + (b.p.z - a.p.z) * t, limit, a.p.inner + (b.p.inner - a.p.inner) * t}, -1};
-                }
+    // Cutting polygons along lines of the field. Uncut corners are shared between the cells.
+    struct Corner {
+        Pt p;
+        int node; // -1 = point on a cutting line
+    };
+    struct Poly {
+        Corner c[12];
+        int n = 0;
+        Poly() {} // the corners stay uninitialised: there are many of these
+        Poly(const Poly& o) : n(o.n) { std::copy(o.c, o.c + o.n, c); }
+        Poly& operator=(const Poly&) = delete;
+    };
+    auto keep = [](const Poly& in, f32 RoadShape::Field::* value, f32 limit, f32 sign) { // the part with sign * (value - limit) >= 0
+        Poly res;
+        bool all = true, none = true; // most polygons are not touched by the line at all
+        for (int k = 0; k < in.n; ++k) (sign * (in.c[k].p.f.*value - limit) >= 0.f ? none : all) = false;
+        if (all) return in;
+        if (none) return res;
+        for (int k = 0; k < in.n; ++k) {
+            const Corner &a = in.c[k], &b = in.c[(k + 1) % in.n];
+            const f32 da = sign * (a.p.f.*value - limit), db = sign * (b.p.f.*value - limit);
+            if (da >= 0.f) res.c[res.n++] = a;
+            if ((da >= 0.f) != (db >= 0.f)) {
+                const f32 t = da / (da - db);
+                auto mix = [t](f32 u, f32 v) { return u + (v - u) * t; };
+                Corner m{{mix(a.p.x, b.p.x), mix(a.p.z, b.p.z),
+                          {mix(a.p.f.g, b.p.f.g), mix(a.p.f.inner, b.p.f.inner), mix(a.p.f.line, b.p.f.line), mix(a.p.f.strip, b.p.f.strip)}}, -1};
+                m.p.f.*value = limit;
+                res.c[res.n++] = m;
             }
-            n = m;
-            std::copy(next, next + n, poly);
-        };
-        if (!core) clip(lo, 1.f);
-        clip(hi, -1.f);
-        if (n < 3) return;
-        u32 v[8];
-        for (int k = 0; k < n; ++k) {
-            if (poly[k].node < 0) {
-                v[k] = emit(poly[k].p, core);
+        }
+        return res;
+    };
+    auto add = [&](const Poly& p, Surface surface) {
+        if (p.n < 3) return;
+        u32 v[12];
+        for (int k = 0; k < p.n; ++k) {
+            if (p.c[k].node < 0) {
+                v[k] = emit(p.c[k].p, surface);
                 continue;
             }
-            u32& slot = shared[poly[k].node];
-            if (slot == ~0u) slot = emit(poly[k].p, core);
+            u32& slot = shared[surface][p.c[k].node];
+            if (slot == ~0u) slot = emit(p.c[k].p, surface);
             v[k] = slot;
         }
-        for (int k = 1; k + 1 < n; ++k) out.tri(v[0], v[k], v[k + 1]);
+        for (int k = 1; k + 1 < p.n; ++k) out.tri(v[0], v[k], v[k + 1]);
     };
 
+    using F = RoadShape::Field;
+    static thread_local std::vector<RoadDresser::Piece> edge;
+    edge.clear();
     for (i32 j = 0; j + 1 < kSide; ++j)
         for (i32 i = 0; i + 1 < kSide; ++i) {
             const bool left = i == 0, right = i == kSide - 2, up = j == 0, down = j == kSide - 2;
@@ -504,20 +644,47 @@ void addRoad(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, const 
             if ((left || right) && (up || down)) continue;
             if ((right && !shape.reaches(0)) || (left && !shape.reaches(1)) || (down && !shape.reaches(2)) || (up && !shape.reaches(3))) continue;
             const int a = j * kSide + i, b = a + 1, c = b + kSide, d = a + kSide; // corners (0,0), (1,0), (1,1), (0,1)
-            if (std::min({pts[a].g, pts[b].g, pts[c].g, pts[d].g}) >= 1.f) continue;
+            if (std::min({pts[a].f.g, pts[b].f.g, pts[c].f.g, pts[d].f.g}) >= 1.f) continue;
             // Split the cells the way the ground is folded, so that it does not poke through: a plain tile along its own diagonals.
             const bool main = s.fine || ((i - 1 < kRoadCells / 2) == (j - 1 < kRoadCells / 2));
             const int t0[3] = {a, b, main ? c : d}, t1[3] = {main ? a : b, c, d};
             for (const auto* t : {&t0, &t1}) {
-                cut(*t, 0.f, 0.f, true);
-                if (!beyond) cut(*t, 0.f, 1.f, false); // in front of the wall there is a yard, no grass to fade into
+                Poly cell;
+                for (const int k : *t) cell.c[cell.n++] = {pts[k], k};
+                const Poly core = keep(cell, &F::g, 0.f, -1.f);
+                if (!look.ruts) {
+                    add(core, Core);
+                } else {
+                    const Poly rest = keep(core, &F::strip, 0.f, 1.f);
+                    add(keep(core, &F::strip, 0.f, -1.f), Strip);
+                    // Cut at both edges and at the bottom of the rut
+                    add(keep(rest, &F::line, kRutAt - kRutHalf, -1.f), Core);
+                    add(keep(keep(rest, &F::line, kRutAt - kRutHalf, 1.f), &F::line, kRutAt, -1.f), Core);
+                    add(keep(keep(rest, &F::line, kRutAt, 1.f), &F::line, kRutAt + kRutHalf, -1.f), Core);
+                    add(keep(rest, &F::line, kRutAt + kRutHalf, 1.f), Core);
+                }
+                if (beyond) continue; // in front of the wall there is a yard, no grass to pass into
+                add(keep(keep(cell, &F::g, 0.f, 1.f), &F::g, 1.f, -1.f), Rim);
+                for (int k = 0; k < core.n; ++k) {
+                    const Corner &p = core.c[k], &q = core.c[(k + 1) % core.n];
+                    if (p.node < 0 && q.node < 0 && p.p.f.g == 0.f && q.p.f.g == 0.f) edge.push_back({{p.p.x, p.p.z}, {q.p.x, q.p.z}});
+                }
             }
         }
+
+    const Terrain terrain = w.at(tx, ty).terrain;
+    RoadDresser dresser(chunk, terrain == Terrain::Grass || terrain == Terrain::Forest, tx, ty, out);
+    auto foot = [&](Vec2 p) { return std::max(groundAt(p.x, p.y), 0.f); };
+    dresser.alongEdge(edge, type == sim::kRoadStone, foot, [&](Vec2 p) { return shape.at(p.x, p.y).g > 0.f; });
+    if (look.ruts)
+        for (i32 j = 1; j + 2 < kSide; ++j)
+            for (i32 i = 1; i + 2 < kSide; ++i) // each node once: the last row and column belong to the next tile
+                if (const Pt& p = pts[j * kSide + i]; p.f.strip < -0.008f && p.f.g < -2.f) dresser.onStrip({p.x, p.z}, [&](Vec2 q) { return foot(q) + kRoadLift; });
     out.setMaterial(0);
 }
 
 // A bridge is a straight level deck above the river; its planks lie across the direction of travel.
-void addBridge(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, gfx::MeshBuilder& out, const ChunkTextures& tex) {
+void addBridge(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, gfx::MeshBuilder& out, const ChunkLook& tex) {
     const u8 type = std::min<u8>(w.at(tx, ty).roadType, sim::kRoadTypes - 1);
     const u32 joins = roadJoins(w, defs, tx, ty);
     auto open = [&](u32 k) { return sim::isRoadAt(w, tx + kDir4[k].x, ty + kDir4[k].y) || (joins & (1u << k)); };
@@ -670,7 +837,7 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs) {
     return h;
 }
 
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees, ChunkTextures tex,
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees, ChunkLook tex,
                 sim::BuildingDefs defs) {
     const i32 x0 = cx * kChunk, y0 = cy * kChunk;
     const i32 x1 = std::min(x0 + kChunk, w.size.x), y1 = std::min(y0 + kChunk, w.size.y);
@@ -760,20 +927,13 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     }
                     // Variant, rotation and size from the hash: the same forest looks the same on every rebuild.
                     const gfx::MeshBuilder& tree = trees[static_cast<usize>(hash01(tx, ty, salt + 4) * static_cast<f32>(trees.size())) % trees.size()];
-                    const f32 ang = hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), scale = 0.8f + 0.45f * r;
-                    const f32 ca = std::cos(ang) * scale, sa = std::sin(ang) * scale;
-                    const u32 base = static_cast<u32>(out.verts.size());
-                    // The texture of a tree hangs on world coordinates here: along the axes instead of in the surface (kMatBox).
-                    for (const gfx::MeshVertex& v : tree.verts)
-                        out.verts.push_back({foot.x + v.x * ca - v.z * sa, foot.y + v.y * scale, foot.z + v.x * sa + v.z * ca,
-                                             gfx::scaleRgb(v.color | 0xFF000000u, shade), gfx::matLayer(v.mat & 0xFFu, gfx::kMatBox)});
-                    for (const u32 idx : tree.indices) out.indices.push_back(base + idx);
+                    bake(out, tree, foot, hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), 0.8f + 0.45f * r, shade);
                 }
             }
 
             if (tile.roadOwner != 0) {
                 if (sim::isRiver(t)) addBridge(w, defs, tx, ty, out, tex);
-                else addRoad(w, defs, tx, ty, s, out, tex.road[std::min<usize>(tile.roadType, sim::kRoadTypes - 1)]);
+                else addRoad(w, defs, tx, ty, s, out, tex);
             }
         }
 }

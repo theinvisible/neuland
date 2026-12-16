@@ -41,7 +41,8 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Arbeiter (Devlog 067): `worker:<id>`/`workspot:<id>`, Weg und Ziel zustandslos aus dem Snapshot (`game/workers.h`).
    `shaders/scene.hlsli` und `FragUniforms` in `gfx/mesh_renderer.cpp` müssen Feld für Feld übereinstimmen.
    Straßen (Devlog 071) sind Gelände: Form in `terrain3d.cpp` (`RoadShape`), Art und Tempo über `roadLevel`/`speed` der
-   Straßen-Defs; `Tile::roadType` ist ohne Straße immer 0.
+   Straßen-Defs; `Tile::roadType` ist ohne Straße immer 0. Was am Rand steht (Devlog 072), sind `roadside:*`-Modelle aus
+   `build_roadside.py` (≤ 16 Dreiecke, sie werden ins Gelände gebacken).
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. **Sichtbarer Text läuft über `core/i18n.h`** (Devlog 069): `tr("…")` für Literale, `trn` für Mehrzahl, `trName` für Namen aus
    Defs und Sim, Zahlen über `fmt(tr("…"), …)`. Schlüssel ist der **englische** Text; jeder neue braucht einen Eintrag in

@@ -28,7 +28,7 @@
 // therefore join bit for bit.
 // Above everything lies a single translucent water plane (kWaterY).
 //
-// Roads lie on top as their own thin mesh: cut out of a distance field with round turns and a rim that fades into the
+// Roads lie on top as their own thin mesh: cut out of a distance field with round turns and a narrow rim into the
 // ground, and reaching up to the buildings they serve (RoadShape in terrain3d.cpp).
 namespace neuland::terrain3d {
 
@@ -89,11 +89,13 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs = {});
 // Textures (devlog 056): the ground carries the weights of the four terrain layers per corner (gfx::matSplat) — averaged from
 // the same four tiles as its colour, so the textures blend along with the colour. Roads and bridges get the layers from
 // `tex` (0 = none).
-struct ChunkTextures {
+// What stands along the roads (devlog 072) is baked in like the trees: variants around the origin, foot at y = 0. Empty = nothing.
+struct ChunkLook {
     std::array<u8, sim::kRoadTypes> road{}; // index = Tile::roadType
     u8 bridge = 0;                          // wooden deck; a stone bridge has the texture of its road
+    std::span<const gfx::MeshBuilder> tufts{}, stones{}, kerbs{}; // grass and field stones (dirt road), kerb stones along x (stone road)
 };
-void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkTextures tex = {},
+void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkLook tex = {},
                 sim::BuildingDefs defs = {});
 
 } // namespace neuland::terrain3d

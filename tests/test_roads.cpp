@@ -6,6 +6,7 @@
 #include "game/units.h"
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <queue>
 
@@ -78,11 +79,13 @@ gfx::MeshBuilder meshOf(const sim::World& w, sim::BuildingDefs defs) {
 }
 bool isRoadVertex(const gfx::MeshVertex& v) { return (v.mat >> 24) == gfx::kMatPlanar; }
 
-// Is there carriageway (or a bridge deck) at the world position?
+// Is there carriageway (or a bridge deck) at the world position? The overgrown strip between the ruts counts: it has the
+// material of the ground but lies at the height of the road (only for level ground).
 bool pavedAt(const gfx::MeshBuilder& mb, f32 x, f32 z) {
     for (usize i = 0; i + 2 < mb.indices.size(); i += 3) {
         const gfx::MeshVertex &a = mb.verts[mb.indices[i]], &b = mb.verts[mb.indices[i + 1]], &c = mb.verts[mb.indices[i + 2]];
-        if (!isRoadVertex(a)) continue;
+        const bool strip = std::min({a.y, b.y, c.y}) > terrain3d::kRoadLift - 1e-4f && std::max({a.y, b.y, c.y}) < terrain3d::kRoadLift + 0.004f;
+        if (!isRoadVertex(a) && !strip) continue;
         auto side = [&](const gfx::MeshVertex& p, const gfx::MeshVertex& q) { return (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x); };
         const f32 s0 = side(a, b), s1 = side(b, c), s2 = side(c, a);
         if ((s0 >= -1e-6f && s1 >= -1e-6f && s2 >= -1e-6f) || (s0 <= 1e-6f && s1 <= 1e-6f && s2 <= 1e-6f)) return true;
@@ -509,4 +512,73 @@ TEST_CASE("roads: the AI paves where carts drive, only with bricks to spare, and
     sim::step(w, sd, sim::kNoCommands);
     CHECK(w.at(4, 3).roadType == sim::kRoadStone);
     CHECK(w.city(1, 2).stock[gBricks] == 46);
+}
+
+TEST_CASE("roads: mesh — ruts in the gauge of the cart on dirt, kerb stones without gaps on stone (devlog 072)") {
+    const auto defs = roadDefs();
+    // A kerb stone, a tuft and a field stone that can be told apart by their colour
+    const auto block = [](f32 hx, u32 color) {
+        gfx::MeshBuilder m;
+        m.box(gfx::Xform{}, -hx, -0.02f, hx, 0.02f, 0.f, 0.03f, color);
+        return std::vector<gfx::MeshBuilder>{m};
+    };
+    const auto kerbs = block(0.066f, gfx::rgb3(0, 0, 200)), tufts = block(0.01f, gfx::rgb3(0, 200, 0)), stones = block(0.01f, gfx::rgb3(200, 0, 0));
+    const auto build = [&](const sim::World& w) {
+        gfx::MeshBuilder mb;
+        terrain3d::buildChunk(w, 0, 0, mb, {}, {{7, 9}, 8, tufts, stones, kerbs}, defs);
+        return mb;
+    };
+    const auto count = [](const gfx::MeshBuilder& mb, int channel) { // baked blocks of one colour
+        usize n = 0;
+        for (const gfx::MeshVertex& v : mb.verts)
+            n += (v.mat >> 24) == gfx::kMatBox && ((v.color >> (8 * channel)) & 0xFF) > 100;
+        return n;
+    };
+    const auto road = [&](u8 type, sim::Terrain ground) {
+        sim::World w = makeFlatWorld(40, 20, ground);
+        for (i32 x = 3; x <= 12; ++x) REQUIRE(sim::placeRoad(w, {x, 5}, kP1, type));
+        return w;
+    };
+    const gfx::MeshBuilder dirt = build(road(sim::kRoadDirt, sim::Terrain::Grass)), stone = build(road(sim::kRoadStone, sim::Terrain::Grass));
+
+    // Two dents beside the middle of the way; the wheels of unit:cart run 0.69 m from the middle (1 tile = 5 m)
+    f32 deepest = 1.f, at = 0.f;
+    int left = 0, right = 0;
+    for (const gfx::MeshVertex& v : dirt.verts) {
+        if (!isRoadVertex(v) || v.x < 5.f || v.x > 10.f) continue;
+        if (v.y < deepest) deepest = v.y, at = std::abs(v.z - 5.5f);
+        if (v.y < terrain3d::kRoadLift - 0.012f) (v.z < 5.5f ? left : right) += 1;
+    }
+    CHECK(at == doctest::Approx(0.69f / 5.f).epsilon(0.02));
+    CHECK(deepest > 0.f);
+    CHECK(left > 10);
+    CHECK(right > 10);
+    for (const gfx::MeshVertex& v : stone.verts)
+        if (isRoadVertex(v)) CHECK(v.y == doctest::Approx(terrain3d::kRoadLift));
+
+    CHECK(count(dirt, 2) == 0);
+    CHECK(count(dirt, 1) > 0);
+    CHECK(count(stone, 1) + count(stone, 0) == 0);
+    // On sand hardly any grass, but more stones
+    const gfx::MeshBuilder beach = build(road(sim::kRoadDirt, sim::Terrain::Beach));
+    CHECK(count(beach, 1) * 3 < count(dirt, 1));
+    CHECK(count(beach, 0) > 0);
+
+    // Kerb stones: both sides of every tile, none on the carriageway, and along one side no gap longer than a joint
+    std::vector<f32> north;
+    for (usize i = 0; i < stone.verts.size(); ++i) {
+        const gfx::MeshVertex& v = stone.verts[i];
+        if ((v.mat >> 24) != gfx::kMatBox) continue;
+        if (v.x > 4.f && v.x < 12.f) CHECK(std::abs(v.z - 5.5f) > 0.2f);
+        if (v.z < 5.5f && v.x > 4.f && v.x < 12.f) north.push_back(v.x);
+    }
+    std::sort(north.begin(), north.end());
+    REQUIRE(north.size() > 100);
+    f32 gap = 0.f;
+    for (usize i = 1; i < north.size(); ++i) gap = std::max(gap, north[i] - north[i - 1]);
+    CHECK(gap < 0.15f); // corners of one stone are 0.13 apart
+    // Deterministic
+    const gfx::MeshBuilder again = build(road(sim::kRoadStone, sim::Terrain::Grass));
+    REQUIRE(again.verts.size() == stone.verts.size());
+    CHECK(std::memcmp(again.verts.data(), stone.verts.data(), stone.verts.size() * sizeof(gfx::MeshVertex)) == 0);
 }

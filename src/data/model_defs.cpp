@@ -285,7 +285,8 @@ MaterialPattern patternByName(const std::string& s, bool& ok) {
         const char* name;
         MaterialPattern pattern;
     } kPatterns[] = {{"noise", MaterialPattern::Noise},   {"bricks", MaterialPattern::Bricks}, {"shingles", MaterialPattern::Shingles},
-                     {"planks", MaterialPattern::Planks}, {"cobble", MaterialPattern::Cobble}, {"rows", MaterialPattern::Rows}};
+                     {"planks", MaterialPattern::Planks}, {"cobble", MaterialPattern::Cobble}, {"rows", MaterialPattern::Rows},
+                     {"gravel", MaterialPattern::Gravel}};
     for (const auto& k : kPatterns)
         if (s == k.name) {
             ok = true;
@@ -319,7 +320,7 @@ bool parseMaterial(const json& j, const Ctx& c, MaterialDef& m) {
     const std::string pattern = j.value("pattern", std::string("noise"));
     m.pattern = patternByName(pattern, ok);
     if (!ok) {
-        c.warn("pattern '" + pattern + "' unbekannt (noise, bricks, shingles, planks, cobble, rows)");
+        c.warn("pattern '" + pattern + "' unbekannt (noise, bricks, shingles, planks, cobble, rows, gravel)");
         return false;
     }
     if (!pairOf(j, "size", m.size) || !(m.size[0] > 0.01f) || !(m.size[1] > 0.01f)) {
@@ -334,6 +335,7 @@ bool parseMaterial(const json& j, const Ctx& c, MaterialDef& m) {
     m.gap = std::clamp(j.value("gap", m.gap), 0.f, 0.45f);
     m.vary = std::clamp(j.value("vary", m.vary), 0.f, 1.f);
     m.grain = std::clamp(j.value("grain", m.grain), 0.f, 1.f);
+    m.relief = std::clamp(j.value("relief", m.relief), 0.f, 1.f);
     m.octaves = std::clamp(j.value("octaves", m.octaves), 1, 6);
     m.seed = j.value("seed", m.seed);
     return true;

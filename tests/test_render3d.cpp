@@ -257,7 +257,7 @@ TEST_CASE("terrain3d: Fluss bleibt eine Kachel breit, Strassen und Bruecken lieg
     gfx::MeshBuilder mb;
     buildChunk(w, 0, 0, mb, {}, {{7, 9}, 8});
     for (const gfx::MeshVertex& v : mb.verts)
-        if ((v.mat >> 24) == gfx::kMatPlanar) CHECK(v.y >= kRoadLift - 1e-5f); // kein Strassenstueck unter Null
+        if ((v.mat >> 24) == gfx::kMatPlanar) CHECK(v.y > 0.01f); // no piece of road below zero, not even the bottom of the ruts
 }
 
 namespace {

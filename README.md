@@ -206,7 +206,7 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
 - **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`; variants as
   `<id>#2`, `<id>#3`, … Roads are terrain; their models `road` and `road_stone` are only the pictures in the build menu.
 - **Materials** ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` describes textures as numbers —
-  `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`), `size` (tiles per repetition), `count` (cells),
+  `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`, `gravel`), `size` (tiles per repetition), `count` (cells),
   `strength`. On loading, this becomes a seamless greyscale tile that only modulates the colour of the surface; there
   are no image files. A part names its material with `"tex"` (as `["a", "b"]` also that of the second colour), or the
   palette colour brings it along. No texture coordinates are needed: masonry lies level, shingles run up the roof.
@@ -251,12 +251,15 @@ for the mesh, the driving height and the mouse ray.
 
 The ground carries four textures — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` from
 `models.json` — weighted at each corner by the four tiles that share it: they blend into each other as the colours do.
-Dirt roads take `terrain:dirt`, stone roads `terrain:road`, wooden bridges `terrain:bridge`.
+Dirt roads take `terrain:dirt`, stone roads `terrain:cobble`, wooden bridges `terrain:bridge`.
 
 **Roads are cut out of a distance field** ([devlog 071](docs/devlog/071-strassen-organisch-und-steinweg.md)): turns are
-quarter circles, crossings are rounded, and the rim fades into exactly the ground below it. A road runs right up to the
+quarter circles and crossings are rounded. A road runs right up to the
 buildings it serves — at its end with its own width, along a building flush with the wall. It only connects to buildings
 of the same owner (no fields, no piers), so what looks connected is connected. Display only; for the sim a road is a tile.
+Along its edge stand small models from Blender ([devlog 072](docs/devlog/072-strassen-mit-spuren-und-randsteinen.md)),
+baked into the chunk like the trees: `roadside:kerb` on stone roads, `roadside:tuft` and `roadside:stone` on dirt roads,
+each with variants. A dirt road also has wheel ruts in the gauge of `unit:cart` and an overgrown strip between them.
 
 ### Light and shadow
 

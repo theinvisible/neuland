@@ -187,20 +187,26 @@ void Game::buildModels3d() {
 
     // Baeume werden nicht instanziert, sondern in die Gelaende-Chunks gebacken (terrain3d::buildChunk): je Variante
     // ein eigenes kleines Netz. Ohne Baum-Modell bleibt es beim Kegel des Gelaendenetzes.
-    S.trees.clear();
-    for (int k = 1;; ++k) {
-        const data::ModelDef* def = md.find(k == 1 ? std::string("tree") : "tree#" + std::to_string(k));
-        if (!def) break;
-        gfx::buildStatic(*def, S.trees.emplace_back()); // Koerper oder Netz aus Blender
-        if (opts_.modelSheet) S.modelSet.add(*def); // nur fuer den Musterbogen auch als eigenes Modell
-    }
+    auto baked = [&](const char* id, std::vector<gfx::MeshBuilder>& out) {
+        out.clear();
+        for (int k = 1;; ++k) {
+            const data::ModelDef* def = md.find(k == 1 ? std::string(id) : std::string(id) + "#" + std::to_string(k));
+            if (!def) break;
+            gfx::buildStatic(*def, out.emplace_back()); // solids or a mesh from Blender
+            if (opts_.modelSheet) S.modelSet.add(*def); // only for the model sheet also as a model of its own
+        }
+    };
+    baked("tree", S.trees);
+    baked("roadside:tuft", S.tufts); // along the roads (Devlog 072)
+    baked("roadside:stone", S.roadStones);
+    baked("roadside:kerb", S.kerbs);
 
     S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
     // Materialien und Licht kommen aus derselben Datei und werden mit den Modellen neu geladen.
     const gfx::MaterialAtlas atlas = gfx::buildMaterialAtlas(md.materials);
     S.mesh.setMaterials(atlas);
     S.texLayers = atlas.layers;
-    S.roadLayers = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:road")}, md.layerOf("terrain:bridge")};
+    S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.tufts, S.roadStones, S.kerbs};
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
     S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};
@@ -560,7 +566,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         auto rebuild = [&](Scene3D::Chunk& c, i32 cx, i32 cy, u64 hash) {
             S.mesh.release(c.mesh);
             S.scratch.clear();
-            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees, S.roadLayers, bd);
+            terrain3d::buildChunk(w, cx, cy, S.scratch, S.trees, S.roadLook, bd);
             c.mesh = S.mesh.createMesh(S.scratch); // reine Tiefsee: leeres, ungueltiges Netz — gebaut ist es trotzdem
             c.hash = hash;
             c.built = true;

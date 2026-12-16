@@ -12,6 +12,7 @@ using data::MaterialDef;
 using data::MaterialPattern;
 
 constexpr f32 kTwoPi = 6.28318530717958647692f;
+constexpr f32 kSunU = -0.90f, kSunV = 0.43f; // towards the sun on the ground (u = x, v = z), for MaterialDef::relief
 
 f32 hash01(i32 x, i32 y, u32 seed) {
     u32 h = static_cast<u32>(x) * 0x9E3779B1u ^ static_cast<u32>(y) * 0x85EBCA77u ^ seed * 0xC2B2AE3Du;
@@ -110,6 +111,7 @@ f32 texel(const MaterialDef& m, f32 u, f32 v) {
         const i32 ix = static_cast<i32>(std::floor(x)), iy = static_cast<i32>(std::floor(y));
         f32 d1 = 1e9f, d2 = 1e9f;
         i32 bx = 0, by = 0;
+        f32 toX = 0.f, toY = 0.f; // from the middle of the stone to the texel
         for (i32 oy = -1; oy <= 1; ++oy)
             for (i32 ox = -1; ox <= 1; ++ox) {
                 const i32 gx = ix + ox, gy = iy + oy;
@@ -123,12 +125,42 @@ f32 texel(const MaterialDef& m, f32 u, f32 v) {
                     d1 = d;
                     bx = wx;
                     by = wy;
+                    toX = -dx;
+                    toY = -dy;
                 } else if (d < d2) {
                     d2 = d;
                 }
             }
         const f32 stone = 0.60f + m.vary * (hash01(bx, by, m.seed + 2u) - 0.5f) + m.grain * fine;
-        return 0.22f + (stone - 0.22f) * smooth(gapW * 0.25f, gapW * 0.9f, (d2 - d1) * 0.5f);
+        const f32 edge = (d2 - d1) * 0.5f, half = 0.5f * std::min(cellW, cellH);
+        const f32 domed = stone + m.relief * (0.5f * kSunU * toX + 0.5f * kSunV * toY) / half - m.relief * 0.35f * (1.f - smooth(0.f, half * 0.7f, edge));
+        return 0.22f + (domed - 0.22f) * smooth(gapW * 0.25f, gapW * 0.9f, edge);
+    }
+    case MaterialPattern::Gravel: {
+        // Earth: fine grain with darker, damp patches. On it at most one pebble per cell: an angular shape with a hard edge, a
+        // light and a dark side and a little shadow.
+        f32 t = 0.50f + 0.16f * (fbm(u, v, 5, 5, 3, m.seed + 9u) - 0.5f) + m.grain * fine;
+        const f32 x = u * static_cast<f32>(cu), y = v * static_cast<f32>(cv);
+        const i32 ix = static_cast<i32>(std::floor(x)), iy = static_cast<i32>(std::floor(y));
+        for (i32 oy = -1; oy <= 1; ++oy)
+            for (i32 ox = -1; ox <= 1; ++ox) {
+                const i32 gx = ix + ox, gy = iy + oy, wx = wrap(gx, cu), wy = wrap(gy, cv);
+                if (hash01(wx, wy, m.seed + 3u) > m.vary) continue;
+                const f32 dx = x - (static_cast<f32>(gx) + 0.25f + 0.5f * hash01(wx, wy, m.seed)), dy = y - (static_cast<f32>(gy) + 0.25f + 0.5f * hash01(wx, wy, m.seed + 1u));
+                const f32 big = hash01(wx, wy, m.seed + 4u), radius = 0.14f + 0.24f * big * big;
+                // Distance in a rounded-off polygon with five or six corners
+                const f32 corners = 5.f + std::floor(2.f * hash01(wx, wy, m.seed + 5u)), turn = kTwoPi * hash01(wx, wy, m.seed + 6u);
+                auto shape = [&](f32 px, f32 py) {
+                    const f32 a = std::atan2(py, px) + turn, part = kTwoPi / corners;
+                    return std::sqrt(px * px + py * py) * std::cos(a - part * std::floor(a / part + 0.5f));
+                };
+                const f32 shadow = shape(dx + kSunU * 0.10f, dy + kSunV * 0.10f);
+                t -= 0.22f * m.relief * (1.f - smooth(radius * 0.95f, radius * 1.15f, shadow));
+                const f32 inside = 1.f - smooth(radius * 0.86f, radius, shape(dx, dy));
+                const f32 stone = 0.58f + 0.26f * hash01(wx, wy, m.seed + 7u) + m.relief * 0.30f * (kSunU * dx + kSunV * dy) / radius;
+                t += (stone - t) * inside;
+            }
+        return t;
     }
     case MaterialPattern::Rows: {
         const f32 fy = fract(v * static_cast<f32>(cv));
