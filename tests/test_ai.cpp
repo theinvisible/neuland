@@ -361,20 +361,28 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.presetFor(sim::AiProfile{1, 2, 3}) == nullptr);
     CHECK(&a.eco(sim::AiProfile{0, 0, 0}) == &a.economy[1]);
     CHECK(&a.eco(sim::AiProfile{3, 1, 1}) == &a.economy[2]);
-    REQUIRE(a.rules.size() == 18); // Devlog 065: + Steinmetz
+    REQUIRE(a.rules.size() == 22); // Devlog 065: + stonemason, 085: + tool chain
     CHECK(a.rules[0].where == sim::AiRule::Where::Home);       // Kette der Heimat
     CHECK(a.rules[2].belowGood == real.goodIndex("food"));       // weitere Fischer nur bei knapper Nahrung
     CHECK(a.rules[2].belowAmount == 60);
     CHECK(a.rules[5].needsInputOnIsland);                        // Muehle erst mit Getreide vor Ort
     CHECK(a.rules[9].def == real.buildingIndex("stonemason"));   // Devlog 065: Ziegel fuer die Ausbaustufen
     CHECK(a.rules[9].needsResourceOnIsland);                     // ... nur, wo ein Berg in Reichweite liegt
-    CHECK(a.rules[10].expand);                                   // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
-    CHECK(a.rules[10].minEconomy == 1);                          // ... und zwar fuer jede Stufe, auch die leichte
-    CHECK(a.rules[10].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
-    CHECK(a.rules[10].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
-    CHECK(a.rules[10].minGain == 40);
-    CHECK(a.rules[12].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
-    CHECK(a.rules[12].def == real.buildingIndex("farm_tobacco"));
+    CHECK(a.rules[10].forMine == real.buildingIndex("iron_mine")); // Devlog 085: the charcoal burner first, then the mine, ...
+    CHECK(a.rules[11].with == real.buildingIndex("charcoal_burner"));
+    CHECK(a.rules[12].with == real.buildingIndex("iron_mine"));    // ... smelter and toolsmith once it stands
+    CHECK(a.rules[13].with == real.buildingIndex("iron_mine"));
+    CHECK(a.rules[14].saveHouses == 6);
+    CHECK(a.economy[0].essentialPatience == 12);
+    CHECK(a.economy[0].maxPackage == 30);
+    CHECK(a.expansion[1].saveHouses == 18);
+    CHECK(a.rules[14].expand);                                   // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
+    CHECK(a.rules[14].minEconomy == 1);                          // ... und zwar fuer jede Stufe, auch die leichte
+    CHECK(a.rules[14].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
+    CHECK(a.rules[14].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
+    CHECK(a.rules[14].minGain == 40);
+    CHECK(a.rules[16].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
+    CHECK(a.rules[16].def == real.buildingIndex("farm_tobacco"));
     CHECK(a.upgrade.on);                                         // Devlog 065: Ausbau von Kontor und Markthaus
     CHECK(a.upgrade.maxHubLoad == 85);
     CHECK(a.upgrade.minHubJam == 0);
@@ -2248,10 +2256,10 @@ TEST_CASE("ausbau: ki-regel needsResourceOnIsland — steinmetz nur mit berg in 
     CHECK(sim::ruleApplies(w, defs, r, 1, kP1, true, prof));
 }
 
-TEST_CASE("ausbau: abnahme — die ki baut kontor und markthaus aus und setzt einen steinmetz (160er-karte, 45 min, Devlog 065)") {
+TEST_CASE("ausbau: abnahme — die ki baut kontor und markthaus aus und setzt einen steinmetz (160er-karte, 75 min, Devlog 065)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 45 * sim::kTicksPerMinute, 0);
+    const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 75 * sim::kTicksPerMinute, 0); // Devlog 085: the bricks go to the tool chain first (was 45)
     const sim::World& w = r.world;
     const sim::BuildingDefs bd = defs.buildingDefs();
     const u8 ai = 2;

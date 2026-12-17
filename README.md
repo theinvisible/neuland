@@ -478,7 +478,8 @@ highest inhabited tier lacks a good for advancing that cannot be made on any of 
 tools, founds a Kontor on an island with new fertilities (Suedgold), builds there through the `where: colony` rules and
 sets up a trade route — and reaches citizens. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
-`build` rules know `belowStock`, `minEconomy`, `where` (home/colony) and `needsInputOnIsland`. Where building areas
+`build` rules know `belowStock`, `aboveStock`, `minEconomy`, `where` (home/colony), `needsInputOnIsland`, and for the tool chain
+`with` (only with an own building of that kind) and `forMine` (only while such a mine could be built). Where building areas
 overlap, the area has belonged since M20 to whoever was there first (oldest hub). Forest has been **clearable** since
 devlog 027: with the tool "Clear forest" or simply by building on it (the tile becomes grass) — only in your own building area,
 free of charge. The site search of scenario and AI only takes forest when there is no room without it; normal/hard spare

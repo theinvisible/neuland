@@ -20,6 +20,13 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **Buildings to unlock.** Some buildings need a certain number of residents first: the whole tool chain opens at 50 settlers. Until then
   the build menu shows them greyed out with your progress. What is unlocked stays unlocked, even if people leave.
 
+### Changed
+
+- **Stronger computer opponents.** They grow faster and get much larger on every level, reach their first settlers about six minutes
+  earlier and almost never get stuck in the early game any more. *Hard* is no longer weaker than *normal*.
+- **Opponents make their own tools.** On *normal* and *hard* they dig for iron when their tools run low, and clear the mine and its
+  workshops away once the ore is gone.
+
 ## [0.2.0] - 2026-12-16
 
 A new landscape, better roads, and the whole game in English and German.

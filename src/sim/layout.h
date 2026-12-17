@@ -19,8 +19,18 @@ namespace neuland::sim {
 // Wiederverwendbarer Arbeitsspeicher. Gehoert dem Aufrufer, nie zwischen Threads geteilt (THREADING.md R7).
 struct LayoutScratch {
     bool hitRiver = false; // Devlog 029: die letzte Wegsuche hat ein Fluss-Tile verworfen (nur dann lohnt ein Brueckendurchgang)
+    bool hitField = false; // Devlog 085: a search since the caller last cleared this was stopped by a field of the party itself
     std::vector<i32> parent; // nur gueltig, wo visited.seen() — Muster wie RoadScratch
+    // Ground that stays free for something bigger (Devlog 085, the AI: a site for a mine beside each deposit). No road leads
+    // over it, no building stands on it or right beside it. Empty = nothing; a mine itself ignores it.
+    std::vector<IRect> keepFree;
+    bool keptFree(IVec2 origin, IVec2 fp, i32 gap) const {
+        for (const IRect& r : keepFree)
+            if (origin.x < r.right() + gap && origin.x + fp.x > r.x - gap && origin.y < r.bottom() + gap && origin.y + fp.y > r.y - gap) return true;
+        return false;
+    }
     Visited visited;
+    Visited open; // findBuildSpot: tiles a road can reach from the network (Devlog 085)
     std::vector<u32> queue;
     RoadScratch roads; // fuer die Strassen-Erreichbarkeit, die canPlace sonst je Tile neu berechnen wuerde
 };
@@ -33,10 +43,13 @@ struct LayoutScratch {
 // Bruecken (Devlog 029) ebenso: Fluss-Tiles sind erst begehbar, wenn es ohne Bruecke keinen Weg gibt — Reihenfolge
 // (Wald nein/Bruecke nein) -> (ja/nein) -> (nein/ja) -> (ja/ja); die Brueckendurchgaenge laufen nur, wenn ein Fluss-Tile
 // im Weg stand (LayoutScratch::hitRiver). Ohne Fluss auf der Karte ist die Suche mit der von M21 identisch.
+// `throughFields` (Devlog 085): the way may also cross fields of the party itself. They are part of `newRoads` then, and the
+// caller has to tear each of them down before it lays the road (ownFieldAt). Meant as the last resort for a road network that
+// its own fields have walled in: LayoutScratch::hitField tells whether that can help at all.
 // `viaOwner` (M21): bestehende Strassen dieser Partei sind begehbar (nicht bebaubar) — die KI plant so ihren Anschluss
 // vom Dorf-Footprint ueber die Dorfstrassen bis an ihr eigenes Netz.
 bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads, u8 viaOwner = 0);
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, u8 viaOwner = 0, bool throughFields = false);
 
 // Naechster gueltiger Platz fuer `def` im Fenster `window` (Zeilenreihenfolge, ab `startOffset` umlaufend):
 // canPlace muss zusagen, die Insel muss stimmen, ein Tile Abstand zu anderen Gebaeuden (Strassen und Felder
@@ -55,7 +68,10 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
 // dem Aufrufer einen unbrauchbaren Kandidaten zu liefern. Zaehler: SimStats::forestSpared.
 bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
                    u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
-                   std::vector<IVec2>& outRoads, bool keepForest = false);
+                   std::vector<IVec2>& outRoads, bool keepForest = false, bool throughFields = false);
+
+// Is there a field (or pasture) of `player` on this tile?
+bool ownFieldAt(const World& w, BuildingDefs defs, IVec2 p, u8 player);
 
 // Def-Index der (ersten) Strasse in den Defs, -1 wenn keine.
 i32 roadDefIndex(BuildingDefs defs);

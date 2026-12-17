@@ -25,6 +25,7 @@ struct AiPartyStats {
     u64 chainSearches = 0; // Platzsuchen mit Kettenpartner (Devlog 037)
     u64 chainHits = 0;     // ... davon im Kettenfenster gesetzt
     u64 chainDirect = 0;   // ... davon mit direktem Strassenweg zum Partner im fetchRadius (der Karren holt direkt)
+    u64 fieldCrossings = 0; // buildings whose road was led across own fields (Devlog 085)
 };
 
 struct SimStats {

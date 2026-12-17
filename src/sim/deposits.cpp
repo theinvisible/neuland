@@ -114,6 +114,41 @@ PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVe
     return err;
 }
 
+IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player) {
+    const IVec2 fp = d.footprint, none{-1, -1};
+    if (o.good != d.depositGood || o.amount <= 0 || !w.inBounds(o.tile.x, o.tile.y)) return none;
+    const u8 island = w.at(o.tile.x, o.tile.y).island;
+    auto usable = [&](IVec2 origin) {
+        for (i32 y = origin.y; y < origin.y + fp.y; ++y)
+            for (i32 x = origin.x; x < origin.x + fp.x; ++x) {
+                if (!w.inBounds(x, y)) return false;
+                const Tile& t = w.at(x, y);
+                if (t.island != island || t.building != 0 || t.roadOwner != 0 || !(d.terrainMask & terrainBit(t.terrain == Terrain::Forest ? Terrain::Grass : t.terrain))) return false; // a forest is felled
+            }
+        for (i32 y = origin.y - 1; y <= origin.y + fp.y; ++y) // the AI leaves a tile between two buildings (findBuildSpot)
+            for (i32 x = origin.x - 1; x <= origin.x + fp.x; ++x)
+                if (const Building* b = w.buildingAt(x, y); b && b->def < defs.size() && !defs[b->def].field) return false;
+        if (player == 0) return true;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& h = w.buildings[i];
+            if (h.alive && h.owner == player && h.island == island && h.def < defs.size() && defs[h.def].hub &&
+                footprintDistance(origin, fp, h.origin, footprintOf(defs, h)) <= defs[h.def].radius)
+                return true;
+        }
+        return false;
+    };
+    for (i32 y = o.tile.y - fp.y; y <= o.tile.y + 1; ++y)
+        for (i32 x = o.tile.x - fp.x; x <= o.tile.x + 1; ++x)
+            if (mineSite(w, defs, d, {x, y}, fp) == PlaceError::None && usable({x, y})) return {x, y};
+    return none;
+}
+
+bool depositInReach(const World& w, BuildingDefs defs, const BuildingDef& d, u8 island, u8 player) {
+    return std::any_of(w.deposits.begin(), w.deposits.end(), [&](const Deposit& o) {
+        return w.inBounds(o.tile.x, o.tile.y) && w.at(o.tile.x, o.tile.y).island == island && freeMineSite(w, defs, d, o, player).x >= 0;
+    });
+}
+
 i32 depositOf(const World& w, BuildingDefs defs, BuildingHandle h) {
     const Building* b = w.building(h);
     if (!b || b->def >= defs.size() || defs[b->def].depositGood < 0) return -1;

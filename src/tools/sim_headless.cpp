@@ -417,11 +417,11 @@ int main(int argc, char** argv) {
             const sim::AiState& st = world.aiState(p);
             const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(st.profile) : nullptr;
             const sim::AiPartyStats& ps = sim::simStats().ai[p - 1];
-            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu, Wald geschont %llu, Ketten %llu/%llu/%llu (Suchen/Fenster/direkt)\n",
+            std::printf("  Profil %s (W%u E%u K%u)  |  See: %s (Insel %u)  |  Runden %llu, Commands %llu, Bauplaetze %llu, Kandidaten %llu, Abrisse %llu, See-Befehle %llu, Wald geschont %llu, Felder gequert %llu, Ketten %llu/%llu/%llu (Suchen/Fenster/direkt)\n",
                         pr ? pr->id.c_str() : "frei", st.profile.economy, st.profile.expansion, st.profile.combat, sim::aiSeaPhaseName(st.sea.phase), st.sea.island,
                         static_cast<unsigned long long>(ps.rounds), static_cast<unsigned long long>(ps.commands), static_cast<unsigned long long>(ps.placeTries),
                         static_cast<unsigned long long>(ps.spotSamples), static_cast<unsigned long long>(ps.demolishes), static_cast<unsigned long long>(ps.seaCommands),
-                        static_cast<unsigned long long>(ps.forestSpared), static_cast<unsigned long long>(ps.chainSearches),
+                        static_cast<unsigned long long>(ps.forestSpared), static_cast<unsigned long long>(ps.fieldCrossings), static_cast<unsigned long long>(ps.chainSearches),
                         static_cast<unsigned long long>(ps.chainHits), static_cast<unsigned long long>(ps.chainDirect));
             std::printf("  Ziel: %s %s (Fehlversuche %u)\n", sim::aiGoalName(st.goal), st.goalDef < bd.size() ? bd[st.goalDef].id.c_str() : "-", st.fails);
             // Production chains (Devlog 037): how close do the processors of the party stand to their producers? "direkt" means

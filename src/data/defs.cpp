@@ -154,6 +154,9 @@ void Defs::loadAi(const std::string& file) {
     base.thinkTicks = static_cast<u32>(std::max(1, j.value("thinkTicks", 40)));
     base.maxPlaceTries = static_cast<u32>(std::max(1, j.value("maxPlaceTries", 400)));
     base.maxCommands = static_cast<u32>(std::max(1, j.value("maxCommands", 4)));
+    base.maxPackage = static_cast<u32>(std::max(0, j.value("maxPackage", 0)));
+    base.essentialPatience = static_cast<u16>(std::clamp(j.value("essentialPatience", 3), 1, 1000));
+    base.lastResortAfter = static_cast<u16>(std::clamp(j.value("lastResortAfter", 1), 0, 1000));
     base.reserveMoney = j.value("reserveMoney", 150ll);
     base.failsBeforeGiveUp = static_cast<u16>(std::max(1, j.value("failsBeforeGiveUp", 3)));
     for (const json& o : j.value("opponents", json::array())) {
@@ -177,6 +180,17 @@ void Defs::loadAi(const std::string& file) {
             parseGoodAmounts(r["belowStock"], *this, "belowStock", r.value("id", ""), below);
             if (!below.empty()) { rule.belowGood = below[0].first; rule.belowAmount = below[0].second; }
         }
+        if (r.contains("aboveStock")) { // Devlog 085
+            std::vector<sim::GoodAmount> above;
+            parseGoodAmounts(r["aboveStock"], *this, "aboveStock", r.value("id", ""), above);
+            if (!above.empty()) { rule.aboveGood = above[0].first; rule.aboveAmount = above[0].second; }
+        }
+        for (const auto& [key, field] : {std::pair{"with", &sim::AiRule::with}, std::pair{"forMine", &sim::AiRule::forMine}}) {
+            const std::string other = r.value(key, "");
+            if (other.empty()) continue;
+            rule.*field = buildingIndex(other);
+            if (rule.*field < 0) log::warn("ai.json: unknown building '{}' in '{}' of '{}'", other, key, r.value("id", ""));
+        }
         rule.minEconomy = level3(r, "minEconomy", 1);
         const std::string where = r.value("where", "any");
         if (where == "home") rule.where = sim::AiRule::Where::Home;
@@ -193,6 +207,7 @@ void Defs::loadAi(const std::string& file) {
         rule.minLoadRelief = std::max(0, r.value("minLoadRelief", rule.minLoadRelief));
         rule.holdRounds = std::max(0, r.value("holdRounds", rule.holdRounds));
         rule.holdCycle = std::max(0, r.value("holdCycle", rule.holdCycle));
+        rule.saveHouses = r.value("saveHouses", -1);
         ai_.rules.push_back(rule);
     }
 
@@ -225,6 +240,7 @@ void Defs::loadAi(const std::string& file) {
         e.thinkTicks = static_cast<u32>(std::max(1, o.value("thinkTicks", static_cast<int>(e.thinkTicks))));
         e.maxPlaceTries = static_cast<u32>(std::max(1, o.value("maxPlaceTries", static_cast<int>(e.maxPlaceTries))));
         e.maxCommands = static_cast<u32>(std::max(1, o.value("maxCommands", static_cast<int>(e.maxCommands))));
+        e.maxPackage = static_cast<u32>(std::max(0, o.value("maxPackage", static_cast<int>(e.maxPackage))));
         e.reserveMoney = o.value("reserveMoney", e.reserveMoney);
         e.failsBeforeGiveUp = static_cast<u16>(std::max(1, o.value("failsBeforeGiveUp", static_cast<int>(e.failsBeforeGiveUp))));
         e.fieldTarget = static_cast<u8>(std::clamp(o.value("fieldTarget", static_cast<int>(e.fieldTarget)), 1, 100));
@@ -253,6 +269,7 @@ void Defs::loadAi(const std::string& file) {
         e.sea = o.value("sea", e.sea);
         e.maxColonies = static_cast<u8>(std::clamp(o.value("maxColonies", static_cast<int>(e.maxColonies)), 0, 7));
         e.triggerHouses = std::max(0, o.value("triggerHouses", e.triggerHouses));
+        e.saveHouses = std::max(0, o.value("saveHouses", e.saveHouses));
         if (o.contains("cargo")) parseGoodAmounts(o["cargo"], *this, "cargo", "expansion", e.cargo);
         e.routeAmount = std::max(1, o.value("routeAmount", e.routeAmount));
         e.trade = o.value("trade", e.trade);                                    // M21

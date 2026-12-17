@@ -3,8 +3,14 @@
   "thinkTicks": 80,
   "maxPlaceTries": 400,
   "maxCommands": 14,
+  "maxPackage": 30,
+  "essentialPatience": 12,
+  "lastResortAfter": 2,
   "reserveMoney": 150,
   "failsBeforeGiveUp": 3,
+
+  "_growth": "What keeps a settlement going (Devlog 085, measured over 216 seeds and all levels). essentialPatience: rounds the AI waits for the first building of its kind (count below atLeast) before anything behind it in the list gets a turn; failsBeforeGiveUp is the same for everything else. lastResortAfter: after so many rounds without a building a road may cross own fields, and a building whose road is longer than maxCommands may take a round to itself, up to maxPackage commands. saveHouses of the rule markthaus: from this many houses on no further house is built while a market house is due and only lacks material (3 wood for a house, 10 for a market house). saveHouses of the expansion: from this many houses on the home island growth pauses until the cargo for the colony is complete.",
+  "_tools": "The tool chain (Devlog 085) is only built at home and only when it is needed: belowStock tools, and aboveStock bricks so that smelter and toolsmith do not get stuck halfway. The charcoal burner comes first (forMine: only while a mine could still be built), because good forest is harder to find than the ore; the mine goes with it, smelter and toolsmith go with the mine. Until the chain stands, upgrades of trading post and market houses leave the bricks alone. When the deposit is empty, the AI tears all four down again (demolish, so not the easy one).",
 
   "opponents": [3],
 
@@ -27,8 +33,8 @@
   ],
   "expansion": [
     { "sea": false, "trade": false },
-    { "sea": true, "maxColonies": 1, "triggerHouses": 2, "cargo": { "wood": 50, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 6000, "maxTries": 2, "trade": true, "tradeTarget": 50 },
-    { "sea": true, "maxColonies": 1, "triggerHouses": 1, "cargo": { "wood": 60, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 4000, "maxTries": 3, "trade": true, "tradeTarget": 60 }
+    { "sea": true, "maxColonies": 1, "triggerHouses": 2, "saveHouses": 18, "cargo": { "wood": 50, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 6000, "maxTries": 2, "trade": true, "tradeTarget": 50 },
+    { "sea": true, "maxColonies": 1, "triggerHouses": 1, "saveHouses": 18, "cargo": { "wood": 60, "tools": 8 }, "routeAmount": 50, "phaseTimeoutTicks": 4000, "maxTries": 3, "trade": true, "tradeTarget": 60 }
   ],
   "combat": [ {}, {}, {} ],
 
@@ -43,7 +49,11 @@
     { "id": "farm_sheep", "atLeast": 1, "perHouses": 10, "atMost": 4, "where": "home" },
     { "id": "weaver",     "atLeast": 1, "perHouses": 20, "atMost": 2, "where": "home", "needsInputOnIsland": true },
     { "id": "stonemason", "atLeast": 0, "perHouses": 10, "atMost": 1, "where": "home", "needsResourceOnIsland": true },
-    { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minRelief": 3, "reliefWeight": 40, "maxHubLoad": 85, "minHubJam": 3, "minLoadRelief": 4, "holdRounds": 0, "holdCycle": 48, "minEconomy": 1 },
+    { "id": "charcoal_burner", "perHouses": 1, "atMost": 1, "where": "home", "forMine": "iron_mine", "belowStock": { "tools": 10 }, "aboveStock": { "bricks": 12 } },
+    { "id": "iron_mine",       "perHouses": 1, "atMost": 1, "where": "home", "with": "charcoal_burner", "belowStock": { "tools": 10 } },
+    { "id": "smelter",         "perHouses": 1, "atMost": 1, "where": "home", "with": "iron_mine" },
+    { "id": "toolsmith",       "perHouses": 1, "atMost": 1, "where": "home", "with": "iron_mine" },
+    { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minRelief": 3, "reliefWeight": 40, "maxHubLoad": 85, "minHubJam": 3, "minLoadRelief": 4, "holdRounds": 0, "holdCycle": 48, "saveHouses": 6, "minEconomy": 1 },
     { "id": "house",      "atLeast": 1, "perHouses": 1, "where": "home" },
 
     { "id": "farm_tobacco", "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },

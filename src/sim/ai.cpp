@@ -1,5 +1,6 @@
 #include "sim/ai.h"
 
+#include "sim/deposits.h"
 #include "sim/economy.h"
 #include "sim/layout.h"
 #include "sim/match.h"
@@ -95,6 +96,22 @@ i32 freeFieldTiles(const World& w, BuildingDefs defs, u16 fieldDef, IVec2 origin
             if (e == PlaceError::None || e == PlaceError::NoResourceOwner) ++free;
         }
     return free;
+}
+
+// How many trees could a workshop that lives on the forest have here (Devlog 085)? The ones nobody has claimed yet plus free
+// grass around it that can be planted. Grass another workshop of the party covers does not count, its trees would go there.
+i32 forestPotential(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 island, u8 player) {
+    const BuildingDef& d = defs[def];
+    i32 n = claimableResourceTiles(w, defs, def, origin, player, 0);
+    const IRect area = reachRect(origin, d.footprint, d.resource.radius);
+    for (i32 y = area.y; y < area.bottom() && n < d.resource.tiles; ++y)
+        for (i32 x = area.x; x < area.right() && n < d.resource.tiles; ++x) {
+            if (!w.inBounds(x, y) || (x >= origin.x && x < origin.x + d.footprint.x && y >= origin.y && y < origin.y + d.footprint.y)) continue;
+            const Tile& t = w.at(x, y);
+            if (t.island != island || t.terrain != Terrain::Grass || t.building != 0 || t.roadOwner != 0) continue;
+            if (!coveredByResourceOwner(w, defs, {x, y}, island, player, -1, terrainBit(Terrain::Forest))) ++n;
+        }
+    return n;
 }
 
 // Kann sich die Partei das leisten? Geld nach Abzug der Reserve, Material im Insel-Lager.
@@ -235,6 +252,19 @@ bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, 
     if (r.belowGood >= 0 && r.belowGood < static_cast<i32>(kMaxGoods) &&
         w.city(island, player).stock[static_cast<usize>(r.belowGood)] >= r.belowAmount)
         return false;
+    if (r.aboveGood >= 0 && r.aboveGood < static_cast<i32>(kMaxGoods) &&
+        w.city(island, player).stock[static_cast<usize>(r.aboveGood)] < r.aboveAmount)
+        return false;
+    if (r.with >= 0) {
+        bool found = false;
+        for (usize i = 1; i < w.buildings.size() && !found; ++i) {
+            const Building& b = w.buildings[i];
+            found = b.alive && b.owner == player && b.island == island && b.def == static_cast<u16>(r.with) && b.status != WorkStatus::Exhausted;
+        }
+        if (!found) return false;
+    }
+    if (r.forMine >= 0 && !depositInReach(w, defs, defs[static_cast<usize>(r.forMine)], island, player)) return false;
+    if (d.depositGood >= 0 && !depositInReach(w, defs, d, island, player)) return false;
     // Devlog 065: Betrieb mit Terrain-Ressource (Steinmetz: Berg) nur, wenn das Terrain in Reichweite des eigenen Gebiets
     // liegt — Baugebiet eines eigenen Hubs plus Ressourcenradius. Liegt der Berg weiter weg, koennte kein Bauplatz ihn
     // erreichen; die Platzsuche scheiterte jede Runde und hielte die Wachstumsphase fest (fails/failsBeforeGiveUp).
@@ -313,9 +343,13 @@ struct AiRound {
         HubLoadRule load; // minLoad 0 = aus
     } relief;
     bool holdGrowth = false; // diese Runde: Phase 2c spart auf einen Entlastungs-Hub, die Wachstumsphase setzt aus (Devlog 059)
+    u64 savingForHub = 0;     // bit = island: a market house is due there and only lacks material, so no more houses (Devlog 085)
+    bool savingForColony = false; // a colony is due and only its cargo is missing: no houses and no market houses at home (Devlog 085)
     u64 upgradedForLoad = 0; // Bit = Insel-ID: dort hat Phase 2b' in dieser Runde einen ueberlasteten Hub ausgebaut (Devlog 065)
     bool spotDirect = false;
     IVec2 lastPlaced{-1, -1}; // Ursprung des zuletzt von place() gesetzten Gebaeudes (Devlog 041)
+    bool crossFields = false; // this search may lead the road across own fields, see placeInTerritory (Devlog 085)
+    bool mustWait = false;    // place(): there is a spot, only money, material or the budget of this round is missing
     u32 fieldsLeft = 0;       // Feldbudget der Runde: gesetzt in Phase 2, auch Phase 3 zehrt davon (Devlog 041)
 
     // --- Werkzeuge der Phasen -------------------------------------------------------------------------------
@@ -378,6 +412,39 @@ struct AiRound {
     }
 
 
+    // Would a cart of an own hub get to this building over the road in `s.route` (Devlog 085)? Connected is not enough: the road
+    // may end at a market house too far away to serve it, and carts do not drive through the houses of other hubs. Such a
+    // workshop filled its buffer and stood still for good; in a chain one of them was enough to stop all the others.
+    bool servedByHub(u16 def, IVec2 cand, u8 island) {
+        const IVec2 fp = defs[def].footprint;
+        const IVec2 from = s.route.empty() ? cand : s.route.back(), fromFp = s.route.empty() ? fp : IVec2{1, 1};
+        for (usize i = 1; i < s.sandbox.buildings.size(); ++i) {
+            const Building& h = s.sandbox.buildings[i];
+            if (!h.alive || h.owner != player || h.island != island || h.def >= defs.size() || !defs[h.def].hub) continue;
+            if (i >= s.layout.roads.hubActive.size() || !s.layout.roads.hubActive[i]) continue;
+            const IVec2 hfp = footprintOf(defs, h);
+            if (footprintDistance(cand, fp, h.origin, hfp) > defs[h.def].radius) continue;
+            if (!s.route.empty() && footprintDistance(from, {1, 1}, h.origin, hfp) == 1 &&
+                (from.x >= h.origin.x && from.x < h.origin.x + hfp.x) != (from.y >= h.origin.y && from.y < h.origin.y + hfp.y))
+                return true; // the new road ends right at its door
+            if (roadPath(s.sandbox, defs, from, fromFp, h.origin, hfp, island, player, s.layout.roads, s.tmpPath)) return true;
+        }
+        return false;
+    }
+
+    // A mine only goes beside a deposit: look there instead of throwing dice over the whole island (Devlog 085).
+    void depositWindows(u16 def, u8 island) {
+        s.chainWins.clear();
+        const BuildingDef& bd = defs[def];
+        for (const Deposit& o : s.sandbox.deposits) {
+            if (o.good != bd.depositGood || o.amount <= 0 || s.sandbox.at(o.tile.x, o.tile.y).island != island) continue;
+            const IRect r = reachRect(o.tile, {1, 1}, std::max(bd.footprint.x, bd.footprint.y));
+            const i32 x0 = std::max(r.x, 0), y0 = std::max(r.y, 0);
+            const i32 x1 = std::min(r.right(), w.size.x), y1 = std::min(r.bottom(), w.size.y);
+            if (x1 > x0 && y1 > y0) s.chainWins.push_back({x0, y0, x1 - x0, y1 - y0});
+        }
+    }
+
     // Bauplatz suchen — mit Qualitaet (M20): `spotSamples` gueltige Kandidaten ab zufaelligem Offset einsammeln
     // (jeder weitere ab dem Tile hinter dem letzten Treffer, wie buildSettlement) und den mit dem kuerzesten
     // Strassenweg nehmen, Tiebreak Chebyshev-Abstand zum Kontor der Insel. `spotSamples 1` ist der erste
@@ -403,7 +470,8 @@ struct AiRound {
         bool found = false, bestDirect = false;
         IVec2 first{-1, -1};
         i64 bestScore = 0;
-        const u32 maxCalls = static_cast<u32>(samples) * 2; // resourceCheck-Verwerfungen begrenzen die Arbeit
+        const bool forestSpot = withRoads && (defs[def].resource.terrainMask & terrainBit(Terrain::Forest)) != 0;
+        const u32 maxCalls = static_cast<u32>(samples) * 2 + (forestSpot ? 4 : 0); // resourceCheck-Verwerfungen begrenzen die Arbeit
         for (u32 calls = 0, taken = 0; calls < maxCalls && taken < samples; ++calls) {
             IVec2 cand{};
             // Rodung (Devlog 027): findBuildSpot nimmt Wald nur, wenn es ohne ihn keinen Platz gibt; mit keepForest bleibt
@@ -412,9 +480,10 @@ struct AiRound {
             // darf den Wald eines eigenen Holzfaellers roden. Sonst friert eine zugebaute Insel die Partei ein —
             // rene22, Insel 3: alle 9 verbliebenen Bauplaetze lagen auf eigenem Holzfaellerwald, die normale KI
             // verwarf sie ausnahmslos und baute gar nichts mehr. Die Kaskade in findBuildSpot probiert ohnehin erst
-            // jeden waldfreien Platz; gerodet wird nur, wenn es keinen anderen gibt.
+            // jeden waldfreien Platz; gerodet wird nur, wenn es keinen anderen gibt. Nor does it hold for a mine, which has
+            // no other place than the one beside its ore.
             if (!findBuildSpot(s.sandbox, defs, def, island, player, win, offset, tries, withRoads, road,
-                               s.layout, cand, s.route, eco.keepForest && !defs[def].hub))
+                               s.layout, cand, s.route, eco.keepForest && !defs[def].hub && defs[def].depositGood < 0, crossFields))
                 break;
             if (found && cand == first) break; // einmal herum
             if (!found) first = cand;
@@ -422,6 +491,11 @@ struct AiRound {
             // Nur Terrain-Ressourcen (Wald, Wasser): ein Hof hat ohne seine Felder immer 0 und bekommt sie erst danach.
             if (eco.resourceCheck && defs[def].resource.terrainMask != 0 && resourceEfficiency(s.sandbox, defs, def, cand, player) == 0)
                 continue;
+            // A woodcutter that can never get half its trees is no woodcutter (Devlog 085): some of the easy AI's stood on a
+            // beach, delivered nothing, and with the first wood spent the whole settlement stood still.
+            const i32 trees = forestSpot ? forestPotential(s.sandbox, defs, def, cand, island, player) : 0;
+            if (forestSpot && trees * 2 < defs[def].resource.tiles) continue;
+            if (withRoads && !defs[def].hub && !servedByHub(def, cand, island)) continue;
             ++taken;
             ++ps.spotSamples;
             // Bewertung: kurzer Weg zuerst. Der zweite Summand entscheidet unter gleich langen Wegen und
@@ -479,6 +553,7 @@ struct AiRound {
                                                 defs[def].resource.radius, island, player, s.layout.roads.hubActive, farmNeed);
                 score += static_cast<i64>(std::max(0, farmNeed - free)) * 1'000'000;
             }
+            if (forestSpot) score += static_cast<i64>(std::max(0, defs[def].resource.tiles - trees)) * 1'000'000;
             }
             if (!found || score < bestScore) {
                 found = true;
@@ -522,6 +597,52 @@ struct AiRound {
     }
 
 
+    // May this round still give `needed` commands that belong together? A building whose road alone is longer than the
+    // budget gets a round to itself (Devlog 085): the easy AI gives 8 commands a round and never built a second house
+    // when the nearest spot was 14 tiles away.
+    bool fitsRound(usize needed) const { return emitted + needed <= eco.maxCommands || (emitted == 0 && lastResort() && needed <= eco.maxPackage); }
+    bool lastResort() const { return st.goal != AiGoal::Expand && st.fails >= eco.lastResortAfter; }
+
+    // Commands for the road in `s.route`: a tile with a field takes two, the field has to go first.
+    usize routeCommands() const {
+        usize n = s.route.size();
+        for (const IVec2 t : s.route) n += ownFieldAt(s.sandbox, defs, t, player) ? 1 : 0;
+        return n;
+    }
+
+    // Is the material of this island meant for something bigger than the next house?
+    bool savesMaterial(u8 island) const { return (savingForColony && island == home) || (island < 64 && ((savingForHub >> island) & 1u)); }
+
+    // Would this cost cut into the cargo for the next colony, in a good nobody on the island makes? Wood grows back, but without
+    // the last tools there is no trading post overseas, so a second workshop has to go without them (Devlog 085).
+    bool neededForColony(const BuildingDef::Cost& cost, u8 island) const {
+        if (!exp.sea || island != home || s.islands.size() > exp.maxColonies) return false;
+        for (const GoodAmount& m : cost.materials)
+            for (const GoodAmount& c : exp.cargo) {
+                if (c.first != m.first || m.first < 0 || s.sandbox.city(island, player).stock[static_cast<usize>(m.first)] - m.second >= c.second) continue;
+                const bool made = std::any_of(w.buildings.begin(), w.buildings.end(), [&](const Building& b) {
+                    return b.alive && b.owner == player && b.island == island && b.def < defs.size() && defs[b.def].production.outputGood == m.first;
+                });
+                if (!made) return true;
+            }
+        return false;
+    }
+
+    // Lay the road in `s.route`, in the sandbox and as commands.
+    void layRoute(u8 island) {
+        for (const IVec2 t : s.route) {
+            if (ownFieldAt(s.sandbox, defs, t, player)) {
+                demolish(s.sandbox, defs, s.sandbox.at(t.x, t.y).building);
+                out.push_back(Demolish{t});
+                ++emitted;
+            }
+            placeRoad(s.sandbox, t, player);
+            payCost(s.sandbox, defs[static_cast<usize>(road)], island, player, t);
+            out.push_back(PlaceBuilding{road, t});
+            ++emitted;
+        }
+    }
+
     // Ein Gebaeude setzen: im Sandkasten pruefen und buchen, damit die naechste Entscheidung derselben
     // Runde den Platz und die Kosten schon sieht. Nach aussen geht nur der Command.
     // Gebaeude und Strassenweg sind ein *Paket*: passt der Weg nicht mehr ins Command-Budget, wird gar nicht
@@ -532,21 +653,21 @@ struct AiRound {
         if (!affordable(s.sandbox, defs[def], island, player, eco.reserveMoney)) return false;
         IVec2 origin{};
         if (!findSpot(def, island, win, withRoads, origin, tries)) return false;
-        const usize needed = 1 + (withRoads ? s.route.size() : 0);
-        if (emitted + needed > eco.maxCommands) return false;
-        if (!packageAffordable(def, origin, island, withRoads)) return false; // ganzer Weg bezahlt oder gar nicht
+        const usize needed = 1 + (withRoads ? routeCommands() : 0);
+        if (!fitsRound(needed)) {
+            mustWait = mustWait || needed <= std::max(eco.maxCommands, eco.maxPackage);
+            return false;
+        }
+        if (!packageAffordable(def, origin, island, withRoads)) { // ganzer Weg bezahlt oder gar nicht
+            mustWait = true;
+            return false;
+        }
         placeAny(s.sandbox, defs, def, origin, island, player);
         payCost(s.sandbox, defs[def], island, player, origin);
         out.push_back(PlaceBuilding{def, origin});
         lastPlaced = origin; // Devlog 041: die Wachstumsphase haengt dem neuen Hof gleich seine Felder an
         ++emitted;
-        if (withRoads)
-            for (const IVec2 t : s.route) {
-                placeRoad(s.sandbox, t, player);
-                payCost(s.sandbox, defs[static_cast<usize>(road)], island, player, t);
-                out.push_back(PlaceBuilding{road, t});
-                ++emitted;
-            }
+        if (withRoads) layRoute(island);
         return true;
     }
 
@@ -564,6 +685,7 @@ struct AiRound {
         if (def >= defs.size() || !affordable(s.sandbox, defs[def], island, player, eco.reserveMoney)) return false;
         for (; cursor < s.fieldSpots.size(); ++cursor) {
             const IVec2 t = s.fieldSpots[cursor];
+            if (s.layout.keptFree(t, {1, 1}, 0)) continue;
             ++simStats().layoutTiles; // Arbeitseinheiten wie findBuildSpot (R5, §7)
             if (footprintHasTerrain(s.sandbox, t, {1, 1}, Terrain::Forest)) {
                 if (!allowForest) continue;
@@ -641,6 +763,7 @@ struct AiRound {
     bool placeInTerritory(u16 def, u8 island, bool withRoads) {
         s.chainWins.clear();
         chain.on = false;
+        mustWait = true;
         if (emitted >= eco.maxCommands || def >= defs.size() || !affordable(s.sandbox, defs[def], island, player, eco.reserveMoney))
             return false; // dieselbe Vorpruefung wie place(); spart die Partnersuche, wenn ohnehin kein Geld da ist
         if (withRoads && !eco.chainRadii.empty()) {
@@ -652,13 +775,24 @@ struct AiRound {
                 ++ps.chainSearches;
             }
         }
+        if (withRoads && defs[def].depositGood >= 0) depositWindows(def, island);
         const u32 tries = windowTries();
         bool ok = false;
+        mustWait = false;
+        s.layout.hitField = false;
         for (const IRect& r : s.chainWins)
             if (place(def, island, r, withRoads, tries)) { ok = true; ++ps.chainHits; break; }
         if (!ok)
             for (const AiScratch::HubWin& hw : s.hubWins)
                 if (place(def, island, hw.rect, withRoads, tries)) { ok = true; break; }
+        // Last resort (Devlog 085): own fields have walled the road network in. There is land, but no way to it, and without
+        // this the AI stood still for good. The road then goes straight across a field; the farm gets a new one elsewhere.
+        if (!ok && !mustWait && withRoads && lastResort() && s.layout.hitField) {
+            crossFields = true;
+            for (const AiScratch::HubWin& hw : s.hubWins)
+                if (place(def, island, hw.rect, withRoads, tries)) { ok = true; ++ps.fieldCrossings; break; }
+            crossFields = false;
+        }
         if (ok && chain.on && spotDirect) ++ps.chainDirect;
         chain.on = false;
         s.chainWins.clear();
@@ -666,6 +800,37 @@ struct AiRound {
     }
 
     // --- Phasen, in der Reihenfolge von run() -----------------------------------------------------------------
+
+    // Has this building lost its purpose because the one it goes `with` is gone (Devlog 085)? The smelter once the mine is empty
+    // and torn down, then the toolsmith, the charcoal burner when nobody on the island takes its coal any more. Not while ore or
+    // bars are still in stock or in the building, and not while another deposit is waiting.
+    bool chainDead(const Building& b) const {
+        const AiRule* rule = nullptr;
+        for (const AiRule& r : ai.rules)
+            if ((r.with >= 0 || r.forMine >= 0) && r.def == b.def) rule = &r;
+        if (!rule || b.status == WorkStatus::NoRoad) return false;
+        const i32 partnerDef = rule->with >= 0 ? rule->with : rule->forMine;
+        const BuildingDef& partner = defs[static_cast<usize>(partnerDef)];
+        const BuildingDef::Production& own = defs[b.def].production;
+        std::array<bool, kMaxGoods> made{}, used{};
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& o = w.buildings[i];
+            if (!o.alive || o.owner != player || o.island != b.island || o.def >= defs.size()) continue;
+            if (o.def == static_cast<u16>(partnerDef)) return false;
+            const BuildingDef::Production& p = defs[o.def].production;
+            if (p.outputGood >= 0) made[static_cast<usize>(p.outputGood)] = true;
+            for (const GoodAmount& in : p.inputs) used[static_cast<usize>(in.first)] = true;
+        }
+        if (partner.depositGood >= 0 && depositInReach(w, defs, partner, b.island, player)) return false;
+        if (!own.processor()) return own.outputGood >= 0 && !used[static_cast<usize>(own.outputGood)];
+        if (b.status == WorkStatus::Working || b.outStock > 0) return false;
+        const IslandCity& city = w.city(b.island, player);
+        for (usize k = 0; k < own.inputs.size(); ++k) {
+            const auto g = static_cast<usize>(own.inputs[k].first);
+            if (!made[g] && city.stock[g] < own.inputs[k].second && b.inStock[k] < own.inputs[k].second) return true;
+        }
+        return false;
+    }
 
     // --- 0. Umplanen: nutzlose Betriebe abreissen (M20, nur mit eco.demolish) -----------------------------------
     // Kandidat ist ein eigener Betrieb, der seit der Karenz (ab Bauzeit, Building::builtTick) ohne Ressource steht
@@ -682,7 +847,9 @@ struct AiRound {
                 if (!w.building(w.city(b.island, player).kontor)) continue;
                 const BuildingDef& bd = defs[b.def];
                 bool useless = false;
-                if (bd.production.active() && !bd.hub && !bd.field && !bd.residence && bd.resource.active() &&
+                const bool spent = b.status == WorkStatus::Exhausted || chainDead(b);
+                if (spent) useless = true;
+                else if (bd.production.active() && !bd.hub && !bd.field && !bd.residence && bd.resource.active() &&
                     b.status == WorkStatus::NoResource && w.tick - b.builtTick >= eco.demolishAfterTicks)
                     useless = true;
                 else if (bd.field && bd.fieldFor >= 0 && static_cast<usize>(bd.fieldFor) < defs.size()) {
@@ -702,6 +869,8 @@ struct AiRound {
                 ++demolished;
                 ++ps.demolishes;
                 st.goal = AiGoal::Demolish;
+                // Keeps the AI from building the same mistake again at once. An empty mine was none, and the next deposit may wait.
+                if (spent) continue;
                 st.lastDemolishTick = static_cast<u32>(w.tick);
                 st.lastDemolishDef = b.def;
             }
@@ -716,22 +885,20 @@ struct AiRound {
                 if (!b.alive || b.owner != player || b.status != WorkStatus::NoRoad) continue;
                 if (b.def >= defs.size() || !w.building(w.city(b.island, player).kontor)) continue;
                 if (!s.sandbox.building(static_cast<BuildingHandle>(i))) continue; // in dieser Runde abgerissen
-                if (!findRoadRoute(s.sandbox, defs, road, b.origin, footprintOf(defs, b), b.island, player, s.layout, s.route))
+                const IVec2 fp = footprintOf(defs, b);
+                s.layout.hitField = false;
+                if (!findRoadRoute(s.sandbox, defs, road, b.origin, fp, b.island, player, s.layout, s.route) &&
+                    !(s.layout.hitField && findRoadRoute(s.sandbox, defs, road, b.origin, fp, b.island, player, s.layout, s.route, 0, true)))
                     continue;
                 // Leere Route heisst "nichts zu tun" — das darf hier nicht vorkommen: das Gebaeude steht auf NoRoad,
                 // also hat es keinen Anschluss (findRoadRoute zielt seit dem Fix auf ein *erreichbares* Netz). Der Guard
                 // haelt fest, dass eine leere Route nie als Anbindung durchgeht (Muster wie in 1b).
-                if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue; // ganzer Weg oder keiner
+                if (s.route.empty() || !fitsRound(routeCommands())) continue; // ganzer Weg oder keiner
                 // ... und "ganzer Weg oder keiner" gilt auch fuers Geld. Vorher lief die Schleife tileweise mit
                 // `affordable` und brach beim ersten unbezahlbaren Tile ab — bei einer Bruecke (40 Gold + Holz) endete
                 // die neue Strasse dann genau am Ufer, und der Betrieb blieb ohne Anschluss.
                 if (!packageAffordable(kNoDef, {}, b.island, true)) continue;
-                for (const IVec2 t : s.route) {
-                    placeRoad(s.sandbox, t, player);
-                    payCost(s.sandbox, defs[static_cast<usize>(road)], b.island, player, t);
-                    out.push_back(PlaceBuilding{road, t});
-                    ++emitted;
-                }
+                layRoute(b.island);
                 st.goal = AiGoal::Connect;
             }
     }
@@ -754,12 +921,7 @@ struct AiRound {
                     if (!findRoadRoute(s.sandbox, defs, road, village.origin, footprintOf(defs, village), isl, player, s.layout, s.route, village.owner)) continue;
                     if (s.route.empty() || emitted + s.route.size() > eco.maxCommands) continue;
                     if (!packageAffordable(kNoDef, {}, isl, true)) continue; // ganzer Weg oder keiner, auch beim Geld
-                    for (const IVec2 t : s.route) {
-                        placeRoad(s.sandbox, t, player);
-                        payCost(s.sandbox, defs[static_cast<usize>(road)], isl, player, t);
-                        out.push_back(PlaceBuilding{road, t});
-                        ++emitted;
-                    }
+                    layRoute(isl);
                     st.goal = AiGoal::Trade;
                     continue; // Auftraege erst, wenn die Strasse steht
                 }
@@ -841,7 +1003,7 @@ struct AiRound {
                 for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t)
                     if (tiers[t].houses > 0) topTier = static_cast<int>(t);
                 s.goods.clear(); // Waren, die eine Kolonie liefern muesste
-                i32 fullHouses = 0;
+                i32 fullHouses = 0, homeHouses = 0;
                 if (topTier >= 0) {
                     const PopulationDef::Tier& tier = pop.tiers[static_cast<usize>(topTier)];
                     for (const PopulationDef::Need& need : tier.needs) {
@@ -857,6 +1019,7 @@ struct AiRound {
                     }
                     for (usize i = 1; i < w.buildings.size(); ++i) {
                         const Building& b = w.buildings[i];
+                        if (b.alive && b.owner == player && b.island == home && b.def < defs.size() && defs[b.def].residence) ++homeHouses;
                         if (b.alive && b.owner == player && b.island == home && b.def < defs.size() && defs[b.def].residence &&
                             b.tier == static_cast<u8>(topTier) && b.residents >= tier.maxResidents)
                             ++fullHouses;
@@ -883,7 +1046,7 @@ struct AiRound {
                         if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods) ||
                             w.city(home, player).stock[static_cast<usize>(g.first)] + holdTotal(ship, g.first) < g.second)
                             cargoOk = false;
-                    if (!cargoOk) break;
+                    if (!cargoOk) { savingForColony = exp.saveHouses > 0 && homeHouses >= exp.saveHouses; break; }
                     // Zielinsel: ohne eigenes Kontor, nicht als gescheitert markiert, macht die fehlenden Waren herstellbar;
                     // bevorzugt die mit den meisten neuen Fruchtbarkeiten, dann die naechste, dann die kleinste ID.
                     u8 best = 0;
@@ -1062,6 +1225,23 @@ struct AiRound {
         return found;
     }
 
+    // The good a production chain still has to be built from (Devlog 085), -1 = none. The chain starts with a rule that asks for
+    // a stock of it (aboveStock) and goes on with those that stand `with` another; as long as one of them is due, upgrades leave
+    // the good alone. On the default map they took every brick, and the AI ran out of tools without ever starting its mine.
+    i32 chainGood(u8 island) const {
+        i32 good = -1;
+        bool due = false;
+        for (const AiRule& r : ai.rules) {
+            if (r.with < 0 && r.forMine < 0) continue;
+            if (r.aboveGood >= 0) good = r.aboveGood;
+            AiRule q = r;
+            q.aboveGood = -1;
+            due = due || (std::none_of(w.buildings.begin(), w.buildings.end(), [&](const Building& b) { return b.alive && b.owner == player && b.island == island && b.def == r.def; }) &&
+                          ruleApplies(w, defs, q, island, player, island == home, prof));
+        }
+        return due ? good : -1;
+    }
+
     // --- 2b'. Ausbau von Kontor und Markthaus (Devlog 065) -------------------------------------------------------
     // Je Insel hoechstens ein Ausbau pro Runde, aeltester Hub (kleinster Handle) zuerst. Ausgebaut wird, wenn die naechste
     // Stufe etwas bringt, das gerade fehlt (ai.h: AiUpgradeDef) — mehr Karren fuer einen ueberlasteten Hub, mehr Lager fuer
@@ -1081,6 +1261,7 @@ struct AiRound {
                 const IslandCity& c = s.sandbox.city(island, player);
                 for (usize g = 0; g < kMaxGoods && !full; ++g) full = static_cast<i64>(c.stock[g]) * 100 >= static_cast<i64>(cap) * up.fillPercent;
             }
+            i32 saved = -2; // chainGood, asked for once and only if there is something to upgrade
             for (usize i = 1; i < w.buildings.size(); ++i) {
                 const Building& b = w.buildings[i];
                 if (!b.alive || b.owner != player || b.island != island || b.def >= defs.size()) continue;
@@ -1093,6 +1274,8 @@ struct AiRound {
                     hubCartLoad(b) >= cartLoadFromPercent(up.maxHubLoad))
                     moreCarts = up.minHubJam <= 0 || hubJam(s.sandbox, defs, b, s.layout.roads.reach, cap) >= up.minHubJam;
                 if (!moreStorage && !moreCarts) continue;
+                if (saved == -2) saved = chainGood(island);
+                if (saved >= 0 && std::any_of(next->cost.materials.begin(), next->cost.materials.end(), [&](const GoodAmount& m) { return m.first == saved; })) continue;
                 const BuildingHandle h = static_cast<BuildingHandle>(i);
                 if (canUpgrade(s.sandbox, defs, h, player) != UpgradeError::None) continue;
                 if (s.sandbox.player(player).money - next->cost.money < eco.reserveMoney) continue;
@@ -1125,6 +1308,7 @@ struct AiRound {
         for (const u8 island : s.islands) {
             if (emitted >= eco.maxCommands) break;
             if (!w.building(w.city(island, player).kontor)) continue;
+            if (savingForColony && island == home) continue;
             bool built = false;
             for (const AiRule& r : ai.rules) {
                 if (built) break;
@@ -1178,8 +1362,12 @@ struct AiRound {
                     st.goalDef = r.def;
                     holdGrowth = true;
                 };
+                const bool mayWait = have < target && r.saveHouses >= 0 && houses >= r.saveHouses && island < 64;
                 if (!affordable(s.sandbox, defs[r.def], island, player, eco.reserveMoney)) {
                     if (saving || (mayHold && reliefSpotExists(r, island, load))) keepSaving();
+                    // A house takes 3 wood, a market house 10: without this the houses snatched the wood round after round,
+                    // and by the time there was enough, the land around the trading post was full.
+                    if (mayWait && !hasMaterials(s.sandbox, defs[r.def], island, player)) savingForHub |= u64{1} << island;
                     continue;
                 }
                 // Neueste Hubs zuerst: dort liegt die Grenze, und dort findet hubGain die groessten Zugewinne.
@@ -1191,43 +1379,47 @@ struct AiRound {
                 relief.cap = (r.minRelief > 0 || r.reliefWeight > 0)
                                  ? islandCapacity(s.sandbox, defs, island, player, s.layout.roads.hubActive)
                                  : 0;
-                const u32 tries = std::max(32u, windowTries() / 4);
+                const u32 tries = windowTries();
                 IVec2 origin{};
-                for (const AiScratch::HubWin& hw : s.hubWins) {
-                    if (!findSpot(r.def, island, hw.rect, true, origin, tries)) continue;
-                    // Zwei Baugruende (Devlog 044): **Landgewinn** oder **Abholnot**. Bis hierher galt allein der
-                    // Landgewinn — und der ist innerhalb des eigenen Kontorradius 0, weshalb ein Markthaus, das nur
-                    // die Abholung verbessert haette, strukturell nie entstand (rene22, Suedast der Insel 3: sieben
-                    // Betriebe haengen allein am Kontor, 9 von 26 mit vollem Puffer trotz Platz im Lager).
-                    const i32 gain = hubGain(s.sandbox, defs, r.def, origin, island, s.layout.roads.hubActive);
-                    const i32 rel = r.minRelief > 0
-                                        ? hubRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach, relief.cap)
-                                        : 0;
-                    // Die Zielzahl aus den Haeusern gilt fuer Landgewinn und Stau; ueber sie hinaus traegt nur die Entlastung.
-                    const bool byGain = have < target && gain >= r.minGain;
-                    const bool byRelief = have < target && r.minRelief > 0 && rel >= r.minRelief;
-                    const bool byLoad = loaded && hubLoadRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach,
-                                                                 s.layout.roads.hubActive, load) >= r.minLoadRelief;
-                    if (!byGain && !byRelief && !byLoad) continue;
-                    const usize needed = 1 + s.route.size();
-                    if (emitted + needed > eco.maxCommands) break;
-                    if (!packageAffordable(r.def, origin, island, true)) continue; // Bruecke im Weg? dann lieber gar nicht
-                    placeAny(s.sandbox, defs, r.def, origin, island, player);
-                    payCost(s.sandbox, defs[r.def], island, player, origin);
-                    out.push_back(PlaceBuilding{r.def, origin});
-                    ++emitted;
-                    for (const IVec2 t : s.route) {
-                        placeRoad(s.sandbox, t, player);
-                        payCost(s.sandbox, defs[static_cast<usize>(road)], island, player, t);
-                        out.push_back(PlaceBuilding{road, t});
+                // First without touching anything, then across own fields if one was in the way (Devlog 085, see placeInTerritory).
+                s.layout.hitField = false;
+                for (int pass = 0; pass < 2 && !built && (pass == 0 || s.layout.hitField); ++pass) {
+                    crossFields = pass == 1;
+                    for (const AiScratch::HubWin& hw : s.hubWins) {
+                        if (!findSpot(r.def, island, hw.rect, true, origin, tries)) continue;
+                        // Zwei Baugruende (Devlog 044): **Landgewinn** oder **Abholnot**. Bis hierher galt allein der
+                        // Landgewinn — und der ist innerhalb des eigenen Kontorradius 0, weshalb ein Markthaus, das nur
+                        // die Abholung verbessert haette, strukturell nie entstand (rene22, Suedast der Insel 3: sieben
+                        // Betriebe haengen allein am Kontor, 9 von 26 mit vollem Puffer trotz Platz im Lager).
+                        const i32 gain = hubGain(s.sandbox, defs, r.def, origin, island, s.layout.roads.hubActive);
+                        const i32 rel = r.minRelief > 0
+                                            ? hubRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach, relief.cap)
+                                            : 0;
+                        // Die Zielzahl aus den Haeusern gilt fuer Landgewinn und Stau; ueber sie hinaus traegt nur die Entlastung.
+                        const bool byGain = have < target && gain >= r.minGain;
+                        const bool byRelief = have < target && r.minRelief > 0 && rel >= r.minRelief;
+                        const bool byLoad = loaded && hubLoadRelief(s.sandbox, defs, r.def, origin, island, player, s.layout.roads.reach,
+                                                                     s.layout.roads.hubActive, load) >= r.minLoadRelief;
+                        if (!byGain && !byRelief && !byLoad) continue;
+                        if (!fitsRound(1 + routeCommands())) break;
+                        if (!packageAffordable(r.def, origin, island, true)) { // a bridge on the way costs wood as well
+                            if (mayWait) savingForHub |= u64{1} << island;
+                            continue;
+                        }
+                        placeAny(s.sandbox, defs, r.def, origin, island, player);
+                        payCost(s.sandbox, defs[r.def], island, player, origin);
+                        out.push_back(PlaceBuilding{r.def, origin});
                         ++emitted;
+                        layRoute(island);
+                        st.goal = AiGoal::Expand;
+                        st.goalDef = r.def;
+                        st.fails = 0;
+                        built = true;
+                        if (crossFields) ++ps.fieldCrossings;
+                        break;
                     }
-                    st.goal = AiGoal::Expand;
-                    st.goalDef = r.def;
-                    st.fails = 0;
-                    built = true;
-                    break;
                 }
+                crossFields = false;
                 relief.weight = 0; // nur fuer die Platzsuche dieser Regel
                 relief.load = {};
                 // Bezahlbar, aber in dieser Runde kein passender Platz unter den gewuerfelten Kandidaten: weiter sparen,
@@ -1258,6 +1450,13 @@ struct AiRound {
                 if (defs[b.def].residence) ++houses;
             }
             bool done = false; // gebaut oder haengen geblieben
+            // How long to wait for a rule that fails (Devlog 085). `st.fails` counts the rounds in a row without a building, and
+            // that patience is spent rule by rule, in order: `failsBeforeGiveUp` rounds each, `essentialPatience` for the first
+            // building of its kind — a house in between takes the land the weaver still needs. So every rule gets its turn in
+            // the end. Before, only one goal was remembered: two rules without a spot took turns in it, neither ever gave up,
+            // and the houses behind them never came. Rules without a spot stay passed over after a building (`blocked`), they are
+            // tried every round anyway; one that only waits for material is waited for again.
+            u32 patience = st.goal == AiGoal::Expand ? 1u : st.fails + 1u, blocked = 0;
             for (const AiRule& r : ai.rules) {
                 if (r.expand) continue; // Erweiterungsregel, siehe Phase 2c
                 if (!ruleApplies(w, defs, r, island, player, island == home, prof)) continue;
@@ -1266,11 +1465,13 @@ struct AiRound {
                 i32 target = r.atLeast + (r.perHouses > 0 ? houses / r.perHouses : 0);
                 if (r.atMost > 0) target = std::min(target, r.atMost);
                 if (s.count[r.def] >= target) continue; // Ziel erfuellt, naechste Regel
+                if (defs[r.def].residence && s.count[r.def] >= r.atLeast && savesMaterial(island)) continue;
+                if (s.count[r.def] >= r.atLeast && neededForColony(defs[r.def].cost, island)) continue;
 
                 if (placeInTerritory(r.def, island, true)) { // gebaut: Ziel erreicht, Runde vorbei
                     st.goal = defs[r.def].residence ? AiGoal::Housing : AiGoal::Supply;
                     st.goalDef = r.def;
-                    st.fails = 0;
+                    st.fails = static_cast<u16>(std::min<u32>(blocked, 0xFFFFu));
                     // Ein Hof bringt seine Felder gleich mit (Devlog 041). Sonst sieht ihn Phase 2 erst in der naechsten
                     // Runde — er stuende 6-12 s bei 0 % und damit schon in der Naehe des Abriss-Kriteriums NoResource.
                     // Die Reihenfolge in `out` stimmt: erst der Hof, dann seine Felder, und applyCommands arbeitet die
@@ -1280,19 +1481,23 @@ struct AiRound {
                     done = true;
                     break;
                 }
-                // Fehlversuch — kein Geld, kein Material oder kein Platz. Kein Rueckkanal (THREADING.md §6):
-                // die KI merkt sich nur, wie oft dasselbe Ziel scheiterte, und prueft naechste Runde am
-                // Weltzustand nach, statt blind zu wiederholen.
-                st.fails = (st.goalDef == r.def && st.goal != AiGoal::None) ? static_cast<u16>(st.fails + 1) : u16{1};
+                // No feedback channel (THREADING.md §6): the AI only remembers for how many rounds it has been waiting, and
+                // looks at the state of the world again in the next one.
+                const u32 need = std::max<u32>(1, s.count[r.def] < r.atLeast ? eco.essentialPatience : eco.failsBeforeGiveUp);
+                if (patience > need) {
+                    patience -= need;
+                    if (!mustWait) blocked += need;
+                    continue;
+                }
+                st.fails = static_cast<u16>(std::min<u32>(st.goal == AiGoal::Expand ? 1u : st.fails + 1u, 0xFFFFu));
                 st.goal = defs[r.def].residence ? AiGoal::Housing : AiGoal::Supply;
                 st.goalDef = r.def;
-                if (st.fails < eco.failsBeforeGiveUp) { done = true; break; } // erstmal dabei bleiben (fehlt nur noch Geld)
-                st.goal = AiGoal::None;                                       // aufgegeben: in dieser Runde die naechste Regel
-                st.goalDef = 0;
-                st.fails = 0;
+                done = true;
+                break;
             }
-            if (done) break;
+            if (done) return;
         }
+        st.fails = 0; // nothing to wait for on any island
     }
 
     // --- 4. Steuern je Insel: wachsen lassen, solange Platz ist; sonst kassieren ----------------------------
@@ -1368,7 +1573,20 @@ struct AiRound {
         }
     }
 
+    // A site for a mine beside every deposit that still holds something, so that the settlement does not build over it long
+    // before the mine is unlocked (Devlog 085). Only for an AI whose rules know mines.
+    void keepMineSites() {
+        s.layout.keepFree.clear();
+        for (const AiRule& r : ai.rules) {
+            const BuildingDef& bd = defs[r.def];
+            if (bd.depositGood < 0) continue;
+            for (const Deposit& o : w.deposits)
+                if (const IVec2 at = freeMineSite(w, defs, bd, o, 0); at.x >= 0) s.layout.keepFree.push_back({at.x, at.y, bd.footprint.x, bd.footprint.y});
+        }
+    }
+
     void run() {
+        keepMineSites();
         phaseDemolish();
         phaseConnect();
         phaseVillageTrade();

@@ -19,7 +19,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 1.3 Mine | mittel | – | bricht¹ |
 | ✅ | 1.4 Köhlerei | klein | – | bricht¹ |
 | ✅ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
-| ⬜ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
+| ✅ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
 | | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
 | ⬜ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
 | ⬜ | 2.2 Räucherei | mittel | – | bricht¹ |
@@ -87,7 +87,8 @@ Schon entschieden:
 - **Einmal freigeschaltet bleibt freigeschaltet,** auch wenn die Einwohnerzahl wieder sinkt.
 - **Träger:** jedes Haus hat einen, dazu je 10 Einwohner einen weiteren (10 Einwohner: 2, 20 Einwohner: 3).
 - **Werkzeug als Baukosten:** erst die Gebäude ab der Flugdrachen-Kette (Etappe 3) kosten Werkzeug. Werkzeugkette,
-  Räucherei und Hutmacher kosten keins. Vorschlag für die Menge: je 2, dazu Ziegel.
+  Räucherei und Hutmacher kosten keins. Jedes kostet 2, dazu 4 Ziegel (Höfe und Sammler) oder
+  8 (Verarbeiter). Festgelegt in 1.6.
 
 ## Startwerte
 
@@ -136,7 +137,7 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 
 ## Stolperstellen, die schon bekannt sind
 
-1. **Werkzeug ist heute endlich.** Es gibt 20 Stück zum Start, kein Betrieb stellt es her, und kein Dorf verkauft es.
+1. **Werkzeug war endlich** (gelöst mit 1.5 und 1.6). Es gab 20 Stück zum Start, kein Betrieb stellte es her, und kein Dorf verkauft es.
    Bäckerei, Weberei und Brennerei kosten je 2, die Werft 4, ein Kontor 5. Etappe 1 löst das. Ihre vier Gebäude dürfen
    selbst kein Werkzeug kosten: sonst kommt man nie mehr an welches, wenn es einmal aufgebraucht ist.
    Auf dem Weg zu den 50 Siedlern braucht nur die Weberei Werkzeug (2 Stück), das deckt der Startvorrat.
@@ -159,11 +160,10 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
    heutigen Bedürfnisse voraus. Sie werden in 2.1, 2.4, 3.5 und 4.5 bewusst neu gesetzt, sonst nie.
 9. **Fisch trägt mehr Last als Nahrung heute.** Brot deckt den Fisch nicht mehr mit ab, und die Räucherei braucht auch
    welchen. Dafür fängt eine Fischerei doppelt so viel. Ob die Küstenplätze reichen, zeigt die Messung (2.6).
-10. **Die KI bleibt manchmal stecken.** In 6 bis 10 % der Läufe setzt sie schon heute die Weberei nicht und bleibt bei
-    Pionieren (078). Oft liegt viel Berg um das Startkontor, aber nicht immer. Jede neue Kette braucht noch mehr Platz.
-    Ursache zuerst genau klären, dann beheben (1.6).
-11. **„Schwer“ ist heute schwächer als „normal“** (078). Das Ziel „leicht < normal < schwer“ muss erst hergestellt werden
-    (2.6).
+10. **Die KI blieb manchmal stecken** (gelöst mit 1.6). Sie braucht für jede neue Kette weiter Platz: den ersten Betrieb seiner Art in
+    `ai.json` mit `atLeast` führen, dann wartet sie auf ihn, statt das Land mit Häusern zuzubauen.
+11. **„Schwer“ war schwächer als „normal“** (078). Seit 1.6 liegt es auf der kleinen Karte leicht vorn, auf der großen gleichauf. Der
+    Abstand soll größer werden (2.6).
 
 ## Rezept: ein neues Gebäude
 
@@ -298,13 +298,15 @@ Einzelheiten: [Devlog 084](devlog/084-schmelzerei-und-werkzeugschmiede.md).
 
 ### 1.6 KI und Werkzeugkosten
 
-- [ ] Die KI baut die Kette nach der Freischaltung, bevor ihr Werkzeug ausgeht, und reißt eine erschöpfte Mine samt Kette ab
-- [ ] Für die Köhlerei genug eigenen Wald einplanen: sie nimmt dem Holzfäller Bäume weg, wenn sie älter ist, und umgekehrt
-- [ ] Klären, warum die KI in manchen Läufen stecken bleibt (Seeds 1011, 1013, 1042). Vermutlich beim Startplatz das freie
-      Bauland mitzählen, heute zählt nur die Nähe zur Inselmitte
-- [ ] Werkzeug für ein Kontor zurückhalten, sonst kann sie keine Kolonie gründen
-- [ ] Danach die Werkzeugkosten für die Gebäude ab Etappe 3 festlegen
-- [ ] Messung gegen 0.1: Einwohner und Gold dürfen nicht schlechter werden
+- [x] Die KI baut die Kette nach der Freischaltung, bevor ihr Werkzeug ausgeht, und reißt eine erschöpfte Mine samt Kette ab
+- [x] Für die Köhlerei genug eigenen Wald einplanen: Wald und bepflanzbares Gras zählen, was älteren Betrieben gehört, nicht
+- [x] Geklärt, warum die KI in manchen Läufen stecken blieb: nicht der Startplatz, sondern fünf Fehler in der Planung, vor allem
+      eigene Felder als Mauer und Häuser, die das Holz fürs Markthaus verbrauchen. 34 → 1 von 648 Läufen
+- [x] Werkzeug für ein Kontor zurückhalten (8 Stück), sonst kann sie keine Kolonie gründen
+- [x] Werkzeugkosten ab Etappe 3: je 2, dazu 4 Ziegel (Höfe, Sammler) oder 8 (Verarbeiter)
+- [x] Messung gegen 0.1 (`docs/messungen/1.6-ki-werkzeug.json`): 60 bis 320 Einwohner mehr, überall mehr Gold
+
+Einzelheiten: [Devlog 085](devlog/085-ki-werkzeug.md).
 
 ---
 
@@ -390,7 +392,7 @@ eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
       Die KI setzt heute nur zwei Häuser vorweg und baut Schaffarm und Weberei sofort; sie darf nicht auf die Sperre
       warten und dabei stehen bleiben
 - [ ] `perHouses` gegen die Tabelle „reicht für“ prüfen
-- [ ] Messung gegen 1.6. Ziel: leicht < normal < schwer (gilt heute nicht), niemand verarmt, Siedler und Bürger werden
+- [ ] Messung gegen 1.6. Ziel: leicht < normal < schwer (seit 1.6 liegen normal und schwer gleichauf, leicht knapp dahinter), niemand verarmt, Siedler und Bürger werden
       erreicht. Wie viel langsamer es werden darf, entscheiden wir an den Zahlen
 
 ---

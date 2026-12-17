@@ -30,13 +30,74 @@ bool nextToActiveHub(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 p
     return false;
 }
 
+// May a road of `player` lead over p? Existing own roads (and those of `viaOwner`) count. Expects s.roads for `w`.
+bool roadWalkable(const World& w, BuildingDefs defs, u16 roadDef, IVec2 p, u8 island, u8 player, LayoutScratch& s, bool allowForest,
+                  bool allowBridge, bool throughFields, u8 viaOwner) {
+    if (!w.inBounds(p.x, p.y)) return false;
+    if (isRoadOfAt(w, p.x, p.y, player) || (viaOwner != 0 && isRoadOfAt(w, p.x, p.y, viaOwner))) return true;
+    if (s.keptFree(p, {1, 1}, 0)) return false;
+    if (!allowForest && w.at(p.x, p.y).terrain == Terrain::Forest) return false;
+    if (isRiver(w.at(p.x, p.y).terrain)) { // Bruecke (Devlog 029) erst im Brueckendurchgang
+        s.hitRiver = true;
+        if (!allowBridge) return false;
+    }
+    if (ownFieldAt(w, defs, p, player) && w.at(p.x, p.y).island == island) { // Devlog 085
+        s.hitField = true;
+        return throughFields;
+    }
+    u8 isl = 0;
+    return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
+}
+
+// Ziel ist **Anschluss**, nicht "irgendein eigenes Strassen-Byte": eine eigene, aber vom Kontor abgehaengte
+// Strasse zaehlt nicht (isConnectedRoadAt, dieselbe Bedingung wie hasRoadAccess). Sonst meldet findRoadRoute
+// fuer ein Gebaeude, das an seinem eigenen toten Stummel klebt, einen **leeren** Weg — die KI baut nichts,
+// das Gebaeude bleibt fuer immer NoRoad, und die fehlende Bruecke ueber den Fluss entsteht nie (rene22, Insel 5).
+bool roadGoal(const World& w, BuildingDefs defs, IVec2 p, u8 island, u8 player, const LayoutScratch& s) {
+    return isConnectedRoadAt(w, s.roads.reach, island, player, p) || nextToActiveHub(w, defs, p, island, player, s.roads.hubActive);
+}
+
+// Every tile a new road could reach from the network, into s.open (Devlog 085). A spot that touches none of them has no way
+// to the network, which saves roadRouteImpl from flooding all the open land once for every such spot (37 ms in one tick).
+void floodFromNetwork(const World& w, BuildingDefs defs, u16 roadDef, u8 island, u8 player, LayoutScratch& s, bool allowForest,
+                      bool allowBridge, bool throughFields) {
+    s.open.begin(w.tiles.size());
+    s.queue.clear();
+    if (island == 0 || island > w.islands.size()) return;
+    const auto width = static_cast<u32>(w.size.x);
+    auto push = [&](IVec2 p) {
+        if (!w.inBounds(p.x, p.y)) return;
+        const u32 i = static_cast<u32>(p.y) * width + static_cast<u32>(p.x);
+        if (s.open.seen(i) || !roadWalkable(w, defs, roadDef, p, island, player, s, allowForest, allowBridge, throughFields, 0)) return;
+        s.open.set(i);
+        s.queue.push_back(i);
+    };
+    const IRect box = w.islands[island - 1].bbox;
+    for (i32 y = box.y; y < box.bottom(); ++y)
+        for (i32 x = box.x; x < box.right(); ++x)
+            if (roadGoal(w, defs, {x, y}, island, player, s)) push({x, y});
+    for (usize head = 0; head < s.queue.size(); ++head) {
+        const IVec2 p{static_cast<i32>(s.queue[head] % width), static_cast<i32>(s.queue[head] / width)};
+        for (const IVec2 d : kN4) push(p + d);
+    }
+}
+
+bool touchesOpen(const World& w, const LayoutScratch& s, IVec2 origin, IVec2 fp) {
+    auto open = [&](i32 x, i32 y) { return w.inBounds(x, y) && s.open.seen(static_cast<u32>(y) * static_cast<u32>(w.size.x) + static_cast<u32>(x)); };
+    for (i32 dx = 0; dx < fp.x; ++dx)
+        if (open(origin.x + dx, origin.y - 1) || open(origin.x + dx, origin.y + fp.y)) return true;
+    for (i32 dy = 0; dy < fp.y; ++dy)
+        if (open(origin.x - 1, origin.y + dy) || open(origin.x + fp.x, origin.y + dy)) return true;
+    return false;
+}
+
 // Erwartet s.roads passend zu `w`. Die Welt aendert sich waehrend einer Suche nicht, deshalb wird die
 // Strassen-Erreichbarkeit einmal am Einstieg berechnet statt einmal je geprueftem Tile: canPlace ohne
 // Spanne faehrt intern einen kartenweiten roadReach, und `walkable` fragt es fuer jeden Nachbarn.
 // `allowForest` false: Wald-Tiles sind nicht begehbar (erster Durchgang der Suche — Strassen roden nur, wenn es ohne
 // Rodung keinen Weg gibt, siehe findBuildSpot/findRoadRoute).
 bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest, bool allowBridge, u8 viaOwner = 0) {
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, bool allowForest, bool allowBridge, bool throughFields, u8 viaOwner = 0) {
     newRoads.clear();
     const usize n = w.tiles.size();
     if (n == 0) return false;
@@ -48,23 +109,9 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     auto idx = [&](IVec2 p) { return static_cast<u32>(p.y) * width + static_cast<u32>(p.x); };
     auto at = [&](u32 i) { return IVec2{static_cast<i32>(i % width), static_cast<i32>(i / width)}; };
     auto walkable = [&](IVec2 p) {
-        if (!w.inBounds(p.x, p.y) || insideFootprint(p, origin, fp)) return false;
-        if (isRoadOfAt(w, p.x, p.y, player) || (viaOwner != 0 && isRoadOfAt(w, p.x, p.y, viaOwner))) return true;
-        if (!allowForest && w.at(p.x, p.y).terrain == Terrain::Forest) return false;
-        if (isRiver(w.at(p.x, p.y).terrain)) { // Bruecke (Devlog 029) erst im Brueckendurchgang
-            s.hitRiver = true;
-            if (!allowBridge) return false;
-        }
-        u8 isl = 0;
-        return canPlace(w, defs, roadDef, p, player, s.roads.hubActive, false, &isl) == PlaceError::None && isl == island;
+        return !insideFootprint(p, origin, fp) && roadWalkable(w, defs, roadDef, p, island, player, s, allowForest, allowBridge, throughFields, viaOwner);
     };
-    // Ziel ist **Anschluss**, nicht "irgendein eigenes Strassen-Byte": eine eigene, aber vom Kontor abgehaengte
-    // Strasse zaehlt nicht (isConnectedRoadAt, dieselbe Bedingung wie hasRoadAccess). Sonst meldet findRoadRoute
-    // fuer ein Gebaeude, das an seinem eigenen toten Stummel klebt, einen **leeren** Weg — die KI baut nichts,
-    // das Gebaeude bleibt fuer immer NoRoad, und die fehlende Bruecke ueber den Fluss entsteht nie (rene22, Insel 5).
-    auto isGoal = [&](IVec2 p) {
-        return isConnectedRoadAt(w, s.roads.reach, island, player, p) || nextToActiveHub(w, defs, p, island, player, s.roads.hubActive);
-    };
+    auto isGoal = [&](IVec2 p) { return roadGoal(w, defs, p, island, player, s); };
     auto push = [&](IVec2 p, u32 from) {
         if (!walkable(p)) return;
         const u32 i = idx(p);
@@ -105,6 +152,11 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
 
 } // namespace
 
+bool ownFieldAt(const World& w, BuildingDefs defs, IVec2 p, u8 player) {
+    const Building* b = w.buildingAt(p.x, p.y);
+    return b && b->owner == player && b->def < defs.size() && defs[b->def].field;
+}
+
 i32 roadDefIndex(BuildingDefs defs) {
     return roadDefIndex(defs, kRoadDirt);
 }
@@ -116,7 +168,7 @@ i32 roadDefIndex(BuildingDefs defs, u8 level) {
 }
 
 bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin, IVec2 fp, u8 island, u8 player,
-                   LayoutScratch& s, std::vector<IVec2>& newRoads, u8 viaOwner) {
+                   LayoutScratch& s, std::vector<IVec2>& newRoads, u8 viaOwner, bool throughFields) {
     if (w.tiles.empty()) {
         newRoads.clear();
         return false;
@@ -125,16 +177,16 @@ bool findRoadRoute(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
     // Erst ohne Rodung; nur wenn es ohne Wald keinen Weg gibt, darf die Strasse durch den Wald (Rodung, Devlog 027).
     // Bruecken (Devlog 029) zuletzt, und nur wenn ein Fluss im Weg stand.
     s.hitRiver = false;
-    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, false, viaOwner)) return true;
-    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, false, viaOwner)) return true;
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, false, throughFields, viaOwner)) return true;
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, false, throughFields, viaOwner)) return true;
     if (!s.hitRiver) return false;
-    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, true, viaOwner)) return true;
-    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, true, viaOwner);
+    if (roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, false, true, throughFields, viaOwner)) return true;
+    return roadRouteImpl(w, defs, roadDef, origin, fp, island, player, s, newRoads, true, true, throughFields, viaOwner);
 }
 
 bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IRect window, u32 startOffset,
                    u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
-                   std::vector<IVec2>& outRoads, bool keepForest) {
+                   std::vector<IVec2>& outRoads, bool keepForest, bool throughFields) {
     outRoads.clear();
     if (def >= defs.size() || window.w <= 0 || window.h <= 0 || w.tiles.empty()) return false;
     const BuildingDef& d = defs[def];
@@ -156,6 +208,7 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
     s.hitRiver = false;
     auto search = [&](bool allowForest, bool allowBridge) {
     u32 tried = 0;
+    bool flooded = false;
     for (u32 k = 0; k < cells; ++k) {
         if (maxTries && tried >= maxTries) return false;
         const u32 c = (begin + k) % cells;
@@ -166,6 +219,7 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
         u8 isl = 0;
         if (canPlace(w, defs, def, {x, y}, player, s.roads.hubActive, false, &isl) != PlaceError::None || isl != island)
             continue;
+        if (d.depositGood < 0 && s.keptFree({x, y}, fp, field ? 0 : 1)) continue;
         if (!allowForest && footprintHasTerrain(w, {x, y}, fp, Terrain::Forest)) {
             forestBlocked = true;
             continue;
@@ -181,7 +235,11 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
                 if (const Building* b = w.buildingAt(x + dx, y + dy); b && !defs[b->def].field) // Strassen sind seit M19 keine Gebaeude
                     spaced = false;
         if (!spaced) continue;
-        if (wantRoads && !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads, allowForest, allowBridge)) {
+        if (wantRoads && !flooded) {
+            floodFromNetwork(w, defs, roadDef, island, player, s, allowForest, allowBridge, throughFields);
+            flooded = true;
+        }
+        if (wantRoads && (!touchesOpen(w, s, {x, y}, fp) || !roadRouteImpl(w, defs, roadDef, {x, y}, fp, island, player, s, outRoads, allowForest, allowBridge, throughFields))) {
             if (!allowForest) forestBlocked = true; // vielleicht fuehrt der Weg nur durch Wald
             if (!allowBridge && s.hitRiver) riverBlocked = true; // ... oder nur ueber den Fluss
             continue;

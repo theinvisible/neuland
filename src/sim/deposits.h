@@ -37,6 +37,11 @@ bool depositHasSite(const World& w, IVec2 tile);
 
 // Why a mine with this footprint cannot work here: NoDeposit, DepositTaken, DepositEmpty; None = it can. `index` gets the deposit.
 PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, IVec2 fp, i32* index = nullptr);
+// Where the mine `d` could stand beside this deposit right now: on free ground, a tile away from every building and, with a
+// `player`, in reach of one of its hubs. {-1, -1} = nowhere. Looks neither at the road nor at the cost (AI, Devlog 085).
+IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player);
+// Does the island have a deposit with such a site?
+bool depositInReach(const World& w, BuildingDefs defs, const BuildingDef& d, u8 island, u8 player);
 // The deposit the standing mine `h` works, preferably one that is not empty. -1 = none.
 i32 depositOf(const World& w, BuildingDefs defs, BuildingHandle h);
 // Rotation of a mine: its adit opens away from the mountain, whatever the player chose. `rot` for everything else, or without a deposit.

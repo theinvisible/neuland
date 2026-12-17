@@ -77,6 +77,14 @@ struct AiRule {
     // holdCycle kleiner als holdRounds = ohne Pause (nur fuer Tests sinnvoll).
     i32 holdRounds = 0;
     i32 holdCycle = 0;
+    // From this many houses on, houses wait while this hub is due and only lacks material (Devlog 085), -1 = never.
+    i32 saveHouses = -1;
+    // --- Tool chain (Devlog 085) ---
+    i32 aboveGood = -1;   // only with at least aboveAmount of this good on the island (-1 = always)
+    i32 aboveAmount = 0;
+    i32 with = -1;        // only with an own building of this def on the island that still has something to do (-1 = always)
+    i32 forMine = -1;     // only while a mine of this def could be built here: the charcoal burner goes first, good forest is harder to
+                          // find than the ore. Once the partner of either kind is gone for good, the building goes too (chainDead).
 };
 
 // Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.
@@ -84,8 +92,11 @@ struct AiEconomyDef {
     u32 thinkTicks = 40;       // Denkintervall; dazwischen tut die KI nichts
     u32 maxPlaceTries = 400;   // geprueft Tiles je Platzsuche — Arbeitseinheiten, nie die Uhr (R5, §7)
     u32 maxCommands = 14;      // Commands je Denk-Tick (Felder zaehlen nicht mit, die haben fieldsPerRound)
+    u32 maxPackage = 0;        // a building with a longer road may take this many if the round does nothing else (Devlog 085), 0 = off
     i64 reserveMoney = 150;    // darunter wird nicht gebaut
     u16 failsBeforeGiveUp = 3;
+    u16 essentialPatience = 3; // the same for a rule that has not reached its atLeast yet (Devlog 085)
+    u16 lastResortAfter = 1;   // rounds without a building before roads cross own fields and may be as long as maxPackage
     u8 fieldTarget = 100;      // Felder nachlegen, bis die Hof-Effizienz das erreicht (leicht: "zu wenige Felder je Hof")
     // Ressourcenfelder (Devlog 041): Felder haben ein **eigenes** Rundenbudget und zaehlen nicht gegen
     // `maxCommands` — ein frisch gesetzter Hof soll seinen Feldkranz bekommen, ohne dass dafuer Haeuser,
@@ -120,6 +131,7 @@ struct AiExpansionDef {
     bool sea = false;
     u8 maxColonies = 0;
     i32 triggerHouses = 2;               // so viele volle Haeuser der hoechsten Stufe, deren Aufstiegsware fehlt
+    i32 saveHouses = 0;                  // from this many houses on the home island growth pauses until the cargo is complete, 0 = never (Devlog 085)
     std::vector<GoodAmount> cargo;       // Ladung fuer die Gruendung (Kontor-Material + Aufbau)
     i32 routeAmount = 50;                // je Ware laden/entladen auf der Handelsroute
     u32 phaseTimeoutTicks = 6000;
