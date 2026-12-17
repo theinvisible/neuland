@@ -17,7 +17,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
 | ✅ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
 | ✅ | 1.3 Mine | mittel | – | bricht¹ |
-| ⬜ | 1.4 Köhlerei | klein | – | bricht¹ |
+| ✅ | 1.4 Köhlerei | klein | – | bricht¹ |
 | ⬜ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
 | ⬜ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
 | | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
@@ -276,11 +276,13 @@ Einzelheiten: [Devlog 082](devlog/082-eisenmine.md).
 
 **Ziel:** Kohle aus Wald in der Nähe.
 
-- [ ] Ware `coal`, Gebäude `charcoal_burner`, Wald im Radius wie beim Holzfäller, ohne Holz als Zutat
-- [ ] Holzfäller und Köhlerei nehmen sich keinen Wald weg (nur gleiche Betriebe konkurrieren). Im Spiel prüfen, ob das
-      zu leicht ist
-- [ ] Wald pflanzen muss auch im Umkreis der Köhlerei gehen
-- [ ] Modell: rauchender Erdmeiler, Holzstapel; `spiel`: der Meiler hustet eine dicke Rauchwolke
+- [x] Ware `coal`, Gebäude `charcoal_burner`, Wald im Radius wie beim Holzfäller, ohne Holz als Zutat
+- [x] Holzfäller und Köhlerei nehmen sich keinen Wald weg (nur gleiche Betriebe konkurrieren): 20 Waldkacheln versorgen beide
+      voll. Ob das zu leicht ist, zeigt sich erst mit Schmelzerei und Brennerei; ändern ließe es sich dann in einem Schritt
+- [x] Wald pflanzen muss auch im Umkreis der Köhlerei gehen
+- [x] Modell: rauchender Erdmeiler, Holzstapel; `spiel`: der Meiler hustet eine dicke Rauchwolke
+
+Einzelheiten: [Devlog 083](devlog/083-koehlerei.md).
 
 ### 1.5 Schmelzerei und Werkzeugschmiede
 

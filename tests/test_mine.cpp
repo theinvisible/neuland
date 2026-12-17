@@ -1,4 +1,4 @@
-// Mines: a source that is used up (Devlog 082, sim/deposits.h: mineSite, depositOf). Helpers: test_common.h.
+// The tool chain: mines, a source that is used up (Devlog 082, sim/deposits.h: mineSite, depositOf), and the charcoal burner (083). Helpers: test_common.h.
 #include "test_common.h"
 
 #include "sim/deposits.h"
@@ -204,4 +204,61 @@ TEST_CASE("mine: iron_mine in buildings.json, its texts and the state in a saveg
     REQUIRE(data::worldFromJson(data::worldToJson(w, save, {}), save, back, meta) == data::LoadError::None);
     CHECK(back.buildings[h].status == sim::WorkStatus::Exhausted);
     CHECK(sim::worldHash(back) == sim::worldHash(w));
+}
+
+TEST_CASE("charcoal burner: coal from the forest around it, which it shares with woodcutters but not with its like (Devlog 083)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const u16 burner = static_cast<u16>(defs.buildingIndex("charcoal_burner")), cutter = static_cast<u16>(defs.buildingIndex("woodcutter"));
+    const usize coal = static_cast<usize>(defs.goodIndex("coal")), wood = static_cast<usize>(defs.goodIndex("wood"));
+    REQUIRE(burner < bd.size());
+    CHECK(bd[burner].production.inputs.empty()); // the wood comes out of the forest, not out of the storage
+    CHECK(bd[burner].reqTier == 1);
+    CHECK(bd[burner].reqResidents == 50);
+    for (const sim::GoodAmount& m : bd[burner].cost.materials) CHECK(m.first != defs.goodIndex("tools"));
+
+    sim::World w = makeFlatWorld(80, 20);
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::placeBuilding(w, bd, static_cast<u16>(sim::kontorDefIndex(bd)), {1, 1}, 1, 1) != 0);
+    w.city(1, 1).stock[wood] = 50;
+    for (i32 y = 4; y <= 8; ++y) sim::placeRoad(w, {2, y}, 1);
+    for (i32 x = 3; x <= 14; ++x) sim::placeRoad(w, {x, 8}, 1);
+    CHECK(sim::canPlace(w, bd, burner, {8, 9}, 1) == sim::PlaceError::Locked);
+    w.player(1).peakResidents = {50, 50, 0, 0};
+    CHECK(sim::canPlace(w, bd, burner, {8, 9}, 1) == sim::PlaceError::None);
+
+    const sim::BuildingHandle a = sim::placeBuilding(w, bd, burner, {8, 9}, 1, 1);
+    run(w, defs.simDefsNoAi(), 2);
+    CHECK(w.buildings[a].status == sim::WorkStatus::NoResource); // no tree far and wide
+    // Forest can be planted in its range, and only there.
+    CHECK(sim::canPlantForest(w, bd, {8, 14}, 1) == sim::PlaceError::NoResourceOwner);
+    CHECK(sim::canPlantForest(w, bd, {8, 12}, 1) == sim::PlaceError::None);
+    for (i32 y = 11; y <= 13; ++y)
+        for (i32 x = 5; x <= 12; ++x) {
+            const sim::Command plant = sim::PlantForest{{x, y}};
+            sim::step(w, defs.simDefsNoAi(), std::span<const sim::Command>{&plant, 1});
+        }
+    run(w, defs.simDefsNoAi(), 1);
+    CHECK(w.buildings[a].efficiency == 100); // 24 tiles in range, 20 are enough
+    CHECK(w.buildings[a].status == sim::WorkStatus::Working);
+
+    // A woodcutter lives on the same trees, and neither takes any from the other.
+    const sim::BuildingHandle c = sim::placeBuilding(w, bd, cutter, {10, 9}, 1, 1);
+    run(w, defs.simDefsNoAi(), 1);
+    CHECK(w.buildings[a].efficiency == 100);
+    CHECK(w.buildings[c].efficiency == 90); // 18 tiles in range
+    // A second burner gets what the first one leaves.
+    const sim::BuildingHandle b = sim::placeBuilding(w, bd, burner, {6, 9}, 1, 1);
+    run(w, defs.simDefsNoAi(), 1);
+    CHECK(w.buildings[a].efficiency == 100);
+    CHECK(w.buildings[b].efficiency < 50);
+    sim::demolish(w, bd, b);
+
+    const i32 before = w.city(1, 1).stock[coal];
+    run(w, defs.simDefsNoAi(), 2400);
+    const i32 made = w.city(1, 1).stock[coal] - before;
+    CHECK(made >= 8); // one in 240 ticks, the last ones may still be on the way
+    CHECK(made <= 11);
+    CHECK(countTerrain(w, sim::Terrain::Forest) == 24); // the forest stays
 }

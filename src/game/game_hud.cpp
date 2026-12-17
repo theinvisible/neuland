@@ -605,7 +605,7 @@ void Game::hudBuildTab() {
     const f32 half = std::floor((content.w - bgap) * 0.5f);
     Rect r = hud_.row(hud_.metrics().buttonH);
     if (hud_.button("act-plant", tr("Plant forest"), {r.x, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Plant)) buildMode_.plantMode();
-    hud_.tooltip({{tr("Grass → forest within range of a woodcutter (drag = several tiles)"), ui::Tone::Dim}});
+    hud_.tooltip({{tr("Grass → forest within range of a woodcutter or charcoal burner (drag = several tiles)"), ui::Tone::Dim}});
     if (hud_.button("act-clear", tr("Clear forest"), {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Clear)) buildMode_.clearMode();
     hud_.tooltip({{tr("Forest → grass in your own building area (drag = several tiles). Free of charge."), ui::Tone::Dim},
                   {tr("Building on forest clears it anyway — this tool is for land you do not build on yet."), ui::Tone::Dim}});

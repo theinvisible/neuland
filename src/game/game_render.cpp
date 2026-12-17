@@ -139,7 +139,7 @@ void Game::buildOverlayMask() {
             if (sel.resource.active()) markClaimed(hv, buildMode_.selectedDef(), snap().viewPlayer, 0, grot);
         }
     }
-    if (buildMode_.mode() == BuildMode::Mode::Plant || buildMode_.mode() == BuildMode::Mode::Clear) // Wald pflanzen/Roden: Radien aller Holzfaeller (welcher Wald ernaehrt wen?)
+    if (buildMode_.mode() == BuildMode::Mode::Plant || buildMode_.mode() == BuildMode::Mode::Clear) // Wald pflanzen/Roden: Radien aller Holzfaeller und Koehlereien (welcher Wald ernaehrt wen?)
         markOwners([](const sim::BuildingDef& d, u16) { return (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) != 0; });
 }
 

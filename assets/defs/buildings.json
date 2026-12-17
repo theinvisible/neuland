@@ -70,6 +70,9 @@
       "production": { "input": { "wood": 12, "cloth": 8 }, "ship": "schooner", "cycleTicks": 3000 } },
     { "id": "iron_mine", "name": "Iron mine", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
       "cost": { "money": 200, "wood": 8 }, "upkeep": 6, "deposit": "iron_ore",
-      "production": { "output": "iron_ore", "outputAmount": 1, "cycleTicks": 300 } }
+      "production": { "output": "iron_ore", "outputAmount": 1, "cycleTicks": 300 } },
+    { "id": "charcoal_burner", "name": "Charcoal burner", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 120, "wood": 6 }, "upkeep": 5, "resource": { "terrain": ["forest"], "radius": 3, "tiles": 20 },
+      "production": { "output": "coal", "outputAmount": 1, "cycleTicks": 240 } }
   ]
 }

@@ -83,7 +83,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "bakery", "file": "amb/bakery.ogg", "source": "buildings",
-        "buildings": ["bakery"], "gain": 0.9, "radius": 14,
+        "buildings": ["bakery", "charcoal_burner"], "gain": 0.9, "radius": 14,
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "sheep", "file": "amb/sheep.ogg", "source": "buildings",

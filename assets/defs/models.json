@@ -170,6 +170,19 @@
       }
     },
 
+    "charcoal_burner": {
+      "_": "2x2 (Devlog 083), from Blender (art/models/charcoal_burner.blend, built by tools/blender/build_charcoal_burner.py). A kiln under earth and turf with an opening at the front, the turf hut of the burner, cords of wood, a heap of charcoal with baskets and sacks. 'schwelen' (work): the burner pokes the kiln, thin smoke rises from the vents; no smoke at phase 0, where it stands when the buffer is full. 'spiel': the kiln breathes in and coughs three times, dark clouds burst out, the lid hops.",
+      "mesh": "charcoal_burner.glb", "scale": 0.2,
+      "clip": [{"name": "schwelen", "drive": "work", "cycles": 5}, {"name": "spiel", "drive": "time", "period": 12}],
+      "colors": {
+        "boden": {"color": "#6e6250", "tex": "terrain:dirt"}, "russ": {"color": "#3c3631", "tex": "terrain:dirt"},
+        "erde": {"color": "#6b5238", "tex": "terrain:dirt"}, "erde_dunkel": {"color": "#5e4831", "tex": "terrain:dirt"},
+        "gras": {"color": "#6c8a44", "tex": "terrain:grass"}, "gras_dunkel": {"color": "#61803f", "tex": "terrain:grass"},
+        "stein": {"color": "#8a8478", "tex": "stone"}, "kohle": {"color": "#24211f", "tex": "terrain:rock"}, "kohle_hell": {"color": "#3e3a38", "tex": "terrain:rock"},
+        "sack": {"color": "#b8a47c", "tex": "cloth"}, "kittel": {"color": "party", "tex": "cloth"}, "holz_dunkel": {"color": "#5c4230", "tex": "planks"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [
