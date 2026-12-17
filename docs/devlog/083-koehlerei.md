@@ -14,7 +14,7 @@ Schmelzerei (1.5), später auch in der Brennerei.
 
 - **Nur Daten, kein neuer Code in der Sim:** Wald zählen, Wald pflanzen im Umkreis und das Effizienz-Schild galten schon für jedes
   Gebäude mit Wald als Rohstoff.
-- **Geteilter Wald:** Holzfäller und Köhlerei leben von denselben Bäumen, ohne sich etwas wegzunehmen. Zwei Köhlereien
+- **Geteilter Wald** (gilt nicht mehr, siehe Nachtrag)**:** Holzfäller und Köhlerei leben von denselben Bäumen, ohne sich etwas wegzunehmen. Zwei Köhlereien
   konkurrieren dagegen, die ältere nimmt zuerst.
 - **Kein Holz als Zutat.** Der Wald bleibt stehen wie beim Holzfäller.
 
@@ -37,3 +37,8 @@ Der Ton ist das Holzfeuer der Bäckerei.
 - **Stehender Rauch:** Die Arbeits-Animation hält an, sobald nicht gearbeitet wird. Bei vollem Puffer steht sie immer am Anfang des
   Umlaufs, deshalb ist dort kein Rauch in der Luft. Bei einer unterbrochenen Straße kann ein Wölkchen hängen bleiben.
 - **Vier gepinnte Hashes** sind wieder neu, aus demselben Grund wie in [082](082-eisenmine.md). Gegenprobe gemacht.
+
+## Nachtrag
+
+Noch am selben Tag geändert: Ein Baum versorgt nur noch einen Betrieb, Holzfäller und Köhlerei konkurrieren um den Wald.
+Siehe [Devlog 084](084-schmelzerei-und-werkzeugschmiede.md).

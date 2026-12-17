@@ -13,9 +13,11 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   deposits when you load them.
 - **Iron mine.** It digs out the deposit beside it, one unit of ore every 30 seconds, until nothing is left. An empty deposit never
   refills. While you place a mine the deposits light up, and it turns its back to the mountain by itself.
-- **Charcoal burner.** It makes coal from the forest around it, like a woodcutter makes wood, and both can live on the same trees.
-  You can plant forest in its range too.
-- **Buildings to unlock.** Some buildings need a certain number of residents first: iron mine and charcoal burner open at 50 settlers. Until then
+- **Charcoal burner.** It makes coal from the forest around it, like a woodcutter makes wood. A tree works for one of them only, whoever
+  was there first; you can plant more forest in its range.
+- **Make your own tools.** The smelter turns iron ore and coal into iron bars, the toolsmith turns those into tools. You no longer have
+  to make do with the tools you start with. The four buildings of this chain cost no tools themselves.
+- **Buildings to unlock.** Some buildings need a certain number of residents first: the whole tool chain opens at 50 settlers. Until then
   the build menu shows them greyed out with your progress. What is unlocked stays unlocked, even if people leave.
 
 ## [0.2.0] - 2026-12-16

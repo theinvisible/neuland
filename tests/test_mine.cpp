@@ -206,7 +206,7 @@ TEST_CASE("mine: iron_mine in buildings.json, its texts and the state in a saveg
     CHECK(sim::worldHash(back) == sim::worldHash(w));
 }
 
-TEST_CASE("charcoal burner: coal from the forest around it, which it shares with woodcutters but not with its like (Devlog 083)") {
+TEST_CASE("charcoal burner: coal from the forest around it, and no tree works for two (Devlog 083, 084)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::BuildingDefs bd = defs.buildingDefs();
@@ -243,17 +243,31 @@ TEST_CASE("charcoal burner: coal from the forest around it, which it shares with
     CHECK(w.buildings[a].efficiency == 100); // 24 tiles in range, 20 are enough
     CHECK(w.buildings[a].status == sim::WorkStatus::Working);
 
-    // A woodcutter lives on the same trees, and neither takes any from the other.
+    // A woodcutter beside it only gets the trees the older burner leaves, and the preview says so before it is built.
+    const i32 all = sim::countResourceTiles(w, bd, {10, 9}, {2, 2}, bd[cutter].resource, 1);
+    CHECK(all == 18);
+    const u8 preview = sim::resourceEfficiency(w, bd, cutter, {10, 9}, 1);
     const sim::BuildingHandle c = sim::placeBuilding(w, bd, cutter, {10, 9}, 1, 1);
     run(w, defs.simDefsNoAi(), 1);
     CHECK(w.buildings[a].efficiency == 100);
-    CHECK(w.buildings[c].efficiency == 90); // 18 tiles in range
-    // A second burner gets what the first one leaves.
-    const sim::BuildingHandle b = sim::placeBuilding(w, bd, burner, {6, 9}, 1, 1);
+    CHECK(w.buildings[c].efficiency == preview);
+    std::vector<IVec2> mine, others;
+    sim::claimedResourceTileList(w, bd, burner, {8, 9}, 1, a, mine);
+    sim::claimedResourceTileList(w, bd, cutter, {10, 9}, 1, c, others);
+    CHECK(mine.size() == 20);
+    CHECK(others.size() == 4); // 24 trees in all
+    for (const IVec2 t : others) CHECK(std::find(mine.begin(), mine.end(), t) == mine.end());
+    // The other way round: once the burner is gone the woodcutter has them all, and a new burner gets what is left.
+    sim::demolish(w, bd, a);
     run(w, defs.simDefsNoAi(), 1);
-    CHECK(w.buildings[a].efficiency == 100);
-    CHECK(w.buildings[b].efficiency < 50);
-    sim::demolish(w, bd, b);
+    CHECK(w.buildings[c].efficiency == 90);
+    const sim::BuildingHandle b = sim::placeBuilding(w, bd, burner, {8, 9}, 1, 1);
+    run(w, defs.simDefsNoAi(), 1);
+    CHECK(w.buildings[c].efficiency == 90);
+    CHECK(w.buildings[b].efficiency == 30); // 6 of 20
+    sim::demolish(w, bd, c);
+    run(w, defs.simDefsNoAi(), 1);
+    CHECK(w.buildings[b].efficiency == 100);
 
     const i32 before = w.city(1, 1).stock[coal];
     run(w, defs.simDefsNoAi(), 2400);
@@ -261,4 +275,112 @@ TEST_CASE("charcoal burner: coal from the forest around it, which it shares with
     CHECK(made >= 8); // one in 240 ticks, the last ones may still be on the way
     CHECK(made <= 11);
     CHECK(countTerrain(w, sim::Terrain::Forest) == 24); // the forest stays
+}
+
+TEST_CASE("tool chain: nothing on the way to a tool costs a tool, and all of it opens together (Devlog 084)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const i32 tools = defs.goodIndex("tools");
+    std::vector<i32> wanted{tools};
+    std::vector<std::string> chain;
+    for (usize i = 0; i < wanted.size(); ++i)
+        for (const sim::BuildingDef& d : defs.buildings()) {
+            if (d.production.outputGood != wanted[i]) continue;
+            CAPTURE(d.id);
+            chain.push_back(d.id);
+            for (const sim::GoodAmount& m : d.cost.materials) CHECK(m.first != tools); // whoever has run out would never get any again
+            CHECK(d.reqTier == 1);
+            CHECK(d.reqResidents == 50);
+            CHECK(d.production.inputs.size() <= 2); // carts fetch no third ingredient
+            for (const sim::GoodAmount& in : d.production.inputs)
+                if (std::find(wanted.begin(), wanted.end(), in.first) == wanted.end()) wanted.push_back(in.first);
+        }
+    std::sort(chain.begin(), chain.end());
+    CHECK(chain == std::vector<std::string>{"charcoal_burner", "iron_mine", "smelter", "toolsmith"});
+}
+
+TEST_CASE("tool chain: from the mountain to the tool, one for every ore (Devlog 084)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    auto def = [&](const char* id) { return static_cast<u16>(defs.buildingIndex(id)); };
+    auto good = [&](const char* id) { return static_cast<usize>(defs.goodIndex(id)); };
+    sim::World w = makeFlatWorld(80, 24);
+    sim::initEconomy(w, defs.population());
+    w.at(12, 4).terrain = sim::Terrain::Mountain;
+    w.deposits.push_back({{12, 4}, defs.goodIndex("iron_ore"), 12, 12});
+    for (i32 y = 12; y < 18; ++y)
+        for (i32 x = 4; x < 12; ++x) w.at(x, y).terrain = sim::Terrain::Forest;
+    REQUIRE(sim::placeBuilding(w, bd, static_cast<u16>(sim::kontorDefIndex(bd)), {1, 1}, 1, 1) != 0);
+    for (i32 y = 4; y <= 8; ++y) sim::placeRoad(w, {2, y}, 1);
+    for (i32 x = 3; x <= 16; ++x) sim::placeRoad(w, {x, 8}, 1);
+    const sim::BuildingHandle mine = sim::placeBuilding(w, bd, def("iron_mine"), {12, 5}, 1, 1);
+    sim::placeRoad(w, {12, 7}, 1);
+    sim::placeBuilding(w, bd, def("charcoal_burner"), {6, 9}, 1, 1);
+    const sim::BuildingHandle smelter = sim::placeBuilding(w, bd, def("smelter"), {9, 6}, 1, 1), smith = sim::placeBuilding(w, bd, def("toolsmith"), {5, 6}, 1, 1);
+    auto total = [&](usize g) { // in storage, buffers and on carts
+        i32 n = w.city(1, 1).stock[g];
+        for (const sim::Building& b : w.buildings) {
+            if (!b.alive) continue;
+            const sim::BuildingDef::Production& p = bd[b.def].production;
+            if (p.outputGood == static_cast<i32>(g)) n += b.outStock;
+            for (usize k = 0; k < p.inputs.size(); ++k)
+                if (p.inputs[k].first == static_cast<i32>(g)) n += b.inStock[k];
+        }
+        for (const sim::Cart& c : w.carts)
+            if (c.good == static_cast<i32>(g)) n += c.amount;
+        return n;
+    };
+    auto iron = [&] { // every unit of iron there is, in whatever form
+        return w.deposits[0].amount + total(good("iron_ore")) + (w.buildings[smelter].progress > 0 ? 1 : 0) + total(good("iron_bar")) + (w.buildings[smith].progress > 0 ? 1 : 0) + total(good("tools"));
+    };
+    for (int t = 0; t < 8000; ++t) {
+        run(w, defs.simDefsNoAi(), 1);
+        REQUIRE(iron() == 12);
+    }
+    CHECK(w.city(1, 1).stock[good("tools")] == 12);
+    CHECK(w.buildings[mine].status == sim::WorkStatus::Exhausted);
+    CHECK(w.buildings[smelter].status == sim::WorkStatus::MissingInput);
+}
+
+TEST_CASE("tool chain: ore and coal go by ship, the tools are made on another island (Devlog 084)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const sim::SimDefs sd = defs.simDefsNoAi();
+    const u16 kontor = static_cast<u16>(sim::kontorDefIndex(bd)), pier = static_cast<u16>(sim::pierDefIndex(bd));
+    const i32 ore = defs.goodIndex("iron_ore"), coal = defs.goodIndex("coal"), bar = defs.goodIndex("iron_bar"), tools = defs.goodIndex("tools");
+    sim::World w = makeTwoIslands();
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::placeStartKontor(w, bd, kontor, pier, 1, 1));
+    REQUIRE(sim::placeStartKontor(w, bd, kontor, pier, 2, 1));
+    REQUIRE(sim::placeStartShip(w, bd, defs.shipDefs(), 0, 1) == 1);
+    w.city(1, 1).stock[static_cast<usize>(ore)] = 20;
+    w.city(1, 1).stock[static_cast<usize>(coal)] = 20;
+    // Both workshops wherever there is room beside the trading post of island 2, and a road around everything
+    int built = 0;
+    for (const char* id : {"smelter", "toolsmith"}) {
+        bool done = false;
+        for (i32 y = 7; y < 12 && !done; ++y)
+            for (i32 x = 27; x < 35 && !done; ++x) {
+                bool free = true;
+                for (i32 dy = -1; dy <= 2; ++dy)
+                    for (i32 dx = -1; dx <= 2; ++dx) free = free && w.inBounds(x + dx, y + dy) && w.at(x + dx, y + dy).island == 2 && w.at(x + dx, y + dy).building == 0;
+                if (free) done = sim::placeBuilding(w, bd, static_cast<u16>(defs.buildingIndex(id)), {x, y}, 2, 1) != 0;
+            }
+        built += done;
+    }
+    REQUIRE(built == 2);
+    for (i32 y = 6; y < 15; ++y)
+        for (i32 x = 26; x < 37; ++x)
+            if (w.at(x, y).island == 2 && w.at(x, y).building == 0) sim::placeRoad(w, {x, y}, 1);
+    sim::TradeRoute r;
+    r.active = true;
+    r.stops[0] = {1, {{ore, 20}, {coal, 20}, {bar, -50}}};
+    r.stops[1] = {2, {{ore, -50}, {coal, -50}}};
+    const sim::Command go = sim::SetRoute{1, r};
+    sim::step(w, sd, std::span<const sim::Command>{&go, 1});
+    run(w, sd, 12000);
+    CHECK(w.city(1, 1).stock[static_cast<usize>(ore)] == 0);
+    CHECK(w.city(2, 1).stock[static_cast<usize>(tools)] == 20);
 }

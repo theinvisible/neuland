@@ -18,7 +18,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
 | ✅ | 1.3 Mine | mittel | – | bricht¹ |
 | ✅ | 1.4 Köhlerei | klein | – | bricht¹ |
-| ⬜ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
+| ✅ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
 | ⬜ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
 | | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
 | ⬜ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
@@ -277,8 +277,8 @@ Einzelheiten: [Devlog 082](devlog/082-eisenmine.md).
 **Ziel:** Kohle aus Wald in der Nähe.
 
 - [x] Ware `coal`, Gebäude `charcoal_burner`, Wald im Radius wie beim Holzfäller, ohne Holz als Zutat
-- [x] Holzfäller und Köhlerei nehmen sich keinen Wald weg (nur gleiche Betriebe konkurrieren): 20 Waldkacheln versorgen beide
-      voll. Ob das zu leicht ist, zeigt sich erst mit Schmelzerei und Brennerei; ändern ließe es sich dann in einem Schritt
+- [x] **Ein Baum versorgt nur einen Betrieb** (festgelegt 2026-12-17, gebaut in 1.5): Holzfäller und Köhlerei konkurrieren um
+      den Wald, wer zuerst gebaut hat, nimmt zuerst. Beide voll auszulasten braucht 40 Waldkacheln
 - [x] Wald pflanzen muss auch im Umkreis der Köhlerei gehen
 - [x] Modell: rauchender Erdmeiler, Holzstapel; `spiel`: der Meiler hustet eine dicke Rauchwolke
 
@@ -286,16 +286,20 @@ Einzelheiten: [Devlog 083](devlog/083-koehlerei.md).
 
 ### 1.5 Schmelzerei und Werkzeugschmiede
 
-- [ ] Waren `iron_bar`; `tools` gibt es schon
-- [ ] Gebäude `smelter`: Eisenerz + Kohle → Eisenbarren. Modell: Schachtofen mit Glut und Blasebalg
-- [ ] Gebäude `toolsmith`: Eisenbarren → Werkzeug. Modell: offene Schmiede mit Amboss; `spiel`: ein Nagel springt weg
-- [ ] Beide ohne Werkzeug baubar, Test über die Defs: kein Gebäude der Kette kostet Werkzeug
-- [ ] Die Kette läuft auch über zwei Inseln, Erz und Barren sind verschiffbar
-- [ ] Dörfer kaufen schon heute Werkzeug. Prüfen, ob man damit zu leicht reich wird
+- [x] Waren `iron_bar`; `tools` gibt es schon
+- [x] Gebäude `smelter`: Eisenerz + Kohle → Eisenbarren. Modell: Schachtofen mit Glut und Blasebalg
+- [x] Gebäude `toolsmith`: Eisenbarren → Werkzeug. Modell: offene Schmiede mit Amboss; `spiel`: ein Nagel springt weg
+- [x] Beide ohne Werkzeug baubar, Test über die Defs: kein Gebäude der Kette kostet Werkzeug
+- [x] Die Kette läuft auch über zwei Inseln, Erz und Barren sind verschiffbar
+- [x] Dörfer kaufen schon heute Werkzeug. Geprüft: nein. Ein Dorf nimmt erst 40 Stück, danach 1 je
+      Minute zu 20 Gold; die Kette kostet 27 Gold Unterhalt je Minute
+
+Einzelheiten: [Devlog 084](devlog/084-schmelzerei-und-werkzeugschmiede.md).
 
 ### 1.6 KI und Werkzeugkosten
 
 - [ ] Die KI baut die Kette nach der Freischaltung, bevor ihr Werkzeug ausgeht, und reißt eine erschöpfte Mine samt Kette ab
+- [ ] Für die Köhlerei genug eigenen Wald einplanen: sie nimmt dem Holzfäller Bäume weg, wenn sie älter ist, und umgekehrt
 - [ ] Klären, warum die KI in manchen Läufen stecken bleibt (Seeds 1011, 1013, 1042). Vermutlich beim Startplatz das freie
       Bauland mitzählen, heute zählt nur die Nähe zur Inselmitte
 - [ ] Werkzeug für ein Kontor zurückhalten, sonst kann sie keine Kolonie gründen

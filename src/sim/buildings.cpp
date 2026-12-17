@@ -615,8 +615,8 @@ namespace {
 
 // Anspruchs-Gitter: Tile-Index -> Handle des Betriebs, der das Tile beansprucht. Statt es pro Durchgang
 // zu leeren, traegt jedes Tile einen Epochen-Stempel; nur Eintraege der laufenden Epoche gelten. Das
-// Gitter gilt immer fuer **genau eine Def** — nur gleiche Betriebe konkurrieren, ein Holzfaeller nimmt
-// einem Fischer nichts weg. Thread-gebunden, nie geteilt (R7 in THREADING.md).
+// One grid for all workshops (Devlog 084): whoever counts the same tiles competes for them, whatever it makes of them. A fisher
+// takes nothing from a woodcutter because no tile counts for both. Bound to its thread, never shared (R7 in THREADING.md).
 struct ClaimGrid {
     std::vector<BuildingHandle> owner;
     std::vector<u32> stamp;
@@ -629,11 +629,7 @@ struct ClaimGrid {
             stamp.assign(n, 0);
             epoch = 0;
         }
-        next();
-    }
-    // Naechste Def-Gruppe: alle alten Ansprueche verfallen, ohne das Gitter anzufassen.
-    void next() {
-        if (++epoch == 0) { // Ueberlauf (nach 2^32 Gruppen): einmal wirklich leeren
+        if (++epoch == 0) { // all old claims lapse without touching the grid; after 2^32 times it is really cleared once
             std::fill(stamp.begin(), stamp.end(), 0u);
             epoch = 1;
         }
@@ -672,7 +668,7 @@ bool claimBefore(const World& w, BuildingHandle a, BuildingHandle b) {
 }
 
 // Zaehlt die Tiles im Radius, die fuer `res` gelten. Mit `grid` werden Tiles uebersprungen, die ein
-// anderer Betrieb derselben Def schon beansprucht, und die eigenen Treffer fuer `self` eingetragen.
+// anderer Betrieb schon beansprucht, und die eigenen Treffer fuer `self` eingetragen.
 // `limit > 0` bricht ab, sobald so viele Tiles beisammen sind: ein Betrieb belegt nur, was er fuer
 // 100 % braucht — der Rest der Bucht bleibt fuer den Nachbarn frei.
 i32 walkResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 footprint,
@@ -697,7 +693,7 @@ i32 walkResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 foo
             if (grid) {
                 const usize idx = static_cast<usize>(y) * static_cast<usize>(w.size.x) + static_cast<usize>(x);
                 const BuildingHandle owner = grid->held(idx);
-                if (owner != 0 && owner != self) continue; // gehoert einem aelteren Betrieb derselben Def
+                if (owner != 0 && owner != self) continue; // belongs to an older workshop
                 grid->claim(idx, self);
             }
             ++count;
@@ -712,24 +708,33 @@ u8 efficiencyFromTiles(i32 claimed, i32 tiles) {
     return static_cast<u8>(std::clamp(claimed * 100 / std::max(1, tiles), 1, 100));
 }
 
-// Ansprueche der Betriebe derselben Def, die **vor** `self` an der Reihe sind, ins Gitter eintragen.
+// Can both count the same tile? Then the older one gets it: woodcutter and charcoal burner share no tree (Devlog 084). Assumes
+// that whoever competes with one of them competes with the other too, which holds as long as no def counts several terrains.
+bool competes(const BuildingDef::Resource& a, const BuildingDef::Resource& b) {
+    return (a.terrainMask & b.terrainMask) != 0 ||
+           std::any_of(a.buildingDefs.begin(), a.buildingDefs.end(), [&](u16 d) { return std::find(b.buildingDefs.begin(), b.buildingDefs.end(), d) != b.buildingDefs.end(); });
+}
+
+// Ansprueche der Konkurrenten, die **vor** `self` an der Reihe sind, ins Gitter eintragen.
 // `self == 0` heisst "Neubau": der ist immer der juengste, also nehmen alle vorhandenen zuerst. Fuer ein
 // bestehendes Gebaeude zaehlen nur die aelteren — ein spaeter gebauter Nachbar nimmt ihm nichts weg.
 void claimGroupInto(const World& w, BuildingDefs defs, u16 def, ClaimGrid& g, BuildingHandle self) {
-    const BuildingDef::Resource& res = defs[def].resource;
     std::vector<BuildingHandle>& order = groupOrder();
     order.clear();
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         const auto h = static_cast<BuildingHandle>(i);
-        if (!b.alive || b.def != def || h == self) continue;
+        if (!b.alive || b.def >= defs.size() || h == self || !defs[b.def].resource.active()) continue;
+        if (b.def != def && !competes(defs[def].resource, defs[b.def].resource)) continue;
         if (self != 0 && !claimBefore(w, h, self)) continue; // juenger als self: kommt erst nach ihm
         order.push_back(h);
     }
     std::sort(order.begin(), order.end(), [&](BuildingHandle a, BuildingHandle b) { return claimBefore(w, a, b); });
-    for (const BuildingHandle h : order)
+    for (const BuildingHandle h : order) {
+        const BuildingDef::Resource& res = defs[w.buildings[h].def].resource;
         walkResourceTiles(w, defs, w.buildings[h].origin, footprintOf(defs, w.buildings[h]), res, w.buildings[h].owner, &g, h,
                           res.tiles);
+    }
 }
 
 } // namespace
@@ -742,7 +747,7 @@ i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fo
 void resolveResourceClaims(World& w, BuildingDefs defs) {
     ClaimGrid& g = claimGrid();
     g.begin(w.size);
-    // Nach Def gruppieren (nur gleiche Betriebe konkurrieren), darin nach (builtTick, Handle).
+    // One order for all of them, by (builtTick, handle): tiles that count for different workshops go to the older one.
     std::vector<BuildingHandle>& all = claimOrder();
     all.clear();
     for (usize i = 1; i < w.buildings.size(); ++i) {
@@ -750,18 +755,10 @@ void resolveResourceClaims(World& w, BuildingDefs defs) {
         if (b.alive && b.def < defs.size() && defs[b.def].resource.active())
             all.push_back(static_cast<BuildingHandle>(i));
     }
-    std::sort(all.begin(), all.end(), [&](BuildingHandle a, BuildingHandle b) {
-        if (w.buildings[a].def != w.buildings[b].def) return w.buildings[a].def < w.buildings[b].def;
-        return claimBefore(w, a, b);
-    });
-    u16 group = 0xFFFF;
+    std::sort(all.begin(), all.end(), [&](BuildingHandle a, BuildingHandle b) { return claimBefore(w, a, b); });
     for (const BuildingHandle h : all) {
         Building& b = w.buildings[h];
         const BuildingDef& d = defs[b.def];
-        if (b.def != group) { // neue Def-Gruppe: die Ansprueche der vorigen verfallen
-            group = b.def;
-            g.next();
-        }
         const i32 claimed = walkResourceTiles(w, defs, b.origin, footprintOf(defs, b), d.resource, b.owner, &g, h, d.resource.tiles);
         b.efficiency = efficiencyFromTiles(claimed, d.resource.tiles);
     }
@@ -772,7 +769,7 @@ i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 ori
     const BuildingDef& d = defs[def];
     ClaimGrid& g = claimGrid();
     g.begin(w.size);
-    claimGroupInto(w, defs, def, g, self); // alle anderen derselben Def nehmen zuerst
+    claimGroupInto(w, defs, def, g, self); // the others take theirs first
     return walkResourceTiles(w, defs, origin, rotFootprint(d.footprint, rot), d.resource, player, &g, self, d.resource.tiles);
 }
 

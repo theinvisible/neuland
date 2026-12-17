@@ -326,8 +326,8 @@ i32 countResourceTiles(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fo
 
 // Der Arbeitsradius ist **unteilbar**: ein Ressourcen-Tile zaehlt nur fuer *einen* Betrieb, und zwar fuer den, der
 // **zuerst gebaut** hat — Rangfolge (Building::builtTick, Handle), dieselbe, mit der territoryCheck ueberlappende
-// Baugebiete entscheidet. Es konkurrieren nur **gleiche Defs** (Fischer gegen Fischer), und jeder belegt nur so viele
-// Tiles, wie er fuer 100 % braucht (resource.tiles) — der Ueberschuss bleibt fuer den Nachbarn frei. Wald und Wasser
+// Baugebiete entscheidet. Es konkurriert, wer dieselben Tiles zaehlt (Fischer gegen Fischer, seit Devlog 084 auch
+// Holzfaeller gegen Koehlerei), und jeder belegt nur so viele Tiles, wie er fuer 100 % braucht (resource.tiles) — der Ueberschuss bleibt fuer den Nachbarn frei. Wald und Wasser
 // gehoeren niemandem, hier zaehlt also auch ein fremder Betrieb; eigene Felder/Weiden sieht ohnehin nur ihr Besitzer.
 //
 // Loest die Ansprueche **aller** Betriebe mit resource-Block in einem Durchgang und schreibt Building::efficiency.

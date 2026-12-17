@@ -67,7 +67,7 @@
         "curve": { "min": 0.0, "max": 1.0, "exp": 1.0 } },
 
       { "id": "woodcutter", "file": "amb/woodcutter.ogg", "source": "buildings",
-        "buildings": ["woodcutter", "iron_mine"], "gain": 1.0, "radius": 16,
+        "buildings": ["woodcutter", "iron_mine", "toolsmith"], "gain": 1.0, "radius": 16,
         "curve": { "min": 0.0, "max": 1.4, "exp": 0.8 } },
 
       { "id": "mill", "file": "amb/mill.ogg", "source": "buildings",
@@ -83,7 +83,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "bakery", "file": "amb/bakery.ogg", "source": "buildings",
-        "buildings": ["bakery", "charcoal_burner"], "gain": 0.9, "radius": 14,
+        "buildings": ["bakery", "charcoal_burner", "smelter"], "gain": 0.9, "radius": 14,
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "sheep", "file": "amb/sheep.ogg", "source": "buildings",

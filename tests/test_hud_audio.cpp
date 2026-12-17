@@ -883,7 +883,7 @@ TEST_CASE("audio: audio.json laedt — layer, kurven, gebaeude-mapping") {
     // Gebaeude-IDs muessen auf gueltige Def-Indizes zeigen.
     const data::AudioLayerDef& wc = ad.layers[static_cast<usize>(ad.layerIndex("woodcutter"))];
     REQUIRE(wc.source == data::AudioSource::Buildings);
-    REQUIRE(wc.buildings.size() == 2); // the mine shares the sound (Devlog 082)
+    REQUIRE(wc.buildings.size() == 3); // mine and toolsmith share the sound (Devlog 082, 084)
     CHECK(static_cast<int>(wc.buildings[0]) == defs.buildingIndex("woodcutter"));
     CHECK(static_cast<int>(wc.buildings[1]) == defs.buildingIndex("iron_mine"));
     for (const data::AudioLayerDef& l : ad.layers)

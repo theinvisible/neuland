@@ -73,6 +73,12 @@
       "production": { "output": "iron_ore", "outputAmount": 1, "cycleTicks": 300 } },
     { "id": "charcoal_burner", "name": "Charcoal burner", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
       "cost": { "money": 120, "wood": 6 }, "upkeep": 5, "resource": { "terrain": ["forest"], "radius": 3, "tiles": 20 },
-      "production": { "output": "coal", "outputAmount": 1, "cycleTicks": 240 } }
+      "production": { "output": "coal", "outputAmount": 1, "cycleTicks": 240 } },
+    { "id": "smelter", "name": "Smelter", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 180, "wood": 6, "bricks": 8 }, "upkeep": 8,
+      "production": { "input": { "iron_ore": 1, "coal": 1 }, "output": "iron_bar", "outputAmount": 1, "cycleTicks": 300 } },
+    { "id": "toolsmith", "name": "Toolsmith", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 160, "wood": 8, "bricks": 4 }, "upkeep": 8,
+      "production": { "input": { "iron_bar": 1 }, "output": "tools", "outputAmount": 1, "cycleTicks": 300 } }
   ]
 }

@@ -183,6 +183,34 @@
       }
     },
 
+    "smelter": {
+      "_": "2x2 (Devlog 084), from Blender (art/models/smelter.blend, built by tools/blender/build_smelter.py). Shaft furnace with iron bands and a tapping arch, charging platform, bellows with a lever, heaps of ore and coal, sand bed with moulds, finished bars under a roof. 'schmelzen' (work, once per bar): the bellows pump, smoke rises, at the end iron runs down the channel into the mould. 'spiel': the furnace blows three smoke rings.",
+      "mesh": "smelter.glb", "scale": 0.2,
+      "clip": [{"name": "schmelzen", "drive": "work", "cycles": 1}, {"name": "spiel", "drive": "time", "period": 13}],
+      "colors": {
+        "boden": {"color": "#857a68", "tex": "terrain:dirt"}, "russ": {"color": "#453e38", "tex": "terrain:dirt"}, "sand": {"color": "#b8a27a", "tex": "terrain:sand"},
+        "stein": {"color": "#9a9184", "tex": "stone"}, "stein_dunkel": {"color": "#7c7468", "tex": "stone"}, "stein_hell": {"color": "#b4ab9c", "tex": "stone"},
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "dach": {"color": "#7a4434", "tex": "shingles"}, "leder": {"color": "#8a5a3a", "tex": "cloth"},
+        "erz": {"color": "#a44a26", "tex": "terrain:rock"}, "erz_hell": {"color": "#d08a54", "tex": "terrain:rock"}, "erz_dunkel": {"color": "#57403c", "tex": "terrain:rock"},
+        "kohle": {"color": "#24211f", "tex": "terrain:rock"}, "kohle_hell": {"color": "#3e3a38", "tex": "terrain:rock"},
+        "holz": {"color": "#a07f52", "tex": "planks"}, "holz_dunkel": {"color": "#5c4230", "tex": "planks"}, "balken": {"color": "#6b4a2b", "tex": "planks"}
+      }
+    },
+
+    "toolsmith": {
+      "_": "2x2 (Devlog 084), from Blender (art/models/toolsmith.blend, built by tools/blender/build_toolsmith.py). Open smithy with stone walls, slate roof and forge; in the yard the smith at his anvil, a rack with finished tools, trough, grindstone, bars and coal. 'schmieden' (work): he hammers, sparks fly. 'spiel': a nail hops off the anvil, bounces across the yard, looks around and hops back; the fire flickers.",
+      "mesh": "toolsmith.glb", "scale": 0.2,
+      "clip": [{"name": "schmieden", "drive": "work", "cycles": 10}, {"name": "spiel", "drive": "time", "period": 11}],
+      "colors": {
+        "boden": {"color": "#8a7c66", "tex": "terrain:dirt"}, "russ": {"color": "#4a433c", "tex": "terrain:dirt"},
+        "stein": {"color": "#a0978a", "tex": "stone"}, "stein_dunkel": {"color": "#7e766a", "tex": "stone"}, "stein_hell": {"color": "#b8afa0", "tex": "plaster"},
+        "ziegel": {"color": "#9a5a40", "tex": "brick"}, "ziegel_hell": {"color": "#b06c4c", "tex": "brick"}, "dach": {"color": "#5f6a72", "tex": "shingles"},
+        "kohle": {"color": "#24211f", "tex": "terrain:rock"}, "kohle_hell": {"color": "#3e3a38", "tex": "terrain:rock"},
+        "holz": {"color": "#a07f52", "tex": "planks"}, "holz_dunkel": {"color": "#5c4230", "tex": "planks"}, "balken": {"color": "#6b4a2b", "tex": "planks"},
+        "hemd": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#6a4630", "tex": "cloth"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

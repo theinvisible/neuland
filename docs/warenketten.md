@@ -32,7 +32,8 @@ werden mit jeder Stufe komplexer. Waren und Konzepte sollen möglichst nicht sch
 - **Werkzeug wird herstellbar.** Auf jeder Insel gibt es am Berg mindestens 1–2 kleine **Eisenvorkommen** mit je
   **100 Eisenerz**. Die Kette:
   - **Mine** baut das Vorkommen ab → Eisenerz
-  - **Köhlerei** braucht Wald in der Nähe → Kohle
+  - **Köhlerei** braucht Wald in der Nähe → Kohle. Ein Baum versorgt nur einen Betrieb: was ein Holzfäller nutzt, fehlt der
+    Köhlerei, und umgekehrt
   - **Schmelzerei**: Eisenerz + Kohle → Eisenbarren
   - **Werkzeugschmiede**: Eisenbarren → Werkzeug
 - **Ketten werden nach Einwohnern freigeschaltet,** einmal frei bleibt **für immer** frei:

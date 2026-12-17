@@ -13,6 +13,7 @@
     { "id": "sugar",   "name": "Sugar cane","fertility": true, "price": 15 },
     { "id": "alcohol", "name": "Alcohol",   "price": 45 },
     { "id": "iron_ore", "name": "Iron ore", "price": 18 },
-    { "id": "coal", "name": "Coal", "price": 12 }
+    { "id": "coal", "name": "Coal", "price": 12 },
+    { "id": "iron_bar", "name": "Iron bars", "price": 32 }
   ]
 }
