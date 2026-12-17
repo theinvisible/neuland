@@ -9,7 +9,7 @@ namespace neuland::sim {
 const PopulationDef kNoPopulation{};
 const NavDef kDefaultNav{};
 
-bool needMet(const Building& b, usize slot) { return b.residents == 0 || (slot < kMaxInputs && b.inStock[slot] > 0); }
+bool needMet(const Building& b, usize slot) { return b.residents == 0 || (slot < kMaxNeeds && b.needStock[slot] > 0); }
 
 void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
     const PopulationDef& pop = defs.pop();
@@ -22,24 +22,24 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
         if (!b.alive || b.def >= bd.size() || !bd[b.def].residence || b.island == 0) continue;
         if (b.tier >= pop.tiers.size()) b.tier = static_cast<u8>(pop.tiers.size() - 1);
         const PopulationDef::Tier& t = pop.tiers[b.tier];
-        const usize n = std::min(t.needs.size(), kMaxInputs);
+        const usize n = std::min(t.needs.size(), kMaxNeeds);
 
-        // Anbindung wie bei Betrieben: aktiver Hub im Radius + Strasse dorthin (der Einwohner muss zum Markt laufen)
-        // ueber die Hub-Liste des Ticks (M18.4) statt inHubReach ueber alle Gebaeude — ergebnisgleich (Test)
+        // Connected like a workshop: an active hub in range and a road there (the resident has to walk to the market), through
+        // the hub list of the tick (M18.4) instead of inHubReach over all buildings — same result (test)
         const IVec2 fp = footprintOf(defs.buildings, b);
         const bool connected = hubConnected(s, b.island, b.owner, b.origin, fp);
         const bool road = connected && hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, fp);
 
-        // Verbrauch aus dem Hausvorrat (nur mit Anbindung: ohne Markt gibt es nichts zu verbrauchen)
+        // Consumption from the stock of the house (only when connected: without a market there is nothing to consume)
         if (road) {
             for (usize k = 0; k < n; ++k) {
                 b.needAcc[k] += static_cast<u32>(b.residents) * static_cast<u32>(std::max(0, t.needs[k].rateM));
                 if (b.needAcc[k] >= kNeedScale) {
-                    if (b.inStock[k] > 0) {
-                        --b.inStock[k];
+                    if (b.needStock[k] > 0) {
+                        --b.needStock[k];
                         b.needAcc[k] -= kNeedScale;
                     } else {
-                        b.needAcc[k] = kNeedScale; // gedeckelt: keine Schulden, sobald Ware da ist wird sofort verbraucht
+                        b.needAcc[k] = kNeedScale; // capped: no debts, one unit is used as soon as goods arrive
                     }
                 }
             }
@@ -50,9 +50,9 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
             allMet = false;
             if (!t.needs[k].forAdvance) baseMet = false;
         }
-        const i32 tax = w.taxRateOf(b.island, b.owner, b.tier); // Steuersatz der eigenen Stadt
+        const i32 tax = w.taxRateOf(b.island, b.owner, b.tier); // tax rate of the own city
 
-        // Zuzug / Abwanderung (Timer in Building::progress — Haeuser produzieren nichts)
+        // Moving in and out (timer in Building::progress — houses produce nothing)
         if (baseMet && tax <= pop.growthMaxTax) {
             b.unmet = 0;
             if (b.residents < t.maxResidents) {
@@ -71,11 +71,11 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
             if (!baseMet) b.unmet = static_cast<u16>(std::min<u32>(b.unmet + 1u, 0xFFFFu));
             else b.unmet = 0;
         } else {
-            b.progress = 0; // Steuer zwischen growthMaxTax und stayMaxTax: niemand kommt, niemand geht
+            b.progress = 0; // tax between growthMaxTax and stayMaxTax: nobody comes, nobody leaves
             b.unmet = 0;
         }
 
-        // Aufstieg: volles Haus, alle Beduerfnisse (auch forAdvance) erfuellt, Steuer moderat
+        // Advance: full house, all needs met (forAdvance too), moderate tax
         if (allMet && b.residents >= t.maxResidents && tax <= pop.growthMaxTax && b.tier + 1u < pop.tiers.size()) {
             if (++b.advance >= static_cast<u32>(std::max(1, pop.advanceTicks))) {
                 ++b.tier;
@@ -84,7 +84,7 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
         } else {
             b.advance = 0;
         }
-        // Abstieg: Grundbeduerfnis lange unerfuellt
+        // Decline: a basic need unmet for long
         if (b.tier > 0 && b.unmet >= static_cast<u16>(std::clamp(pop.declineTicks, 1, 0xFFFF))) {
             --b.tier;
             b.unmet = 0;

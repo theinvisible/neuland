@@ -789,6 +789,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Leben im Küstenwasser** | [Devlog 077](docs/devlog/077-leben-im-kuestenwasser.md): klares, türkises Flachwasser mit Lichtnetzen am Grund; Korallenriffe, Seegraswiesen, Tang, Riesenmuscheln und Seeigel aus Blender; Wasserpflanzen wiegen sich in der Strömung | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), ~~Rasterizer-Thread~~ (gebaut in 036, entfallen mit 070), Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ✅ **Messbasis für die Warenketten** | [Devlog 078](docs/devlog/078-messbasis-warenketten.md): `tools/measure-ai.py` misst die KI über 96 Seeds und vergleicht zwei Stände, Ergebnis in `docs/messungen/`; im Spiel unverändert | nein | unverändert | unverändert |
+| ✅ **Größerer Hausvorrat** | [Devlog 079](docs/devlog/079-hausvorrat.md): Häuser haben 12 statt 3 Plätze für Waren, getrennt von den Eingangspuffern der Betriebe; mehr Plätze heißt nur eine Zahl ändern (`kMaxNeeds`); im Spiel unverändert | nein | unverändert | **v11** |
 | ⬜ **Warenketten für die Wohnstufen** | Ideen und Festlegungen: [docs/warenketten.md](docs/warenketten.md); Bauplan in Schritten (Entwurf): [docs/plan-warenketten.md](docs/plan-warenketten.md) | nein | bricht | neue Formate (v11 ff.) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 

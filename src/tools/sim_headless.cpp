@@ -483,7 +483,7 @@ int main(int argc, char** argv) {
                 ++stranded;
                 if (list)
                     std::printf("    Wohnhaus ohne Karrenweg zum Hub: @%d/%d (Insel %u, Stufe %u, %u Einwohner, Vorrat %d/%d/%d)\n",
-                                b.origin.x, b.origin.y, b.island, b.tier, b.residents, b.inStock[0], b.inStock[1], b.inStock[2]);
+                                b.origin.x, b.origin.y, b.island, b.tier, b.residents, b.needStock[0], b.needStock[1], b.needStock[2]);
             }
             if (stranded > 0)
                 std::printf("  Wohnhaeuser: %d bewohnt, davon %d ohne Karrenweg zu einem eigenen Hub\n", homes, stranded);
@@ -642,14 +642,16 @@ int main(int argc, char** argv) {
         for (usize i = 1; i < world.buildings.size(); ++i) {
             const sim::Building& b = world.buildings[i];
             if (!b.alive || b.def >= bd.size()) continue;
-            char buf[32] = "-";
+            char buf[96] = "-";
             if (bd[b.def].production.active()) {
                 if (bd[b.def].production.processor()) std::snprintf(buf, sizeof buf, "%d in %d", b.inStock[0], b.outStock);
                 else std::snprintf(buf, sizeof buf, "%d", b.outStock);
             } else if (bd[b.def].residence) {
-                // Tier, residents, stock per need — all kMaxInputs, otherwise the third one (citizens:
-                // alcohol/tobacco) stays invisible and the distribution is only half measurable.
-                std::snprintf(buf, sizeof buf, "T%u %uE %d/%d/%d", b.tier, b.residents, b.inStock[0], b.inStock[1], b.inStock[2]);
+                // Tier, residents, stock per need — all needs of the tier, otherwise the distribution is only half measurable
+                int n = std::snprintf(buf, sizeof buf, "T%u %uE ", b.tier, b.residents);
+                const usize needs = b.tier < defs.population().tiers.size() ? std::min(defs.population().tiers[b.tier].needs.size(), sim::kMaxNeeds) : 0;
+                for (usize k = 0; k < needs && n > 0 && n < static_cast<int>(sizeof buf); ++k)
+                    n += std::snprintf(buf + n, sizeof buf - static_cast<usize>(n), "%s%u", k ? "/" : "", b.needStock[k]);
             }
             std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %-13s %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x,
                         b.origin.y, b.island, b.efficiency, buf, sim::workStatusName(b.status));

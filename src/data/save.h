@@ -26,10 +26,11 @@ namespace neuland::data {
 // profile/sea/demolish (M20: KI-Profil, Expansion zur See, Territorium "wer zuerst da war"); 9 = Handel (M21):
 // IslandCity.trade je Stadt, Routen mit 2..8 Stops und Wartebedingung je Stop (route.stops variabel, stop.wait);
 // 10 = surface per road tile (Devlog 071): world.roadTypes, RLE like world.roads.
-// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate9to10 gelesen, der gespeicherte
+// 11 = stock of a house apart from the buffers of workshops (Devlog 079): building.needStock and needAcc, up to the last slot in use.
+// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate10to11 gelesen, der gespeicherte
 // worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die
 // worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 10;
+constexpr int kSaveVersion = 11;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 

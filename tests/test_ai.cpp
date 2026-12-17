@@ -81,7 +81,7 @@ TEST_CASE("m14: die ki fasst fremdes eigentum nicht an") {
         const sim::BuildingHandle house = sim::placeBuilding(w, defs, kHouse, {2, 5}, 1, 1);
         REQUIRE(house != 0);
         w.buildings[house].residents = 8;
-        w.buildings[house].inStock[0] = 1000;
+        w.buildings[house].needStock[0] = 1000;
         return house;
     };
     sim::World a = makeAiWorld(defs, pop);
@@ -552,7 +552,7 @@ TEST_CASE("m20: sim-zaehler je partei zaehlen runden, commands und bauplaetze â€
 }
 
 TEST_CASE("m20: building ist dicht gepackt") {
-    CHECK(sizeof(sim::Building) == 72); // 68 + builtTick
+    CHECK(sizeof(sim::Building) == (60 + 6 * sim::kMaxNeeds + 3) / 4 * 4); // 6 bytes per slot of a house (Devlog 079)
     CHECK(sizeof(sim::AiProfile) == 3);
 }
 
@@ -698,6 +698,7 @@ TEST_CASE("m20: save v8 â€” builtTick und ki-gedaechtnis im round-trip, pruefung
     // v7-Dokument: ohne builtTick/profile/sea/demolish, Version 7 -> Migration legt Defaults an
     nlohmann::json old = doc;
     old["version"] = 7;
+    buildingsAsV10(old);
     for (nlohmann::json& b : old["world"]["buildings"])
         if (b.is_object()) b.erase("builtTick");
     for (nlohmann::json& a : old["world"]["ai"]) {

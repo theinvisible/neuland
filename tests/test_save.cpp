@@ -446,3 +446,58 @@ TEST_CASE("defs: ein typfehler im json ist eine logzeile, kein absturz") {
     fs::remove_all(dir, ec);
 }
 
+TEST_CASE("save: the stock of a house — every slot survives, short arrays load, v10 moves it out of the input buffers") {
+    auto bdefs = makeTestDefs();
+    const auto sdefs = makeTestShipDefs();
+    const auto pop = makeTestPop();
+    const data::SaveDefs sd = makeTestSaveDefs(bdefs, sdefs, &pop);
+    sim::World w = makeFlatWorld(40, 12);
+    REQUIRE(place1(w, bdefs, kKontor, {1, 1}, 1) == 1);
+    const sim::BuildingHandle house = place1(w, bdefs, kHouse, {6, 4}, 1), mill = place1(w, bdefs, kMill, {10, 4}, 1);
+    REQUIRE(house != 0);
+    REQUIRE(mill != 0);
+    w.buildings[house].residents = 5;
+    w.buildings[house].needStock[0] = 4;
+    w.buildings[house].needStock[1] = 2;
+    w.buildings[house].needAcc[1] = 77;
+    w.buildings[mill].inStock[0] = 3;
+    const u64 shared = sim::worldHash(w);
+
+    sim::World back;
+    data::SaveMeta meta;
+    const nlohmann::json doc = data::worldToJson(w, sd, data::SaveMeta{});
+    // Only the slots in use are written: raising kMaxNeeds later needs no new version.
+    CHECK(doc["world"]["buildings"][house]["needStock"].size() == 2);
+    CHECK(doc["world"]["buildings"][mill]["needStock"].empty());
+    REQUIRE(data::worldFromJson(doc, sd, back, meta) == data::LoadError::None);
+    CHECK_FALSE(meta.migrated);
+    CHECK(sim::worldHash(back) == shared);
+
+    // v10 kept both in one array; the hash of the world stays the same
+    nlohmann::json v10 = doc;
+    v10["version"] = 10;
+    buildingsAsV10(v10);
+    CHECK(v10["world"]["buildings"][house]["inStock"] == nlohmann::json::array({4, 2, 0}));
+    CHECK(v10["world"]["buildings"][house]["needAcc"] == nlohmann::json::array({0, 77, 0}));
+    REQUIRE(data::worldFromJson(v10, sd, back, meta) == data::LoadError::None);
+    CHECK(meta.migrated);
+    CHECK(back.buildings[house].needStock[0] == 4);
+    CHECK(back.buildings[house].needStock[1] == 2);
+    CHECK(back.buildings[house].inStock[0] == 0);
+    CHECK(back.buildings[mill].inStock[0] == 3);
+    CHECK(back.buildings[mill].needStock[0] == 0);
+    CHECK(sim::worldHash(back) == shared);
+
+    // The last slot counts as well: in the hash and in the savegame
+    w.buildings[house].needStock[sim::kMaxNeeds - 1] = 6;
+    CHECK(sim::worldHash(w) != shared);
+    nlohmann::json full = data::worldToJson(w, sd, data::SaveMeta{});
+    CHECK(full["world"]["buildings"][house]["needStock"].size() == sim::kMaxNeeds);
+    REQUIRE(data::worldFromJson(full, sd, back, meta) == data::LoadError::None);
+    CHECK(back.buildings[house].needStock[sim::kMaxNeeds - 1] == 6);
+    CHECK(sim::worldHash(back) == sim::worldHash(w));
+
+    full["world"]["buildings"][house]["needStock"].push_back(1); // more than this build knows
+    full["world"]["buildings"][house]["needAcc"].push_back(0);
+    CHECK(data::worldFromJson(full, sd, back, meta) == data::LoadError::Corrupt);
+}

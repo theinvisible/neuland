@@ -13,6 +13,12 @@ namespace {
 
 i32 available(const Building& b) { return b.outStock - b.outReserved; }
 
+// The slots a cart can fill at home: the needs of a house, the inputs of a workshop. Out of range = no slot (cart of a hub).
+bool slotOk(const BuildingDef& hd, i32 slot) { return slot >= 0 && static_cast<usize>(slot) < (hd.residence ? kMaxNeeds : kMaxInputs); }
+i32 slotStock(const BuildingDef& hd, const Building& home, i32 slot) {
+    return hd.residence ? home.needStock[static_cast<usize>(slot)] : home.inStock[static_cast<usize>(slot)];
+}
+
 // Wie viel passt zu Hause noch in den Ziel-Slot? Hub und Handel (inputSlot < 0) laden ins Insel-Lager — dort
 // klemmt erst unload() auf die Inselkapazitaet, der Ueberschuss verfaellt (Devlog 008); hier ist die Antwort
 // deshalb "so viel du tragen kannst". Ein Verarbeiter fasst `inputBuffer` je Input, ein Wohnhaus `houseBuffer`
@@ -29,10 +35,10 @@ i32 available(const Building& b) { return b.outStock - b.outReserved; }
 // Bei genau einem Karren ist `inbound - own` immer 0 — bitgleich zum Verhalten davor.
 i32 roomFor(const SimDefs& sd, const ProduceScratch& s, const Building& home, BuildingHandle h, const BuildingDef& hd, i32 slot,
             i32 own = 0) {
-    if (slot < 0 || static_cast<usize>(slot) >= kMaxInputs) return hd.cartCapacity; // Hub/Handel: kein Slot-Puffer
+    if (!slotOk(hd, slot)) return hd.cartCapacity; // hub or trade: no slot to fill
     const i32 buffer = hd.residence ? sd.pop().houseBuffer : hd.inputBuffer;
     const i32 others = hd.residence ? 0 : std::max(0, s.inboundOf(h, slot) - own);
-    return std::max(0, buffer - home.inStock[static_cast<usize>(slot)] - others);
+    return std::max(0, buffer - slotStock(hd, home, slot) - others);
 }
 
 // Ist im Insel-Lager noch eine Einheit frei, auf die nicht schon ein Karren zufaehrt? Jeder anspruchende
@@ -50,7 +56,7 @@ constexpr i32 kNoShareLimit = 1 << 20; // "kein Limit"; geht nur in std::min ein
 
 // Unterliegt dieser Bedarf des Hauses dem Stufenplan? Aufstiegswaren (forAdvance) nicht — siehe buildClaims.
 bool sharedNeed(const SimDefs& sd, const BuildingDef& hd, const Building& home, i32 slot) {
-    if (!hd.residence || slot < 0 || static_cast<usize>(slot) >= kMaxInputs) return false;
+    if (!hd.residence || !slotOk(hd, slot)) return false;
     const PopulationDef& pop = sd.pop();
     if (home.tier >= pop.tiers.size()) return false;
     const std::vector<PopulationDef::Need>& needs = pop.tiers[home.tier].needs;
@@ -262,14 +268,15 @@ Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s,
     const PopulationDef& pop = sd.pop();
     if (home.tier >= pop.tiers.size()) return {};
     const PopulationDef::Tier& t = pop.tiers[home.tier];
-    const usize n = std::min(t.needs.size(), kMaxInputs);
-    usize order[kMaxInputs] = {0, 1, 2};
-    for (usize a = 1; a < n; ++a) // Insertion-Sort nach inStock aufsteigend (stabil, n <= 3)
-        for (usize k = a; k > 0 && home.inStock[order[k]] < home.inStock[order[k - 1]]; --k) std::swap(order[k], order[k - 1]);
+    const usize n = std::min(t.needs.size(), kMaxNeeds);
+    usize order[kMaxNeeds];
+    for (usize k = 0; k < n; ++k) order[k] = k;
+    for (usize a = 1; a < n; ++a) // insertion sort by stock, ascending (stable, n is small)
+        for (usize k = a; k > 0 && home.needStock[order[k]] < home.needStock[order[k - 1]]; --k) std::swap(order[k], order[k - 1]);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
-        if (home.inStock[slot] >= pop.reorderPoint()) continue;
-        const i32 level = home.inStock[slot] + s.inboundOf(h, static_cast<i32>(slot));
+        if (home.needStock[slot] >= pop.reorderPoint()) continue;
+        const i32 level = home.needStock[slot] + s.inboundOf(h, static_cast<i32>(slot));
         const bool share = !t.needs[slot].forAdvance; // Aufstiegswaren bleiben ungeteilt (siehe buildClaims)
         for (const i32 good : t.needs[slot].goods) {
             if (good < 0 || static_cast<usize>(good) >= kMaxGoods) continue;
@@ -493,7 +500,7 @@ void dispatch(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c) {
         // Feld war bei fromStock bisher immer 0, wird aber schon gehasht (world.cpp) und gespeichert (save.cpp):
         // kein neues Feld, keine Save-Version, und ein geladener Stand bringt seine Ansprueche selbst mit.
         // Ein Idle-Karren hat kein eigenes inbound, `level` ist also der reine Hausvorrat.
-        const i32 level = home.inStock[static_cast<usize>(p.slot)];
+        const i32 level = slotStock(hd, home, p.slot);
         const i32 room = std::min(hd.cartCapacity, roomFor(sd, s, home, c.home, hd, p.slot));
         const i32 share = sharedNeed(sd, hd, home, p.slot) ? shareRoom(sd, s, home, level, c.good) : kNoShareLimit;
         if (share < room) ++simStats().cartBlockedShare; // die Stufe bindet, nicht der Puffer: hier wirkt sie
@@ -517,9 +524,7 @@ void load(World& w, const SimDefs& sd, ProduceScratch& s, Cart& c, const Buildin
     if (valid && c.fromStock) {
         if (src->island == home.island && src->owner == home.owner && defs[src->def].hub) {
             i32& st = w.city(home.island, home.owner).stock[static_cast<usize>(c.good)];
-            const i32 level = c.inputSlot >= 0 && static_cast<usize>(c.inputSlot) < kMaxInputs
-                                  ? home.inStock[static_cast<usize>(c.inputSlot)] + s.inboundOf(c.home, c.inputSlot)
-                                  : 0;
+            const i32 level = slotOk(hd, c.inputSlot) ? slotStock(hd, home, c.inputSlot) + s.inboundOf(c.home, c.inputSlot) : 0;
             const i32 want = std::max(0, std::min({hd.cartCapacity, roomFor(sd, s, home, c.home, hd, c.inputSlot),
                                                    sharedNeed(sd, hd, home, c.inputSlot) ? shareRoom(sd, s, home, level, c.good) : kNoShareLimit}));
             c.amount = ration(st, s.claimOf(home.island, home.owner, c.good), want);
@@ -562,8 +567,10 @@ void unload(World& w, ProduceScratch& s, Cart& c, Building& home, const Building
                 cap = vg ? vg->limit : 0;
             }
             st += std::clamp(cap - st, 0, c.amount);
-        } else if (c.inputSlot >= 0 && static_cast<usize>(c.inputSlot) < kMaxInputs) {
-            home.inStock[static_cast<usize>(c.inputSlot)] += c.amount;
+        } else if (slotOk(hd, c.inputSlot)) {
+            const usize slot = static_cast<usize>(c.inputSlot);
+            if (hd.residence) home.needStock[slot] = static_cast<u16>(home.needStock[slot] + c.amount);
+            else home.inStock[slot] += c.amount;
         }
     }
     c.amount = 0;
@@ -583,7 +590,7 @@ void buildClaims(const World& w, const SimDefs& sd, ProduceScratch& s) {
     s.stockClaim.assign(keys, 0);
     s.stockCarts.assign(keys, 0);
     s.needFloor.assign(keys, ProduceScratch::kNoFloor);
-    s.inbound.assign(w.buildings.size() * kMaxInputs, 0);
+    s.inbound.assign(w.buildings.size() * kMaxNeeds, 0);
     for (const Cart& c : w.carts) {
         if (c.inputSlot < 0 || c.state == CartState::Idle) continue;
         const Building* home = w.building(c.home);
@@ -605,14 +612,14 @@ void buildClaims(const World& w, const SimDefs& sd, ProduceScratch& s) {
         if (!hubConnected(s, b.island, b.owner, b.origin, fp)) continue;
         if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, fp)) continue;
         const PopulationDef::Tier& t = pop.tiers[b.tier];
-        const usize n = std::min(t.needs.size(), kMaxInputs);
+        const usize n = std::min(t.needs.size(), kMaxNeeds);
         for (usize k = 0; k < n; ++k) {
             // Nur Grundbeduerfnisse. Eine Aufstiegsware (forAdvance) gleichmaessig zu verteilen hilft niemandem:
             // jeder bekommt ein Stueck, verbraucht es, und **keiner** haelt sie die advanceTicks am Stueck —
             // gemessen erreichte die normale KI dadurch gar keine Buerger mehr. Der Stufenplan soll Hunger
             // verhindern, nicht Aufstiege; knapper Luxus darf sich weiter bei einzelnen Haeusern sammeln.
             if (t.needs[k].forAdvance) continue;
-            const i32 level = b.inStock[k] + s.inboundOf(static_cast<BuildingHandle>(i), static_cast<i32>(k));
+            const i32 level = b.needStock[k] + s.inboundOf(static_cast<BuildingHandle>(i), static_cast<i32>(k));
             // Alternativen-Bedarf: das Haus ist in *diesem* Bedarf arm, egal welche der Waren es bekommt.
             for (const i32 g : t.needs[k].goods) s.lowerFloor(b.island, b.owner, g, level);
         }

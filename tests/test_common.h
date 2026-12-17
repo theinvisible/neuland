@@ -431,7 +431,7 @@ sim::World makeTwoPartyIsland(sim::BuildingDefs defs, const sim::PopulationDef& 
         const sim::BuildingHandle house = sim::placeBuilding(w, defs, kHouse, {x, 5}, 1, p);
         REQUIRE(house != 0);
         w.buildings[house].residents = 8;
-        w.buildings[house].inStock[0] = 4;
+        w.buildings[house].needStock[0] = 4;
         w.city(1, p).stock[gFood] = 100;
     }
     return w;
@@ -1132,5 +1132,17 @@ std::vector<IVec2> occupiedTiles(const sim::World& w, sim::BuildingHandle h) {
         for (i32 x = 0; x < w.size.x; ++x)
             if (w.at(x, y).building == h) out.push_back({x, y});
     return out;
+}
+
+// Turns the buildings of a current document back into what versions up to 10 wrote (Devlog 079): one array for the stock of a
+// house and the input buffers, always three entries. For tests that rebuild an old savegame by hand.
+inline void buildingsAsV10(nlohmann::json& doc) {
+    for (nlohmann::json& b : doc["world"]["buildings"]) {
+        if (!b.is_object() || !b.contains("needStock")) continue;
+        for (usize k = 0; k < b["needStock"].size(); ++k)
+            if (b["needStock"][k] != 0) b["inStock"][k] = b["needStock"][k];
+        while (b["needAcc"].size() < 3) b["needAcc"].push_back(0);
+        b.erase("needStock");
+    }
 }
 } // namespace

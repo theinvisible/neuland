@@ -44,12 +44,24 @@ u64 worldHash(const World& w) {
         h = fnv1a(&b.efficiency, sizeof b.efficiency, h);
         h = fnv1a(&b.outStock, sizeof b.outStock, h);
         h = fnv1a(&b.outReserved, sizeof b.outReserved, h);
-        h = fnv1a(b.inStock.data(), sizeof(i32) * kMaxInputs, h);
+        // A building has either input buffers or the stock of a house, the other one is 0. Adding them up keeps the hash every
+        // world had when both shared one array (before Devlog 079).
+        for (usize k = 0; k < kMaxInputs; ++k) {
+            const i32 stock = b.inStock[k] + b.needStock[k];
+            h = fnv1a(&stock, sizeof stock, h);
+        }
         h = fnv1a(&b.tier, sizeof b.tier, h);
         h = fnv1a(&b.residents, sizeof b.residents, h);
         h = fnv1a(&b.unmet, sizeof b.unmet, h);
         h = fnv1a(&b.advance, sizeof b.advance, h);
         h = fnv1a(b.needAcc.data(), sizeof(u32) * kMaxInputs, h);
+        for (usize k = kMaxInputs; k < kMaxNeeds; ++k) { // the further slots only where they are in use
+            if (b.needStock[k] == 0 && b.needAcc[k] == 0) continue;
+            const u32 slot = static_cast<u32>(k);
+            h = fnv1a(&slot, sizeof slot, h);
+            h = fnv1a(&b.needStock[k], sizeof b.needStock[k], h);
+            h = fnv1a(&b.needAcc[k], sizeof b.needAcc[k], h);
+        }
         // Ausbaustufe (Devlog 065) nur, wenn gesetzt: aeltere Spielstaende tragen ihren worldHash mit, und der Loader
         // prueft ihn — mit einem bedingungslosen Feld waere jeder Altstand ein HashMismatch. Stufe 0 hasht wie vorher.
         if (b.level != 0) {

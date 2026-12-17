@@ -180,14 +180,14 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
         const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
         add(out, Tone::Normal, fmt(tr("Tier: %s  (%u/%d residents)  tax %u %%"), trName(t.name), b.residents, t.maxResidents, snap.world.taxRateOf(b.island, b.owner, b.tier)));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt(tr("Status: %s"), trName(sim::workStatusName(b.status))));
-        for (usize k = 0; k < t.needs.size() && k < sim::kMaxInputs; ++k) {
+        for (usize k = 0; k < t.needs.size() && k < sim::kMaxNeeds; ++k) {
             std::string names;
             for (const i32 g : t.needs[k].goods) {
                 if (!names.empty()) names += "/";
                 names += trName(defs.goodName(g));
             }
             const bool met = sim::needMet(b, k);
-            add(out, met ? Tone::Ok : Tone::Warn, fmt(tr("%s %s: in stock %d/%d%s"), met ? "✓" : "!", names.c_str(), b.inStock[k], pop.houseBuffer, t.needs[k].forAdvance ? tr("  (to advance)") : ""));
+            add(out, met ? Tone::Ok : Tone::Warn, fmt(tr("%s %s: in stock %d/%d%s"), met ? "✓" : "!", names.c_str(), static_cast<int>(b.needStock[k]), pop.houseBuffer, t.needs[k].forAdvance ? tr("  (to advance)") : ""));
         }
         if (b.tier + 1u < pop.tiers.size())
             add(out, Tone::Normal, fmt(tr("Advancing to %s"), trName(pop.tiers[b.tier + 1].name)),

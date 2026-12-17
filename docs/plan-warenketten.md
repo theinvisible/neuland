@@ -12,7 +12,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 |---|---|---|---|---|
 | | **Etappe 0: Vorarbeiten (im Spiel ändert sich nichts)** | | | |
 | ✅ | 0.1 Messbasis festhalten | klein | – | – |
-| ⬜ | 0.2 Eigener Hausvorrat mit 12 Plätzen | mittel | **v11** | bricht |
+| ✅ | 0.2 Eigener Hausvorrat mit 12 Plätzen, leicht erhöhbar | mittel | **v11** | gleich |
 | | **Etappe 1: Werkzeug** | | | |
 | ⬜ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
 | ⬜ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
@@ -203,19 +203,16 @@ tools/measure-ai.py --out docs/messungen/<etappe>.json
 tools/measure-ai.py --compare docs/messungen/0-basis.json docs/messungen/<etappe>.json
 ```
 
-### 0.2 Eigener Hausvorrat mit 12 Plätzen
+### 0.2 Eigener Hausvorrat mit 12 Plätzen, leicht erhöhbar
 
 **Ziel:** Häuser können bis zu 12 Waren führen (reicht bis Stufe 4). Die Regeln bleiben, nur der Speicher ändert sich.
 
-- [ ] `kMaxNeeds = 12` neben `kMaxInputs = 3`; `Building` bekommt einen Hausvorrat, `inStock` bleibt für Betriebe
-- [ ] Umstellen: `population.cpp`, `logistics.cpp` (`pickForResident`, `sharedNeed`, `buildClaims`, `inbound` je Handle
-      und Platz), `world.cpp` (Hash), `info_model.cpp`, `sim_headless.cpp`
-- [ ] `needAcc[0]` der Hubs trägt die Karrenauslastung und bleibt, wo es ist
-- [ ] Spielstand v11: Vorrat der Häuser umziehen; `inputSlot` der Einwohner bis 11 erlauben
-- [ ] Größe messen: `Building` hat heute 72 Byte und wird mit jedem Snapshot kopiert. Vorrat als `u8` halten. Kostet es
-      zu viel Tickzeit, wandert der Hausvorrat in eine eigene Liste nur für Häuser
+- [x] `kMaxNeeds = 12` in `src/sim/world.h`, daneben `kMaxInputs = 3` für die Zutaten der Betriebe
+- [x] **Mehr Plätze:** nur diese eine Zahl ändern. Spielstandformat und `worldHash` bleiben dabei gleich, ältere Stände laden
+- [x] Spielstand v11: der Vorrat alter Häuser zieht beim Laden um
+- [x] Gemessen: alle 648 Läufe bitgleich zu 0.1, Kosten nicht messbar
 
-**Abnahme:** gleiche Einwohner, gleiches Gold und gleiche Lager wie in 0.1, nur der Hash ist neu. Ein v10-Stand lädt.
+Einzelheiten: [Devlog 079](devlog/079-hausvorrat.md).
 
 ---
 

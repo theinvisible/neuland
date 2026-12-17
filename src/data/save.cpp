@@ -373,7 +373,17 @@ json buildingJson(const SaveDefs& d, const sim::Building& b) {
     j["residents"] = b.residents;
     j["unmet"] = b.unmet;
     j["advance"] = b.advance;
-    j["needAcc"] = json::array({b.needAcc[0], b.needAcc[1], b.needAcc[2]});
+    // v11 (Devlog 079): the slots of a house up to the last one in use. Reading accepts every length up to kMaxNeeds, so that
+    // number can be raised without a new version.
+    usize slots = sim::kMaxNeeds;
+    while (slots > 0 && b.needStock[slots - 1] == 0 && b.needAcc[slots - 1] == 0) --slots;
+    json stock = json::array(), acc = json::array();
+    for (usize k = 0; k < slots; ++k) {
+        stock.push_back(b.needStock[k]);
+        acc.push_back(b.needAcc[k]);
+    }
+    j["needStock"] = std::move(stock);
+    j["needAcc"] = std::move(acc);
     // Ausbaustufe (Devlog 065): optional wie camera.rot — nur geschrieben, wenn gesetzt. Damit bleibt jeder Stand ohne
     // Ausbau Zeichen fuer Zeichen wie vorher, und aeltere Staende laden ohne Save-Version mit Stufe 0.
     if (b.level != 0) j["level"] = b.level;
@@ -401,10 +411,13 @@ sim::Building readBuilding(const SaveDefs& d, const json& j) {
     b.outStock = num<i32>(j, "outStock", "building");
     b.outReserved = num<i32>(j, "outReserved", "building");
     const json& in = field(j, "inStock", "building");
+    const json& stock = field(j, "needStock", "building");
     const json& acc = field(j, "needAcc", "building");
-    if (!in.is_array() || in.size() != sim::kMaxInputs || !acc.is_array() || acc.size() != sim::kMaxInputs) fail(LoadError::Corrupt, "building: Puffer");
-    for (usize k = 0; k < sim::kMaxInputs; ++k) {
-        b.inStock[k] = elem<i32>(in, k, "building.inStock");
+    if (!in.is_array() || in.size() != sim::kMaxInputs || !stock.is_array() || !acc.is_array() || stock.size() != acc.size() || acc.size() > sim::kMaxNeeds)
+        fail(LoadError::Corrupt, "building: buffers");
+    for (usize k = 0; k < sim::kMaxInputs; ++k) b.inStock[k] = elem<i32>(in, k, "building.inStock");
+    for (usize k = 0; k < acc.size(); ++k) {
+        b.needStock[k] = elem<u16>(stock, k, "building.needStock");
         b.needAcc[k] = elem<u32>(acc, k, "building.needAcc");
     }
     b.tier = toTier(d, field(j, "tier", "building"), "building");
@@ -789,7 +802,9 @@ void validateLoaded(const SaveDefs& d, const sim::World& w) {
         if (c.home >= w.buildings.size() || c.source >= w.buildings.size()) bad("cart: Handle ausserhalb");
         if (!goodOk(c.good)) bad("cart: Ware ausserhalb");
         if (c.fromStock && c.state != sim::CartState::Idle && c.good < 0) bad("cart: Lager-Fahrt ohne Ware"); // stock[good]
-        if (c.inputSlot < -1 || c.inputSlot >= static_cast<i32>(sim::kMaxInputs)) bad("cart: inputSlot ausserhalb");
+        const sim::Building* home = w.building(c.home);
+        const bool resident = home && home->def < d.buildings.size() && d.buildings[home->def].residence;
+        if (c.inputSlot < -1 || c.inputSlot >= static_cast<i32>(resident ? sim::kMaxNeeds : sim::kMaxInputs)) bad("cart: inputSlot out of range");
         if (!pathOk(c.path)) bad("cart: Pfad ausserhalb der Karte");
         if (c.progress > c.total()) bad("cart: progress hinter dem Pfadende");
     }
@@ -1007,6 +1022,22 @@ void migrate9to10(json& j, const SaveDefs& d) {
     }
     j["version"] = 10;
 }
+void migrate10to11(json& j, const SaveDefs& d) {
+    // v11 (Devlog 079): houses keep their stock apart from the input buffers of the workshops (building.needStock).
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate10to11: world is missing");
+    json& world = j["world"];
+    if (!world.contains("buildings") || !world["buildings"].is_array()) fail(LoadError::Corrupt, "migrate10to11: buildings");
+    for (json& b : world["buildings"]) {
+        if (!b.is_object() || !b.contains("def")) continue; // slot 0 and dead slots
+        if (!b.contains("inStock") || !b["inStock"].is_array()) fail(LoadError::Corrupt, "migrate10to11: inStock");
+        const json zero = json::array({0, 0, 0});
+        const u16 def = toDef(d, b["def"], "building");
+        const bool residence = def < d.buildings.size() && d.buildings[def].residence;
+        b["needStock"] = residence ? b["inStock"] : zero;
+        if (residence) b["inStock"] = zero;
+    }
+    j["version"] = 11;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1015,6 +1046,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 7: migrate7to8(j); break;
         case 8: migrate8to9(j); break;
         case 9: migrate9to10(j, d); break;
+        case 10: migrate10to11(j, d); break;
         default: break;
         }
     }

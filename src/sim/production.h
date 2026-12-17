@@ -149,7 +149,7 @@ struct ProduceScratch {
     std::vector<i32> stockClaim; // Summe Cart::reserved der Lager-Karren je (Insel, Partei, Ware)
     std::vector<i32> stockCarts; // Zahl dieser Karren — das Dispatch-Gate ("eine Einheit bleibt fuer mich")
     std::vector<i32> needFloor;  // Stufenboden: niedrigster Fuellstand unter den bedienbaren Haeusern
-    std::vector<i32> inbound;    // je (Handle, Slot) schon gebuchte Menge; Index = handle * kMaxInputs + slot
+    std::vector<i32> inbound;    // je (Handle, Slot) schon gebuchte Menge; Index = handle * kMaxNeeds + slot
 
     static usize goodKey(u8 island, u8 player, i32 good) {
         return (static_cast<usize>(island) * kMaxPlayers + player - 1) * kMaxGoods + static_cast<usize>(good);
@@ -178,9 +178,9 @@ struct ProduceScratch {
         i32& f = needFloor[goodKey(island, player, good)];
         f = std::min(f, level);
     }
-    static usize inKey(BuildingHandle h, i32 slot) { return static_cast<usize>(h) * kMaxInputs + static_cast<usize>(slot); }
+    static usize inKey(BuildingHandle h, i32 slot) { return static_cast<usize>(h) * kMaxNeeds + static_cast<usize>(slot); }
     bool inOk(BuildingHandle h, i32 slot) const {
-        return h != 0 && slot >= 0 && static_cast<usize>(slot) < kMaxInputs && inKey(h, slot) < inbound.size();
+        return h != 0 && slot >= 0 && static_cast<usize>(slot) < kMaxNeeds && inKey(h, slot) < inbound.size();
     }
     i32 inboundOf(BuildingHandle h, i32 slot) const { return inOk(h, slot) ? inbound[inKey(h, slot)] : 0; }
     void bookInbound(BuildingHandle h, i32 slot, i32 amount) {

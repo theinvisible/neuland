@@ -342,9 +342,9 @@ bool Defs::loadPopulation(const std::string& file) {
             }
             tier.needs.push_back(std::move(need));
         }
-        if (tier.needs.size() > sim::kMaxInputs) {
-            log::warn("defs: Stufe '{}' hat {} Beduerfnisse, erlaubt sind {} — Rest ignoriert", tier.id, tier.needs.size(), sim::kMaxInputs);
-            tier.needs.resize(sim::kMaxInputs);
+        if (tier.needs.size() > sim::kMaxNeeds) {
+            log::warn("defs: Stufe '{}' hat {} Beduerfnisse, erlaubt sind {} — Rest ignoriert", tier.id, tier.needs.size(), sim::kMaxNeeds);
+            tier.needs.resize(sim::kMaxNeeds);
         }
         if (tier.id.empty()) {
             log::warn("defs: Stufe ohne id in {}", file);

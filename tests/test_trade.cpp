@@ -212,6 +212,7 @@ TEST_CASE("m21: save v9 — handelsauftraege und wartebedingung im round-trip, v
     // v8-Dokument von Hand: ohne trade/wait, Version 8 -> Migration liefert leere Auftraege, keine Wartebedingung
     nlohmann::json v8 = doc;
     v8["version"] = 8;
+    buildingsAsV10(v8);
     for (auto& isl : v8["world"]["islands"])
         for (auto& city : isl["cities"]) city.erase("trade");
     for (auto& s : v8["world"]["ships"])

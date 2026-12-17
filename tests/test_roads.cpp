@@ -283,6 +283,7 @@ TEST_CASE("roads: save v10 — surfaces survive the round trip, v9 becomes dirt,
     // v9 had no surfaces. Def indices of the AI memory move up where the new def was inserted (here: at the end, 16).
     nlohmann::json v9 = doc;
     v9["version"] = 9;
+    buildingsAsV10(v9);
     v9["world"].erase("roadTypes");
     v9["world"]["ai"][1]["goalDef"] = 15;
     std::vector<sim::BuildingDef> inserted = bdefs; // stone right behind the dirt road, as in buildings.json

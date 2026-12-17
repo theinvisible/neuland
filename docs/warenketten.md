@@ -104,11 +104,8 @@ Ziel nach Stufe 4: ein Heißluftballon als Großprojekt aus Tuch, Papier und Eis
 - `kMaxTiers` ist 4, die vierte Stufe passt ohne Umbau hinein.
 - `kMaxGoods` ist 32. Heute sind es 11 Waren, der Vorschlag kommt mit Stufe 4 und Feuerwerk auf 31. Die drei Stufen
   und das Werkzeug brauchen 14 neue, also 25.
-- `kMaxInputs` ist 3 und gilt für Eingänge der Betriebe **und** Bedürfnisse der Häuser. Gestapelt hat ein Haus der
-  Stufe 4 bis zu 10 Bedürfnisse (Feuerwerk läuft über Feste), mit Alkohol und Tabak 12 Waren. Die
-  Häuser brauchen also eine eigene, größere Grenze. Das ändert `worldHash` und das Spielstandformat.
-- Mit nur drei Stufen sind es 8 Bedürfnisse auf Stufe 3 und mit den Zusatzwaren 10 Waren, also auch schon mehr als die
-  heutige Grenze.
+- Ein Haus der Stufe 3 hat 8 Bedürfnisse und mit den Zusatzwaren 10 Waren, Stufe 4 käme auf 12. Seit Devlog 079 hat es
+  dafür 12 Plätze (`kMaxNeeds`), und die Zahl lässt sich jederzeit erhöhen.
 - `maxResidents` ist heute eine feste Zahl je Stufe. Künftig ergibt sich die Grenze je Haus aus den erfüllten
   Bedürfnissen, `maxResidents` bleibt das Maximum ohne Zusatzwaren.
 - Der Aufstieg verlangt heute das volle Haus. Mit Zusatzwaren darf er nur die Grenze ohne sie verlangen.

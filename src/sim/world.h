@@ -26,9 +26,13 @@ constexpr int kTerrainCount = 7;
 // Building::progress zaehlt in Hundertsteln eines Ticks: pro Tick += efficiency (0..100).
 constexpr u32 kProgressScale = 100;
 
-// Eingangspuffer je Verarbeiter (production.inputs) bzw. Hausvorrat je Bedarf (PopulationDef::Tier::needs);
-// beides wird beim Laden darauf begrenzt.
+// Input buffers of a workshop (production.inputs) and goods a house can keep in stock (PopulationDef::Tier::needs). Loading
+// limits the defs to them. Two numbers, because a house needs far more goods than a workshop has ingredients.
+// kMaxNeeds may be raised at any time, here and nowhere else (Devlog 079): savegames store only the slots in use and load
+// with any larger number, worldHash skips unused slots. It costs 6 bytes per slot and building.
 constexpr usize kMaxInputs = 3;
+constexpr usize kMaxNeeds = 12;
+static_assert(kMaxNeeds >= kMaxInputs, "Cart::inputSlot and ProduceScratch::inbound use kMaxNeeds slots for both");
 // Bevoelkerungsstufen (population.json "tiers"), Index = Building::tier; IslandCity::taxRate hat je Stufe einen Satz.
 constexpr usize kMaxTiers = 4;
 
@@ -185,15 +189,16 @@ struct Building {
     // Pull-Logistik (sim/logistics.h): Output landet im eigenen Puffer, Karren holen ab.
     i32 outStock = 0;                      // Ausgangspuffer (Ware = production.outputGood), max BuildingDef::buffer
     i32 outReserved = 0;                   // davon fuer unterwegs befindliche Karren reserviert
-    std::array<i32, kMaxInputs> inStock{}; // Eingangspuffer je production.inputs[k] bzw. Hausvorrat je Bedarf k
+    std::array<i32, kMaxInputs> inStock{}; // workshop: input buffer per production.inputs[k]; always 0 for a house
     u16 unmet = 0;                         // Ticks in Folge mit unerfuelltem Grundbeduerfnis (Abstieg bei declineTicks)
     u32 advance = 0;                       // Ticks in Folge mit allen Beduerfnissen erfuellt bei vollem Haus (Aufstieg)
-    std::array<u32, kMaxInputs> needAcc{}; // Verbrauchs-Akkumulator je Bedarf (1 Ware bei kNeedScale)
+    std::array<u32, kMaxNeeds> needAcc{};  // house: consumption so far per need (1 unit at kNeedScale); hub: see hubCartLoad
+    std::array<u16, kMaxNeeds> needStock{}; // house: stock per need k; always 0 for everything else (worldHash relies on it)
     BuildingHandle next = 0;               // Free-List-Verkettung (nur wenn !alive)
 };
-// 72 Byte (M20; vor M20 mit 7 Byte Padding mehr). Uebrig sind 2 Byte hinter `unmet`; `level` (Devlog 065) fuellt das Byte
-// hinter `status`. Ein neues Feld kostet, was es wiegt — der Assert macht das sichtbar.
-static_assert(sizeof(Building) == 72, "Building: Feldreihenfolge verschenkt Padding");
+// 60 bytes plus 6 per slot of a house (Devlog 079), padded to 4. 2 bytes are left behind `unmet`; `level` (Devlog 065)
+// fills the byte behind `status`. A new field costs what it weighs — the assert makes that visible.
+static_assert(sizeof(Building) == (60 + (sizeof(u32) + sizeof(u16)) * kMaxNeeds + 3) / 4 * 4, "Building: Feldreihenfolge verschenkt Padding");
 static_assert(offsetof(Building, level) == offsetof(Building, status) + 1, "Building: level muss im Padding hinter status liegen");
 
 // Auslastung der Karren eines Hubs (Kontor, Markthaus, Dorf; Devlog 059): welcher Anteil seiner Karren unterwegs ist,
@@ -231,7 +236,7 @@ struct Cart {
     i32 reserved = 0;        // ToSource: beim Produzenten reservierte Menge (outReserved) bzw. seit Devlog 043 der
                              // Anspruch ans Insel-Lager bei fromStock. Davor war das Feld dort immer 0 — gehasht
                              // und gespeichert wurde es schon, die Verteilung brauchte deshalb keine Save-Version.
-    i32 inputSlot = -1;      // Verarbeiter: Index in production.inputs; -1 = Hub-Karren
+    i32 inputSlot = -1;      // workshop: index into production.inputs; resident: index into the needs of the tier; -1 = cart of a hub
     std::vector<IVec2> path; // Strassen-Tiles Home -> Source (Rueckweg = umgekehrt)
     u32 progress = 0;        // Hundertstel-Tiles auf dem aktuellen Weg
     u32 total() const { return static_cast<u32>(path.size() + 1) * 100; } // Hops: Home-Mitte -> Strassen -> Ziel-Mitte

@@ -510,6 +510,7 @@ TEST_CASE("m18: save v5 wird ueber die kette migriert (worldHash nur protokollie
     // v5-Dokument nachgestellt: Version 5, ohne die neuen meta-Felder
     nlohmann::json old = doc;
     old["version"] = 5;
+    buildingsAsV10(old);
     old["meta"].erase("mapName");
     old["meta"].erase("mapSize");
     old["world"].erase("roads"); // v7-Feld gab es damals nicht (M19); die Kette 5->6->7 legt es wieder an
