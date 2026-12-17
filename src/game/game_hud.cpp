@@ -73,7 +73,7 @@ void Game::rotateView(int delta) {
 u8 Game::buildRotSteps(u16 def) const {
     const auto& b = defs_.buildings();
     if (def >= b.size()) return 1;
-    return neuland::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field);
+    return neuland::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field || b[def].depositGood >= 0); // a mine turns towards its deposit by itself (sim::mineRot)
 }
 
 void Game::selectBuild(u16 def) {

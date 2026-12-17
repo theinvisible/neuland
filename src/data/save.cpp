@@ -26,7 +26,7 @@ namespace {
 
 // Enum-IDs (stabil, unabhaengig von den deutschen Anzeigenamen der Sim)
 const char* const kWorkStatusIds[sim::kWorkStatusCount] = {"none", "working", "not_connected", "no_road", "no_resource", "missing_input",
-                                                            "storage_full", "no_order"};
+                                                            "storage_full", "no_order",  "exhausted"};
 const char* const kCartStateIds[sim::kCartStateCount] = {"idle", "to_source", "to_home"};
 const char* const kShipStateIds[sim::kShipStateCount] = {"idle", "moving", "docked"};
 const char* const kPlayerKindIds[sim::kPlayerKindCount] = {"none", "human", "ai", "neutral"};

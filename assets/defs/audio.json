@@ -67,7 +67,7 @@
         "curve": { "min": 0.0, "max": 1.0, "exp": 1.0 } },
 
       { "id": "woodcutter", "file": "amb/woodcutter.ogg", "source": "buildings",
-        "buildings": ["woodcutter"], "gain": 1.0, "radius": 16,
+        "buildings": ["woodcutter", "iron_mine"], "gain": 1.0, "radius": 16,
         "curve": { "min": 0.0, "max": 1.4, "exp": 0.8 } },
 
       { "id": "mill", "file": "amb/mill.ogg", "source": "buildings",

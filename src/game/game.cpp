@@ -373,6 +373,8 @@ void Game::frame(f64 dt) {
         toast(fmt(trn(static_cast<int>(fresh.size()), "New building available: %s", "New buildings available: %s"), names.c_str()), false, 8.f);
         playCue(audio::Cue::LevelUp);
     }
+    if (const std::vector<i32> dry = ui::newlyExhausted(defs_, snap(), depositsSeen_); !dry.empty() && inGame_)
+        toast(fmt(tr("A mine is exhausted: no %s left"), trName(defs_.goodName(dry.front()))), true, 8.f); // Devlog 082
     // Fahrbefehl ohne Weg: einmal melden — nur fuer eigene Schiffe, fremde Fahrten sind nicht unsere Meldung (M20)
     if (selectedShip_ != 0 && selectedShip_ <= world().ships.size() && world().ships[selectedShip_ - 1].owner == localPlayer_) {
         const bool noPath = world().ships[selectedShip_ - 1].noPath;

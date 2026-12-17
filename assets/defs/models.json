@@ -157,6 +157,19 @@
       }
     },
 
+    "iron_mine": {
+      "_": "2x2 (Devlog 082), from Blender (art/models/iron_mine.blend, built by tools/blender/build_iron_mine.py). A mass of rock with rusty veins and a timbered adit (the game turns it towards its deposit), track with a tub, heap of ore, pit props, log hut. 'foerdern' (work, once per ore): the tub rolls out full, tips onto the heap and rolls back empty. 'spiel': a bat flutters out of the adit, does a round and slips in again.",
+      "mesh": "iron_mine.glb", "scale": 0.2,
+      "clip": [{"name": "foerdern", "drive": "work", "cycles": 1}, {"name": "spiel", "drive": "time", "period": 11}],
+      "colors": {
+        "boden": {"color": "#8f8270", "tex": "terrain:dirt"}, "schotter": {"color": "#7d7266", "tex": "terrain:dirt"},
+        "fels": {"color": "#857a6c", "tex": "terrain:rock"}, "fels_hell": {"color": "#9a9084", "tex": "terrain:rock"}, "fels_dunkel": {"color": "#6c6258", "tex": "terrain:rock"},
+        "erz": {"color": "#a44a26", "tex": "terrain:rock"}, "erz_hell": {"color": "#d08a54", "tex": "terrain:rock"}, "erz_dunkel": {"color": "#57403c", "tex": "terrain:rock"},
+        "dach": {"color": "#7c6a50", "tex": "shingles"}, "tuer": {"color": "#3e2a1a", "tex": "planks"}, "holz": {"color": "#a07f52", "tex": "planks"},
+        "balken": {"color": "#6b4a2b", "tex": "planks"}, "balken_hell": {"color": "#8a6238", "tex": "planks"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

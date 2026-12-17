@@ -670,6 +670,11 @@ bool Defs::loadBuildings(const std::string& file) {
             def.fertilityGood = goodIndex(fid);
             if (def.fertilityGood < 0) log::warn("defs: unbekannte Fruchtbarkeit '{}' bei Gebaeude '{}'", fid, def.id);
         }
+        if (b.contains("deposit")) { // mine (Devlog 082)
+            const std::string id = b["deposit"].get<std::string>();
+            def.depositGood = goodIndex(id);
+            if (def.depositGood < 0) log::warn("defs: unknown good '{}' in deposit of '{}'", id, def.id);
+        }
         if (b.contains("needsTerrain")) log::warn("defs: 'needsTerrain' bei '{}' ist veraltet — bitte 'resource' {{terrain: [..], radius, tiles}}", def.id);
         if (b.contains("resource") && b["resource"].is_object()) {
             const json& r = b["resource"];

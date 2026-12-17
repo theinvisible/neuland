@@ -16,7 +16,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | | **Etappe 1: Werkzeug** | | | |
 | ✅ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
 | ✅ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
-| ⬜ | 1.3 Mine | mittel | – | bricht¹ |
+| ✅ | 1.3 Mine | mittel | – | bricht¹ |
 | ⬜ | 1.4 Köhlerei | klein | – | bricht¹ |
 | ⬜ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
 | ⬜ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
@@ -261,13 +261,16 @@ Einzelheiten: [Devlog 081](devlog/081-gebaeude-freischalten.md).
 
 **Ziel:** Baut ein Vorkommen ab, bis es leer ist.
 
-- [ ] Ware `iron_ore`, Gebäude `iron_mine`, nur neben einem Vorkommen baubar; Meldung „braucht ein Eisenvorkommen“
-- [ ] Neue Art Rohstoffquelle: sie **verbraucht** sich. Jedes geförderte Erz senkt die Restmenge um 1
-- [ ] Ein Vorkommen gehört der Mine, die zuerst da war; eine zweite daneben geht leer aus
-- [ ] Leer: Zustand „erschöpft“ mit eigener Meldung, nicht „Rohstoff fehlt“
-- [ ] Abriss und Neubau setzen die Restmenge nicht zurück. Test: insgesamt kommen genau 100 Erz heraus
-- [ ] Bauinfo zeigt die Restmenge
-- [ ] Modell: Stollen mit Holzrahmen im Hang, Gleis und Lore; `spiel`: eine Fledermaus flattert aus dem Stollen
+- [x] Ware `iron_ore`, Gebäude `iron_mine`, nur neben einem Vorkommen baubar; Meldung „braucht ein Eisenvorkommen“
+- [x] Neue Art Rohstoffquelle: sie **verbraucht** sich. Jedes geförderte Erz senkt die Restmenge um 1
+- [x] Ein Vorkommen gehört der Mine, die zuerst da war; eine zweite daneben geht leer aus
+- [x] Leer: Zustand „erschöpft“ mit eigener Meldung, nicht „Rohstoff fehlt“
+- [x] Abriss und Neubau setzen die Restmenge nicht zurück. Test: insgesamt kommen genau 100 Erz heraus
+- [x] Bauinfo zeigt die Restmenge
+- [x] Modell: Stollen mit Holzrahmen im Hang, Gleis und Lore; `spiel`: eine Fledermaus flattert aus dem Stollen
+- [x] Dazu: frei ab 50 Siedlern, und die Mine dreht sich selbst mit dem Rücken zum Berg
+
+Einzelheiten: [Devlog 082](devlog/082-eisenmine.md).
 
 ### 1.4 Köhlerei
 

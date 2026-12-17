@@ -9,8 +9,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 ### Added
 
 - **Iron ore in the mountains.** Every island has one or two small deposits at the foot of its mountain range: rusty rock with lumps of
-  ore, 100 units each. Point at one with the *Info* tab open to see what is left. There is nothing to dig it out with yet, the mine
-  comes next. Islands in existing savegames get their deposits when you load them.
+  ore, 100 units each. Point at one with the *Info* tab open to see what is left. Islands in existing savegames get their
+  deposits when you load them.
+- **Iron mine.** It digs out the deposit beside it, one unit of ore every 30 seconds, until nothing is left. An empty deposit never
+  refills. While you place a mine the deposits light up, and it turns its back to the mountain by itself.
+- **Buildings to unlock.** Some buildings need a certain number of residents first, starting with the iron mine (50 settlers). Until then
+  the build menu shows them greyed out with your progress. What is unlocked stays unlocked, even if people leave.
 
 ## [0.2.0] - 2026-12-16
 

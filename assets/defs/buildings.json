@@ -67,6 +67,9 @@
       "production": { "output": "bricks", "outputAmount": 1, "cycleTicks": 207 } },
     { "id": "shipyard", "name": "Small shipyard", "category": "infrastructure", "footprint": [3, 2], 
       "cost": { "money": 400, "wood": 15, "tools": 4 }, "upkeep": 12, "coast": true, "inputBuffer": 12,
-      "production": { "input": { "wood": 12, "cloth": 8 }, "ship": "schooner", "cycleTicks": 3000 } }
+      "production": { "input": { "wood": 12, "cloth": 8 }, "ship": "schooner", "cycleTicks": 3000 } },
+    { "id": "iron_mine", "name": "Iron mine", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 200, "wood": 8 }, "upkeep": 6, "deposit": "iron_ore",
+      "production": { "output": "iron_ore", "outputAmount": 1, "cycleTicks": 300 } }
   ]
 }

@@ -35,6 +35,9 @@ using InfoLines = std::vector<InfoLine>;
 InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, const sim::Building& b, sim::BuildingHandle handle);
 
 // Datenblatt einer Def fuer den Baumenue-Tooltip: Kosten, Unterhalt, Produktion, Radius, Rohstoffbindung, Auflagen.
+// Own mines whose deposit has run dry since `seen` was last updated, for the message about it; like newlyUnlocked. Returns the good of each.
+std::vector<i32> newlyExhausted(const data::Defs& defs, const sim::Snapshot& snap, std::vector<i32>& seen);
+
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def);
 
 // What a building still waits for that the viewing party has not unlocked yet (Devlog 081).
@@ -65,6 +68,7 @@ InfoLine foundLine(const data::Defs& defs, const sim::Snapshot& snap, u16 ship, 
 // Schild ueber dem Bauplatz (Devlog 067) fuer Betriebe, deren Rohstoff im Gelaende liegt (Holzfaeller, Fischer,
 // Steinmetz): Effizienz und wie viele der noetigen Tiles der Neubau bekaeme. Ton: Ok ab 100 %, Normal ab 50 %,
 // sonst Warn. `show` = false fuer alle anderen Defs (Hoefe zaehlen ihre Felder, die es beim Setzen noch nicht gibt).
+// For a mine (Devlog 082): what its deposit still holds.
 struct GhostEfficiency {
     bool show = false;
     u8 efficiency = 0;

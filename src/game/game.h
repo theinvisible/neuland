@@ -420,6 +420,7 @@ private:
     u8 stickyIsland_ = 0;      // zuletzt gehoverte Insel (Info-Tab flackert nicht beim Wechsel auf die Leiste)
     IVec2 stickyTile_{-1, -1};
     std::vector<u8> unlockedSeen_; // which buildings were available last frame (Devlog 081), empty = world is new
+    std::vector<i32> depositsSeen_; // what the deposits held last frame (Devlog 082), empty = world is new
     std::string toast_;
     bool toastWarn_ = false;
     f64 toastUntil_ = 0.0;     // Spielzeit-unabhaengig: Sekunden Echtzeit (frame dt akkumuliert)

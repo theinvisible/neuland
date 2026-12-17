@@ -15,6 +15,7 @@
 #include "gfx/shadow_fit.h"
 #include "gfx/texture_gen.h"
 #include "platform/paths.h"
+#include "sim/deposits.h"
 #include "sim/buildings.h"
 #include "ui/party_colors.h"
 
@@ -721,7 +722,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         gfx::SpriteId icon = gfx::kInvalidSprite;
         switch (b.status) {
         case sim::WorkStatus::NotConnected: case sim::WorkStatus::NoRoad: case sim::WorkStatus::NoResource: icon = iconError_; break;
-        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: case sim::WorkStatus::NoOrder: icon = iconWarn_; break;
+        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: case sim::WorkStatus::NoOrder: case sim::WorkStatus::Exhausted: icon = iconWarn_; break;
         default: break;
         }
         if (icon != gfx::kInvalidSprite) {
@@ -840,7 +841,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
                 tileQuad(it.tile, flat, 0.07f, -0.2f);
                 continue;
             }
-            const u8 rot = it.kind == BuildMode::GhostItem::Kind::Footprint ? buildMode_.rot() : u8{0};
+            const u8 rot = it.kind == BuildMode::GhostItem::Kind::Footprint ? sim::mineRot(w, d, it.tile, buildMode_.rot()) : u8{0};
             const IVec2 fp = sim::rotFootprint(d.footprint, rot);
             const Vec3 origin{static_cast<f32>(it.tile.x), 0.f, static_cast<f32>(it.tile.y)};
             al.flat(Xform{}, origin.x, origin.z, origin.x + static_cast<f32>(fp.x), origin.z + static_cast<f32>(fp.y), 0.06f, (tone & 0x00FFFFFFu) | (70u << 24));

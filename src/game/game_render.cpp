@@ -133,6 +133,9 @@ void Game::buildOverlayMask() {
         if (hv.x >= 0) {
             const u8 grot = buildMode_.rot();
             if (sel.hub) markReach(hv, sim::rotFootprint(sel.footprint, grot), sel.radius, world().at(hv.x, hv.y).island);
+            if (sel.depositGood >= 0) // where a mine can dig (Devlog 082)
+                for (const sim::Deposit& o : world().deposits)
+                    if (o.good == sel.depositGood && o.amount > 0) forRect({o.tile.x - 1, o.tile.y - 1, 3, 3}, [](i32, i32, u8& m) { m |= kOvArea | kOvHit; });
             if (sel.resource.active()) markClaimed(hv, buildMode_.selectedDef(), snap().viewPlayer, 0, grot);
         }
     }

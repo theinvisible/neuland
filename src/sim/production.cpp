@@ -1,5 +1,6 @@
 #include "sim/production.h"
 
+#include "sim/deposits.h"
 #include "sim/trade.h"
 
 #include <algorithm>
@@ -161,6 +162,16 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
             b.status = WorkStatus::NoResource;
             continue;
         }
+        Deposit* ore = nullptr; // a mine uses up its source (Devlog 082)
+        if (d.depositGood >= 0) {
+            const i32 k = depositOf(w, defs, static_cast<BuildingHandle>(i));
+            if (k < 0 || w.deposits[static_cast<usize>(k)].amount <= 0) {
+                b.status = k < 0 ? WorkStatus::NoResource : WorkStatus::Exhausted;
+                b.progress = 0;
+                continue;
+            }
+            ore = &w.deposits[static_cast<usize>(k)];
+        }
         // Pull-Logistik: Inputs kommen aus dem eigenen Eingangspuffer, Output geht in den eigenen Ausgangspuffer;
         // das Insel-Lager fuellen/leeren nur Karren (sim/logistics.h).
         const u32 goal = static_cast<u32>(d.production.cycleTicks) * kProgressScale;
@@ -191,7 +202,9 @@ void produce(World& w, BuildingDefs defs, ProduceScratch& s) {
                 b.status = WorkStatus::StorageFull; // eigener Puffer voll: niemand holt ab
                 continue;
             }
-            b.outStock += d.production.outputAmount;
+            const i32 amount = ore ? std::min(d.production.outputAmount, ore->amount) : d.production.outputAmount; // the last rest of a deposit
+            if (ore) ore->amount -= amount;
+            b.outStock += amount;
             b.progress = 0;
         }
         b.status = WorkStatus::Working;
@@ -208,6 +221,7 @@ const char* workStatusName(WorkStatus s) {
     case WorkStatus::MissingInput: return "Input missing";
     case WorkStatus::StorageFull: return "Storage full";
     case WorkStatus::NoOrder: return "No order";
+    case WorkStatus::Exhausted: return "Exhausted";
     }
     return "?";
 }

@@ -1,6 +1,7 @@
 #include "sim/buildings.h"
 
 #include "core/log.h"
+#include "sim/deposits.h"
 #include "sim/roads.h"
 
 #include <algorithm>
@@ -74,6 +75,8 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
         if (!(w.islands[island - 1].fertilityMask & bit)) return PlaceError::NoFertility;
     }
     if (!coastOk) return PlaceError::NoCoast;
+    if (d.depositGood >= 0)
+        if (const PlaceError e = mineSite(w, defs, d, origin, fp); e != PlaceError::None) return e; // Devlog 082
     // Felder/Weiden nur im resource-Radius eines passenden *eigenen* Hofs
     if (d.field && d.fieldFor >= 0 && !coveredByResourceOwner(w, defs, origin, island, player, d.fieldFor, 0))
         return PlaceError::NoResourceOwner;
@@ -149,6 +152,9 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::ShipTooFar: return "ship too far away";
     case PlaceError::NotOwner: return "belongs to another party";
     case PlaceError::NoBank: return "a bridge needs a bank";
+    case PlaceError::NoDeposit: return "needs an ore deposit beside it";
+    case PlaceError::DepositTaken: return "another mine works this deposit";
+    case PlaceError::DepositEmpty: return "the deposit is exhausted";
     case PlaceError::Locked: return "not unlocked yet";
     }
     return "?";
@@ -427,7 +433,7 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
     b.island = island;
     b.owner = owner;
     b.origin = origin;
-    b.rot = static_cast<u8>(rot & 3); // vor resourceEfficiencyOf: die Effizienz rechnet ueber footprintOf
+    b.rot = mineRot(w, defs[def], origin, static_cast<u8>(rot & 3)); // before resourceEfficiencyOf, which uses footprintOf
     b.alive = true;
     b.builtTick = static_cast<u32>(w.tick); // M20: Alter fuer territoryCheck und die Abriss-Karenz der KI
 

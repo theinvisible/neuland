@@ -169,6 +169,12 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             if (all > mine) line += fmt(tr(" · %d taken by older workshops"), all - mine);
             add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn, line);
         }
+        if (d.depositGood >= 0)
+            if (const i32 k = sim::depositOf(snap.world, bd, handle); k >= 0) { // mine (Devlog 082)
+                const sim::Deposit& o = snap.world.deposits[static_cast<usize>(k)];
+                if (o.amount > 0) add(out, Tone::Normal, fmt(tr("Deposit: %s %d/%d"), trName(defs.goodName(o.good)), o.amount, o.initial), static_cast<f32>(o.amount) / static_cast<f32>(std::max(1, o.initial)));
+                else add(out, Tone::Warn, tr("The deposit is empty for good: demolish the mine to save its upkeep"));
+            }
         const f32 goal = static_cast<f32>(d.production.cycleTicks) * static_cast<f32>(sim::kProgressScale);
         add(out, Tone::Normal, tr("Progress"), goal > 0 ? std::clamp(static_cast<f32>(b.progress) / goal, 0.f, 1.f) : 0.f);
         add(out, Tone::Normal, fmt(tr("Buffer: %d/%d %s%s"), b.outStock, d.buffer, trName(defs.goodName(d.production.outputGood)), b.outReserved > 0 ? tr("  (cart on the way)") : ""));
@@ -243,6 +249,25 @@ std::vector<u16> newlyUnlocked(const data::Defs& defs, const sim::Snapshot& snap
     return out;
 }
 
+std::vector<i32> newlyExhausted(const data::Defs& defs, const sim::Snapshot& snap, std::vector<i32>& seen) {
+    std::vector<i32> out;
+    const auto& deposits = snap.world.deposits;
+    const bool first = seen.size() != deposits.size();
+    for (usize i = 0; i < deposits.size() && !first; ++i) {
+        if (seen[i] <= 0 || deposits[i].amount > 0) continue;
+        for (usize h = 1; h < snap.world.buildings.size(); ++h) {
+            const sim::Building& b = snap.world.buildings[h];
+            if (b.alive && b.owner == snap.viewPlayer && sim::depositOf(snap.world, defs.buildingDefs(), static_cast<sim::BuildingHandle>(h)) == static_cast<i32>(i)) {
+                out.push_back(deposits[i].good);
+                break;
+            }
+        }
+    }
+    seen.resize(deposits.size());
+    for (usize i = 0; i < deposits.size(); ++i) seen[i] = deposits[i].amount;
+    return out;
+}
+
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     InfoLines out;
     const auto& b = defs.buildings();
@@ -281,6 +306,7 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     if (d.road && d.roadLevel > 0) add(out, Tone::Dim, tr("Can be built over your own simpler roads"));
     if (d.road) add(out, Tone::Dim, tr("Drag = L-shaped line"));
     if (d.coast) add(out, Tone::Dim, tr("needs a coast"));
+    if (d.depositGood >= 0) add(out, Tone::Dim, fmt(tr("needs a deposit at the mountain: %s"), trName(defs.goodName(d.depositGood))));
     if (d.fertilityGood >= 0) add(out, Tone::Dim, fmt(tr("needs fertility: %s"), trName(defs.goodName(d.fertilityGood))));
     if (d.production.active() && !d.hub) add(out, Tone::Dim, tr("needs a road to a trading post or market house"));
     return out;
@@ -383,6 +409,16 @@ GhostEfficiency ghostEfficiency(const data::Defs& defs, const sim::Snapshot& sna
     GhostEfficiency g;
     if (def >= defs.buildings().size() || !snap.world.inBounds(origin.x, origin.y)) return g;
     const sim::BuildingDef& d = defs.buildings()[def];
+    if (d.depositGood >= 0) { // mine (Devlog 082)
+        i32 k = -1;
+        const sim::PlaceError e = sim::mineSite(snap.world, defs.buildingDefs(), d, origin, sim::rotFootprint(d.footprint, rot), &k);
+        if (k < 0) return g;
+        const sim::Deposit& o = snap.world.deposits[static_cast<usize>(k)];
+        g.show = true;
+        g.title = {std::string(trName(defs.goodName(o.good))), e == sim::PlaceError::None ? Tone::Ok : Tone::Warn};
+        g.detail = {e == sim::PlaceError::None ? fmt(tr("%d/%d left"), o.amount, o.initial) : std::string(trName(sim::placeErrorName(e))), Tone::Dim};
+        return g;
+    }
     if (!d.resource.active() || d.resource.terrainMask == 0) return g;
     const sim::BuildingDefs bd = defs.buildingDefs();
     g.show = true;

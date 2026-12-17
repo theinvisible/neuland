@@ -174,8 +174,9 @@ enum class WorkStatus : u8 {
     MissingInput,
     StorageFull,
     NoOrder,      // Werft ohne Auftrag (M21)
+    Exhausted,    // mine whose deposit is empty, for good (Devlog 082)
 };
-constexpr int kWorkStatusCount = 8;
+constexpr int kWorkStatusCount = 9;
 
 // Gesetztes Gebaeude. Regeln (Footprint, Terrain, Produktion ...) stehen in sim::BuildingDef
 // (sim/buildings.h), referenziert ueber `def`. Tile::building zeigt per Handle (Index in World::buildings) hierher.

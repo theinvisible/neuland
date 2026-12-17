@@ -41,6 +41,7 @@ struct BuildingDef {
         i32 tiles = 1;                  // ab so vielen Tiles 100 % Effizienz; 0 Tiles = NoResource
         bool active() const { return (terrainMask != 0 || !buildingDefs.empty()) && radius > 0; }
     } resource;
+    i32 depositGood = -1; // mine (Devlog 082): digs out a deposit of this good beside it (sim/deposits.h), -1 = none needed
     // Eingeborenendorf (M21, sim/trade.h): Warenprofil aus trade.json. Ein Dorf ist ein Hub (eigenes Baugebiet `radius`),
     // aber kein Kontor; sein Vorrat ist IslandCity::stock der neutralen Partei. `roads` = Laenge der vier Dorfstrassen-
     // Arme beim Setup (>= radius + 1, damit man ausserhalb des Dorfgebiets anschliessen kann).
@@ -164,6 +165,9 @@ enum class PlaceError : u8 {
     ShipTooFar,       // Kontor gruenden: Schiff nicht in NavDef::foundRadius (oder unterwegs)
     NotOwner,         // Command betrifft fremdes Eigentum (Abriss, Schiff, Steuersatz)
     NoBank,           // Bruecke (Devlog 029): Fluss-Tile ohne Ufer in Reichweite (hasBank)
+    NoDeposit,        // a mine needs a deposit of its good along one of its edges (Devlog 082)
+    DepositTaken,     // ... which no other mine works yet
+    DepositEmpty,     // ... and which still holds something
     Locked,           // the party has never had enough residents for it (Devlog 081, `unlocked`)
 };
 const char* placeErrorName(PlaceError e);

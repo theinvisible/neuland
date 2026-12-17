@@ -80,6 +80,66 @@ i32 depositAt(const World& w, i32 x, i32 y) {
     return -1;
 }
 
+namespace {
+bool touches(IVec2 tile, IVec2 origin, IVec2 fp) { // shares an edge with the rectangle, corners do not count
+    const i32 dx = std::max({0, origin.x - tile.x, tile.x - (origin.x + fp.x - 1)}), dy = std::max({0, origin.y - tile.y, tile.y - (origin.y + fp.y - 1)});
+    return dx + dy == 1;
+}
+
+// The mine a deposit belongs to, 0 = none.
+BuildingHandle minerOf(const World& w, BuildingDefs defs, const Deposit& o) {
+    BuildingHandle best = 0;
+    for (const IVec2 d : kN4) { // whatever touches the tile stands on one of its neighbours
+        const IVec2 p = o.tile + d;
+        if (!w.inBounds(p.x, p.y)) continue;
+        const BuildingHandle h = w.at(p.x, p.y).building;
+        const Building* b = w.building(h);
+        if (!b || b->def >= defs.size() || defs[b->def].depositGood != o.good) continue;
+        if (best == 0 || b->builtTick < w.buildings[best].builtTick || (b->builtTick == w.buildings[best].builtTick && h < best)) best = h;
+    }
+    return best;
+}
+} // namespace
+
+PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, IVec2 fp, i32* index) {
+    PlaceError err = PlaceError::NoDeposit;
+    for (usize i = 0; i < w.deposits.size(); ++i) {
+        const Deposit& o = w.deposits[i];
+        if (o.good != d.depositGood || !touches(o.tile, origin, fp)) continue;
+        if (index) *index = static_cast<i32>(i);
+        if (o.amount <= 0) err = PlaceError::DepositEmpty;
+        else if (minerOf(w, defs, o) != 0) err = PlaceError::DepositTaken;
+        else return PlaceError::None;
+    }
+    return err;
+}
+
+i32 depositOf(const World& w, BuildingDefs defs, BuildingHandle h) {
+    const Building* b = w.building(h);
+    if (!b || b->def >= defs.size() || defs[b->def].depositGood < 0) return -1;
+    i32 empty = -1;
+    for (usize i = 0; i < w.deposits.size(); ++i) {
+        const Deposit& o = w.deposits[i];
+        if (o.good != defs[b->def].depositGood || !touches(o.tile, b->origin, footprintOf(defs, *b)) || minerOf(w, defs, o) != h) continue;
+        if (o.amount > 0) return static_cast<i32>(i);
+        if (empty < 0) empty = static_cast<i32>(i);
+    }
+    return empty;
+}
+
+u8 mineRot(const World& w, const BuildingDef& d, IVec2 origin, u8 rot) {
+    if (d.depositGood < 0) return rot;
+    const IVec2 fp = rotFootprint(d.footprint, rot);
+    const Deposit* at = nullptr;
+    for (const Deposit& o : w.deposits) // the one it will work; an empty one only if there is no other
+        if (o.good == d.depositGood && touches(o.tile, origin, fp) && (!at || (at->amount <= 0 && o.amount > 0))) at = &o;
+    if (!at) return rot;
+    // The front of a building looks south at rotation 0, east at 1, north at 2, west at 3 (gfx::Xform::footprint).
+    if (at->tile.y < origin.y) return 0;
+    if (at->tile.x < origin.x) return 1;
+    return at->tile.y >= origin.y + fp.y ? 2 : 3;
+}
+
 void placeDeposits(World& w, std::span<const DepositRule> rules, BuildingDefs defs) {
     if (rules.empty()) return;
     const usize before = w.deposits.size();

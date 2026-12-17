@@ -14,6 +14,7 @@
 //   if (!hub && !inRadius(hub))   status = NotConnected; return;     // progress bleibt stehen
 //   if (!hub && !roadAccess)      status = NoRoad;       return;
 //   if (efficiency == 0)          status = NoResource;   return;
+//   if (mine)  { no deposit of its own: status = NoResource; deposit empty: status = Exhausted; return; }  // Devlog 082
 //   if (progress == 0) { if (!alle Inputs im eigenen inStock) { status = MissingInput; return; } Inputs abziehen; }
 //   progress += efficiency;                                             // in 1/kProgressScale Ticks
 //   if (progress >= cycleTicks * kProgressScale) {

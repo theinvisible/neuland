@@ -31,6 +31,17 @@ void placeDeposits(World& w, std::span<const DepositRule> rules, BuildingDefs de
 // Is there a free, level 2x2 site on the same island that shares an edge with this tile?
 bool depositHasSite(const World& w, IVec2 tile);
 
+// --- Mines (Devlog 082) ---------------------------------------------------------------------------------------------------
+// A mine (BuildingDef::depositGood) works one deposit that shares an edge with its footprint. A deposit belongs to the mine that
+// was there first (builtTick, then handle); another one beside it gets nothing.
+
+// Why a mine with this footprint cannot work here: NoDeposit, DepositTaken, DepositEmpty; None = it can. `index` gets the deposit.
+PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, IVec2 fp, i32* index = nullptr);
+// The deposit the standing mine `h` works, preferably one that is not empty. -1 = none.
+i32 depositOf(const World& w, BuildingDefs defs, BuildingHandle h);
+// Rotation of a mine: its adit opens away from the mountain, whatever the player chose. `rot` for everything else, or without a deposit.
+u8 mineRot(const World& w, const BuildingDef& d, IVec2 origin, u8 rot);
+
 // Index into World::deposits, -1 = none there.
 i32 depositAt(const World& w, i32 x, i32 y);
 
