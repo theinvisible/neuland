@@ -1,6 +1,7 @@
 #pragma once
 #include "core/math.h"
 #include "core/types.h"
+#include "sim/deposits.h"
 #include "sim/world.h"
 
 #include <string>
@@ -32,6 +33,7 @@ struct MapGenConfig {
     f32 rangeWidth = 0.12f;  // mean half width
     f32 rangeAside = 0.42f;  // distance of the ridge from the middle of the island
     f32 twoRiversRadius = 25.f;    // from this island radius on two rivers instead of one (Devlog 029, default of the loader)
+    std::vector<DepositRule> deposits; // ore at the foot of the mountains (Devlog 080), empty = none
     // Starting stock per party on this map (M20), empty = the one from population.json. It belongs to the party, not to an
     // island: the starting island is free to choose, and opponents may live on any.
     std::vector<GoodAmount> startStock;

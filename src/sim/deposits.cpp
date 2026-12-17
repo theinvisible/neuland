@@ -1,0 +1,157 @@
+#include "sim/deposits.h"
+
+#include "core/log.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
+
+namespace neuland::sim {
+
+namespace {
+
+constexpr IVec2 kN4[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+// Origins of the eight 2x2 sites that share an edge with the tile (0, 0)
+constexpr IVec2 kSites[8] = {{1, -1}, {1, 0}, {-2, -1}, {-2, 0}, {-1, 1}, {0, 1}, {-1, -2}, {0, -2}};
+constexpr i32 kOpenRadius = 4; // how far around a deposit the free ground counts
+
+bool level(Terrain t) { return t == Terrain::Grass || t == Terrain::Forest || t == Terrain::Beach; }
+
+// Scatters equally good places. Depends on the place alone.
+i32 scatter(IVec2 p, i32 range) {
+    u32 h = static_cast<u32>(p.x) * 374761393u + static_cast<u32>(p.y) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return static_cast<i32>(h % static_cast<u32>(range));
+}
+
+// `land` = mark of the tiles a site may use (empty = all), `free` = only a site on which nothing stands.
+bool hasSite(const World& w, IVec2 tile, const std::vector<u32>& land, u32 mark, bool free) {
+    const u8 island = w.at(tile.x, tile.y).island;
+    return std::any_of(std::begin(kSites), std::end(kSites), [&](IVec2 s) {
+        for (i32 y = tile.y + s.y; y < tile.y + s.y + 2; ++y)
+            for (i32 x = tile.x + s.x; x < tile.x + s.x + 2; ++x) {
+                if (!w.inBounds(x, y)) return false;
+                const Tile& t = w.at(x, y);
+                if (t.island != island || !level(t.terrain) || (free && (t.building != 0 || t.roadOwner != 0))) return false;
+                if (!land.empty() && land[static_cast<usize>(y) * static_cast<usize>(w.size.x) + static_cast<usize>(x)] != mark) return false;
+            }
+        return true;
+    });
+}
+
+// Marks the connected pieces of land roads can cover (a river can be bridged, a mountain cannot be crossed) in `land`, counting
+// on from `last`. Returns the mark of the largest piece, 0 = the island has none.
+u32 mainLand(const World& w, const Island& isl, std::vector<u32>& land, u32& last) {
+    std::vector<IVec2> open;
+    u32 best = 0;
+    usize bestSize = 0;
+    auto visit = [&](IVec2 p, u32 mark) {
+        if (!w.inBounds(p.x, p.y)) return;
+        const Tile& t = w.at(p.x, p.y);
+        u32& m = land[static_cast<usize>(p.y) * static_cast<usize>(w.size.x) + static_cast<usize>(p.x)];
+        if (m != 0 || t.island != isl.id || !(level(t.terrain) || isRiver(t.terrain))) return;
+        m = mark;
+        open.push_back(p);
+    };
+    for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y)
+        for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
+            open.clear();
+            visit({x, y}, last + 1);
+            if (open.empty()) continue;
+            ++last;
+            for (usize i = 0; i < open.size(); ++i)
+                for (const IVec2 d : kN4) visit(open[i] + d, last);
+            if (open.size() > bestSize) {
+                bestSize = open.size();
+                best = last;
+            }
+        }
+    return best;
+}
+
+} // namespace
+
+bool depositHasSite(const World& w, IVec2 tile) { return w.inBounds(tile.x, tile.y) && hasSite(w, tile, {}, 0, true); }
+
+i32 depositAt(const World& w, i32 x, i32 y) {
+    for (usize i = 0; i < w.deposits.size(); ++i)
+        if (w.deposits[i].tile.x == x && w.deposits[i].tile.y == y) return static_cast<i32>(i);
+    return -1;
+}
+
+void placeDeposits(World& w, std::span<const DepositRule> rules, BuildingDefs defs) {
+    if (rules.empty()) return;
+    const usize before = w.deposits.size();
+    std::vector<u32> land(w.tiles.size(), 0);
+    u32 marks = 0;
+    struct Candidate {
+        IVec2 tile;
+        i32 score;
+    };
+    std::vector<Candidate> found;
+    for (const Island& isl : w.islands) {
+        if (std::any_of(w.deposits.begin(), w.deposits.begin() + static_cast<std::ptrdiff_t>(before),
+                        [&](const Deposit& o) { return w.inBounds(o.tile.x, o.tile.y) && w.at(o.tile.x, o.tile.y).island == isl.id; }))
+            continue;
+        const u32 main = mainLand(w, isl, land, marks);
+        for (const Building& b : w.buildings) { // nobody may ever build in the area of a village
+            if (!b.alive || b.island != isl.id || b.def >= defs.size() || !defs[b.def].village.active) continue;
+            const IVec2 fp = footprintOf(defs, b);
+            const i32 r = defs[b.def].radius;
+            for (i32 y = std::max(0, b.origin.y - r); y < std::min(w.size.y, b.origin.y + fp.y + r); ++y)
+                for (i32 x = std::max(0, b.origin.x - r); x < std::min(w.size.x, b.origin.x + fp.x + r); ++x)
+                    land[static_cast<usize>(y) * static_cast<usize>(w.size.x) + static_cast<usize>(x)] = 0;
+        }
+        found.clear();
+        for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y)
+            for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
+                const Tile& t = w.at(x, y);
+                if (t.island != isl.id || t.terrain != Terrain::Mountain || t.building != 0) continue;
+                // Best with a free site on the main land; on a crowded or odd island one that must be cleared first, then any
+                // mountain at all: an island with mountains is never without ore.
+                const i32 site = hasSite(w, {x, y}, land, main, true) ? 2 : hasSite(w, {x, y}, land, main, false) ? 1 : 0;
+                i32 open = 0, rock = 0;
+                for (i32 dy = -kOpenRadius; dy <= kOpenRadius; ++dy)
+                    for (i32 dx = -kOpenRadius; dx <= kOpenRadius; ++dx) {
+                        if (!w.inBounds(x + dx, y + dy)) continue;
+                        const Tile& n = w.at(x + dx, y + dy);
+                        if (n.island != isl.id) continue;
+                        if (level(n.terrain) && n.building == 0 && n.roadOwner == 0) ++open;
+                        if (std::max(std::abs(dx), std::abs(dy)) == 1 && n.terrain == Terrain::Mountain) ++rock;
+                    }
+                // Wide open ground in front, and more than a speck of rock behind it
+                found.push_back({{x, y}, site * 1000 + std::min(open, 45) + (rock >= 3 ? 30 : 0) + scatter({x, y}, 25)});
+            }
+        if (found.empty()) {
+            log::info("deposits: island {} '{}' has no mountain, no ore there", isl.id, isl.name);
+            continue;
+        }
+        const usize first = w.deposits.size();
+        for (const DepositRule& r : rules) {
+            if (r.good < 0 || r.amount <= 0) continue;
+            const i32 count = isl.landTiles >= r.largeFrom ? r.countLarge : r.count;
+            for (i32 k = 0; k < count; ++k) {
+                const Candidate* best = nullptr;
+                i32 bestScore = -1;
+                for (const Candidate& c : found) {
+                    i32 apart = 4 * kDepositDistance;
+                    for (usize i = first; i < w.deposits.size(); ++i)
+                        apart = std::min(apart, std::max(std::abs(c.tile.x - w.deposits[i].tile.x), std::abs(c.tile.y - w.deposits[i].tile.y)));
+                    if (apart == 0) continue;
+                    // Two deposits side by side would be one large one: too close is worse than a site that must be cleared.
+                    const i32 score = c.score + (apart >= kDepositDistance ? 2000 : 0) + apart;
+                    if (score > bestScore) { // a tie goes to the first one in row order
+                        best = &c;
+                        bestScore = score;
+                    }
+                }
+                if (!best) break; // a single mountain tile
+                w.deposits.push_back({best->tile, r.good, r.amount, r.amount});
+                log::info("deposits: island {} '{}' — good {} at {}/{}", isl.id, isl.name, r.good, best->tile.x, best->tile.y);
+            }
+        }
+    }
+}
+
+} // namespace neuland::sim

@@ -211,6 +211,7 @@ void Game::buildModels3d() {
     baked("beach:drift", S.driftwood);
     baked("beach:grass", S.duneGrass);
     baked("mountain:crag", S.crags);
+    baked("mountain:iron", S.ore); // deposits (Devlog 080)
     baked("reef:coral", S.corals); // under water along the coast (Devlog 077)
     baked("reef:weed", S.weed);
     baked("reef:seagrass", S.seagrass);
@@ -224,7 +225,7 @@ void Game::buildModels3d() {
     S.mesh.setMaterials(atlas);
     S.texLayers = atlas.layers;
     S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.leafTrees, S.rareTrees, S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms,
-                  S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags, S.corals, S.weed, S.seagrass, S.clams, S.urchins, S.reefRocks};
+                  S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags, S.corals, S.weed, S.seagrass, S.clams, S.urchins, S.reefRocks, S.ore};
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
     S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};

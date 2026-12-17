@@ -153,6 +153,14 @@ struct Island {
     }
 };
 
+// Ore in the ground (Devlog 080, sim/deposits.h): a mountain tile with `amount` units of a good left. It never refills.
+struct Deposit {
+    IVec2 tile{};
+    i32 good = -1;
+    i32 amount = 0;
+    i32 initial = 0; // what it held at first
+};
+
 // Produktionsstatus eines Gebaeudes, jeden Tick neu gesetzt (sim/production.h).
 enum class WorkStatus : u8 {
     None,         // hat keine Produktion (Haus, Strasse, Hub ohne Output)
@@ -300,6 +308,7 @@ struct World {
     std::vector<Building> buildings{1}; // Slot 0 reserviert (Handle 0 = kein Gebaeude)
     std::vector<Cart> carts;            // Reihenfolge = Erzeugung (placeBuilding), Abriss entfernt per erase_if
     std::vector<Ship> ships;            // Index = Schiffs-Nr. (Commands: Nr. + 1); Schiffe werden im POC nicht entfernt
+    std::vector<Deposit> deposits;      // in order of the islands; an empty one stays in the list (Devlog 080)
     BuildingHandle freeHead = 0;        // Kopf der Free-List, 0 = leer
     u64 tick = 0;
     // Parteien (M12), Index = owner - 1. Feste Groesse: kein Sizing beim Weltbau, konstanter Hash-Umfang.

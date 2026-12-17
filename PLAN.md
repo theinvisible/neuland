@@ -790,6 +790,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), ~~Rasterizer-Thread~~ (gebaut in 036, entfallen mit 070), Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
 | ✅ **Messbasis für die Warenketten** | [Devlog 078](docs/devlog/078-messbasis-warenketten.md): `tools/measure-ai.py` misst die KI über 96 Seeds und vergleicht zwei Stände, Ergebnis in `docs/messungen/`; im Spiel unverändert | nein | unverändert | unverändert |
 | ✅ **Größerer Hausvorrat** | [Devlog 079](docs/devlog/079-hausvorrat.md): Häuser haben 12 statt 3 Plätze für Waren, getrennt von den Eingangspuffern der Betriebe; mehr Plätze heißt nur eine Zahl ändern (`kMaxNeeds`); im Spiel unverändert | nein | unverändert | **v11** |
+| ✅ **Eisenvorkommen** | [Devlog 080](docs/devlog/080-eisenvorkommen.md): jede Insel hat am Fuß ihres Gebirges 1–2 Vorkommen mit je 100 Eisenerz, sichtbar als rostiger Fels mit Erzbrocken; Anzahl und Menge in `islands*.json`; Dörfer und Kontore halten Abstand; noch ohne Mine | nein | Vorkommen gehasht, Verhalten gleich (außer ein Dorf oder Kontor weicht aus) | **v12** |
 | ⬜ **Warenketten für die Wohnstufen** | Ideen und Festlegungen: [docs/warenketten.md](docs/warenketten.md); Bauplan in Schritten (Entwurf): [docs/plan-warenketten.md](docs/plan-warenketten.md) | nein | bricht | neue Formate (v11 ff.) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 

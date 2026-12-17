@@ -1,6 +1,7 @@
 #pragma once
 #include "core/types.h"
 #include "sim/buildings.h"
+#include "sim/deposits.h"
 #include "sim/population.h"
 #include "sim/scenario.h"
 #include "sim/ship.h"
@@ -27,10 +28,11 @@ namespace neuland::data {
 // IslandCity.trade je Stadt, Routen mit 2..8 Stops und Wartebedingung je Stop (route.stops variabel, stop.wait);
 // 10 = surface per road tile (Devlog 071): world.roadTypes, RLE like world.roads.
 // 11 = stock of a house apart from the buffers of workshops (Devlog 079): building.needStock and needAcc, up to the last slot in use.
-// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate10to11 gelesen, der gespeicherte
+// 12 = ore deposits (Devlog 080): world.deposits. Older worlds get theirs on loading, by the rule of the map (SaveDefs::deposits).
+// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate11to12 gelesen, der gespeicherte
 // worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die
 // worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 11;
+constexpr int kSaveVersion = 12;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 
@@ -68,6 +70,7 @@ struct SaveDefs {
     sim::ShipDefs ships;
     const sim::PopulationDef* population = nullptr; // Tier-IDs; nullptr = Stufen als Zahl
     std::vector<std::string> goodIds;
+    std::vector<sim::DepositRule> deposits; // what worlds from before v12 get, empty = nothing
 };
 
 enum class LoadError : u8 { None, FileNotFound, Parse, BadMagic, Version, UnknownId, Corrupt, Checksum, HashMismatch };

@@ -286,6 +286,11 @@ to one side so that a large plain remains. `"mountains"` in `islands*.json` sets
 `aside` (distance of the ridge from the middle), all as shares of the island radius; length or width 0 = none. Meadow, rock and
 snow meet in hard lines because the triangles are cut there. The land at the foot stays level.
 
+**Iron ore** ([devlog 080](docs/devlog/080-eisenvorkommen.md)) lies at the foot of that range. `"deposits"` in `islands*.json`
+is a list of `good`, `amount` (per deposit), `count` per island, and `countLarge` for islands with at least `largeFrom` tiles of
+land. `sim/deposits.cpp` picks mountain tiles with room for a 2×2 mine beside them; the amount left is part of the world state
+(`World::deposits`, savegame v12). A map without the field has no ore.
+
 The ground carries four textures — `terrain:grass`, `terrain:sand`, `terrain:rock`, `terrain:forest` from
 `models.json` — weighted at each corner by the four tiles that share it: they blend into each other as the colours do.
 Dirt roads take `terrain:dirt`, stone roads `terrain:cobble`, wooden bridges `terrain:bridge`.

@@ -311,6 +311,15 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
         CHECK(mb.indices.size() / 3 <= 44);
         for (const gfx::MeshVertex& v : mb.verts) CHECK(std::max(std::abs(v.x), std::abs(v.z)) < 0.20f);
     }
+    for (const char* key : {"mountain:iron", "mountain:iron#2", "mountain:iron#3"}) { // a few at each deposit (Devlog 080)
+        CAPTURE(key);
+        const data::ModelDef* def = md.find(key);
+        REQUIRE(def != nullptr);
+        gfx::MeshBuilder mb;
+        gfx::buildStatic(*def, mb);
+        CHECK(mb.indices.size() / 3 <= 60);
+        for (const gfx::MeshVertex& v : mb.verts) CHECK(std::max(std::abs(v.x), std::abs(v.z)) < 0.24f);
+    }
     // Under water (Devlog 077): corals may cost more, they stand only in reefs. At its smallest size in the game everything has to
     // fit between the ground of the shallows and the surface.
     const std::pair<const char*, int> reef[] = {{"reef:coral", 9}, {"reef:weed", 3}, {"reef:seagrass", 2}, {"reef:clam", 2}, {"reef:urchin", 1}, {"reef:rock", 2}};

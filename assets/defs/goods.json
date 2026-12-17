@@ -11,6 +11,7 @@
     { "id": "cloth",   "name": "Cloth",     "price": 30 },
     { "id": "tobacco", "name": "Tobacco",     "fertility": true, "price": 35 },
     { "id": "sugar",   "name": "Sugar cane","fertility": true, "price": 15 },
-    { "id": "alcohol", "name": "Alcohol",   "price": 45 }
+    { "id": "alcohol", "name": "Alcohol",   "price": 45 },
+    { "id": "iron_ore", "name": "Iron ore", "price": 18 }
   ]
 }

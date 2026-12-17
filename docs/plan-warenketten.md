@@ -14,7 +14,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 0.1 Messbasis festhalten | klein | – | – |
 | ✅ | 0.2 Eigener Hausvorrat mit 12 Plätzen, leicht erhöhbar | mittel | **v11** | gleich |
 | | **Etappe 1: Werkzeug** | | | |
-| ⬜ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
+| ✅ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
 | ⬜ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
 | ⬜ | 1.3 Mine | mittel | – | bricht¹ |
 | ⬜ | 1.4 Köhlerei | klein | – | bricht¹ |
@@ -225,13 +225,17 @@ Werkzeug kosten. An den Bedürfnissen der Häuser ändert sie nichts.
 
 **Ziel:** Jede Insel hat am Berg mindestens ein Vorkommen mit 100 Eisenerz.
 
-- [ ] Liste der Vorkommen in der Welt: Ort, Ware, Restmenge. Sie gehört in `worldHash` und Spielstand
-- [ ] Der Kartengenerator setzt sie an den Rand der Bergkette, mit freiem Bauland davor, und mit Abstand zueinander
-- [ ] Eigener Zufallsstrom: Küsten, Wald, Berge und Flüsse der Karten bleiben genau gleich (`terrainHash`)
-- [ ] Anzahl und Menge in `islands.json` und `islands_512.json`
-- [ ] Spielstand v12: dieselbe Funktion setzt die Vorkommen auf alte Karten, nur wo nichts gebaut ist
-- [ ] Sichtbar am Berg: rostrote Adern und Erzbrocken, aus Spielhöhe erkennbar. Info beim Anklicken: „Eisenerz 100/100“
-- [ ] Test über viele Seeds und beide Karten: jede Insel hat mindestens eins, und eine Mine findet daneben Platz
+- [x] Liste der Vorkommen in der Welt: Ort, Ware, Restmenge. Sie gehört in `worldHash` und Spielstand
+- [x] Der Kartengenerator setzt sie an den Rand der Bergkette, mit freiem Bauland davor, und mit Abstand zueinander
+- [x] Eigener Zufallsstrom: Küsten, Wald, Berge und Flüsse der Karten bleiben genau gleich (`terrainHash`)
+- [x] Anzahl und Menge in `islands.json` und `islands_512.json`
+- [x] Spielstand v12: dieselbe Funktion setzt die Vorkommen auf alte Karten, nur wo nichts gebaut ist
+- [x] Sichtbar am Berg: rostrote Adern und Erzbrocken, aus Spielhöhe erkennbar. Info beim Anklicken: „Eisenerz 100/100“
+- [x] Test über viele Seeds und beide Karten: jede Insel hat mindestens eins, und eine Mine findet daneben Platz
+- [x] Dörfer und Kontore halten Abstand, sonst läge auf manchen Inseln das einzige Vorkommen im fremden Gebiet
+
+Für 1.3: Die Mine (2×2) steht auf ebenem Grund und berührt die Kachel des Vorkommens mit einer Kante; dafür ist überall
+Platz gelassen. Einzelheiten: [Devlog 080](devlog/080-eisenvorkommen.md).
 
 ### 1.2 Gebäude freischalten nach Einwohnern
 

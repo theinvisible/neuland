@@ -3,6 +3,7 @@
 #include "core/i18n.h"
 #include "core/text_format.h"
 #include "data/defs.h"
+#include "sim/deposits.h"
 #include "sim/roads.h"
 #include "sim/logistics.h"
 #include "sim/population.h"
@@ -303,6 +304,11 @@ InfoLines islandInfoLines(const data::Defs& defs, const sim::Snapshot& snap, IVe
             const bool stone = t.roadType == sim::kRoadStone;
             const char* text = sim::isRiver(t.terrain) ? (stone ? tr("Stone bridge of %s") : tr("Wooden bridge of %s")) : (stone ? tr("Stone road of %s") : tr("Dirt road of %s"));
             add(out, Tone::Normal, fmt(text, ownerText(defs, snap.world, t.roadOwner)));
+        }
+        if (const i32 k = sim::depositAt(snap.world, tile.x, tile.y); k >= 0) { // ore in the mountain (Devlog 080)
+            const sim::Deposit& o = snap.world.deposits[static_cast<usize>(k)];
+            if (o.amount > 0) add(out, Tone::Ok, fmt(tr("Deposit: %s %d/%d"), trName(defs.goodName(o.good)), o.amount, o.initial));
+            else add(out, Tone::Warn, fmt(tr("Deposit: %s, exhausted"), trName(defs.goodName(o.good))));
         }
         add(out, Tone::Normal, fmt(tr("Land: %u tiles"), isl->landTiles));
         add(out, Tone::Normal, fmt(tr("Fertility: %s"), fertilityText(defs, isl->fertilityMask)));

@@ -11,6 +11,7 @@
 #   fern    1..2  a fern with arching fronds, ~0.5 m high                                                <= 24 triangles
 #   log     1..3  fallen trunk, the same with moss, stump                                                <= 44 triangles
 #   crag    1..3  a jagged rock, 1 to 1.7 m high; its foot goes deep, it stands on slopes                <= 24 triangles
+#   ore     1..3  iron ore in the mountain (devlog 080): two outcrops with rusty veins, a heap of broken ore  <= 60 triangles
 # The random numbers depend only on kind and variant.
 import math
 import os
@@ -21,8 +22,8 @@ import bpy
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
 KIND = str(globals().get("KIND", os.environ.get("NEULAND_KIND", "crag")))
 VARIANT = int(globals().get("VARIANT", os.environ.get("NEULAND_VARIANT", 1)))
-if KIND not in ("shell", "drift", "fern", "log", "crag"):
-    raise ValueError("KIND must be shell, drift, fern, log or crag, not '%s'" % KIND)
+if KIND not in ("shell", "drift", "fern", "log", "crag", "ore"):
+    raise ValueError("KIND must be shell, drift, fern, log, crag or ore, not '%s'" % KIND)
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 Part, material, empty = kit["Part"], kit["material"], kit["empty"]
@@ -31,7 +32,8 @@ bpy.context.scene.name = "nature_%s_%d" % (KIND, VARIANT)
 col = kit["fresh_collection"]("modell")
 for name, hexc in {"schale": ("#f2d8c4", "#e0743c", "#e8c9a0")[VARIANT - 1], "schale_dunkel": ("#d8a08c", "#c85a2c", "#b98a5c")[VARIANT - 1],
                    "treibholz": "#b8ab96", "treibholz_hell": "#d0c5b2", "farn": "#4f8a34", "farn_hell": "#76ac48",
-                   "rinde": "#5e4632", "holz": "#c9a670", "moos": "#6b9440", "fels": "#8a847c", "fels_hell": "#a8a298"}.items():
+                   "rinde": "#5e4632", "holz": "#c9a670", "moos": "#6b9440", "fels": "#8a847c", "fels_hell": "#a8a298",
+                   "erz": "#a8481f", "erz_hell": "#d9793a", "erz_dunkel": "#5a3a34"}.items():
     material(name, hexc)
 
 rng = random.Random("%s%d" % (KIND, VARIANT))
@@ -122,6 +124,34 @@ elif KIND == "log":
             face([(0.18 * c - 0.09 * s, 0.18 * s + 0.09 * c, 0.0), (0.18 * c + 0.09 * s, 0.18 * s - 0.09 * c, 0.0), (0.15 * c, 0.15 * s, 0.24)], "rinde")
             face([(0.18 * c + 0.09 * s, 0.18 * s - 0.09 * c, 0.0), (0.46 * c, 0.46 * s, -0.02), (0.15 * c, 0.15 * s, 0.24)], "rinde")
             face([(0.46 * c, 0.46 * s, -0.02), (0.18 * c - 0.09 * s, 0.18 * s + 0.09 * c, 0.0), (0.15 * c, 0.15 * s, 0.24)], "rinde")
+elif KIND == "ore":
+    def lump(x, y, r, h, n, mats, lean=0.0, deep=-0.5):
+        """A block with a flat, tilted top: `mats` = materials around it in turn, the last one for the top."""
+        turn = rng.uniform(0, 2 * math.pi)
+        rings = []
+        for f, z in ((1.1, deep), (1.0, 0.45 * h), (0.55, h)):
+            ring = []
+            for k in range(n):
+                a = turn + 2 * math.pi * (k + rng.uniform(-0.22, 0.22)) / n
+                g = r * f * rng.uniform(0.82, 1.12)
+                up = z * rng.uniform(0.85, 1.15) if z > 0 else z
+                ring.append(bm.verts.new((x + g * math.cos(a) + lean * max(z, 0), y + g * math.sin(a), up)))
+            rings.append(ring)
+        for level in (0, 1):
+            for k in range(n):
+                j = (k + 1) % n
+                bm.faces.new((rings[level][k], rings[level][j], rings[level + 1][j], rings[level + 1][k])).material_index = body._mi(mats[(k + level) % (len(mats) - 1)])
+        bm.faces.new(rings[2]).material_index = body._mi(mats[-1])
+
+    if VARIANT == 1:  # outcrop: a slab of rock between two of ore
+        lump(0.0, 0.0, 0.62, 1.55, 5, ("fels", "erz", "fels", "erz_hell", "erz"), 0.12)
+        lump(0.62, -0.28, 0.40, 0.85, 5, ("erz", "erz_dunkel", "erz_hell"), 0.1)
+    elif VARIANT == 2:
+        lump(0.0, 0.1, 0.72, 0.95, 6, ("erz", "fels", "erz_hell", "fels", "erz_dunkel", "erz_hell"), -0.1)
+        lump(-0.60, -0.35, 0.34, 0.6, 5, ("erz_dunkel", "erz", "erz_hell"))
+    else:  # broken pieces
+        for k, (x, y) in enumerate(((0.0, 0.0), (0.46, 0.18), (0.10, -0.46))):
+            lump(x, y, rng.uniform(0.26, 0.34), rng.uniform(0.32, 0.5), 4, (("erz", "erz_dunkel", "erz_hell"), ("erz_hell", "erz", "erz"), ("erz_dunkel", "erz", "erz_hell"))[k], 0.1, -0.2)
 else:
     n = (5, 6, 5)[VARIANT - 1]
     r, h = (0.62, 0.8, 0.5)[VARIANT - 1], (1.7, 1.15, 1.35)[VARIANT - 1]

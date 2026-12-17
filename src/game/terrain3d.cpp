@@ -1,5 +1,6 @@
 #include "game/terrain3d.h"
 
+#include "sim/deposits.h"
 #include "sim/roads.h"
 
 #include <algorithm>
@@ -86,6 +87,7 @@ constexpr f32 kBridgeHalf = 0.26f;
 constexpr u32 kSunnyGrass = gfx::rgb3(142, 172, 74), kLushGrass = gfx::rgb3(82, 144, 70);
 constexpr u32 kLitter = gfx::rgb3(112, 96, 58); // forest floor without moss
 constexpr u32 kSnowColor = gfx::rgb3(220, 225, 234);
+constexpr u32 kRust = gfx::rgb3(156, 84, 52), kRustDark = gfx::rgb3(104, 72, 58); // veins of ore, and the stone between them
 constexpr u32 kRockLow = gfx::rgb3(132, 120, 104), kRockHigh = gfx::rgb3(152, 149, 146); // earthy at the foot, pale at the top
 
 f32 bilerp(f32 v00, f32 v10, f32 v01, f32 v11, f32 fx, f32 fz) {
@@ -179,6 +181,31 @@ f32 mountainRelief(const sim::World& w, f32 x, f32 z) {
 // Height above which the ground is bare rock, and above which snow lies. Both lines stray, and they never touch.
 f32 rockLine(f32 x, f32 z) { return 0.34f + 0.24f * wobble(x, z, 0.8f, 133) + 0.07f * wobble(x, z, 2.7f, 134); }
 f32 snowLine(f32 x, f32 z) { return 2.20f + 0.34f * wobble(x, z, 0.7f, 135) + 0.26f * wobble(x, z, 2.3f, 136); }
+
+// --- Ore deposits (Devlog 080) -----------------------------------------------------------------------------------------
+// Around a deposit the mountain is bare rock with rusty veins, and lumps of ore stick out of it.
+constexpr f32 kOreReach = 1.45f; // radius of the bare, rusty patch around the middle of the tile
+constexpr int kOreSteps = 5;
+
+// What is left, in steps: 0 = empty, kOreSteps = (nearly) full.
+int oreStep(const sim::Deposit& o) { return o.amount <= 0 || o.initial <= 0 ? 0 : static_cast<int>((static_cast<i64>(o.amount) * kOreSteps + o.initial - 1) / o.initial); }
+
+// 0 = no ore around, 1 = in the middle of a deposit. Depends on the place alone, so neighbouring tiles agree.
+struct Ore {
+    f32 near = 0.f; // of any deposit, also an empty one: the bare rock stays
+    f32 rich = 0.f; // of one that still holds something
+};
+Ore oreAt(const sim::World& w, f32 x, f32 z) {
+    Ore r;
+    for (const sim::Deposit& o : w.deposits) {
+        const f32 dx = x - (static_cast<f32>(o.tile.x) + 0.5f), dz = z - (static_cast<f32>(o.tile.y) + 0.5f);
+        if (std::abs(dx) > kOreReach || std::abs(dz) > kOreReach) continue;
+        const f32 in = std::clamp((1.f - std::sqrt(dx * dx + dz * dz) / (kOreReach * (0.85f + 0.15f * wobble(x, z, 1.9f, 141)))) * 2.2f, 0.f, 1.f);
+        r.near = std::max(r.near, in);
+        if (o.amount > 0) r.rich = std::max(r.rich, in);
+    }
+    return r;
+}
 
 // Height in the fan at the local position (lx, lz) in [0, 1]^2.
 f32 fanAt(const f32 corner[4], f32 center, f32 lx, f32 lz) {
@@ -282,7 +309,8 @@ void addMountain(const sim::World& w, i32 tx, i32 ty, const TileSurface& s, gfx:
     auto away = [](f32 f) { return std::abs(f) < 0.004f ? 0.004f : f; }; // no slivers at the nodes
     auto point = [&](i32 i, i32 j) {
         const f32 x = static_cast<f32>(tx * kN + i) * kInvN, z = static_cast<f32>(ty * kN + j) * kInvN, h = s.grid[j * kRow + i];
-        return Point{{x, h, z}, away(h - rockLine(x, z)), away(h - snowLine(x, z)), j * kRow + i};
+        const f32 bare = 1.2f * oreAt(w, x, z).near * std::clamp(h * 10.f, 0.f, 1.f); // not on the level ground in front: that is meadow next door
+        return Point{{x, h, z}, away(h - rockLine(x, z) + bare), away(h - snowLine(x, z)), j * kRow + i};
     };
     auto vertex = [&](const Point& q, Cover cover) {
         u32 fresh = 0;
@@ -297,6 +325,11 @@ void addMountain(const sim::World& w, i32 tx, i32 ty, const TileSurface& s, gfx:
             // Bands of darker and lighter stone, tilted a little
             const f32 band = wobble(q.p.y * 2.6f + 0.25f * q.p.x, 0.17f * q.p.z, 1.f, 137);
             color = gfx::scaleRgb(gfx::mixRgb(kRockLow, kRockHigh, std::clamp(q.p.y * 0.45f, 0.f, 1.f)), 1.f + 0.10f * band);
+            if (const Ore ore = oreAt(w, q.p.x, q.p.z); ore.near > 0.f) {
+                const f32 vein = 1.f - std::abs(wobble(q.p.x + 0.4f * q.p.z, q.p.z - 0.5f * q.p.x, 1.5f, 142)); // 1 along winding lines
+                color = gfx::mixRgb(color, kRustDark, 0.55f * ore.near);
+                color = gfx::mixRgb(color, kRust, ore.rich * std::clamp(2.6f * vein - 1.5f, 0.f, 0.85f));
+            }
             out.mat = gfx::matSplat(0, 255, 0);
         } else {
             color = kSnowColor;
@@ -602,6 +635,23 @@ void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const Til
         maybe(170, 0.15f, look.bushes, 0.8f, 1.3f, 1.1f);
         break;
     default: break;
+    }
+}
+
+// Lumps of ore on the tile of a deposit (Devlog 080), around its middle and no two in one place.
+void addOre(const ChunkLook& look, const sim::Deposit& o, const TileSurface& s, gfx::MeshBuilder& out) {
+    if (look.ore.empty()) return;
+    const i32 tx = o.tile.x, ty = o.tile.y;
+    const int n = oreStep(o);
+    const f32 turn = 2.f * gfx::kPi * hash01(tx, ty, 300);
+    for (int k = 0; k < n; ++k) {
+        const u32 salt = 301u + static_cast<u32>(k) * 8u;
+        const f32 a = turn + 2.f * gfx::kPi * (static_cast<f32>(k) + 0.4f * hash01(tx, ty, salt)) / static_cast<f32>(kOreSteps - 1);
+        const f32 away = k == 0 ? 0.f : 0.30f + 0.12f * hash01(tx, ty, salt + 1); // the last one to go is the one in the middle
+        const f32 lx = 0.5f + away * std::cos(a), lz = 0.5f + away * std::sin(a);
+        const gfx::MeshBuilder& m = look.ore[static_cast<usize>(k + static_cast<int>(4.f * hash01(tx, ty, 299))) % look.ore.size()];
+        const f32 scale = (k == 0 ? 1.35f : 0.75f) + 0.35f * hash01(tx, ty, salt + 2);
+        bake(out, m, {static_cast<f32>(tx) + lx, heightAt(s, lx, lz) - 0.01f, static_cast<f32>(ty) + lz}, 2.f * gfx::kPi * hash01(tx, ty, salt + 3), scale, 0.95f + 0.2f * hash01(tx, ty, salt + 4));
     }
 }
 
@@ -1062,6 +1112,11 @@ u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs) {
             if (v != 0xFF && !(v & 0x80) && w.at(x, y).building != 0 && sim::isLand(w.at(x, y).terrain)) h = (h ^ 0x100) * 1099511628211ull;
             if (v != 0xFF && (v & 0x80)) h = (h ^ (w.at(x, y).roadType | (roadJoins(w, defs, x, y) << 4))) * 1099511628211ull;
         }
+    for (const sim::Deposit& o : w.deposits) { // the patch around a deposit reaches into the next tiles (Devlog 080)
+        const i32 x = o.tile.x - cx * kChunk + kRim, y = o.tile.y - cy * kChunk + kRim;
+        if (x < 0 || y < 0 || x >= kChunk + 2 * kRim || y >= kChunk + 2 * kRim) continue;
+        h = (h ^ static_cast<u64>(0x1000000 + (x * 64 + y) * 16 + oreStep(o))) * 1099511628211ull;
+    }
     return h;
 }
 
@@ -1169,17 +1224,20 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             }
 
             // Conifers climb the lower slopes in loose groups and get smaller on the way up (Devlog 076).
-            if (t == Terrain::Mountain && tile.building == 0 && !trees.empty())
+            // Not in front of the ore: it has to be seen (Devlog 080).
+            const i32 deposit = t == Terrain::Mountain ? sim::depositAt(w, tx, ty) : -1;
+            if (t == Terrain::Mountain && deposit < 0 && tile.building == 0 && !trees.empty())
                 for (u32 k = 0; k < 3; ++k) {
                     const u32 salt = 140u + k * 8u;
                     const f32 lx = 0.1f + 0.8f * hash01(tx, ty, salt), lz = 0.1f + 0.8f * hash01(tx, ty, salt + 1), y = heightAt(s, lx, lz);
-                    if (y > 1.35f || hash01(tx, ty, salt + 2) > 0.40f + 0.55f * wobble(fx + lx, fz + lz, 0.33f, 138)) continue;
+                    if (y > 1.35f || oreAt(w, fx + lx, fz + lz).near > 0.f || hash01(tx, ty, salt + 2) > 0.40f + 0.55f * wobble(fx + lx, fz + lz, 0.33f, 138)) continue;
                     const usize kind = static_cast<usize>(hash01(tx, ty, salt + 3) * static_cast<f32>(trees.size())) % trees.size();
                     bake(out, trees[kind], {fx + lx, y - 0.05f, fz + lz}, hash01(tx, ty, salt + 4) * (2.f * gfx::kPi), 0.85f - 0.28f * y + 0.2f * hash01(tx, ty, salt + 5),
                          0.85f + 0.3f * hash01(tx, ty, salt + 6));
                 }
 
-            if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(tex, t, tx, ty, s, out);
+            if (deposit >= 0) addOre(tex, w.deposits[static_cast<usize>(deposit)], s, out);
+            else if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(tex, t, tx, ty, s, out);
 
             if (t == Terrain::Water || t == Terrain::River) addReef(tex, t, tx, ty, s, out);
 

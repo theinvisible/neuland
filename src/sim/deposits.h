@@ -1,0 +1,37 @@
+#pragma once
+#include "core/types.h"
+#include "sim/buildings.h"
+#include "sim/world.h"
+
+#include <span>
+
+// Ore in the mountains (Devlog 080). A deposit is one mountain tile at the foot of the range with a limited amount of a good;
+// a mine beside it digs it out, and what is dug out never comes back. The map file says how many there are and how rich
+// ("deposits" in islands*.json), this is where they are put.
+namespace neuland::sim {
+
+struct DepositRule {
+    i32 good = -1;
+    i32 amount = 100;    // per deposit
+    i32 count = 1;       // per island
+    i32 countLarge = 2;  // ... with at least `largeFrom` tiles of land
+    u32 largeFrom = 0;
+};
+
+// How far the two deposits of an island are apart if there is room for it (tiles, Chebyshev).
+constexpr i32 kDepositDistance = 10;
+
+// Puts the deposits of every island that has none yet: at the rim of a mountain range, with room for a 2x2 mine on level
+// ground beside it that belongs to the main land of the island. Uses the terrain and what is built on it, no random numbers of
+// the world: terrainHash stays, and an untouched world from an old savegame gets the same deposits as a new one. Building sites
+// in use are avoided as long as there is another place, and so is the area of a native village (only `defs` tell which building
+// is one; a new map has none yet, there the village keeps its distance: hubSpot).
+void placeDeposits(World& w, std::span<const DepositRule> rules, BuildingDefs defs = {});
+
+// Is there a free, level 2x2 site on the same island that shares an edge with this tile?
+bool depositHasSite(const World& w, IVec2 tile);
+
+// Index into World::deposits, -1 = none there.
+i32 depositAt(const World& w, i32 x, i32 y);
+
+} // namespace neuland::sim

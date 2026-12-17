@@ -518,6 +518,15 @@ bool riverNear(const World& w, IVec2 origin, IVec2 fp, u8 island) {
     return false;
 }
 
+// Would a hub there take the ground in front of an ore deposit (Devlog 080)? A trading post only stands in the way, a village
+// also keeps everybody else out of its area and off its roads — for good, and some islands have a single deposit.
+bool oreNear(const World& w, const BuildingDef& d, IVec2 origin, u8 island) {
+    const i32 reach = 2 + (d.village.active ? std::max(d.radius, d.village.roads) : 0); // 2 = footprint of a mine
+    return std::any_of(w.deposits.begin(), w.deposits.end(), [&](const Deposit& o) {
+        return w.at(o.tile.x, o.tile.y).island == island && footprintDistance(origin, d.footprint, o.tile, {1, 1}) <= reach;
+    });
+}
+
 bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 player, IVec2& origin, IVec2& pier) {
     origin = pier = {-1, -1};
     if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
@@ -543,8 +552,11 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
             log::warn("kontorSpot: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
             d.coast = false;
         }
-        i64 bestDist[4] = {INT64_MAX, INT64_MAX, INT64_MAX, INT64_MAX}; // Bit 0: Wald unter dem Footprint, Bit 1: Fluss im Umkreis
-        IVec2 bestAt[4] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
+        constexpr int kClasses = 8; // bit 0: forest below the footprint, bit 1: river nearby, bit 2: ore nearby
+        i64 bestDist[kClasses];
+        IVec2 bestAt[kClasses];
+        std::fill(std::begin(bestDist), std::end(bestDist), INT64_MAX);
+        std::fill(std::begin(bestAt), std::end(bestAt), IVec2{-1, -1});
         for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y) {
             for (i32 x = isl.bbox.x; x < isl.bbox.right(); ++x) {
                 if (w.at(x, y).island != island) continue;
@@ -552,14 +564,14 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
                 if (canPlaceDef(w, defs, d, {x, y}, player, rs.hubActive, &found) != PlaceError::None || found != island) continue;
                 const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
                 const i64 dist = cx * cx + cy * cy;
-                const int k = (footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0) + (riverNear(w, {x, y}, d.footprint, island) ? 2 : 0);
+                const int k = (footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0) + (riverNear(w, {x, y}, d.footprint, island) ? 2 : 0) + (oreNear(w, d, {x, y}, island) ? 4 : 0);
                 if (dist < bestDist[k]) {
                     bestDist[k] = dist;
                     bestAt[k] = {x, y};
                 }
             }
         }
-        for (int k = 0; k < 4 && best.x < 0; ++k) best = bestAt[k];
+        for (int k = 0; k < kClasses && best.x < 0; ++k) best = bestAt[k];
     }
     if (best.x < 0) return false;
     origin = best;

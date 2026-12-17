@@ -4,6 +4,7 @@
   "map": { "width": 160, "height": 160 },
   "forestThreshold": 0.54,
   "mountains": { "length": 1.2, "width": 0.12, "aside": 0.42 },
+  "deposits": [{ "good": "iron_ore", "amount": 100, "count": 1, "countLarge": 2, "largeFrom": 1850 }],
   "islands": [
     { "name": "Nordland", "center": [0.32, 0.30], "radius": 27, "fertility": ["grain", "wool"] },
     { "name": "Suedgold", "center": [0.68, 0.70], "radius": 23, "fertility": ["tobacco", "sugar"], "village": "village_south" },

@@ -155,7 +155,7 @@ private:
         // Variants of the small things (models.json: roadside, meadow, forest, beach, mountain), baked into the chunks like the
         // trees; roadLook points at them
         std::vector<gfx::MeshBuilder> leafTrees, rareTrees;
-        std::vector<gfx::MeshBuilder> tufts, roadStones, kerbs, flowers, bushes, mushrooms, ferns, logs, shells, driftwood, duneGrass, crags,
+        std::vector<gfx::MeshBuilder> tufts, roadStones, kerbs, flowers, bushes, mushrooms, ferns, logs, shells, driftwood, duneGrass, crags, ore,
             corals, weed, seagrass, clams, urchins, reefRocks;
         u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
         // Schatten (Devlog 056): die Sonne zeichnet vor dem Szene-Pass eine Tiefenkarte des sichtbaren Ausschnitts.

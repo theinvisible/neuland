@@ -453,6 +453,20 @@ bool Defs::loadIslandsFrom(const std::string& file) {
         mapgen_.rangeWidth = j["mountains"].value("width", mapgen_.rangeWidth);
         mapgen_.rangeAside = j["mountains"].value("aside", mapgen_.rangeAside);
     }
+    for (const json& o : j.value("deposits", json::array())) { // ore at the mountains (Devlog 080)
+        sim::DepositRule rule;
+        const std::string id = o.value("good", std::string());
+        rule.good = goodIndex(id);
+        rule.amount = o.value("amount", rule.amount);
+        rule.count = std::clamp(o.value("count", rule.count), 0, 16);
+        rule.countLarge = std::clamp(o.value("countLarge", rule.count), 0, 16); // without it all islands get the same
+        rule.largeFrom = static_cast<u32>(std::max(0, o.value("largeFrom", 0)));
+        if (rule.good < 0 || rule.amount <= 0) {
+            log::warn("defs: deposits of '{}' on map '{}' ignored (unknown good or amount <= 0)", id, mapgen_.name);
+            continue;
+        }
+        mapgen_.deposits.push_back(rule);
+    }
     mapgen_.twoRiversRadius = j.value("twoRiversRadius", mapgen_.twoRiversRadius); // Fluesse (Devlog 029)
     for (const json& i : j.value("islands", json::array())) {
         sim::IslandGenDef def;
@@ -1107,6 +1121,7 @@ SaveDefs Defs::saveDefs() const {
     sd.ships = ships_;
     sd.population = &population_;
     for (const GoodDef& g : goods_) sd.goodIds.push_back(g.id);
+    sd.deposits = mapgen_.deposits;
     return sd;
 }
 

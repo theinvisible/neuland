@@ -6,6 +6,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+### Added
+
+- **Iron ore in the mountains.** Every island has one or two small deposits at the foot of its mountain range: rusty rock with lumps of
+  ore, 100 units each. Point at one with the *Info* tab open to see what is left. There is nothing to dig it out with yet, the mine
+  comes next. Islands in existing savegames get their deposits when you load them.
+
 ## [0.2.0] - 2026-12-16
 
 A new landscape, better roads, and the whole game in English and German.

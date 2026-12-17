@@ -252,6 +252,7 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
     w.size = cfg.size;
     w.tiles.assign(static_cast<usize>(cfg.size.x) * cfg.size.y, Tile{});
     w.islands.clear();
+    w.deposits.clear();
     w.buildings.assign(1, Building{}); // slot 0 is reserved
     // Carts and ships belong to the old world: their handles would point into the *new* list of buildings and meet living
     // ones there. generateWorld delivers a fresh world, not half of one.
@@ -343,6 +344,8 @@ void generateWorld(World& w, const MapGenConfig& cfg) {
             frontier.push(n);
         }
     }
+
+    placeDeposits(w, cfg.deposits); // last: it reads the finished terrain and changes none of it
 }
 
 } // namespace neuland::sim

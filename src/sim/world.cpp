@@ -169,6 +169,13 @@ u64 worldHash(const World& w) {
             h = fnv1a(c.trade.data(), sizeof(i32) * kMaxGoods, h); // M21: Handelsauftraege
         }
     }
+    for (const Deposit& o : w.deposits) { // Devlog 080; a world without deposits keeps its hash
+        h = fnv1a(&o.tile.x, sizeof o.tile.x, h);
+        h = fnv1a(&o.tile.y, sizeof o.tile.y, h);
+        h = fnv1a(&o.good, sizeof o.good, h);
+        h = fnv1a(&o.amount, sizeof o.amount, h);
+        h = fnv1a(&o.initial, sizeof o.initial, h);
+    }
     return h;
 }
 

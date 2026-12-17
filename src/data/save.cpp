@@ -651,6 +651,15 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
     for (const sim::Tile& t : w.tiles)
         if (t.island > w.islands.size()) fail(LoadError::Corrupt, "tiles: Insel-ID ohne Insel");
 
+    const json& deposits = field(j, "deposits", "world"); // v12 (Devlog 080)
+    if (!deposits.is_array()) fail(LoadError::Corrupt, "world: deposits");
+    w.deposits.clear();
+    for (const json& o : deposits) {
+        if (!o.is_object()) fail(LoadError::Corrupt, "world: deposit");
+        w.deposits.push_back({toIVec(field(o, "tile", "deposit"), "deposit.tile"), toGood(d, field(o, "good", "deposit"), "deposit.good"),
+                              num<i32>(o, "amount", "deposit"), num<i32>(o, "initial", "deposit")});
+    }
+
     const json& buildings = field(j, "buildings", "world");
     if (!buildings.is_array() || buildings.empty() || buildings.size() > 0xFFFFFFFFull) fail(LoadError::Corrupt, "world: buildings");
     w.buildings.clear();
@@ -775,6 +784,14 @@ void validateLoaded(const SaveDefs& d, const sim::World& w) {
                 if (!sim::validTrade(t)) bad("island: trade ausserhalb"); // sellKeepOf(-t - 1) liefe ueber
     }
 
+    for (usize i = 0; i < w.deposits.size(); ++i) {
+        const sim::Deposit& o = w.deposits[i];
+        if (!w.inBounds(o.tile.x, o.tile.y) || !islandOk(w.at(o.tile.x, o.tile.y).island)) bad("deposit: not on an island");
+        if (o.good < 0 || !goodOk(o.good)) bad("deposit: good");
+        if (o.amount < 0 || o.amount > o.initial) bad("deposit: amount");
+        if (sim::depositAt(w, o.tile.x, o.tile.y) != static_cast<i32>(i)) bad("deposit: two on one tile");
+    }
+
     usize deadSlots = 0;
     for (usize h = 1; h < w.buildings.size(); ++h) {
         const sim::Building& b = w.buildings[h];
@@ -881,6 +898,10 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     json islands = json::array();
     for (const sim::Island& isl : w.islands) islands.push_back(islandJson(d, isl));
     world["islands"] = islands;
+    json deposits = json::array(); // v12 (Devlog 080)
+    for (const sim::Deposit& o : w.deposits)
+        deposits.push_back(json{{"tile", ivec(o.tile)}, {"good", goodJson(d, o.good)}, {"amount", o.amount}, {"initial", o.initial}});
+    world["deposits"] = deposits;
     json buildings = json::array();
     buildings.push_back(nullptr); // Slot 0 reserviert
     for (usize h = 1; h < w.buildings.size(); ++h) buildings.push_back(buildingJson(d, w.buildings[h]));
@@ -1038,6 +1059,12 @@ void migrate10to11(json& j, const SaveDefs& d) {
     }
     j["version"] = 11;
 }
+void migrate11to12(json& j) {
+    // v12 (Devlog 080): ore deposits. They depend on the terrain and the buildings, so worldFromJson places them in the finished world.
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate11to12: world is missing");
+    j["world"]["deposits"] = json::array();
+    j["version"] = 12;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1047,6 +1074,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 8: migrate8to9(j); break;
         case 9: migrate9to10(j, d); break;
         case 10: migrate10to11(j, d); break;
+        case 11: migrate11to12(j); break;
         default: break;
         }
     }
@@ -1077,6 +1105,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
         if (!doc->contains("worldHash") || !(*doc)["worldHash"].is_string()) fail(LoadError::Corrupt, "worldHash fehlt");
         readWorld(d, field(*doc, "world", "save"), loaded);
         validateLoaded(d, loaded);
+        if (version < 12) sim::placeDeposits(loaded, d.deposits, d.buildings); // Devlog 080
         if (doc->contains("meta") && (*doc)["meta"].is_object()) {
             const json& mj = (*doc)["meta"];
             m.demoActive = mj.value("demoActive", false);

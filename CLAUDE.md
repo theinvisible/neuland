@@ -49,6 +49,8 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Oberfläche; was sich in der Strömung wiegt, trägt seine Höhe im Material (`gfx::matSway`, gebogen in `mesh.vert`).
    Berge (Devlog 076): eine Kette je Insel aus `sim/mapgen.cpp` (`MountainRange`, `"mountains"` in `islands*.json`), Höhe,
    Fels- und Schneelinie in `terrain3d.cpp` (`mountainRelief`). Wer Größe oder Lage ändert, misst die KI über viele Seeds.
+   Eisenvorkommen (Devlog 080): `World::deposits`, gesetzt von `sim/deposits.cpp` nach `"deposits"` in `islands*.json`;
+   Aussehen `mountain:iron` (≤ 60 Dreiecke, `addOre`), weniger Brocken, je mehr abgebaut ist.
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. **Sichtbarer Text läuft über `core/i18n.h`** (Devlog 069): `tr("…")` für Literale, `trn` für Mehrzahl, `trName` für Namen aus
    Defs und Sim, Zahlen über `fmt(tr("…"), …)`. Schlüssel ist der **englische** Text; jeder neue braucht einen Eintrag in

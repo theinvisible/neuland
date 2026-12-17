@@ -745,7 +745,7 @@ TEST_CASE("m20: echter v7-spielstand (tests/fixtures/v7_demo.sav) laedt migriert
     }
     CHECK(w.player(2).kind == sim::PlayerKind::Ai); // der Gegner aus dem alten Stand, ohne Schiff
     for (const sim::Ship& s : w.ships) CHECK(s.owner == 1);
-    CHECK(hex16(sim::worldHash(w)) == "103fa3c0b89e5143"); // Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: db65fd26553ab7c4 · M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
+    CHECK(hex16(sim::worldHash(w)) == "fa602e0493fc23ad"); // Devlog 080: ore deposits are hashed; behaviour unchanged. Before: 103fa3c0b89e5143 · Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: db65fd26553ab7c4 · M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);

@@ -80,6 +80,7 @@ bool rayHit(const sim::World& w, gfx::Vec3 o, gfx::Vec3 d, Vec2& out);
 // Checksum over everything its mesh depends on (terrain, roads and what is built, with a rim of two tiles, five for mountains: the shape of a tile depends on its
 // neighbours, and whether those have the fine mesh on theirs) — if it changes, the mesh must be rebuilt (planting/clearing
 // forest, building roads).
+// Deposits count with a coarse step of what is left in them (Devlog 080): not every unit dug out rebuilds a chunk.
 // `defs` tells which neighbouring buildings a road leads to (Devlog 071); empty = every building of the same owner.
 u64 chunkHash(const sim::World& w, i32 cx, i32 cy, sim::BuildingDefs defs = {});
 // Appends the mesh of the chunk to `out`: ground, trees, mountains, roads and bridges. It leaves out deep sea without a coast
@@ -99,6 +100,7 @@ struct ChunkLook {
     std::span<const gfx::MeshBuilder> ferns{}, logs{}, shells{}, driftwood{}, duneGrass{}, crags{}; // forest, beach, mountains (074)
     // In the shallow water along the coast (devlog 077); weed, seagrass: they sway in the current
     std::span<const gfx::MeshBuilder> corals{}, weed{}, seagrass{}, clams{}, urchins{}, reefRocks{};
+    std::span<const gfx::MeshBuilder> ore{}; // at a deposit (devlog 080): fewer the more is dug out, none once it is empty
 };
 void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkLook tex = {},
                 sim::BuildingDefs defs = {});
