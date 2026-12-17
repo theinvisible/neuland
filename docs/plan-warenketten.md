@@ -1,0 +1,514 @@
+# Bauplan: Warenketten für die drei Wohnstufen
+
+Stand 2026-12-17, **Entwurf**. Was die Waren sind und warum, steht in [warenketten.md](warenketten.md). Hier steht, in
+welcher Reihenfolge sie gebaut werden. Ein Schritt ist eine Arbeitseinheit: bauen, testen, messen, ansehen, Devlog,
+Freigabe. Nach jedem Schritt ist das Spiel spielbar.
+
+Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / groß, untereinander verglichen.
+
+## Übersicht
+
+| | Schritt | Aufwand | Spielstand | `worldHash` |
+|---|---|---|---|---|
+| | **Etappe 0: Vorarbeiten (im Spiel ändert sich nichts)** | | | |
+| ⬜ | 0.1 Messbasis festhalten | klein | – | – |
+| ⬜ | 0.2 Eigener Hausvorrat mit 12 Plätzen | mittel | **v11** | bricht |
+| | **Etappe 1: Werkzeug** | | | |
+| ⬜ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
+| ⬜ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
+| ⬜ | 1.3 Mine | mittel | – | bricht¹ |
+| ⬜ | 1.4 Köhlerei | klein | – | bricht¹ |
+| ⬜ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
+| ⬜ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
+| | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
+| ⬜ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
+| ⬜ | 2.2 Räucherei | mittel | – | bricht¹ |
+| ⬜ | 2.3 Hutmacher | mittel | – | bricht¹ |
+| ⬜ | 2.4 Neue Einwohnerregel | groß | – | bricht |
+| ⬜ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
+| ⬜ | 2.6 KI und Balance | mittel | – | bricht |
+| | **Etappe 3: Flugdrachen** | | | |
+| ⬜ | 3.1 Warme Inseln: Farbpflanze | mittel | **v15** | bricht |
+| ⬜ | 3.2 Papiermühle | mittel | – | bricht¹ |
+| ⬜ | 3.3 Färberei | mittel | – | bricht¹ |
+| ⬜ | 3.4 Drachenmacher | mittel | – | bricht¹ |
+| ⬜ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | – | bricht |
+| ⬜ | 3.6 KI segelt für Rohstoffe | groß | – | bricht |
+| ⬜ | 3.7 Baumenü für viele Gebäude | klein | – | gleich |
+| | **Etappe 4: Sorbet und Edelpilze** | | | |
+| ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v16** | bricht |
+| ⬜ | 4.2 Zuckerpresse und Sorbetmacher | mittel | – | bricht¹ |
+| ⬜ | 4.3 Pilzwald in der Sim | groß | **v17** | bricht |
+| ⬜ | 4.4 Pilzsammler und sichtbarer Bewuchs | mittel | – | bricht¹ |
+| ⬜ | 4.5 Bedürfnisse umstellen | klein | – | bricht |
+| ⬜ | 4.6 KI für Stufe 3 | mittel | – | bricht |
+| | **Etappe 5: Abschluss** | | | |
+| ⬜ | 5.1 Gesamtbalance, Szenarien, README, Release | mittel | – | – |
+
+¹ Nur, wenn die KI das Gebäude baut oder sich Def-Indizes verschieben. Siehe „Rezept“.
+
+## Vor dem Start zu entscheiden
+
+Mit Empfehlung. Ohne Widerspruch baue ich nach der Empfehlung; alle Zahlen stehen in JSON und bleiben änderbar.
+
+| | Frage | Empfehlung | Nötig vor |
+|---|---|---|---|
+| E1 | Wann steigt ein Haus ab? | Wenn seine Grenze (ohne Zusatzwaren) lange unter dem Maximum der vorigen Stufe liegt: Siedler unter 8, Bürger unter 15 | 2.4 |
+| E2 | Steht die Räucherei an der Küste? | Nein, frei: den Fisch bringt der Karren. Küstenplätze sind knapp | 2.2 |
+| E3 | Einwohner je Zusatzware | +2 je Ware, also höchstens 19 und 29 | 3.5 |
+| E5 | Verkaufen Dörfer die Farbpflanze? | Vorerst nein, sonst ist die zweite Insel nicht nötig | 3.1 |
+| E6 | Wie heißt die Farbpflanze? | Arbeitstitel „Farbpflanze“; kein Indigo, das gab es in Anno 1503 | 3.1 |
+| E7 | Wo schmilzt Eis? | Im Lager ohne Eiskeller und im Schiff; auf dem Karren erst, wenn es sich im Spiel zu harmlos anfühlt | 4.1 |
+| E8 | Wie stark bremst ein Holzfäller den Pilzbewuchs? | Auf den Waldkacheln in seinem Radius wächst nichts nach, Vorhandenes bleibt | 4.3 |
+| E9 | Was passiert, wenn ein Vorkommen leer ist? | Es bleibt leer, die Mine meldet „erschöpft“ und wird abgerissen. Nachschub kommt von anderen Inseln | 1.1 |
+| E10 | Wie viele Vorkommen genau? | Kleine Inseln 1, große 2, Grenze in `islands*.json` | 1.1 |
+| E11 | Wie viel Werkzeug gibt ein Vorkommen? | 1 Erz + 1 Kohle → 1 Barren → 1 Werkzeug, also 100 | 1.5 |
+| E12 | Bremst die Köhlerei den Pilzbewuchs wie ein Holzfäller? | Ja, sie nutzt den Wald genauso | 4.3 |
+
+Schon entschieden:
+
+- **Freischaltung nach Einwohnern**, je Kette:
+
+  | Kette | Gebäude | ab |
+  |---|---|---|
+  | Tuch | Schaffarm, Weide, Weberei | 20 Einwohnern der Stufe 1 |
+  | Räucherfisch | Räucherei | 50 Einwohnern der Stufe 1 |
+  | Brot | Getreidefarm, Feld, Mühle, Bäckerei | 20 Einwohnern der Stufe 2 |
+  | Filzhüte | Hutmacher | 50 Einwohnern der Stufe 2 |
+  | Alkohol | Zuckerrohrfarm, Feld, Brennerei | 50 Einwohnern der Stufe 2 |
+  | Werkzeug | Mine, Köhlerei, Schmelzerei, Werkzeugschmiede | 50 Einwohnern der Stufe 2 |
+  | Flugdrachen | Farbpflanzenfarm, Feld, Papiermühle, Färberei, Drachenmacher | 100 Einwohnern der Stufe 2 |
+  | Tabak | Tabakfarm, Feld | 100 Einwohnern der Stufe 2 |
+  | Sorbet | Eiswerk, Eiskeller, Zuckerpresse, Sorbetmacher | 50 Einwohnern der Stufe 3 |
+  | Edelpilze | Pilzsammler | 100 Einwohnern der Stufe 3 |
+
+  Fischerei, Holzfäller, Steinmetz und alles ohne Eintrag sind von Anfang an frei.
+
+- **Einmal freigeschaltet bleibt freigeschaltet,** auch wenn die Einwohnerzahl wieder sinkt.
+- **Werkzeug als Baukosten:** erst die Gebäude ab der Flugdrachen-Kette (Etappe 3) kosten Werkzeug. Werkzeugkette,
+  Räucherei und Hutmacher kosten keins. Vorschlag für die Menge: je 2, dazu Ziegel.
+
+## Startwerte
+
+Alles Vorschläge zum Messen, kein Endstand.
+
+### Einwohner und Verbrauch
+
+| Ware | Einwohner | ab Stufe | Verbrauch je Einwohner und Minute | heute |
+|---|---|---|---|---|
+| Fisch | +5 | 1 | 0,040 | Nahrung 0,040 |
+| Tuch | +3 | 1 | 0,020 | 0,008 / 0,019 / 0,021 |
+| Räucherfisch | +2 | Aufstieg 1, dann 2 | 0,020 | – |
+| Brot | +3 | 2 | 0,020 | in Nahrung enthalten |
+| Filzhüte | +2 | 2 | 0,012 | – |
+| Flugdrachen | +4 | Aufstieg 2, dann 3 | 0,012 | – |
+| Sorbet | +3 | 3 | 0,012 | – |
+| Edelpilze | +3 | 3 | 0,015 | – |
+| Tabak (freiwillig) | +2 | 2 | 0,010 | zusammen 0,015 / 0,019 |
+| Alkohol (freiwillig) | +2 | 2 | 0,010 | siehe Tabak |
+
+Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29 Einwohner) 5,0. Heute sind es 2,0.
+
+### Betriebe
+
+| Gebäude | Zutaten | Ergebnis | Takte | je Minute | reicht für |
+|---|---|---|---|---|---|
+| Fischerei (heute 1 je Fahrt) | – | 2 Fisch | 240 | 5,0 | **125** Einwohner (festgelegt: doppelt so viele wie heute) |
+| Bäckerei (heute 60 Takte) | 1 Mehl | 1 Brot | 120 | 5,0 | **250** (festgelegt; braucht 1 Mühle und 2 Getreidefarmen) |
+| Räucherei | 1 Fisch, 1 Holz | 2 Räucherfisch | 480 | 2,5 | 125 |
+| Hutmacher | 1 Wolle | 1 Filzhut | 185 | 3,2 | 270 |
+| Mine | Vorkommen | 1 Eisenerz | 300 | 2,0 | 1 Schmelzerei; 100 Erz reichen 50 Minuten |
+| Köhlerei | – | 1 Kohle | 240 | 2,5 | 1 Schmelzerei oder 2 Brennereien |
+| Schmelzerei | 1 Eisenerz, 1 Kohle | 1 Eisenbarren | 300 | 2,0 | 1 Werkzeugschmiede |
+| Werkzeugschmiede | 1 Eisenbarren | 1 Werkzeug | 300 | 2,0 | – |
+| Papiermühle | 1 Holz | 1 Papier | 200 | 3,0 | 1 Drachenmacher oder 3 Tabakfarmen |
+| Farbpflanzenfarm | – | 1 Farbpflanze | 190 | 3,2 | 1 Färberei |
+| Färberei | 1 Tuch, 1 Farbpflanze | 1 gefärbtes Tuch | 200 | 3,0 | 1 Drachenmacher |
+| Drachenmacher | 1 Papier, 1 gefärbtes Tuch | 1 Flugdrachen | 240 | 2,5 | 208 |
+| Eiswerk | – | 1 Eis | 200 | 3,0 | 1 Sorbetmacher |
+| Zuckerpresse | 1 Zuckerrohr | 1 Sirup | 120 | 5,0 | 2 Sorbetmacher |
+| Sorbetmacher | 1 Eis, 1 Sirup | 1 Sorbet | 240 | 2,5 | 208 |
+| Pilzsammler | – | 1 Edelpilze | 300 | 2,0 | 133 |
+| Tabakfarm (heute 1 Tabak in 190 Takten, ohne Papier) | 1 Papier | 2 Tabak | 600 | 2,0 | **200** Einwohner (festgelegt) |
+| Zuckerrohrfarm (wie heute) | – | 1 Zuckerrohr | 157 | 3,8 | anderthalb Brennereien |
+| Brennerei (heute 1 Alkohol in 72 Takten, ohne Kohle) | 2 Zuckerrohr, 1 Kohle | 2 Alkohol | 480 | 2,5 | **250** Einwohner (festgelegt; braucht 1 Zuckerrohrfarm und eine halbe Köhlerei) |
+
+## Stolperstellen, die schon bekannt sind
+
+1. **Werkzeug ist heute endlich.** Es gibt 20 Stück zum Start, kein Betrieb stellt es her, und kein Dorf verkauft es.
+   Bäckerei, Weberei und Brennerei kosten je 2, die Werft 4, ein Kontor 5. Etappe 1 löst das. Ihre vier Gebäude dürfen
+   selbst kein Werkzeug kosten: sonst kommt man nie mehr an welches, wenn es einmal aufgebraucht ist.
+   Auf dem Weg zu den 50 Siedlern braucht nur die Weberei Werkzeug (2 Stück), das deckt der Startvorrat.
+   Auch danach bleibt es begrenzt: 100 je Vorkommen, auf der kleinen Karte mit drei Inseln also 300 bis 600.
+2. **Höchstens zwei Zutaten je Betrieb.** `kMaxInputs` erlaubt drei, aber `pickForProcessor` (`src/sim/logistics.cpp`)
+   holt die dritte nie. Alle Rezepte hier kommen mit zwei aus. Wer später drei braucht, muss das zuerst beheben.
+3. **Alte Spielstände kennen die neuen Fruchtbarkeiten nicht.** Sie stehen je Insel im Spielstand. Ohne Migration
+   (3.1) könnte dort nie eine Farbpflanze wachsen. Ebenso wird „Nahrung“ in alten Ständen zu Fisch (2.1),
+   und die Eisenvorkommen müssen beim Laden auf die alte Karte gesetzt werden (1.1).
+4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Farbpflanze muss sie das lernen (3.6).
+5. **Der Schoner hat vier Laderäume.** Farbpflanze, Tabak, Alkohol und Zuckerrohr oder Sirup füllen
+   ihn genau. Für Baumaterial zur Kolonie bleibt dann kein Platz auf derselben Fahrt (4.6).
+6. **Ein Einwohner je Haus holt alles zu Fuß.** Bei 5,0 Waren je Minute und 2–3 Stück je Weg sind das rund zwei Wege je
+   Minute. Ein Hub am Rand des Radius schafft etwa zweieinhalb. Das wird knapp und wird in jeder Etappe gemessen.
+   Gegenmittel: mehrere Waren je Weg oder ein zweiter Einwohner ab Stufe 2.
+7. **Def-Indizes.** Das KI-Gedächtnis speichert Def-Nummern (`goalDef`, `demolish.def`). Neue Gebäude kommen deshalb ans
+   **Ende** von `buildings.json`; das Baumenü sortiert ohnehin nach Kategorie. Waren sind per ID gespeichert und
+   unkritisch.
+8. **Tests mit festem Ablauf:** `bis_buerger.json`, `demo.json`, `demo_512.json` und die Referenz-Hashes setzen die
+   heutigen Bedürfnisse voraus. Sie werden in 2.1, 2.4, 3.5 und 4.5 bewusst neu gesetzt, sonst nie.
+9. **Fisch trägt mehr Last als Nahrung heute.** Brot deckt den Fisch nicht mehr mit ab, und die Räucherei braucht auch
+   welchen. Dafür fängt eine Fischerei doppelt so viel. Ob die Küstenplätze reichen, zeigt die Messung (2.6).
+
+## Rezept: ein neues Gebäude
+
+Gilt für jeden Schritt, der eins bringt.
+
+- [ ] `assets/defs/goods.json`: Ware mit Preis, `fertility` nur bei Rohstoffen einzelner Inseln
+- [ ] `assets/defs/buildings.json`: am Ende anhängen; Kosten, Unterhalt, Rezept, Rohstoffquelle, Freischaltung
+- [ ] `tools/blender/build_<id>.py` → `art/models/<id>.blend` → `export_glb.py` → `assets/models/<id>.glb`
+- [ ] `assets/defs/models.json`: Eintrag unter der Def-ID, verspielte Animation `spiel` (Test), Arbeit in `work`
+- [ ] `assets/svg/goods/<ware>.svg`
+- [ ] `assets/lang/de.json`: alle neuen Namen und Texte
+- [ ] `assets/defs/audio.json`: Arbeitsgeräusch, zuerst ein vorhandenes mitnutzen
+- [ ] `assets/defs/ai.json`: Bauregel, erst im KI-Schritt der Etappe
+- [ ] Test: Rezept läuft, Karren holen und bringen, Ware geht nirgends verloren
+- [ ] Sichtprüfung: nur das Spielfenster, nah und aus Spielhöhe
+- [ ] Devlog, Zeile in `PLAN.md`, Eintrag unter `[Unreleased]` in `CHANGELOG.md`, Häkchen hier
+
+**Fertig ist ein Schritt**, wenn alle Tests in Release, Debug und mit `NEULAND_WERROR=ON` laufen, `--sync-sim` und
+`--sync-ai` denselben Hash liefern und die Messung im Devlog steht. Commit erst nach Freigabe.
+
+---
+
+## Etappe 0: Vorarbeiten
+
+### 0.1 Messbasis festhalten
+
+**Ziel:** Zahlen von heute, gegen die jede Etappe verglichen wird.
+
+- [ ] KI-Läufe über viele Seeds je Stufe (leicht, normal, schwer), 60 und 90 Minuten: Einwohner je Stufe, Gold, Tick des
+      ersten Siedler- und Bürgerhauses
+- [ ] Tickzeit, Karrenzahl und Auslastung der Einwohner auf 160² und 512²
+- [ ] Skript und Ergebnis so ablegen, dass es in jeder Etappe gleich wieder läuft
+
+Ein Einzellauf zur Orientierung (2026-12-17, Standardkarte, 60 Minuten, KI auf Ostwacht): 32 Pioniere, 102 Siedler,
+195 Bürger; teuerster Tick 2,2 ms.
+
+### 0.2 Eigener Hausvorrat mit 12 Plätzen
+
+**Ziel:** Häuser können bis zu 12 Waren führen (reicht bis Stufe 4). Die Regeln bleiben, nur der Speicher ändert sich.
+
+- [ ] `kMaxNeeds = 12` neben `kMaxInputs = 3`; `Building` bekommt einen Hausvorrat, `inStock` bleibt für Betriebe
+- [ ] Umstellen: `population.cpp`, `logistics.cpp` (`pickForResident`, `sharedNeed`, `buildClaims`, `inbound` je Handle
+      und Platz), `world.cpp` (Hash), `info_model.cpp`, `sim_headless.cpp`
+- [ ] `needAcc[0]` der Hubs trägt die Karrenauslastung und bleibt, wo es ist
+- [ ] Spielstand v11: Vorrat der Häuser umziehen; `inputSlot` der Einwohner bis 11 erlauben
+- [ ] Größe messen: `Building` hat heute 72 Byte und wird mit jedem Snapshot kopiert. Vorrat als `u8` halten. Kostet es
+      zu viel Tickzeit, wandert der Hausvorrat in eine eigene Liste nur für Häuser
+
+**Abnahme:** gleiche Einwohner, gleiches Gold und gleiche Lager wie in 0.1, nur der Hash ist neu. Ein v10-Stand lädt.
+
+---
+
+## Etappe 1: Werkzeug
+
+Eigenständige Kette, hängt an keiner Wohnstufe. Sie kommt zuerst, weil die Gebäude ab der Flugdrachen-Kette
+Werkzeug kosten. An den Bedürfnissen der Häuser ändert sie nichts.
+
+### 1.1 Eisenvorkommen auf der Karte
+
+**Ziel:** Jede Insel hat am Berg mindestens ein Vorkommen mit 100 Eisenerz.
+
+- [ ] Liste der Vorkommen in der Welt: Ort, Ware, Restmenge. Sie gehört in `worldHash` und Spielstand
+- [ ] Der Kartengenerator setzt sie an den Rand der Bergkette, mit freiem Bauland davor, und mit Abstand zueinander
+- [ ] Eigener Zufallsstrom: Küsten, Wald, Berge und Flüsse der Karten bleiben genau gleich (`terrainHash`)
+- [ ] Anzahl und Menge in `islands.json` und `islands_512.json`
+- [ ] Spielstand v12: dieselbe Funktion setzt die Vorkommen auf alte Karten, nur wo nichts gebaut ist
+- [ ] Sichtbar am Berg: rostrote Adern und Erzbrocken, aus Spielhöhe erkennbar. Info beim Anklicken: „Eisenerz 100/100“
+- [ ] Test über viele Seeds und beide Karten: jede Insel hat mindestens eins, und eine Mine findet daneben Platz
+
+### 1.2 Gebäude freischalten nach Einwohnern
+
+**Ziel:** Eine Kette ist ab einer bestimmten Zahl Einwohner baubar und bleibt es danach für immer.
+
+- [ ] `"requires": { "tier": "settler", "residents": 50 }` in `buildings.json`, dieselbe Schreibweise wie bei den
+      Ausbaustufen von Kontor und Markthaus
+- [ ] Gleiche Zählweise wie dort: alle Inseln zusammen, höhere Stufen zählen mit. „Stufe 1“ heißt also alle Einwohner
+- [ ] Damit es für immer gilt, merkt sich die Sim je Partei und Stufe den **Höchststand** der Einwohner. Das ist neuer
+      Zustand: `worldHash` und Spielstand v13. Ändern wir später eine Schwelle, stimmt die Freischaltung trotzdem
+- [ ] Alte Spielstände: Höchststand = Einwohner beim Laden. Ketten, von denen schon ein Gebäude steht, gelten als
+      freigeschaltet
+- [ ] Die Prüfung sitzt in der Sim (`canPlaceDef`) und gilt damit auch für die KI
+- [ ] Baumenü: gesperrte Gebäude ausgegraut, mit „ab 50 Siedlern (23/50)“. Meldung, wenn eine Kette frei wird
+- [ ] In diesem Schritt nur der Mechanismus und die Werkzeugkette. Tuch, Räucherfisch, Brot, Tabak und Alkohol folgen in
+      Etappe 2 zusammen mit der Einwohnerregel, die späteren Ketten mit ihren Gebäuden, sonst müssten KI-Eröffnung und Demos zweimal angepasst werden
+- [ ] Tests: 49 reicht nicht, 50 reicht; sinkt die Zahl danach auf 0, bleibt die Kette frei; jede Partei zählt für sich;
+      Höchststand übersteht Speichern und Laden
+
+### 1.3 Mine
+
+**Ziel:** Baut ein Vorkommen ab, bis es leer ist.
+
+- [ ] Ware `iron_ore`, Gebäude `iron_mine`, nur neben einem Vorkommen baubar; Meldung „braucht ein Eisenvorkommen“
+- [ ] Neue Art Rohstoffquelle: sie **verbraucht** sich. Jedes geförderte Erz senkt die Restmenge um 1
+- [ ] Ein Vorkommen gehört der Mine, die zuerst da war; eine zweite daneben geht leer aus
+- [ ] Leer: Zustand „erschöpft“ mit eigener Meldung, nicht „Rohstoff fehlt“
+- [ ] Abriss und Neubau setzen die Restmenge nicht zurück. Test: insgesamt kommen genau 100 Erz heraus
+- [ ] Bauinfo zeigt die Restmenge
+- [ ] Modell: Stollen mit Holzrahmen im Hang, Gleis und Lore; `spiel`: eine Fledermaus flattert aus dem Stollen
+
+### 1.4 Köhlerei
+
+**Ziel:** Kohle aus Wald in der Nähe.
+
+- [ ] Ware `coal`, Gebäude `charcoal_burner`, Wald im Radius wie beim Holzfäller, ohne Holz als Zutat
+- [ ] Holzfäller und Köhlerei nehmen sich keinen Wald weg (nur gleiche Betriebe konkurrieren). Im Spiel prüfen, ob das
+      zu leicht ist
+- [ ] Wald pflanzen muss auch im Umkreis der Köhlerei gehen
+- [ ] Modell: rauchender Erdmeiler, Holzstapel; `spiel`: der Meiler hustet eine dicke Rauchwolke
+
+### 1.5 Schmelzerei und Werkzeugschmiede
+
+- [ ] Waren `iron_bar`; `tools` gibt es schon
+- [ ] Gebäude `smelter`: Eisenerz + Kohle → Eisenbarren. Modell: Schachtofen mit Glut und Blasebalg
+- [ ] Gebäude `toolsmith`: Eisenbarren → Werkzeug. Modell: offene Schmiede mit Amboss; `spiel`: ein Nagel springt weg
+- [ ] Beide ohne Werkzeug baubar, Test über die Defs: kein Gebäude der Kette kostet Werkzeug
+- [ ] Die Kette läuft auch über zwei Inseln, Erz und Barren sind verschiffbar
+- [ ] Dörfer kaufen schon heute Werkzeug. Prüfen, ob man damit zu leicht reich wird
+
+### 1.6 KI und Werkzeugkosten
+
+- [ ] Die KI baut die Kette nach der Freischaltung, bevor ihr Werkzeug ausgeht, und reißt eine erschöpfte Mine samt Kette ab
+- [ ] Werkzeug für ein Kontor zurückhalten, sonst kann sie keine Kolonie gründen
+- [ ] Danach die Werkzeugkosten für die Gebäude ab Etappe 3 festlegen
+- [ ] Messung gegen 0.1: Einwohner und Gold dürfen nicht schlechter werden
+
+---
+
+## Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel
+
+### 2.1 Aus Nahrung werden Fisch und Brot
+
+**Ziel:** Die Ware „Nahrung“ verschwindet. Fischereien liefern Fisch, Bäckereien Brot.
+
+- [ ] `goods.json`: `food` wird `fish` (das Symbol zeigt schon heute einen Fisch), neu `bread` mit eigenem Symbol
+- [ ] `buildings.json`: Fischerei → Fisch, Bäckerei → Brot. Die Bäckerei backt nur noch halb so schnell (120 statt 60
+      Takte), eine versorgt damit 250 Einwohner. Ändert sich der Brotverbrauch, zieht die Taktzahl mit
+- [ ] Die Fischerei bringt 2 Fische je Fahrt statt 1. Die Fahrt dauert gleich lang, sonst würde das Boot doppelt so
+      schnell rudern (die Animation folgt dem Produktionstakt). Passt das zum Ausgangspuffer von 4?
+- [ ] `population.json`: Fisch auf allen Stufen, Brot ab den Siedlern; Startlager 30 Fisch statt 30 Nahrung
+- [ ] `trade.json`: das Bergdorf verkauft heute Nahrung, künftig Fisch oder Brot (Vorschlag: Brot)
+- [ ] `ai.json`: `belowStock` der Fischer auf Fisch; Getreide, Mühle und Bäckerei erst, wenn Siedler da sind
+- [ ] Spielstand v14: `food` wird überall zu `fish`, also in Lagern, Karren, Laderäumen, Routen und Aufträgen; die Häuser
+      bekommen den Brotplatz leer dazu
+- [ ] Tests und Szenarien, die „food“ benutzen, umstellen
+
+Auf warmen Inseln wächst kein Getreide. Wer dort startet, braucht für Brot die zweite Insel, wie heute schon für Tuch.
+
+### 2.2 Räucherei
+
+**Ziel:** Fisch + Holz → Räucherfisch.
+
+- [ ] Ware `smoked_fish`, Gebäude `smokehouse`, frei ab 50 Einwohnern der Stufe 1
+- [ ] Häuser und Räucherei teilen sich den Fisch. Test: bei knappem Fisch werden zuerst die Häuser satt, sonst ziehen
+      Pioniere aus, während geräuchert wird
+- [ ] Modell: Holzhaus mit Räucherkammer, Fische an der Stange, Rauch; `spiel`: eine Möwe stiehlt einen Fisch
+
+### 2.3 Hutmacher
+
+**Ziel:** Wolle → Filzhut.
+
+- [ ] Ware `felt_hat`, Gebäude `hatter`
+- [ ] Weber und Hutmacher teilen sich die Wolle. Test: bei knapper Wolle bekommen beide etwas
+- [ ] Modell: Werkstatt mit großem Hut als Ladenschild; `spiel`: ein Hut fliegt weg und kommt zurück
+
+### 2.4 Neue Einwohnerregel
+
+**Ziel:** Jede vorrätige Ware hebt die Grenze des Hauses, die letzte Ware löst den Aufstieg aus.
+
+- [ ] `population.json`: **eine** Liste für alle Stufen. Je Eintrag: Ware(n), ab welcher Stufe, Einwohner, Verbrauch,
+      Aufstiegsware von Stufe, freiwillig. Die Position in der Liste ist der Platz im Hausvorrat und bleibt beim
+      Aufstieg gleich
+- [ ] `sim::residentCap(Haus)`: Summe der vorrätigen Waren der Stufe, mit und ohne Zusatzwaren
+- [ ] Zuzug bis zur Grenze, Auszug bis zur Grenze, **nicht** mehr bis 0. Steuerregeln bleiben
+- [ ] Aufstieg: Einwohner mindestens am Maximum der Stufe und Aufstiegsware vorrätig, `advanceTicks` wie heute
+- [ ] Abstieg nach E1
+- [ ] Kurze Lücken dürfen nicht flackern: ist eine Ware nur einen Moment leer, zieht wegen `moveOutTicks` noch
+      niemand aus. Test dafür
+- [ ] Warenverteilung (Devlog 043): Aufstiegswaren sind heute von der gleichmäßigen Verteilung ausgenommen. Bleibt so,
+      aber nur für Häuser, denen sie noch zum Aufstieg fehlt
+- [ ] Tuchkette (Schaffarm, Weide, Weberei) erst ab 20 Einwohnern der Stufe 1. Nur mit Fisch sind das vier Häuser zu 5
+- [ ] Brot erst ab 20, Filzhüte und Alkohol ab 50, Tabak ab 100 Einwohnern der Stufe 2
+- [ ] Laden prüft: die Summe je Stufe ergibt genau `maxResidents`
+- [ ] `bis_buerger.json`, Demos und Referenz-Hashes anpassen
+
+**Zwischenstand bis Etappe 3,** damit Stufe 3 erreichbar bleibt: „Alkohol oder Tabak“ löst weiter den Aufstieg zum
+Bürger aus und bringt dort +10. Stufe 1 und 2 stehen schon mit den endgültigen Werten.
+
+**Tests:** 5 → 8 → Aufstieg auf Stufe 1; jede Ware einzeln weg und wieder da; Abstieg und Wiederaufstieg; Migration
+eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
+
+### 2.5 Anzeige
+
+- [ ] Haus-Info: je Ware Symbol, Vorrat und „+3 Einwohner“; Zeile „13 von 15, es fehlt: Filzhüte“; Aufstiegsware
+      eigens benannt; freiwillige Waren als solche gekennzeichnet
+- [ ] Bauinfo des Hauses: was jede Stufe braucht
+- [ ] Warnung, wenn ein Abstieg droht, und warum
+- [ ] Passt die Liste bei 10 Waren noch ins Feld? Mit vollem Bürgerhaus prüfen
+
+### 2.6 KI und Balance
+
+- [ ] Regeln für Räucherei und Hutmacher; Bedarf an Fisch, Holz und Wolle nachziehen (Fischer, Holzfäller, Schaffarmen)
+- [ ] Reichen die Küstenplätze? Heute höchstens 6 Fischereien je KI, das wären 750 Einwohner ohne Räucherei
+- [ ] Neue Eröffnung: vier Häuser mit Fisch, dann Tuch (ab 20), dann Räucherei (ab 50, sieben Häuser mit Fisch und Tuch).
+      Die KI setzt heute nur zwei Häuser vorweg und baut Schaffarm und Weberei sofort; sie darf nicht auf die Sperre
+      warten und dabei stehen bleiben
+- [ ] `perHouses` gegen die Tabelle „reicht für“ prüfen
+- [ ] Messung gegen 1.6. Ziel: Reihenfolge leicht < normal < schwer bleibt, niemand verarmt, Siedler und Bürger werden
+      erreicht. Wie viel langsamer es werden darf, entscheiden wir an den Zahlen
+
+---
+
+## Etappe 3: Flugdrachen
+
+### 3.1 Warme Inseln: Farbpflanze
+
+**Ziel:** Ein Rohstoff, den es nur auf den warmen Inseln gibt.
+
+- [ ] Ware `dye_plant` mit `fertility`
+- [ ] `islands.json` und `islands_512.json`: warme Inseln (heute Tabak und Zuckerrohr) bekommen sie
+- [ ] Farbpflanzenfarm mit Feld nach dem Muster der Tabakfarm, Feld in kräftigen Blütenfarben
+- [ ] Hauptmenü und Inselinfo zeigen die neue Fruchtbarkeit
+- [ ] Spielstand v15: warme Inseln alter Stände bekommen die Fruchtbarkeit
+- [ ] Test: auf jeder Karte hat mindestens eine Insel Farbpflanzen, und sie ist per Schiff erreichbar
+
+### 3.2 Papiermühle
+
+**Ziel:** Holz → Papier, nur am Fluss.
+
+- [ ] Gebäude `paper_mill`: Flusskacheln im kleinen Radius als Rohstoffquelle
+- [ ] Rohstoffquelle **und** Zutat zugleich gab es noch nie (später auch bei der Tabakfarm). Die Sim kann es, Bauinfo und KI-Platzsuche ansehen
+- [ ] Vorher prüfen: findet jede Insel der beiden Karten über viele Seeds einen Platz? Flüsse sind kurz (26–48 Kacheln)
+- [ ] Meldung beim Bauen: „braucht einen Fluss“
+- [ ] Modell mit Wasserrad, das sich beim Arbeiten dreht; `spiel`: ein Blatt Papier segelt davon
+
+### 3.3 Färberei
+
+**Ziel:** Tuch + Farbpflanze → gefärbtes Tuch.
+
+- [ ] Ware `dyed_cloth`, Gebäude `dye_works`
+- [ ] Tuch ist zugleich Bedürfnis und Zutat. Test: die Färberei nimmt den Häusern nicht alles weg
+- [ ] Beide Wege müssen gehen: Farbpflanze zur Heimat oder Tuch auf die warme Insel
+- [ ] Modell: offene Bottiche in kräftigen Farben, bunte Tuchbahnen auf der Leine; `spiel`: jemand kleckert einen Farbfleck
+
+### 3.4 Drachenmacher
+
+**Ziel:** Papier + gefärbtes Tuch → Flugdrachen.
+
+- [ ] Ware `kite`, Gebäude `kite_maker`
+- [ ] Modell: ein bunter Drachen steht über dem Dach; `spiel`: er macht einen Looping
+
+### 3.5 Bedürfnisse umstellen
+
+- [ ] Flugdrachen lösen den Aufstieg zum Bürger aus
+- [ ] Tabak und Alkohol einzeln und freiwillig, +2 je Ware. Sie zählen nicht für Aufstieg und Abstieg
+- [ ] Neue Rezepte: die Brennerei braucht auch Kohle, die Tabakfarm auch Papier. Mit dem neuen Verbrauch von je 0,010
+      versorgt eine Tabakfarm 200, eine Brennerei 250 Einwohner
+- [ ] Erst hier umstellen, nicht früher: bis dahin lösen Alkohol oder Tabak den Aufstieg aus, und Papier gibt es erst
+      ab 3.2
+- [ ] Die Tabakfarm ist der erste Hof mit Zutat: sie braucht einen eigenen Karren und einen Eingangspuffer
+- [ ] Beides muss auf der warmen Insel allein gehen (Wald für Kohle, Fluss für Papier) oder per Schiff
+- [ ] Alte Spielstände: stehende Brennereien und Tabakfarmen warten auf die neue Zutat, der Spieler bekommt einen Hinweis
+- [ ] Test über die Defs: wenn eine Kette frei wird, sind auch die Betriebe für alle ihre Zutaten frei
+- [ ] Zwischenstand aus 2.4 zurücknehmen
+- [ ] Übergang für Stufe 3 bis Etappe 4: Flugdrachen zählen dort +10 (statt +4), damit 25 erreichbar bleibt
+- [ ] Test: auf einer kalten Heimatinsel wird ein Siedlerhaus ohne Seefahrt mit 15 voll, steigt aber nicht auf
+
+### 3.6 KI segelt für Rohstoffe
+
+Der heutige Auslöser passt weiter: Siedlerhäuser sind voll, und die Aufstiegsware fehlt.
+
+- [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Farbpflanze
+- [ ] Route lädt Rohstoffe; die Kolonie baut die Farm, die Heimat verarbeitet
+- [ ] Freiwillige Waren lösen keine Kolonie aus, fahren aber mit, wenn sie da sind
+- [ ] Leicht segelt nicht und handelt nicht, bleibt auf kalten Inseln also bei Siedlern. Mit 0.1 vergleichen
+- [ ] Startet die KI auf einer warmen Insel, fehlen ihr Wolle und Getreide. Verhalten messen
+- [ ] Messung gegen 2.6
+
+### 3.7 Baumenü
+
+- [ ] Nach Etappe 3 hat das Menü elf Einträge mehr, nach Etappe 4 sechzehn. Bei kleinem Fenster und großer Schrift ansehen
+- [ ] Vorschlag, falls zu voll: nach Wohnstufe gruppieren statt nach Rohstoff und Verarbeitung
+
+---
+
+## Etappe 4: Sorbet und Edelpilze
+
+### 4.1 Eiswerk, Eiskeller, schmelzendes Eis
+
+**Ziel:** Eis vom Berg, das ohne Kühlung verloren geht.
+
+- [ ] Gebäude `ice_works`: Bergkacheln im Radius, wie der Steinmetz
+- [ ] Ware mit Feld `"melts"` in `goods.json` (Anteil je Minute). Die Regel steht in den Daten, nicht beim Eis
+- [ ] Schmelzen im Lager je Insel und Partei in festem Takt, mit ganzen Zahlen und Restspeicher (Spielstand v16)
+- [ ] Gebäude `ice_cellar`: schützt eine feste Menge der Insel
+- [ ] Schmelzen im Laderaum der Schiffe
+- [ ] Anzeige: Verlust je Minute im Lager, Warnung ohne Keller
+- [ ] Tests zur Warenerhaltung kennen Schmelzverlust als eigenen Posten
+
+### 4.2 Zuckerpresse und Sorbetmacher
+
+- [ ] Gebäude `sugar_press` (Zuckerrohr → Sirup) und `sorbet_maker` (Eis + Sirup → Sorbet)
+- [ ] Beide Wege müssen gehen: Sirup zum Eis oder Eis zum Zucker
+- [ ] Brennerei und Presse teilen sich das Zuckerrohr
+
+### 4.3 Pilzwald in der Sim
+
+**Ziel:** Bewuchs wächst langsam auf Waldkacheln und kommt nach einer Rodung wieder, solange genug Wald da ist.
+
+- [ ] Bewuchs je Kachel als eigene Schicht (`Tile` ist mit 8 Byte voll): 25 KB auf 160², 262 KB auf 512²
+- [ ] Wachstum reihum, je Tick nur ein kleiner Teil der Kacheln, ohne Zufall oder mit dem eigenen RNG
+- [ ] Regeln in den Defs: Wachstumszeit, wie viel Wald im Umkreis „genug“ ist, Bremse durch Holzfäller und Köhlerei (E8, E12)
+- [ ] Rodung setzt die Kachel auf 0; neu gepflanzter Wald fängt bei 0 an; die übrigen Kacheln wachsen weiter
+- [ ] Spielstand v17, platzsparend gespeichert wie die Straßen; alte Stände und neue Karten starten mit etwas Bewuchs
+- [ ] Tests: Wachstum, Rodung und Rückkehr, zu wenig Wald, Holzfäller daneben, gleicher Hash mit und ohne Threads
+- [ ] Tickzeit und Snapshot-Kosten auf 512² messen
+
+### 4.4 Pilzsammler und sichtbarer Bewuchs
+
+- [ ] Gebäude `mushroom_hut`: zählt reife Pilzkacheln im Radius. Das ist eine neue Art Rohstoffquelle neben Gelände und
+      Feldern
+- [ ] Ernten verbraucht nichts (Vorschlag), die Zahl der reifen Kacheln bestimmt das Tempo
+- [ ] Wald pflanzen muss auch im Umkreis des Pilzsammlers erlaubt sein
+- [ ] Gelände: Pilze in zwei bis drei Stufen, dichter und größer als die heutigen. Der Chunk baut sich nur neu, wenn eine
+      Kachel die Stufe wechselt, nicht bei jedem Wachstum
+- [ ] Sammler geht zu einer Pilzkachel und zurück, wie der Holzfäller (`workers.h`)
+
+### 4.5 Bedürfnisse umstellen
+
+- [ ] Sorbet +3 und Edelpilze +3 auf Stufe 3, Flugdrachen zurück auf +4
+- [ ] Warenverteilung und Wege der Einwohner mit vollen Bürgerhäusern messen (Stolperstelle 6)
+
+### 4.6 KI für Stufe 3
+
+- [ ] Regeln für Eis, Sorbet und Pilze; Eiskeller vor dem zweiten Eiswerk
+- [ ] Wald für Pilze freihalten (`keepForest` kennt heute nur Holzfäller)
+- [ ] Laderaum ist mit vier Waren voll: Rangfolge, freiwillige Waren zuletzt, oder ein zweites Schiff
+
+---
+
+## Etappe 5: Abschluss
+
+### 5.1 Gesamtbalance, Szenarien, README, Release
+
+- [ ] Eine Partie von Hand vom Start bis zu vollen Bürgerhäusern
+- [ ] KI über viele Seeds gegen 0.1, alle drei Stufen, beide Karten
+- [ ] Steuern und Unterhalt: trägt sich eine Stadt auf jeder Stufe?
+- [ ] Demo-Szenarien zeigen die neuen Ketten, README mit neuem Bild
+- [ ] Release nach [RELEASE.md](../RELEASE.md), Tag nur auf Ansage
+
+## Nicht in diesem Plan
+
+Stufe 4, Feuerwerk mit Festen, Heißluftballon, weitere Erze außer Eisen, verschmutzte Flüsse, Algen und Glas (kämen mit den
+Schneekugeln der Stufe 4). Platz ist vorgesehen: 12 Plätze im Hausvorrat, vier Stufen, und nach diesem Plan sind 25
+von 32 Waren belegt.
