@@ -11,7 +11,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | | Schritt | Aufwand | Spielstand | `worldHash` |
 |---|---|---|---|---|
 | | **Etappe 0: Vorarbeiten (im Spiel ändert sich nichts)** | | | |
-| ⬜ | 0.1 Messbasis festhalten | klein | – | – |
+| ✅ | 0.1 Messbasis festhalten | klein | – | – |
 | ⬜ | 0.2 Eigener Hausvorrat mit 12 Plätzen | mittel | **v11** | bricht |
 | | **Etappe 1: Werkzeug** | | | |
 | ⬜ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
@@ -85,6 +85,7 @@ Schon entschieden:
   Fischerei, Holzfäller, Steinmetz und alles ohne Eintrag sind von Anfang an frei.
 
 - **Einmal freigeschaltet bleibt freigeschaltet,** auch wenn die Einwohnerzahl wieder sinkt.
+- **Träger:** jedes Haus hat einen, dazu je 10 Einwohner einen weiteren (10 Einwohner: 2, 20 Einwohner: 3).
 - **Werkzeug als Baukosten:** erst die Gebäude ab der Flugdrachen-Kette (Etappe 3) kosten Werkzeug. Werkzeugkette,
   Räucherei und Hutmacher kosten keins. Vorschlag für die Menge: je 2, dazu Ziegel.
 
@@ -148,9 +149,9 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Farbpflanze muss sie das lernen (3.6).
 5. **Der Schoner hat vier Laderäume.** Farbpflanze, Tabak, Alkohol und Zuckerrohr oder Sirup füllen
    ihn genau. Für Baumaterial zur Kolonie bleibt dann kein Platz auf derselben Fahrt (4.6).
-6. **Ein Einwohner je Haus holt alles zu Fuß.** Bei 5,0 Waren je Minute und 2–3 Stück je Weg sind das rund zwei Wege je
-   Minute. Ein Hub am Rand des Radius schafft etwa zweieinhalb. Das wird knapp und wird in jeder Etappe gemessen.
-   Gegenmittel: mehrere Waren je Weg oder ein zweiter Einwohner ab Stufe 2.
+6. **Ein Einwohner je Haus holt alles zu Fuß.** Bürger sind heute 33 % der Zeit unterwegs (078). Mit dem geplanten
+   Verbrauch wären es grob 63 %, mit Tabak und Alkohol 82 %, entfernte Häuser kämen nicht mehr nach. Deshalb bekommt
+   ein Haus je 10 Einwohner einen Träger mehr (2.4): ein volles Bürgerhaus hat drei, das wären grob 21 bis 27 % je Träger.
 7. **Def-Indizes.** Das KI-Gedächtnis speichert Def-Nummern (`goalDef`, `demolish.def`). Neue Gebäude kommen deshalb ans
    **Ende** von `buildings.json`; das Baumenü sortiert ohnehin nach Kategorie. Waren sind per ID gespeichert und
    unkritisch.
@@ -158,6 +159,11 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
    heutigen Bedürfnisse voraus. Sie werden in 2.1, 2.4, 3.5 und 4.5 bewusst neu gesetzt, sonst nie.
 9. **Fisch trägt mehr Last als Nahrung heute.** Brot deckt den Fisch nicht mehr mit ab, und die Räucherei braucht auch
    welchen. Dafür fängt eine Fischerei doppelt so viel. Ob die Küstenplätze reichen, zeigt die Messung (2.6).
+10. **Die KI bleibt manchmal stecken.** In 6 bis 10 % der Läufe setzt sie schon heute die Weberei nicht und bleibt bei
+    Pionieren (078). Oft liegt viel Berg um das Startkontor, aber nicht immer. Jede neue Kette braucht noch mehr Platz.
+    Ursache zuerst genau klären, dann beheben (1.6).
+11. **„Schwer“ ist heute schwächer als „normal“** (078). Das Ziel „leicht < normal < schwer“ muss erst hergestellt werden
+    (2.6).
 
 ## Rezept: ein neues Gebäude
 
@@ -186,13 +192,16 @@ Gilt für jeden Schritt, der eins bringt.
 
 **Ziel:** Zahlen von heute, gegen die jede Etappe verglichen wird.
 
-- [ ] KI-Läufe über viele Seeds je Stufe (leicht, normal, schwer), 60 und 90 Minuten: Einwohner je Stufe, Gold, Tick des
-      ersten Siedler- und Bürgerhauses
-- [ ] Tickzeit, Karrenzahl und Auslastung der Einwohner auf 160² und 512²
-- [ ] Skript und Ergebnis so ablegen, dass es in jeder Etappe gleich wieder läuft
+- [x] KI-Läufe über viele Seeds je Stufe (leicht, normal, schwer): Einwohner je Stufe, Gold, erste Siedler und Bürger
+- [x] Tickzeit, Karrenzahl und Auslastung der Einwohner auf 160² und 512²
+- [x] Skript und Ergebnis abgelegt: `tools/measure-ai.py`, `docs/messungen/0-basis.json`
 
-Ein Einzellauf zur Orientierung (2026-12-17, Standardkarte, 60 Minuten, KI auf Ostwacht): 32 Pioniere, 102 Siedler,
-195 Bürger; teuerster Tick 2,2 ms.
+Ergebnis und Auffälligkeiten: [Devlog 078](devlog/078-messbasis-warenketten.md). Vergleichen in jeder Etappe:
+
+```
+tools/measure-ai.py --out docs/messungen/<etappe>.json
+tools/measure-ai.py --compare docs/messungen/0-basis.json docs/messungen/<etappe>.json
+```
 
 ### 0.2 Eigener Hausvorrat mit 12 Plätzen
 
@@ -279,6 +288,8 @@ Werkzeug kosten. An den Bedürfnissen der Häuser ändert sie nichts.
 ### 1.6 KI und Werkzeugkosten
 
 - [ ] Die KI baut die Kette nach der Freischaltung, bevor ihr Werkzeug ausgeht, und reißt eine erschöpfte Mine samt Kette ab
+- [ ] Klären, warum die KI in manchen Läufen stecken bleibt (Seeds 1011, 1013, 1042). Vermutlich beim Startplatz das freie
+      Bauland mitzählen, heute zählt nur die Nähe zur Inselmitte
 - [ ] Werkzeug für ein Kontor zurückhalten, sonst kann sie keine Kolonie gründen
 - [ ] Danach die Werkzeugkosten für die Gebäude ab Etappe 3 festlegen
 - [ ] Messung gegen 0.1: Einwohner und Gold dürfen nicht schlechter werden
@@ -339,6 +350,9 @@ Auf warmen Inseln wächst kein Getreide. Wer dort startet, braucht für Brot die
       aber nur für Häuser, denen sie noch zum Aufstieg fehlt
 - [ ] Tuchkette (Schaffarm, Weide, Weberei) erst ab 20 Einwohnern der Stufe 1. Nur mit Fisch sind das vier Häuser zu 5
 - [ ] Brot erst ab 20, Filzhüte und Alkohol ab 50, Tabak ab 100 Einwohnern der Stufe 2
+- [ ] Träger nach Einwohnern: 1 + Einwohner / 10, also ab 10 zwei, ab 20 drei. Steigt die Zahl, kommt ein Träger dazu;
+      sinkt sie, geht einer, aber erst wenn er leer zu Hause steht (keine Ware verschwindet)
+- [ ] Zwei Träger desselben Hauses holen nicht dieselbe fehlende Ware doppelt. Wege danach messen (`--walkers`)
 - [ ] Laden prüft: die Summe je Stufe ergibt genau `maxResidents`
 - [ ] `bis_buerger.json`, Demos und Referenz-Hashes anpassen
 
@@ -364,7 +378,7 @@ eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
       Die KI setzt heute nur zwei Häuser vorweg und baut Schaffarm und Weberei sofort; sie darf nicht auf die Sperre
       warten und dabei stehen bleiben
 - [ ] `perHouses` gegen die Tabelle „reicht für“ prüfen
-- [ ] Messung gegen 1.6. Ziel: Reihenfolge leicht < normal < schwer bleibt, niemand verarmt, Siedler und Bürger werden
+- [ ] Messung gegen 1.6. Ziel: leicht < normal < schwer (gilt heute nicht), niemand verarmt, Siedler und Bürger werden
       erreicht. Wie viel langsamer es werden darf, entscheiden wir an den Zahlen
 
 ---

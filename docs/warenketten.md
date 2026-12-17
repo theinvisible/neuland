@@ -39,6 +39,7 @@ werden mit jeder Stufe komplexer. Waren und Konzepte sollen möglichst nicht sch
   - Stufe 1: Tuch ab 20, Räucherfisch ab 50
   - Stufe 2: Brot ab 20, Filzhüte, Alkohol und Werkzeug ab 50, Flugdrachen und Tabak ab 100
   - Stufe 3: Sorbet ab 50, Edelpilze ab 100
+- **Träger:** jedes Haus hat einen Träger, je 10 Einwohner kommt einer dazu (10 Einwohner: 2, 20 Einwohner: 3).
 - **Werkzeug als Baukosten:** ab der Flugdrachen-Kette brauchen die Gebäude auch Werkzeug zum Bauen.
 
 ## Vorschlag: Einwohner je Ware

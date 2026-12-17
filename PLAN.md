@@ -788,6 +788,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Gebirgsketten** | [Devlog 076](docs/devlog/076-gebirgsketten.md): je Insel eine zusammenhängende Kette mit Ausläufern statt verstreuter Einzelberge, seitlich versetzt, damit eine große Ebene bleibt; Höhe wächst mit dem Abstand zum Rand, scharfe Fels- und Schneelinie; am Fuß ist Platz für spätere Minen | nein | **gebrochen** (andere Karte) | unverändert |
 | ✅ **Leben im Küstenwasser** | [Devlog 077](docs/devlog/077-leben-im-kuestenwasser.md): klares, türkises Flachwasser mit Lichtnetzen am Grund; Korallenriffe, Seegraswiesen, Tang, Riesenmuscheln und Seeigel aus Blender; Wasserpflanzen wiegen sich in der Strömung | nein | unverändert | unverändert |
 | ⬜ **M23** | Render-Feinschliff (✅ Punkt 1 und 3, s. o.), ~~Rasterizer-Thread~~ (gebaut in 036, entfallen mit 070), Linux/TSan/ASan (✅ gefahren, s. o.), Ton-/Asset-Politur | ja (einer) | unverändert | unverändert |
+| ✅ **Messbasis für die Warenketten** | [Devlog 078](docs/devlog/078-messbasis-warenketten.md): `tools/measure-ai.py` misst die KI über 96 Seeds und vergleicht zwei Stände, Ergebnis in `docs/messungen/`; im Spiel unverändert | nein | unverändert | unverändert |
 | ⬜ **Warenketten für die Wohnstufen** | Ideen und Festlegungen: [docs/warenketten.md](docs/warenketten.md); Bauplan in Schritten (Entwurf): [docs/plan-warenketten.md](docs/plan-warenketten.md) | nein | bricht | neue Formate (v11 ff.) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 

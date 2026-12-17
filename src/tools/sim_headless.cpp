@@ -1,5 +1,5 @@
-// sim_headless — Balancing-CLI: Defs + Karte laden, Startkontor, Szenario, N Ticks, Lagertabelle / CSV.
-// Kein SDL: nutzt nur neuland_core. Pfade relativ zu NEULAND_SOURCE_DIR, ueberschreibbar per --defs/--scenario.
+// sim_headless — balancing CLI: load defs + map, starting trading post, scenario, N ticks, stock table / CSV.
+// No SDL: uses neuland_core only. Paths are relative to NEULAND_SOURCE_DIR, override with --defs/--scenario.
 #include "core/log.h"
 #include "data/defs.h"
 #include "data/save.h"
@@ -40,7 +40,7 @@ using namespace neuland;
 
 namespace {
 
-// Ausbaustufe fuer die Hub-Zeile (Devlog 065): Stufe 1 = "+1" (Kontor II).
+// Upgrade level for the hub line (Devlog 065): level 1 = "+1" (Trading post II).
 const char* fmtLevel(u8 level) {
     static thread_local char buf[8];
     std::snprintf(buf, sizeof buf, "+%u", static_cast<unsigned>(level));
@@ -65,11 +65,12 @@ void usage() {
               "  --no-ai       keine Gegner aufsetzen (Balancing ohne KI-Rauschen messen)\n"
               "  --no-villages keine Eingeborenendoerfer (M21: Kontrollkarte ohne Handel)\n"
               "  --village N[:profil]  Dorf auf Insel N (trade.json-Profil, Default village_south) statt der Doerfer der Karte; mehrfach\n"
+              "  --walkers     Auslastung der Einwohner auf ihren Wegen, gemittelt ueber die letzten 10 Spielminuten\n"
               "  --quiet       nur Endtabelle ausgeben");
 }
 
-// Spitzenwert des Arbeitsspeichers dieses Prozesses in MiB (0, wenn nicht ermittelbar). Nur hier im Tool —
-// neuland_core bleibt frei von Plattform-APIs.
+// Peak memory of this process in MiB (0 if it cannot be determined). Only here in the tool —
+// neuland_core stays free of platform APIs.
 f64 peakWorkingSetMiB() {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc{};
@@ -93,13 +94,13 @@ int main(int argc, char** argv) {
     std::string csvFile, csvAllFile, saveFile, loadFile, mapFile, aiProfile;
     u64 ticks = 10 * sim::kTicksPerMinute;
     u64 every = 100;
-    bool useScenario = true, quiet = false, list = false, report = false, reportAll = false, useAi = true, fillRoads = false, aiTiming = false;
+    bool useScenario = true, quiet = false, list = false, report = false, reportAll = false, useAi = true, fillRoads = false, aiTiming = false, walkers = false;
     int humanIsland = 0;
-    std::vector<std::pair<int, std::string>> opponents; // (Insel, Preset-ID oder leer)
+    std::vector<std::pair<int, std::string>> opponents; // (island, preset ID or empty)
     IVec2 sail{-1, -1}, mapSize{0, 0};
-    bool noVillages = false;                                   // M21: Doerfer der Karte weglassen (Kontrollkarte)
-    bool noRivers = false;                                     // Devlog 029: Fluesse der Karte weglassen (Kontrollkarte)
-    std::vector<std::pair<int, std::string>> villages;         // M21: --village N[:profil] ersetzt die Doerfer der Karte
+    bool noVillages = false;                                   // M21: leave out the villages of the map (control map)
+    bool noRivers = false;                                     // Devlog 029: leave out the rivers of the map (control map)
+    std::vector<std::pair<int, std::string>> villages;         // M21: --village N[:profile] replaces the villages of the map
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -129,6 +130,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--report-all")) report = reportAll = true;
         else if (!std::strcmp(a, "--csv-all")) next(csvAllFile);
         else if (!std::strcmp(a, "--ai-timing")) aiTiming = true;
+        else if (!std::strcmp(a, "--walkers")) walkers = true;
         else if (!std::strcmp(a, "--ai-profile")) next(aiProfile);
         else if (!std::strcmp(a, "--human-island") && i + 1 < argc) humanIsland = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--opponent") && i + 1 < argc) {
@@ -144,7 +146,7 @@ int main(int argc, char** argv) {
 
     data::Defs defs;
     if (!defs.load(defsDir)) return 1;
-    if (!mapFile.empty() && !defs.loadIslands(mapFile)) return 1; // andere Karte, dieselben uebrigen Defs
+    if (!mapFile.empty() && !defs.loadIslands(mapFile)) return 1; // another map, the same other defs
     if (noRivers) defs.disableRivers(); // Devlog 029
     sim::MapGenConfig mapgen = defs.mapgen();
     if (mapSize.x > 0) mapgen.size = mapSize;
@@ -168,9 +170,9 @@ int main(int argc, char** argv) {
     } else {
         sim::generateWorld(world, mapgen);
         sim::initEconomy(world, defs.population());
-        // Startsequenz wie SimHost::reset (M20: sim/match.h): Mensch auf Insel 1 mit Kontor + Schiff 1, Gegner aus ai.json.
+        // Starting sequence as in SimHost::reset (M20: sim/match.h): human on island 1 with trading post + ship 1, opponents from ai.json.
         const int kontor = defs.buildingIndex("kontor"), pier = defs.buildingIndex("pier");
-        sim::MatchSetup m = sim::defaultMatch(sd, useAi, mapgen); // inkl. Doerfer der Karte (M21)
+        sim::MatchSetup m = sim::defaultMatch(sd, useAi, mapgen); // including the villages of the map (M21)
         if (noVillages) m.villages.clear();
         if (!villages.empty()) {
             m.villages.clear();
@@ -204,19 +206,19 @@ int main(int argc, char** argv) {
     }
 
     std::vector<sim::Command> cmds;
-    sim::Scenario sc; // inkl. Zeitleiste (Schiff 1), pro Tick abgefragt
+    sim::Scenario sc; // including the timeline (ship 1), queried every tick
     if (useScenario) {
-        if (loaded && meta.scenario) { // der Stand bringt seine Zeitleiste mit (SaveMeta::scenario) — wie beim Laden im Spiel
+        if (loaded && meta.scenario) { // the savegame brings its timeline along (SaveMeta::scenario) — as when loading in the game
             sc = *meta.scenario;
-            if (!meta.demoActive) sc.timeline.clear(); // lief im Stand nicht (mehr): hier auch nicht
+            if (!meta.demoActive) sc.timeline.clear(); // was not running (any more) in the savegame: not here either
         } else if (!defs.loadScenario(scenarioFile, sc)) {
             return 1;
         }
-        if (!loaded) cmds = sim::buildSettlement(world, bd, sc); // geladener Stand hat die Siedlung schon
+        if (!loaded) cmds = sim::buildSettlement(world, bd, sc); // a loaded savegame already has the settlement
         log::info("szenario: {} Commands, {} Zeitleisten-Schritte", cmds.size(), sc.timeline.size());
     }
     if (sail.x >= 0 && ship) cmds.push_back(sim::MoveShip{ship, sail});
-    u64 firstCitizenTick = 0; // erster Tick mit einem bewohnten Haus der Stufe >= 2
+    u64 firstCitizenTick = 0; // first tick with an inhabited house of tier >= 2
     auto checkCitizen = [&]() {
         if (firstCitizenTick) return;
         for (usize i = 1; i < world.buildings.size(); ++i)
@@ -235,7 +237,7 @@ int main(int argc, char** argv) {
         csv << '\n';
     }
     std::ofstream csvAll;
-    if (!csvAllFile.empty()) { // M20: je (Insel, Partei mit Kontor) eine Zeile — das alte CSV bleibt unveraendert (Vergleiche!)
+    if (!csvAllFile.empty()) { // M20: one line per (island, party with a trading post) — the old CSV stays as it is (comparisons!)
         csvAll.open(csvAllFile);
         if (!csvAll) {
             log::error("kann {} nicht schreiben", csvAllFile);
@@ -286,7 +288,7 @@ int main(int argc, char** argv) {
             csv << '\n';
         }
     };
-    // --report: je Spielminute eine Zeile Geld / Einwohner je Stufe / Haeuser / Betriebe aktiv
+    // --report: one line per game minute with money / residents per tier / houses / active workshops
     auto reportRow = [&](bool header) {
         if (!report) return;
         if (header) {
@@ -296,8 +298,8 @@ int main(int argc, char** argv) {
             std::printf(" %7s %7s\n", "Haeuser", "aktiv");
             return;
         }
-        // Ohne --report-all die alte Zeile: Gold der Partei 1, Einwohner/Haeuser ueber **alle** Parteien (Vergleichbarkeit mit
-        // frueheren Laeufen); mit --report-all eine Zeile je wirtschaftender Partei, alles nach Besitzer gefiltert (M20).
+        // Without --report-all the old line: money of party 1, residents/houses over **all** parties (comparable with earlier
+        // runs); with --report-all one line per economic party, everything filtered by owner (M20).
         for (u8 p = 1; p <= (reportAll ? sim::kMaxPlayers : u8{1}); ++p) {
             if (reportAll && !world.player(p).economic()) continue;
             const u8 owner = reportAll ? p : u8{0};
@@ -319,14 +321,14 @@ int main(int argc, char** argv) {
     };
     reportRow(true);
 
-    // Nur die Tick-Schleife messen; dazu der teuerste einzelne Tick (M18: Spitzen sind schlimmer als Durchsatz)
-    // und die Sim-Zaehler (sim/stats.h) ab hier — Aufbau und Szenario zaehlen nicht mit.
+    // Time the tick loop only, plus the most expensive single tick (M18: spikes are worse than throughput) and the sim
+    // counters (sim/stats.h) from here on — setup and scenario do not count.
     sim::resetSimStats();
     f64 maxTickUs = 0.0;
     u64 maxTick = 0;
-    // --ai-timing (M20): der Pfad des Spiels — Parteien einzeln planen (aiPlanFor), Plaene uebernehmen, dann der Tick ohne
-    // KI-Def. Per Konstruktion bitgleich zu sim::step mit KI (M16); hier zusaetzlich die Uhr um jede Planung (messen, nie
-    // entscheiden — R5).
+    // --ai-timing (M20): the path of the game — plan the parties one by one (aiPlanFor), apply the plans, then the tick without
+    // an AI def. Bit-identical to sim::step with AI by construction (M16); here with a clock around every plan (measure, never
+    // decide — R5).
     std::array<f64, sim::kMaxPlayers> aiMs{};
     std::array<u64, sim::kMaxPlayers> aiRounds{};
     std::vector<u8> aiSlotBuf;
@@ -355,13 +357,29 @@ int main(int argc, char** argv) {
         const f64 us = std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - s0).count();
         if (us > maxTickUs) { maxTickUs = us; maxTick = world.tick; }
     };
+    // --walkers: each house has one resident who fetches everything on foot. How much of the time are they under way? Sampled
+    // once per second over the last ten minutes, per house — the mean hides the houses at the rim that cannot keep up.
+    constexpr u64 kWalkerWindow = 10 * sim::kTicksPerMinute, kWalkerStep = 10;
+    const u64 endTick = world.tick + ticks;
+    std::vector<u32> walkerBusy, walkerSeen; // index = building handle
+    auto sampleWalkers = [&]() {
+        if (!walkers || world.tick % kWalkerStep != 0 || world.tick + kWalkerWindow < endTick) return;
+        walkerBusy.resize(world.buildings.size());
+        walkerSeen.resize(world.buildings.size());
+        for (const sim::Cart& c : world.carts) {
+            const sim::Building* b = world.building(c.home);
+            if (!b || !bd[b->def].residence || b->residents == 0) continue;
+            ++walkerSeen[c.home];
+            walkerBusy[c.home] += c.state != sim::CartState::Idle;
+        }
+    };
     const auto t0 = std::chrono::steady_clock::now();
     if (ticks > 0) {
         if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
-        stepTimed(); // Tick 1 traegt die Szenario-Commands
+        stepTimed(); // tick 1 carries the scenario commands
         if (fillRoads && !loaded) {
-            // Stresskarte (M19): jedes freie Land-Tile der Startinsel wird eigene Strasse — misst, was die
-            // O(B)-Laeufe je Tick fuer Strassen-Slots bezahlen. Erst nach Tick 1, damit die Siedlung schon steht.
+            // Stress map (M19): every free land tile of the starting island becomes an own road — measures what the O(B)
+            // passes per tick cost for road slots. Only after tick 1, so that the settlement is already there.
             const i32 road = sim::roadDefIndex(bd);
             usize filled = 0;
             if (road >= 0)
@@ -380,13 +398,14 @@ int main(int argc, char** argv) {
         if (ship) sim::timelineCommands(world, sd, sc, world.tick, ship, cmds);
         stepTimed();
         checkCitizen();
+        sampleWalkers();
         if (t % every == 0) writeCsv();
         if (world.tick % sim::kTicksPerMinute == 0) reportRow(false);
     }
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
 
-    // Endtabelle je Partei: Geld + Bevoelkerung, dann Lager je besiedelter Insel. Seit M14 spielt nicht mehr
-    // nur Partei 1 — ohne die Aufschluesselung waere nicht zu sehen, was die KI zustande bringt.
+    // Final table per party: money + population, then the stock per settled island. Since M14 party 1 is not the only one
+    // that plays — without the breakdown one could not see what the AI achieves.
     for (u8 p = 1; p <= sim::kMaxPlayers; ++p) {
         if (!world.player(p).economic()) continue;
         const char* who = world.player(p).kind == sim::PlayerKind::Human ? "Mensch" : "KI";
@@ -394,7 +413,7 @@ int main(int argc, char** argv) {
         std::printf("\n== Partei %u (%s): Gold %lld  (Steuern +%.1f, Unterhalt -%.1f je Minute)\n", p, who,
                     static_cast<long long>(world.player(p).money), static_cast<f64>(taxH) / 100.0,
                     static_cast<f64>(upkeepH) / 100.0);
-        if (world.player(p).kind == sim::PlayerKind::Ai) { // M20: Profil, See-Automat und Arbeit der Partei
+        if (world.player(p).kind == sim::PlayerKind::Ai) { // M20: profile, sea automaton and work of the party
             const sim::AiState& st = world.aiState(p);
             const sim::AiDef::Preset* pr = defs.hasAi() ? defs.ai().presetFor(st.profile) : nullptr;
             const sim::AiPartyStats& ps = sim::simStats().ai[p - 1];
@@ -405,8 +424,8 @@ int main(int argc, char** argv) {
                         static_cast<unsigned long long>(ps.forestSpared), static_cast<unsigned long long>(ps.chainSearches),
                         static_cast<unsigned long long>(ps.chainHits), static_cast<unsigned long long>(ps.chainDirect));
             std::printf("  Ziel: %s %s (Fehlversuche %u)\n", sim::aiGoalName(st.goal), st.goalDef < bd.size() ? bd[st.goalDef].id.c_str() : "-", st.fails);
-            // Produktionsketten (Devlog 037): wie nah stehen die Verarbeiter der Partei an ihren Produzenten? "direkt" heisst,
-            // was der Karren braucht: ein eigener Produzent des (ersten) Inputs im fetchRadius **und** ein Strassenweg dorthin.
+            // Production chains (Devlog 037): how close do the processors of the party stand to their producers? "direkt" means
+            // what the cart needs: an own producer of the (first) input within fetchRadius **and** a road there.
             {
                 sim::RoadScratch rs;
                 sim::roadReach(world, bd, rs);
@@ -445,9 +464,9 @@ int main(int argc, char** argv) {
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
                             static_cast<unsigned long long>(aiRounds[p - 1]));
         }
-        // Wohnhaeuser ohne Karrenweg zu einem eigenen Hub: sie stehen dauerhaft auf "Rohstoff fehlt", obwohl das
-        // Insel-Lager voll ist. "Im Radius" heisst nicht "auf demselben Strassennetz" (Devlog 033) — roadReach
-        // kettet ueber Markthaus-Footprints, roadPath laeuft nicht darueber. hasRoadAccess sieht das nicht.
+        // Houses without a cart route to an own hub: they stay at "input missing" forever although the island stock is
+        // full. "Within the radius" does not mean "on the same road network" (Devlog 033) — roadReach chains across the
+        // footprints of market houses, roadPath does not walk over them. hasRoadAccess does not see that.
         {
             sim::RoadScratch hrs;
             sim::roadReach(world, bd, hrs);
@@ -457,9 +476,9 @@ int main(int argc, char** argv) {
                 const sim::Building& b = world.buildings[i];
                 if (!b.alive || b.owner != p || b.def >= bd.size() || !bd[b.def].residence || b.residents == 0) continue;
                 ++homes;
-                // Dasselbe Kriterium wie dispatch seit Devlog 043: irgendein per Strasse erreichbarer eigener Hub
-                // der Insel. Wer hier auftaucht, bekommt nie Ware und haelt (als "verbunden" gezaehlt) den
-                // Stufenboden seiner Stadt auf 0.
+                // The same criterion as dispatch since Devlog 043: any own hub of the island that can be reached by
+                // road. Whoever shows up here never gets goods and (counted as "connected") keeps the share floor
+                // of their city at 0.
                 if (sim::roadPathToHub(world, bd, b.origin, sim::footprintOf(bd, b), b.island, p, hrs, hpath)) continue;
                 ++stranded;
                 if (list)
@@ -469,15 +488,15 @@ int main(int argc, char** argv) {
             if (stranded > 0)
                 std::printf("  Wohnhaeuser: %d bewohnt, davon %d ohne Karrenweg zu einem eigenen Hub\n", homes, stranded);
         }
-        // Betriebe, deren Ware liegenbleibt (Devlog 044). "Lager voll" allein sagt nicht, woran es liegt, und die
-        // beiden Ursachen verlangen gegensaetzliche Antworten:
-        //  * **Transportstau** — Puffer voll, obwohl das Insel-Lager der Ware noch Platz haette. Niemand holt ab;
-        //    ein weiterer Hub (mehr Karren, kuerzere Wege) ist genau die Abhilfe.
-        //  * **Ueberproduktion** — das Lager steht auf Kapazitaet, und dann sperrt pickProducer die Abholung
-        //    ohnehin. Ein Markthaus aendert daran nichts, es bringt storage 0.
-        // Gezaehlt wird deshalb nur der erste Fall. Dazu die Gegenprobe "erreicht ueberhaupt ein Hub-Karren
-        // diesen Betrieb?" — dieselbe Bedingung wie in pickProducer/dispatch: im Radius des Hubs **und** ein
-        // Strassenweg vom Hub dorthin (roadPath quert keine Hub-Footprints, roadReach schon).
+        // Workshops whose goods are left lying (Devlog 044). "Storage full" alone does not say why, and the two causes
+        // call for opposite answers:
+        //  * **transport jam** — buffer full although the island stock has room for the good. Nobody collects it;
+        //    another hub (more carts, shorter ways) is exactly the remedy.
+        //  * **overproduction** — the stock is at capacity, and then pickProducer blocks collection anyway.
+        //    A market house changes nothing about that, it brings storage 0.
+        // So only the first case is counted. Plus the cross-check "does any hub cart reach this workshop at all?" —
+        // the same condition as in pickProducer/dispatch: within the radius of the hub **and** a road from the hub
+        // there (roadPath does not cross hub footprints, roadReach does).
         {
             sim::RoadScratch prs;
             sim::roadReach(world, bd, prs);
@@ -514,8 +533,8 @@ int main(int argc, char** argv) {
             if (prods > 0 && (jammed > 0 || unreachable > 0))
                 std::printf("  Betriebe: %d aktiv, davon %d mit vollem Puffer trotz Platz im Lager, %d ohne Karrenweg von einem eigenen Hub\n",
                             prods, jammed, unreachable);
-            // Hub-Last: wie viele Betriebe haengen an wie vielen Karren? Das ist die Zahl, die ein weiteres
-            // Markthaus senkt — der Radius allein sagt nichts ueber den Durchsatz.
+            // Hub load: how many workshops depend on how many carts? That is the number another market house lowers —
+            // the radius alone says nothing about throughput.
             if (list) {
                 for (const sim::Island& isl : world.islands) {
                     if (!isl.city(p).kontor) continue;
@@ -538,7 +557,7 @@ int main(int argc, char** argv) {
                         }
                         if (!any) std::printf("    Hub-Last Insel %u:", isl.id);
                         any = true;
-                        // Dazu die gemessene Auslastung der Karren (Devlog 059, world.h: hubCartLoad).
+                        // Plus the measured load of the carts (Devlog 059, world.h: hubCartLoad).
                         std::printf("  %s%s @%d/%d %d Betriebe/%d Karren %d%%", hd.id.c_str(), hb.level ? fmtLevel(hb.level) : "", hb.origin.x, hb.origin.y, served,
                                     sim::cartsAt(hd, hb.level),
                                     sim::hubCartLoadPercent(hb));
@@ -552,7 +571,22 @@ int main(int argc, char** argv) {
         for (usize t = 0; t < defs.population().tiers.size(); ++t)
             std::printf("  %-10s %3d Haeuser (%d versorgt)  %4d Einwohner\n", defs.population().tiers[t].name.c_str(), stats[t].houses,
                         stats[t].satisfied, stats[t].residents);
-        for (const sim::Island& isl : world.islands) { // Steuersaetze gelten je Insel / Stadt
+        for (usize t = 0; walkers && t < defs.population().tiers.size(); ++t) {
+            f64 sum = 0.0, worst = 0.0;
+            int houses = 0, busy80 = 0;
+            for (usize i = 1; i < world.buildings.size() && i < walkerSeen.size(); ++i) {
+                const sim::Building& b = world.buildings[i];
+                if (!b.alive || b.owner != p || b.tier != t || walkerSeen[i] == 0 || !bd[b.def].residence) continue;
+                const f64 share = 100.0 * walkerBusy[i] / walkerSeen[i];
+                sum += share;
+                worst = std::max(worst, share);
+                busy80 += share >= 80.0;
+                ++houses;
+            }
+            if (houses) std::printf("  Wege %-10s Einwohner zu %.1f %% unterwegs, hoechstens %.1f %%, %d von %d Haeusern ab 80 %%\n",
+                                    defs.population().tiers[t].name.c_str(), sum / houses, worst, busy80, houses);
+        }
+        for (const sim::Island& isl : world.islands) { // tax rates apply per island / city
             if (!isl.city(p).kontor) continue;
             std::printf("  Steuer Insel %u '%s':", isl.id, isl.name.c_str());
             for (usize t = 0; t < defs.population().tiers.size(); ++t) std::printf("  %s %u%%", defs.population().tiers[t].name.c_str(), isl.city(p).taxRate[t]);
@@ -562,7 +596,7 @@ int main(int argc, char** argv) {
             std::printf("  erster Buerger bei Tick %llu (%.1f Spielminuten)\n", static_cast<unsigned long long>(firstCitizenTick),
                         static_cast<f64>(firstCitizenTick) / sim::kTicksPerMinute);
         for (const sim::Island& isl : world.islands) {
-            if (!isl.city(p).kontor) continue; // nur besiedelte Inseln haben ein Lager
+            if (!isl.city(p).kontor) continue; // only settled islands have a stock
             const i32 cap = sim::islandCapacity(world, bd, isl.id, p);
             std::printf("  -- Insel %u '%s'  (Kapazitaet %d pro Ware):", isl.id, isl.name.c_str(), cap);
             for (usize g = 0; g < defs.goods().size(); ++g)
@@ -570,7 +604,7 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
     }
-    // Eingeborenendoerfer (M21): Vorrat und Handelsumsatz
+    // Native villages (M21): stock and trade volume
     for (usize i = 1; i < world.buildings.size(); ++i) {
         const sim::Building& b = world.buildings[i];
         if (!b.alive || b.def >= bd.size() || !bd[b.def].village.active) continue;
@@ -586,7 +620,7 @@ int main(int argc, char** argv) {
     if (sim::simStats().tradeBought || sim::simStats().tradeSold)
         std::printf("  Handel gesamt: %llu Einheiten gekauft, %llu verkauft\n", static_cast<unsigned long long>(sim::simStats().tradeBought),
                     static_cast<unsigned long long>(sim::simStats().tradeSold));
-    // Status-Histogramm pro Def
+    // Status histogram per def
     std::printf("\n== Gebaeude (Status)\n");
     for (usize d = 0; d < bd.size(); ++d) {
         int count[sim::kWorkStatusCount] = {};
@@ -613,8 +647,8 @@ int main(int argc, char** argv) {
                 if (bd[b.def].production.processor()) std::snprintf(buf, sizeof buf, "%d in %d", b.inStock[0], b.outStock);
                 else std::snprintf(buf, sizeof buf, "%d", b.outStock);
             } else if (bd[b.def].residence) {
-                // Stufe, Einwohner, Vorrat je Bedarf — alle kMaxInputs, sonst bleibt der dritte (Buerger:
-                // Alkohol/Tabak) unsichtbar und die Verteilung ist nur zur Haelfte messbar.
+                // Tier, residents, stock per need — all kMaxInputs, otherwise the third one (citizens:
+                // alcohol/tobacco) stays invisible and the distribution is only half measurable.
                 std::snprintf(buf, sizeof buf, "T%u %uE %d/%d/%d", b.tier, b.residents, b.inStock[0], b.inStock[1], b.inStock[2]);
             }
             std::printf("  %-6u %-14s %3d/%-5d %-6u %3u%%  %-13s %s\n", static_cast<unsigned>(i), bd[b.def].id.c_str(), b.origin.x,
@@ -623,7 +657,7 @@ int main(int argc, char** argv) {
         int states[sim::kCartStateCount] = {};
         for (const sim::Cart& c : world.carts) ++states[static_cast<usize>(c.state)];
         std::printf("  Karren: %zu (frei %d, unterwegs %d, Rueckweg %d)\n", world.carts.size(), states[0], states[1], states[2]);
-        // Wo die fahrenden gerade sind (Kachel) — fuer Sichtpruefungen: --cam3d yaw,pitch,abstand,x,z dorthin richten.
+        // Where the moving ones are right now (tile) — for visual checks: point --cam3d yaw,pitch,distance,x,z there.
         for (const sim::Cart& c : world.carts) {
             if (c.state == sim::CartState::Idle || c.path.empty()) continue;
             const sim::Building* home = world.building(c.home);
@@ -645,7 +679,7 @@ int main(int argc, char** argv) {
         for (const sim::HoldSlot& h : s.hold)
             if (h.good >= 0 && h.amount > 0) { std::printf(" %s %d", defs.goodName(h.good), h.amount); any = true; }
         std::printf("%s\n", any ? "" : " leer");
-        if (s.route.active) { // M21: Route mit allen Stops
+        if (s.route.active) { // M21: route with all stops
             std::printf("  Route:");
             for (usize k = 0; k < s.route.stops.size(); ++k) {
                 const sim::RouteStop& st = s.route.stops[k];
@@ -655,7 +689,7 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
     }
-    // Fluesse und Bruecken (Devlog 029) je Insel
+    // Rivers and bridges (Devlog 029) per island
     for (const sim::Island& isl : world.islands) {
         u32 river = 0, bridges = 0;
         for (i32 y = isl.bbox.y; y < isl.bbox.bottom(); ++y)
@@ -667,12 +701,12 @@ int main(int argc, char** argv) {
             }
         if (river) std::printf("  Fluss Insel %u '%s': %u Tiles, %u Bruecken\n", isl.id, isl.name.c_str(), river, bridges);
     }
-    // Sim-Zaehler (M18.1): deterministisch und plattformneutral — der Massstab fuer Memo, Index und Pfadgrenze.
+    // Sim counters (M18.1): deterministic and platform-neutral — the yardstick for memo, index and path limit.
     {
         const sim::SimStats& st = sim::simStats();
         usize buildings = 0, roads = 0;
         for (usize i = 1; i < world.buildings.size(); ++i) buildings += world.buildings[i].alive;
-        for (const sim::Tile& t : world.tiles) roads += t.roadOwner != 0; // M19: Strassen sind Tile-Bytes
+        for (const sim::Tile& t : world.tiles) roads += t.roadOwner != 0; // M19: roads are tile bytes
         std::printf("\n== Sim-Zaehler (%llu Ticks, Karte %dx%d, %zu Gebaeude + %zu Strassen, %zu Karren, %zu Schiffe)\n",
                     static_cast<unsigned long long>(ticks), world.size.x, world.size.y, buildings, roads, world.carts.size(), world.ships.size());
         std::printf("  roadReach %llu  roadPath %llu (%llu Tiles)  nav %llu Suchen (%llu Knoten, max %llu)\n",
@@ -699,7 +733,7 @@ int main(int argc, char** argv) {
     if (!saveFile.empty()) {
         meta.demoActive = useScenario && !sc.timeline.empty();
         meta.scenario = useScenario ? sc : sim::Scenario{};
-        if (!loaded) meta.mapName = defs.mapgen().name; // geladene Staende behalten ihren Namen (v5: "unbekannt")
+        if (!loaded) meta.mapName = defs.mapgen().name; // loaded savegames keep their name (v5: "unbekannt")
         if (!data::saveGame(saveFile, world, defs.saveDefs(), meta)) return 1;
         std::error_code ec;
         const auto bytes = std::filesystem::file_size(saveFile, ec);
