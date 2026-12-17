@@ -573,13 +573,14 @@ void Defs::resolveDefs() {
         }
     }
     for (const PendingUpgradeTier& p : pendingUpgradeTiers_) {
-        if (p.building >= buildings_.size() || p.upgrade >= buildings_[p.building].upgrades.size()) continue;
-        sim::BuildingDef::Upgrade& u = buildings_[p.building].upgrades[p.upgrade];
-        u.reqTier = -1;
+        if (p.building >= buildings_.size()) continue;
+        sim::BuildingDef& d = buildings_[p.building];
+        if (p.upgrade >= static_cast<i32>(d.upgrades.size())) continue;
+        i32& req = p.upgrade < 0 ? d.reqTier : d.upgrades[static_cast<usize>(p.upgrade)].reqTier;
+        req = -1;
         for (usize t = 0; t < population_.tiers.size(); ++t)
-            if (population_.tiers[t].id == p.tier) u.reqTier = static_cast<i32>(t);
-        if (u.reqTier < 0) log::warn("defs: Ausbaustufe '{}' von '{}': unbekannte Bevoelkerungsstufe '{}' — keine Bedingung", u.name,
-                                     buildings_[p.building].id, p.tier);
+            if (population_.tiers[t].id == p.tier) req = static_cast<i32>(t);
+        if (req < 0) log::warn("defs: '{}'{}: unknown tier '{}' in requires — no requirement", d.id, p.upgrade < 0 ? "" : " (upgrade)", p.tier);
     }
     for (sim::IslandGenDef& isl : mapgen_.islands) {
         isl.villageDef = -1;
@@ -759,6 +760,12 @@ bool Defs::loadBuildings(const std::string& file) {
         def.carts = std::max(0, b.value("carts", def.hub || def.production.processor() || def.residence ? 1 : 0));
         if (def.carts > 0 && !def.hub && !def.production.processor() && !def.residence)
             log::warn("defs: '{}' hat Karren, ist aber weder Hub, Verarbeiter noch Wohnhaus", def.id);
+        if (b.contains("requires") && b["requires"].is_object()) { // unlocked by residents (Devlog 081), written like for upgrades
+            const json& r = b["requires"];
+            def.reqResidents = std::max(0, r.value("residents", 0));
+            if (r.contains("tier") && r["tier"].is_string()) pendingUpgradeTiers_.push_back({buildings_.size(), -1, r["tier"].get<std::string>()});
+            else log::warn("defs: '{}': requires without a tier — no requirement", def.id);
+        }
         // Ausbaustufen (Devlog 065): jede Stufe ersetzt Lager/Karren/Unterhalt; was fehlt, erbt sie von der Stufe davor.
         if (b.contains("upgrades") && b["upgrades"].is_array()) {
             if (!def.hub) log::warn("defs: '{}' hat upgrades, ist aber kein hub — Stufen wirken nur an Kontor/Markthaus", def.id);
@@ -783,7 +790,7 @@ bool Defs::loadBuildings(const std::string& file) {
                     const json& r = u["requires"];
                     up.reqResidents = std::max(0, r.value("residents", 0));
                     if (r.contains("tier") && r["tier"].is_string())
-                        pendingUpgradeTiers_.push_back({buildings_.size(), def.upgrades.size(), r["tier"].get<std::string>()});
+                        pendingUpgradeTiers_.push_back({buildings_.size(), static_cast<i32>(def.upgrades.size()), r["tier"].get<std::string>()});
                 }
                 def.upgrades.push_back(std::move(up));
             }

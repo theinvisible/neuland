@@ -56,6 +56,9 @@ struct Player {
     // Gold der Partei (darf negativ werden), Akkumulator in 1/kMoneyScale Gold (sim/economy.h).
     i64 money = 0;
     i64 moneyAcc = 0;
+    // Most residents the party ever had at once, over all islands: [t] = in houses of tier t or higher (Devlog 081). It decides
+    // which buildings are unlocked (BuildingDef::reqTier) and never falls: what is unlocked stays unlocked.
+    std::array<i32, kMaxTiers> peakResidents{};
     bool active() const { return kind != PlayerKind::None; }
     bool economic() const { return kind == PlayerKind::Human || kind == PlayerKind::Ai; }
 };

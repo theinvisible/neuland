@@ -366,6 +366,13 @@ void Game::frame(f64 dt) {
         if (wantText) SDL_StartTextInput(app_->window());
         else SDL_StopTextInput(app_->window());
     }
+    // New buildings in the menu (Devlog 081). Taken from the snapshot: the peaks only rise, so no unlock can be missed.
+    if (const std::vector<u16> fresh = ui::newlyUnlocked(defs_, snap(), unlockedSeen_); !fresh.empty() && inGame_) {
+        std::string names;
+        for (const u16 def : fresh) names += (names.empty() ? "" : ", ") + std::string(trName(defs_.buildings()[def].name));
+        toast(fmt(trn(static_cast<int>(fresh.size()), "New building available: %s", "New buildings available: %s"), names.c_str()), false, 8.f);
+        playCue(audio::Cue::LevelUp);
+    }
     // Fahrbefehl ohne Weg: einmal melden — nur fuer eigene Schiffe, fremde Fahrten sind nicht unsere Meldung (M20)
     if (selectedShip_ != 0 && selectedShip_ <= world().ships.size() && world().ships[selectedShip_ - 1].owner == localPlayer_) {
         const bool noPath = world().ships[selectedShip_ - 1].noPath;

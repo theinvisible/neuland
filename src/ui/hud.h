@@ -144,7 +144,8 @@ public:
     int tabBar(Rect r, std::span<const char* const> names, std::span<const gfx::SpriteId> icons, int active);
     void progress(Rect r, f32 frac, u32 fillColor = col::barFill, std::string_view overlay = {});
     bool sliderInt(const char* id, Rect r, int& value, int min, int max, int step); // true beim Loslassen mit Aenderung
-    bool gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int hotkey, bool selected, bool enabled);
+    // `note`: small text along the lower edge, e.g. how far a locked building is (Devlog 081)
+    bool gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int hotkey, bool selected, bool enabled, std::string_view note = {});
     bool selectableRow(const char* id, Rect r, std::string_view label, bool selected);
     // Checkbox (M22): Kaestchen + Beschriftung, kippt `value` beim Klick. Rueckgabe = geaendert.
     bool checkbox(const char* id, Rect r, std::string_view label, bool& value, bool enabled = true);

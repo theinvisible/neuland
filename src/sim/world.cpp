@@ -76,6 +76,12 @@ u64 worldHash(const World& w) {
         h = fnv1a(&kind, sizeof kind, h);
         h = fnv1a(&p.money, sizeof p.money, h);
         h = fnv1a(&p.moneyAcc, sizeof p.moneyAcc, h);
+        for (usize t = 0; t < kMaxTiers; ++t) { // Devlog 081; a party without residents hashes as it always did
+            if (p.peakResidents[t] == 0) continue;
+            const u32 tier = static_cast<u32>(t);
+            h = fnv1a(&tier, sizeof tier, h);
+            h = fnv1a(&p.peakResidents[t], sizeof p.peakResidents[t], h);
+        }
     }
     // KI-Gedaechtnis (M14): ebenfalls alle Slots, damit der Umfang konstant bleibt.
     for (const AiState& a : w.ai) {

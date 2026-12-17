@@ -29,10 +29,11 @@ namespace neuland::data {
 // 10 = surface per road tile (Devlog 071): world.roadTypes, RLE like world.roads.
 // 11 = stock of a house apart from the buffers of workshops (Devlog 079): building.needStock and needAcc, up to the last slot in use.
 // 12 = ore deposits (Devlog 080): world.deposits. Older worlds get theirs on loading, by the rule of the map (SaveDefs::deposits).
-// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate11to12 gelesen, der gespeicherte
+// 13 = most residents a party ever had, per tier (Devlog 081): players[].peak. Older worlds count who lives there now.
+// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate12to13 gelesen, der gespeicherte
 // worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die
 // worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 12;
+constexpr int kSaveVersion = 13;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 

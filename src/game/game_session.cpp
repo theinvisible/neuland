@@ -80,6 +80,7 @@ void Game::beforeWorldChange() {
 
 void Game::onWorldReplaced() {
     beforeWorldChange();
+    unlockedSeen_.clear();    // what is already unlocked there is no news
     effects_.clear();         // Bau-Blitze an Tiles der alten Welt
     pendingSavePath_.clear(); // ein Autosave, den die alte Welt angestossen hat
     minimapNext_ = 0.0;       // Basisbild sofort neu, nicht erst in 2 s

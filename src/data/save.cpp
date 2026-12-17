@@ -703,6 +703,12 @@ void readWorld(const SaveDefs& d, const json& j, sim::World& w) {
         pl.kind = toPlayerKind(field(pj, "kind", "player"));
         pl.money = num<i64>(pj, "money", "player");
         pl.moneyAcc = num<i64>(pj, "moneyAcc", "player");
+        const json& peak = field(pj, "peak", "player"); // v13 (Devlog 081)
+        if (!peak.is_array() || peak.size() > sim::kMaxTiers) fail(LoadError::Corrupt, "player: peak");
+        for (usize t = 0; t < peak.size(); ++t) {
+            pl.peakResidents[t] = elem<i32>(peak, t, "player.peak");
+            if (pl.peakResidents[t] < 0) fail(LoadError::Corrupt, "player: peak below zero");
+        }
     }
     const json& ai = field(j, "ai", "world");
     if (!ai.is_array() || ai.size() != sim::kMaxPlayers) fail(LoadError::Corrupt, "world: ai");
@@ -916,7 +922,7 @@ json worldToJson(const sim::World& w, const SaveDefs& d, const SaveMeta& meta) {
     world["tick"] = w.tick;
     json players = json::array();
     for (const sim::Player& p : w.players)
-        players.push_back(json{{"kind", kPlayerKindIds[static_cast<usize>(p.kind)]}, {"money", p.money}, {"moneyAcc", p.moneyAcc}});
+        players.push_back(json{{"kind", kPlayerKindIds[static_cast<usize>(p.kind)]}, {"money", p.money}, {"moneyAcc", p.moneyAcc}, {"peak", p.peakResidents}});
     world["players"] = players;
     json ai = json::array();
     for (const sim::AiState& a : w.ai)
@@ -1065,6 +1071,16 @@ void migrate11to12(json& j) {
     j["world"]["deposits"] = json::array();
     j["version"] = 12;
 }
+void migrate12to13(json& j) {
+    // v13 (Devlog 081): players[].peak. The residents are counted in the finished world (worldFromJson).
+    if (!j.contains("world") || !j["world"].is_object() || !j["world"].contains("players") || !j["world"]["players"].is_array())
+        fail(LoadError::Corrupt, "migrate12to13: players");
+    for (json& p : j["world"]["players"]) {
+        if (!p.is_object()) fail(LoadError::Corrupt, "migrate12to13: player");
+        p["peak"] = json::array();
+    }
+    j["version"] = 13;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1075,6 +1091,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 9: migrate9to10(j, d); break;
         case 10: migrate10to11(j, d); break;
         case 11: migrate11to12(j); break;
+        case 12: migrate12to13(j); break;
         default: break;
         }
     }
@@ -1106,6 +1123,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
         readWorld(d, field(*doc, "world", "save"), loaded);
         validateLoaded(d, loaded);
         if (version < 12) sim::placeDeposits(loaded, d.deposits, d.buildings); // Devlog 080
+        if (version < 13) sim::unlockFromWorld(loaded, d.buildings, true);             // Devlog 081
         if (doc->contains("meta") && (*doc)["meta"].is_object()) {
             const json& mj = (*doc)["meta"];
             m.demoActive = mj.value("demoActive", false);
@@ -1152,6 +1170,9 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
         log::warn("save: JSON-Fehler {}", e.what());
         return LoadError::Corrupt;
     }
+    // A building that got a requirement after this game was saved stays available to everyone who already has one (Devlog 081).
+    // Behind the hash check like the carts below; with unchanged defs nobody owns a locked building, so nothing happens.
+    sim::unlockFromWorld(loaded, d.buildings, false);
     // Karren an die aktuellen Defs angleichen (Devlog 044). Karren entstehen nur beim Setzen des Gebaeudes
     // (sim/buildings.cpp: placeBuilding) und liegen danach als Sim-Zustand im Spielstand. Wird `carts` einer Def
     // spaeter erhoeht — beim Markthaus 1 -> 2 —, bekaemen das sonst nur **neu gebaute** Gebaeude, und ein laufender

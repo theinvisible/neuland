@@ -457,6 +457,7 @@ TEST_CASE("save: the stock of a house — every slot survives, short arrays load
     REQUIRE(house != 0);
     REQUIRE(mill != 0);
     w.buildings[house].residents = 5;
+    w.player(1).peakResidents[0] = 5; // what v10 gets on loading (Devlog 081)
     w.buildings[house].needStock[0] = 4;
     w.buildings[house].needStock[1] = 2;
     w.buildings[house].needAcc[1] = 77;

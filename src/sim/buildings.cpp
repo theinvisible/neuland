@@ -37,6 +37,7 @@ u8 adjacentLandIsland(const World& w, IVec2 p) {
 
 PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 player,
                        std::span<const u8> hubActive, u8* islandOut, u8 rot = 0) {
+    if (!unlocked(w, d, player)) return PlaceError::Locked; // first: no place in the world would do
     u8 island = 0;
     bool coastOk = !d.coast;
     const IVec2 fp = rotFootprint(d.footprint, rot); // M23.5: ungerade Drehung transponiert (Werft 3x2 -> 2x3)
@@ -148,6 +149,7 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::ShipTooFar: return "ship too far away";
     case PlaceError::NotOwner: return "belongs to another party";
     case PlaceError::NoBank: return "a bridge needs a bank";
+    case PlaceError::Locked: return "not unlocked yet";
     }
     return "?";
 }
@@ -865,6 +867,24 @@ i32 residentsAtLeast(const World& w, BuildingDefs defs, u8 player, i32 tier) {
         if (static_cast<i32>(b.tier) >= tier) n += b.residents;
     }
     return n;
+}
+
+void unlockFromWorld(World& w, BuildingDefs defs, bool count) {
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& b = w.buildings[i];
+        if (!b.alive || !validPlayer(b.owner) || b.def >= defs.size()) continue;
+        const BuildingDef& d = defs[b.def];
+        if (d.reqTier < 0 || static_cast<usize>(d.reqTier) >= kMaxTiers) continue;
+        i32& peak = w.player(b.owner).peakResidents[static_cast<usize>(d.reqTier)];
+        peak = std::max(peak, d.reqResidents);
+    }
+    for (u8 p = 1; p <= kMaxPlayers; ++p) {
+        std::array<i32, kMaxTiers>& peak = w.player(p).peakResidents;
+        for (usize t = kMaxTiers; t-- > 0;) {
+            if (count) peak[t] = std::max(peak[t], residentsAtLeast(w, defs, p, static_cast<i32>(t)));
+            if (t + 1 < kMaxTiers) peak[t] = std::max(peak[t], peak[t + 1]); // who lives in a higher tier counts for the lower ones too
+        }
+    }
 }
 
 UpgradeError canUpgrade(const World& w, BuildingDefs defs, BuildingHandle h, u8 player) {

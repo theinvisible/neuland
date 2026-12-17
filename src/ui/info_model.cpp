@@ -219,6 +219,30 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
     return out;
 }
 
+LockInfo lockInfo(const data::Defs& defs, const sim::Snapshot& snap, u16 def) {
+    if (def >= defs.buildings().size()) return {};
+    const sim::BuildingDef& d = defs.buildings()[def];
+    if (sim::unlocked(snap.world, d, snap.viewPlayer)) return {};
+    i32 have = 0;
+    for (usize t = static_cast<usize>(d.reqTier); t < sim::kMaxTiers; ++t) have += snap.tiers[t].residents;
+    const auto& tiers = defs.population().tiers;
+    const char* tier = static_cast<usize>(d.reqTier) < tiers.size() ? trName(tiers[static_cast<usize>(d.reqTier)].name) : "?";
+    return {have, d.reqResidents, fmt(tr("Requires %d %s (you have %d)"), d.reqResidents, tier, have)};
+}
+
+std::vector<u16> newlyUnlocked(const data::Defs& defs, const sim::Snapshot& snap, std::vector<u8>& seen) {
+    std::vector<u16> out;
+    const auto& b = defs.buildings();
+    const bool first = seen.size() != b.size();
+    if (first) seen.assign(b.size(), 0);
+    for (usize i = 0; i < b.size(); ++i) {
+        if (seen[i] || !sim::unlocked(snap.world, b[i], snap.viewPlayer)) continue;
+        seen[i] = 1;
+        if (!first && b[i].buildable) out.push_back(static_cast<u16>(i));
+    }
+    return out;
+}
+
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     InfoLines out;
     const auto& b = defs.buildings();
@@ -334,6 +358,7 @@ InfoLine placeLine(const data::Defs& defs, const sim::Snapshot& snap, u16 def, I
     const sim::BuildingDefs bd = defs.buildingDefs();
     const sim::PlaceError err = sim::canPlace(snap.world, bd, def, tile, player, snap.hubActive, false, nullptr, rot);
     const sim::BuildingDef& d = defs.buildings()[def];
+    if (err == sim::PlaceError::Locked) return {lockInfo(defs, snap, def).text, Tone::Warn};
     if (err != sim::PlaceError::None) return {fmt(tr("Building site: %s"), trName(sim::placeErrorName(err))), Tone::Warn};
     int forest = 0; // Rodung: Wald unter dem Footprint wird beim Setzen Gras
     const IVec2 gfp = sim::rotFootprint(d.footprint, rot);

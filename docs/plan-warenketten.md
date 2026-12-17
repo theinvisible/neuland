@@ -15,7 +15,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 0.2 Eigener Hausvorrat mit 12 Plätzen, leicht erhöhbar | mittel | **v11** | gleich |
 | | **Etappe 1: Werkzeug** | | | |
 | ✅ | 1.1 Eisenvorkommen auf der Karte | mittel | **v12** | bricht |
-| ⬜ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
+| ✅ | 1.2 Gebäude freischalten nach Einwohnern | mittel | **v13** | bricht |
 | ⬜ | 1.3 Mine | mittel | – | bricht¹ |
 | ⬜ | 1.4 Köhlerei | klein | – | bricht¹ |
 | ⬜ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
@@ -241,19 +241,21 @@ Platz gelassen. Einzelheiten: [Devlog 080](devlog/080-eisenvorkommen.md).
 
 **Ziel:** Eine Kette ist ab einer bestimmten Zahl Einwohner baubar und bleibt es danach für immer.
 
-- [ ] `"requires": { "tier": "settler", "residents": 50 }` in `buildings.json`, dieselbe Schreibweise wie bei den
+- [x] `"requires": { "tier": "settler", "residents": 50 }` in `buildings.json`, dieselbe Schreibweise wie bei den
       Ausbaustufen von Kontor und Markthaus
-- [ ] Gleiche Zählweise wie dort: alle Inseln zusammen, höhere Stufen zählen mit. „Stufe 1“ heißt also alle Einwohner
-- [ ] Damit es für immer gilt, merkt sich die Sim je Partei und Stufe den **Höchststand** der Einwohner. Das ist neuer
+- [x] Gleiche Zählweise wie dort: alle Inseln zusammen, höhere Stufen zählen mit. „Stufe 1“ heißt also alle Einwohner
+- [x] Damit es für immer gilt, merkt sich die Sim je Partei und Stufe den **Höchststand** der Einwohner. Das ist neuer
       Zustand: `worldHash` und Spielstand v13. Ändern wir später eine Schwelle, stimmt die Freischaltung trotzdem
-- [ ] Alte Spielstände: Höchststand = Einwohner beim Laden. Ketten, von denen schon ein Gebäude steht, gelten als
+- [x] Alte Spielstände: Höchststand = Einwohner beim Laden. Ketten, von denen schon ein Gebäude steht, gelten als
       freigeschaltet
-- [ ] Die Prüfung sitzt in der Sim (`canPlaceDef`) und gilt damit auch für die KI
-- [ ] Baumenü: gesperrte Gebäude ausgegraut, mit „ab 50 Siedlern (23/50)“. Meldung, wenn eine Kette frei wird
-- [ ] In diesem Schritt nur der Mechanismus und die Werkzeugkette. Tuch, Räucherfisch, Brot, Tabak und Alkohol folgen in
+- [x] Die Prüfung sitzt in der Sim (`canPlaceDef`) und gilt damit auch für die KI
+- [x] Baumenü: gesperrte Gebäude ausgegraut, mit „ab 50 Siedlern (23/50)“. Meldung, wenn eine Kette frei wird
+- [x] In diesem Schritt nur der Mechanismus. Die Werkzeugkette bekommt ihre Bedingung mit ihren Gebäuden (1.3 bis 1.5). Tuch, Räucherfisch, Brot, Tabak und Alkohol folgen in
       Etappe 2 zusammen mit der Einwohnerregel, die späteren Ketten mit ihren Gebäuden, sonst müssten KI-Eröffnung und Demos zweimal angepasst werden
-- [ ] Tests: 49 reicht nicht, 50 reicht; sinkt die Zahl danach auf 0, bleibt die Kette frei; jede Partei zählt für sich;
+- [x] Tests: 49 reicht nicht, 50 reicht; sinkt die Zahl danach auf 0, bleibt die Kette frei; jede Partei zählt für sich;
       Höchststand übersteht Speichern und Laden
+
+Einzelheiten: [Devlog 081](devlog/081-gebaeude-freischalten.md).
 
 ### 1.3 Mine
 

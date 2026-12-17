@@ -590,7 +590,7 @@ bool Hud::sliderInt(const char* id, Rect r, int& value, int min, int max, int st
     return fired;
 }
 
-bool Hud::gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int hotkey, bool selected, bool enabled) {
+bool Hud::gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int hotkey, bool selected, bool enabled, std::string_view note) {
     const WidgetId wid = makeId(id);
     bool hover = false, held = false;
     bool clicked = behave(wid, r, enabled, hover, held);
@@ -601,7 +601,12 @@ bool Hud::gridCell(const char* id, Rect r, const gfx::SpriteRegion& image, int h
     icon(image, shrink(in, s(2)), enabled ? gfx::kWhite : dim(gfx::kWhite, 120));
     if (held) fill(in, col::pressed, Layer::Icon);
     else if (hover) fill(in, col::hover, Layer::Icon);
-    if (!enabled) fill(in, col::disabled, Layer::Icon);
+    if (!note.empty()) {
+        const f32 h = s(15);
+        const Rect strip{in.x, in.bottom() - h, in.w, h};
+        fill(strip, col::badge, Layer::Icon);
+        textCentered(note, strip, smallPx(), col::textWarn);
+    }
     if (hotkey > 0) {
         const f32 b = s(14);
         const Rect badge{r.x + s(3), r.y + s(3), b, b};

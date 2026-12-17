@@ -32,7 +32,6 @@
 namespace neuland {
 
 namespace {
-constexpr f32 kToastSeconds = 3.0f;
 // Ausrichtung eines Gebaeudes in Worten (M23.5). rot 0 = wie gezeichnet; die Himmelsrichtung ist die des
 // Blicks bei Kartendrehung 0 — dieselbe Rose wie im Kompass ueber der Minimap.
 constexpr TextKey kFacingName[4] = {TextKey("North"), TextKey("East"), TextKey("South"), TextKey("West")};
@@ -78,6 +77,11 @@ u8 Game::buildRotSteps(u16 def) const {
 }
 
 void Game::selectBuild(u16 def) {
+    if (const ui::LockInfo lock = ui::lockInfo(defs_, snap(), def)) { // by hotkey: the menu does not offer it
+        toast(std::string(trName(defs_.buildings()[def].name)) + ": " + lock.text, true);
+        playCue(audio::Cue::Error);
+        return;
+    }
     buildMode_.select(def);
     buildMode_.clampRot(buildRotSteps(def)); // Drehung bleibt stehen, passt sich aber dem neuen Zyklus an
 }
@@ -96,12 +100,12 @@ void Game::setTimeScale(f32 s) {
     sim_.setTimeScale(s);
 }
 
-void Game::toast(std::string text, bool warn) {
+void Game::toast(std::string text, bool warn, f32 seconds) {
     if (warn) log::warn("{}", text);
     else log::info("{}", text);
     toast_ = std::move(text);
     toastWarn_ = warn;
-    toastUntil_ = realTime_ + kToastSeconds;
+    toastUntil_ = realTime_ + seconds;
 }
 
 void Game::clearSelection() {
@@ -491,7 +495,7 @@ void Game::hudTopBar() {
         const f32 tw = hud_.textWidth(toast_, body);
         const f32 avail = rx - x - gap * 2;
         if (avail > hud_.s(60)) {
-            const std::string shown = tw > avail - hud_.s(12) ? toast_.substr(0, 60) + "…" : toast_;
+            const std::string shown = tw > avail - hud_.s(12) ? font_.ellipsize(toast_, body, avail - hud_.s(12)) : toast_;
             const f32 w = std::min(avail, hud_.textWidth(shown, body) + hud_.s(12));
             const Rect tr{x + gap, by, w, bh};
             hud_.fill(tr, ui::col::toast, ui::Layer::Frame);
@@ -586,8 +590,11 @@ void Game::hudBuildTab() {
         char id[32];
         std::snprintf(id, sizeof id, "build#%u", def);
         // Die Kachel zeigt das Modell selbst (Vorschaubild aus dem Icon-Atlas, Devlog 054).
-        if (hud_.gridCell(id, r, buildingIcon(def), hotkey <= 9 ? hotkey : 0, selected, true)) selectBuild(def);
-        hud_.tooltip(ui::buildingDatasheetLines(defs_, def));
+        const ui::LockInfo lock = ui::lockInfo(defs_, snap(), def); // greyed out until there are enough residents (Devlog 081)
+        if (hud_.gridCell(id, r, buildingIcon(def), hotkey <= 9 ? hotkey : 0, selected, !lock, lock ? fmt("%d/%d", lock.have, lock.need) : std::string())) selectBuild(def);
+        ui::InfoLines sheet = ui::buildingDatasheetLines(defs_, def);
+        if (lock && !sheet.empty()) sheet.insert(sheet.begin() + 1, {lock.text, ui::Tone::Warn});
+        hud_.tooltip(sheet);
         ++hotkey;
         ++cellIdx;
     }

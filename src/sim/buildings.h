@@ -69,6 +69,10 @@ struct BuildingDef {
         i32 money = 0;
         std::vector<GoodAmount> materials; // z.B. {wood, 3}
     } cost;                     // ab M5 aktiv
+    // Unlocked once the party has ever had `reqResidents` residents in houses of tier `reqTier` or higher (Devlog 081), all islands
+    // together. reqTier = index into PopulationDef::tiers, -1 = free from the start. Ask `unlocked` below.
+    i32 reqTier = -1;
+    i32 reqResidents = 0;
     // Bruecke (Devlog 029): eine Strassen-Def mit "bridge" in buildings.json darf auch auf Terrain::River (der Loader setzt
     // das River-Bit in terrainMask) und kostet dort bridgeCost statt cost. Eine Bruecke ist kein eigener Def und kein
     // eigener Zustand — sie ist eine Strasse (Tile::roadOwner) auf einem Fluss-Tile; Ufer-Regel: hasBank.
@@ -160,8 +164,18 @@ enum class PlaceError : u8 {
     ShipTooFar,       // Kontor gruenden: Schiff nicht in NavDef::foundRadius (oder unterwegs)
     NotOwner,         // Command betrifft fremdes Eigentum (Abriss, Schiff, Steuersatz)
     NoBank,           // Bruecke (Devlog 029): Fluss-Tile ohne Ufer in Reichweite (hasBank)
+    Locked,           // the party has never had enough residents for it (Devlog 081, `unlocked`)
 };
 const char* placeErrorName(PlaceError e);
+
+// May the party build this at all, as far as its residents are concerned (Devlog 081)?
+inline bool unlocked(const World& w, const BuildingDef& d, u8 player) {
+    if (d.reqTier < 0 || static_cast<usize>(d.reqTier) >= kMaxTiers || d.reqResidents <= 0 || !validPlayer(player)) return true;
+    return w.player(player).peakResidents[static_cast<usize>(d.reqTier)] >= d.reqResidents;
+}
+// Unlocks what a party already has: every building that stands raises the peaks to what it requires. For savegames from before
+// a building had a requirement (data/save.cpp). `count` also takes the residents of the world into account.
+void unlockFromWorld(World& w, BuildingDefs defs, bool count);
 
 // Ergebnis der Gebietspruefung (M12). `Foreign` blockiert auch dann, wenn zusaetzlich ein eigener Hub
 // in Reichweite ist — ueberlappende Baugebiete sind fuer beide Parteien gesperrt.

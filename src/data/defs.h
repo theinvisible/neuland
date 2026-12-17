@@ -135,10 +135,11 @@ private:
     sim::TradeDef trade_;
     std::vector<std::pair<usize, std::string>> pendingShipyards_; // Werft-Def -> Schiffs-ID, aufgeloest in resolveDefs
     struct PendingUpgradeTier {
-        usize building = 0, upgrade = 0;
+        usize building = 0;
+        i32 upgrade = -1; // index into upgrades, -1 = the building itself (Devlog 081)
         std::string tier;
     };
-    std::vector<PendingUpgradeTier> pendingUpgradeTiers_; // Ausbaustufe -> requires.tier (Devlog 065), aufgeloest in resolveDefs
+    std::vector<PendingUpgradeTier> pendingUpgradeTiers_; // requires.tier of upgrades (Devlog 065) and buildings, resolved in resolveDefs
     AudioDefs audio_;
     ModelDefs models_;
 };

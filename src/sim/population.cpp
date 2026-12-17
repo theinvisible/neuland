@@ -17,6 +17,8 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
     const BuildingDefs bd = defs.buildings;
     if (s.roads.reach.size() != w.tiles.size()) roadReach(w, bd, s.roads);
 
+    std::array<std::array<i32, kMaxTiers>, kMaxPlayers> living{}; // residents by party and tier
+
     for (usize i = 1; i < w.buildings.size(); ++i) {
         Building& b = w.buildings[i];
         if (!b.alive || b.def >= bd.size() || !bd[b.def].residence || b.island == 0) continue;
@@ -92,10 +94,21 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
             b.residents = static_cast<u16>(std::min<i32>(b.residents, pop.tiers[b.tier].maxResidents));
         }
 
+        if (validPlayer(b.owner)) living[b.owner - 1][std::min<usize>(b.tier, kMaxTiers - 1)] += b.residents;
+
         if (!connected) b.status = WorkStatus::NotConnected;
         else if (!road) b.status = WorkStatus::NoRoad;
         else if (!baseMet) b.status = WorkStatus::MissingInput;
         else b.status = WorkStatus::Working;
+    }
+
+    // What the party has reached for good (Devlog 081): higher tiers count for the lower ones too, as in residentsAtLeast.
+    for (usize p = 0; p < kMaxPlayers; ++p) {
+        i32 sum = 0;
+        for (usize t = kMaxTiers; t-- > 0;) {
+            sum += living[p][t];
+            w.players[p].peakResidents[t] = std::max(w.players[p].peakResidents[t], sum);
+        }
     }
 }
 

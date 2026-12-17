@@ -37,6 +37,18 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
 // Datenblatt einer Def fuer den Baumenue-Tooltip: Kosten, Unterhalt, Produktion, Radius, Rohstoffbindung, Auflagen.
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def);
 
+// What a building still waits for that the viewing party has not unlocked yet (Devlog 081).
+struct LockInfo {
+    i32 have = 0, need = 0; // residents; need 0 = not locked
+    std::string text;       // "Requires 50 Settlers (you have 23)"
+    explicit operator bool() const { return need > 0; }
+};
+LockInfo lockInfo(const data::Defs& defs, const sim::Snapshot& snap, u16 def);
+
+// Buildings of the menu that became available since `seen` was last updated, for the message about it. The first call with an
+// empty `seen` (new world) only takes note. One flag per def.
+std::vector<u16> newlyUnlocked(const data::Defs& defs, const sim::Snapshot& snap, std::vector<u8>& seen);
+
 // Schiff: Typ, Zustand, Position/Heading, Ziel, Tempo. (Laderaum und Umladen zeichnet das HUD strukturiert.)
 InfoLines shipInfoLines(const data::Defs& defs, const sim::Snapshot& snap, u16 ship);
 

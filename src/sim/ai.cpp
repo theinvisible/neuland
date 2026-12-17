@@ -223,6 +223,7 @@ bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, 
     if (r.where == AiRule::Where::Home && !homeIsland) return false;
     if (r.where == AiRule::Where::Colony && homeIsland) return false;
     const BuildingDef& d = defs[r.def];
+    if (!unlocked(w, d, player)) return false; // not yet (Devlog 081): no failed attempt, the next rule gets its turn
     // Fruchtbarkeit: eine Regel fuer einen Hof (oder sein Feld) gilt nur, wo die Insel sie hat — sonst wuerde
     // place() nur NoFertility kassieren und die Regel als "gescheitert" zaehlen.
     i32 fertility = d.fertilityGood;

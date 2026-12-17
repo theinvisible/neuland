@@ -288,7 +288,7 @@ private:
     void rotateBuild(int delta);  // `,`/`.` im Baumodus
     u8 cameraIsland() const;      // besiedelte Insel um die Viewport-Mitte (Stadt-Tab), 0 = keine in der Naehe
     void setTimeScale(f32 s);
-    void toast(std::string text, bool warn = false);
+    void toast(std::string text, bool warn = false, f32 seconds = 3.f);
     // Save/Load (data/save.h): Speichern laeuft an der Tick-Grenze (frame() nach dem Tick-Block), Laden sofort.
     // Zwei feste Staende: quick.sav (F5/F9) und autosave.sav (Intervall: Einstellungen). Alles andere sind
     // seit M22 frei benannte Staende im selben Verzeichnis.
@@ -419,6 +419,7 @@ private:
     Tab tabBeforeInfo_ = Tab::Build;
     u8 stickyIsland_ = 0;      // zuletzt gehoverte Insel (Info-Tab flackert nicht beim Wechsel auf die Leiste)
     IVec2 stickyTile_{-1, -1};
+    std::vector<u8> unlockedSeen_; // which buildings were available last frame (Devlog 081), empty = world is new
     std::string toast_;
     bool toastWarn_ = false;
     f64 toastUntil_ = 0.0;     // Spielzeit-unabhaengig: Sekunden Echtzeit (frame dt akkumuliert)
