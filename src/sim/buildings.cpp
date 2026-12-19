@@ -28,6 +28,14 @@ bool hasWaterNeighbor(const World& w, IVec2 p) {
     return false;
 }
 
+bool hasRiverNeighbor(const World& w, IVec2 p, u8 island) {
+    for (const IVec2 n : kNeighbors4) {
+        const IVec2 q = p + n;
+        if (w.inBounds(q.x, q.y) && isRiver(w.at(q.x, q.y).terrain) && w.at(q.x, q.y).island == island) return true;
+    }
+    return false;
+}
+
 u8 adjacentLandIsland(const World& w, IVec2 p) {
     for (const IVec2 n : kNeighbors4) {
         const IVec2 q = p + n;
@@ -41,17 +49,18 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
     if (!unlocked(w, d, player)) return PlaceError::Locked; // first: no place in the world would do
     u8 island = 0;
     bool coastOk = !d.coast;
-    const IVec2 fp = rotFootprint(d.footprint, rot); // M23.5: ungerade Drehung transponiert (Werft 3x2 -> 2x3)
+    bool riverOk = !d.river;
+    const IVec2 fp = rotFootprint(d.footprint, rot); // M23.5: an odd rotation transposes (shipyard 3x2 -> 2x3)
     for (i32 dy = 0; dy < fp.y; ++dy) {
         for (i32 dx = 0; dx < fp.x; ++dx) {
             const IVec2 p{origin.x + dx, origin.y + dy};
             if (!w.inBounds(p.x, p.y)) return PlaceError::OutOfBounds;
             const Tile& t = w.at(p.x, p.y);
-            // Rodung: Wald zaehlt als Gras, wenn die Def Gras erlaubt — das Tile wird beim Setzen gerodet (placeBuilding/
-            // placeRoad). Berg bleibt gesperrt, reine Wasser-Defs (Anleger) unberuehrt.
+            // Clearing: forest counts as grass if the def allows grass; the tile is cleared when it is placed (placeBuilding/
+            // placeRoad). Mountains stay closed, pure water defs (pier) are not affected.
             const Terrain eff = (t.terrain == Terrain::Forest && (d.terrainMask & terrainBit(Terrain::Grass))) ? Terrain::Grass : t.terrain;
             if (!(d.terrainMask & terrainBit(eff))) return PlaceError::BadTerrain;
-            // Bruecke (Devlog 029): River steht nur bei Strassen mit bridge in der Maske; Ufer-Regel siehe hasBank
+            // Bridge (Devlog 029): only roads with `bridge` have River in their mask; for the bank rule see hasBank
             if (isRiver(t.terrain) && !hasBank(w, p, t.island)) return PlaceError::NoBank;
             // A better road over an own one is an upgrade (Devlog 071); any other road or building blocks (M19).
             const bool upgrade = d.road && t.roadOwner != 0 && t.roadOwner == player && t.roadType < d.roadLevel;
@@ -61,10 +70,11 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
                 else if (island != t.island) return PlaceError::MixedIsland;
             }
             if (!coastOk && hasWaterNeighbor(w, p)) coastOk = true;
+            if (!riverOk && hasRiverNeighbor(w, p, t.island)) riverOk = true;
         }
     }
     if (island == 0) {
-        // Reines Wasser-Gebaeude (Anleger): Insel des angrenzenden Landes
+        // Pure water building (pier): the island of the land beside it
         for (i32 dy = 0; dy < fp.y && island == 0; ++dy)
             for (i32 dx = 0; dx < fp.x && island == 0; ++dx)
                 island = adjacentLandIsland(w, {origin.x + dx, origin.y + dy});
@@ -75,17 +85,18 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
         if (!(w.islands[island - 1].fertilityMask & bit)) return PlaceError::NoFertility;
     }
     if (!coastOk) return PlaceError::NoCoast;
+    if (!riverOk) return PlaceError::NoRiver;
     if (d.depositGood >= 0)
         if (const PlaceError e = mineSite(w, defs, d, origin, fp); e != PlaceError::None) return e; // Devlog 082
-    // Felder/Weiden nur im resource-Radius eines passenden *eigenen* Hofs
+    // Fields and pastures only in the resource radius of a matching farm of one's *own*
     if (d.field && d.fieldFor >= 0 && !coveredByResourceOwner(w, defs, origin, island, player, d.fieldFor, 0))
         return PlaceError::NoResourceOwner;
-    // Territorium (M12): fremdes Baugebiet blockiert immer — auch Kontor/Anleger, die vom eigenen Bauradius
-    // ausgenommen sind (buildable=false). Der positive Radius gilt nur fuer baubare Defs, siehe buildings.h.
+    // Territory (M12): a foreign building area always blocks, also trading post and pier, which are exempt from the own
+    // build radius (buildable=false). The positive radius applies to buildable defs only, see buildings.h.
     const Territory terr = territoryCheck(w, defs, island, player, origin, fp, hubActive);
     if (terr == Territory::Foreign) return PlaceError::ForeignTerritory;
     if (d.buildable && terr == Territory::NoOwnHub) return PlaceError::OutOfReach;
-    // Baumaterial zuletzt (Geometrie-Fehler haben Vorrang im Ghost-Text)
+    // Materials last (errors of the place come first in the ghost text)
     if (d.buildable && !hasMaterials(w, d, island, player, origin)) return PlaceError::NoMaterials;
     if (islandOut) *islandOut = island;
     return PlaceError::None;
@@ -187,6 +198,7 @@ const char* placeErrorName(PlaceError e) {
     case PlaceError::NoIsland: return "no adjacent land";
     case PlaceError::NoFertility: return "fertility missing";
     case PlaceError::NoCoast: return "needs a coast";
+    case PlaceError::NoRiver: return "needs a river";
     case PlaceError::OutOfReach: return "outside the build radius";
     case PlaceError::ForeignTerritory: return "foreign territory";
     case PlaceError::NoResourceOwner: return "no matching workshop in range";
@@ -476,7 +488,7 @@ BuildingHandle placeBuilding(World& w, BuildingDefs defs, u16 def, IVec2 origin,
     b.island = island;
     b.owner = owner;
     b.origin = origin;
-    b.rot = mineRot(w, defs[def], origin, static_cast<u8>(rot & 3)); // before resourceEfficiencyOf, which uses footprintOf
+    b.rot = siteRot(w, defs[def], origin, static_cast<u8>(rot & 3)); // before resourceEfficiencyOf, which uses footprintOf
     b.alive = true;
     b.builtTick = static_cast<u32>(w.tick); // M20: Alter fuer territoryCheck und die Abriss-Karenz der KI
 
@@ -826,6 +838,18 @@ i32 claimedResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h) {
     // Sich selbst auslassen und dann fragen, was noch frei ist: fuer den Betrieb selbst ist das genau
     // das, was er beansprucht — aeltere Nachbarn haben ihren Teil schon weg.
     return claimableResourceTiles(w, defs, b->def, b->origin, b->owner, h, b->rot);
+}
+
+i32 takenResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h) {
+    const Building* b = w.building(h);
+    if (!b || b->def >= defs.size() || !defs[b->def].resource.active()) return 0;
+    const BuildingDef& d = defs[b->def];
+    const IVec2 fp = footprintOf(defs, *b);
+    ClaimGrid& g = claimGrid();
+    g.begin(w.size);
+    claimGroupInto(w, defs, b->def, g, h); // the older ones take theirs first
+    const i32 all = walkResourceTiles(w, defs, b->origin, fp, d.resource, b->owner, nullptr, 0, 0);
+    return all - walkResourceTiles(w, defs, b->origin, fp, d.resource, b->owner, &g, h, 0); // what is left without a limit
 }
 
 u8 resourceEfficiency(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, u8 rot) {

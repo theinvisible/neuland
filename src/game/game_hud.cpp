@@ -66,14 +66,14 @@ void Game::rotateView(int delta) {
     s3_.turning = true;
 }
 
-// --- Gebaeude-Drehung (M23.5) --------------------------------------------------------------------------------
+// --- Turning buildings (M23.5) --------------------------------------------------------------------------------
 //
-// Die Regel selbst steht in build_mode.h (buildRotSteps, geprueft). Ein 3D-Modell sieht aus jeder der vier
-// Richtungen anders aus (die Tuer wandert mit) — deshalb haben alle Gebaeude ausser Strasse und Feld vier Stufen.
+// The rule itself is in build_mode.h (buildRotSteps, tested). A 3D model looks different from each of the four
+// directions (the door moves with it), so every building except road and field has four steps.
 u8 Game::buildRotSteps(u16 def) const {
     const auto& b = defs_.buildings();
     if (def >= b.size()) return 1;
-    return neuland::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field || b[def].depositGood >= 0); // a mine turns towards its deposit by itself (sim::mineRot)
+    return neuland::buildRotSteps(true, b[def].footprint, b[def].road || b[def].field || b[def].depositGood >= 0 || b[def].river); // a mine or paper mill turns by itself (sim::siteRot)
 }
 
 void Game::selectBuild(u16 def) {

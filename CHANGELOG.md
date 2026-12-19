@@ -28,8 +28,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **Safflower.** A thistle with orange flowers that grows only on the warm islands, where tobacco and sugar cane grow. The
   safflower farm with its fields opens at 100 settlers; the dye works that needs it comes next. Warm islands in existing
   savegames get it when you load them.
+- **Paper mill.** It turns wood into paper, one sheet every 20 seconds. It must stand by a river and turns its water wheel towards
+  it by itself; it works at full speed with four river tiles nearby. It opens at 100 settlers.
 
 ### Changed
+
+- **The safflower farm costs 2 tools and 4 bricks** besides gold and wood, like every new building from here on.
 
 - **Every good counts.** Each good in a house's stock makes room for more people: fish for 5, cloth for 3 more, so a pioneer house
   is full with both. Settlers add bread, smoked fish and felt hats, up to 15. A missing good costs only its share of the residents,
@@ -58,6 +62,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 - On some maps the starting trading post stood on the shore of a lake inside the island, and the ship could not sail anywhere.
   Trading posts and piers now go to the open sea first.
+- The building info said that tiles were "taken by older workshops" when a woodcutter, fisher or other workshop simply had more
+  than it needed. It now counts only tiles another workshop really uses.
 
 ## [0.2.0] - 2026-12-16
 

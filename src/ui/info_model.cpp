@@ -63,6 +63,15 @@ std::string ownerText(const data::Defs& defs, const sim::World& w, u8 owner) {
 }
 
 // "Fish", or "Alcohol/Tobacco" for a need with alternatives
+// What a workshop with a terrain resource counts in its radius, for the datasheet and the ghost. Empty without terrain.
+const char* resourceWhat(const sim::BuildingDef& d) {
+    const u32 m = d.resource.terrainMask;
+    if (m & sim::terrainBit(sim::Terrain::Forest)) return tr("forest tiles");
+    if (m & sim::terrainBit(sim::Terrain::Mountain)) return tr("mountain tiles");
+    if (m & sim::terrainBit(sim::Terrain::River)) return tr("river tiles");
+    return m ? tr("water tiles") : "";
+}
+
 std::string needName(const data::Defs& defs, const sim::PopulationDef::Need& n) {
     std::string names;
     for (const i32 g : n.goods) names += (names.empty() ? "" : "/") + std::string(trName(defs.goodName(g)));
@@ -244,12 +253,12 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
         add(out, Tone::Normal, productionText(defs, d));
         add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt(tr("Status: %s"), trName(sim::workStatusName(b.status))));
         if (d.resource.active()) {
-            // Beansprucht, nicht bloss vorhanden: der Arbeitsradius ist unteilbar, aeltere Betriebe derselben Art
-            // haben ihren Teil schon weg. Sonst stuende hier "Effizienz 25 % (30/12 Tiles)".
+            // Claimed, not merely there: the working radius is indivisible, older workshops of the same kind have
+            // taken their share already. Otherwise this would say "Efficiency 25 % (30/12 tiles)".
             const i32 mine = sim::claimedResourceTiles(snap.world, bd, handle);
-            const i32 all = sim::countResourceTiles(snap.world, bd, b.origin, fp, d.resource, b.owner);
+            const i32 taken = sim::takenResourceTiles(snap.world, bd, handle); // not the surplus it leaves free (Devlog 092)
             std::string line = fmt(tr("Efficiency: %u %%  (%d/%d tiles within radius %d)"), b.efficiency, mine, d.resource.tiles, d.resource.radius);
-            if (all > mine) line += fmt(tr(" · %d taken by older workshops"), all - mine);
+            if (taken > 0) line += fmt(tr(" · %d taken by older workshops"), taken);
             add(out, b.efficiency >= 100 ? Tone::Normal : Tone::Warn, line);
         }
         if (d.depositGood >= 0)
@@ -393,10 +402,7 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
         add(out, Tone::Dim, fmt(tr("Carriers: 1, one more per %d residents (capacity %d)"), defs.population().residentsPerWalker, d.cartCapacity));
     else if (d.carts > 0) add(out, Tone::Dim, fmt(tr("Carts: %d (capacity %d)%s"), d.carts, d.cartCapacity, d.production.processor() ? tr(" – fetches inputs from the producer") : ""));
     if (d.resource.active()) {
-        std::string what;
-        if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = tr("forest tiles");
-        else if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) what = tr("mountain tiles");
-        else if (d.resource.terrainMask) what = tr("water tiles");
+        std::string what = resourceWhat(d);
         for (const u16 fd : d.resource.buildingDefs) {
             if (!what.empty()) what += "/";
             if (fd < b.size()) what += trName(b[fd].name);
@@ -409,6 +415,7 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     if (d.road && d.roadLevel > 0) add(out, Tone::Dim, tr("Can be built over your own simpler roads"));
     if (d.road) add(out, Tone::Dim, tr("Drag = L-shaped line"));
     if (d.coast) add(out, Tone::Dim, tr("needs a coast"));
+    if (d.river) add(out, Tone::Dim, tr("needs a river"));
     if (d.depositGood >= 0) add(out, Tone::Dim, fmt(tr("needs a deposit at the mountain: %s"), trName(defs.goodName(d.depositGood))));
     if (d.fertilityGood >= 0) add(out, Tone::Dim, fmt(tr("needs fertility: %s"), trName(defs.goodName(d.fertilityGood))));
     if (d.production.active() && !d.hub) add(out, Tone::Dim, tr("needs a road to a trading post or market house"));
@@ -528,9 +535,7 @@ GhostEfficiency ghostEfficiency(const data::Defs& defs, const sim::Snapshot& sna
     g.need = d.resource.tiles;
     g.tiles = std::min(g.need, sim::claimableResourceTiles(snap.world, bd, def, origin, player, 0, rot));
     g.efficiency = sim::resourceEfficiency(snap.world, bd, def, origin, player, rot);
-    const char* what = (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) ? tr("forest tiles")
-                       : (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Mountain)) ? tr("mountain tiles")
-                                                                                           : tr("water tiles");
+    const char* what = resourceWhat(d);
     const Tone tone = g.efficiency >= 100 ? Tone::Ok : g.efficiency >= 50 ? Tone::Normal : Tone::Warn;
     g.title = {g.efficiency == 0 ? std::string(tr("No resources")) : fmt(tr("Efficiency %u %%"), g.efficiency), tone};
     g.detail = {fmt(tr("%d/%d %s in range"), g.tiles, g.need, what), Tone::Dim};

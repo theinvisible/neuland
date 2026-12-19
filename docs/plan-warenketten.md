@@ -29,7 +29,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 2.6 KI und Balance | mittel | – | bricht |
 | | **Etappe 3: Flugdrachen** | | | |
 | ✅ | 3.1 Warme Inseln: Färberdistel | mittel | **v15** | bricht |
-| ⬜ | 3.2 Papiermühle | mittel | – | bricht¹ |
+| ✅ | 3.2 Papiermühle | mittel | – | bricht¹ |
 | ⬜ | 3.3 Färberei | mittel | – | bricht¹ |
 | ⬜ | 3.4 Drachenmacher | mittel | – | bricht¹ |
 | ⬜ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | – | bricht |
@@ -447,11 +447,17 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 **Ziel:** Holz → Papier, nur am Fluss.
 
-- [ ] Gebäude `paper_mill`: Flusskacheln im kleinen Radius als Rohstoffquelle
-- [ ] Rohstoffquelle **und** Zutat zugleich gab es noch nie (später auch bei der Tabakfarm). Die Sim kann es, Bauinfo und KI-Platzsuche ansehen
-- [ ] Vorher prüfen: findet jede Insel der beiden Karten über viele Seeds einen Platz? Flüsse sind kurz (26–48 Kacheln)
-- [ ] Meldung beim Bauen: „braucht einen Fluss“
-- [ ] Modell mit Wasserrad, das sich beim Arbeiten dreht; `spiel`: ein Blatt Papier segelt davon
+- [x] Gebäude `paper_mill`: grenzt an einen Fluss (`river`, sonst „braucht einen Fluss“), Flusskacheln im Radius 2 als
+      Rohstoffquelle (4 = 100 %), 1 Holz → 1 Papier in 200 Ticks, frei ab 100 Siedlern. Dreht sich selbst zum Fluss
+- [x] Rohstoffquelle **und** Zutat zugleich gab es noch nie. Die Sim konnte es schon (erst Effizienz, dann Eingang); Bauinfo,
+      Geist und Panel nennen Fluss-Tiles. Die KI baut die Mühle erst ab 3.6, ihre Platzsuche prüft `canPlace` und damit den Fluss
+- [x] Vorher prüfen: Auf beiden Karten hat über je 20 Seeds jede Insel einen Platz mit 100 % (am knappsten Ostwacht mit 4
+      möglichen Ursprüngen)
+- [x] Meldung beim Bauen: „braucht einen Fluss“
+- [x] Modell mit Wasserrad und Stampfwerk, die sich beim Arbeiten drehen und stampfen; `spiel`: Der Papiermacher wirft einen
+      Papierflieger, der eine Schleife fliegt, und fängt ihn wieder (entschieden 2026-12-19)
+- [x] Nachgezogen: Werkzeug- und Ziegelkosten aus 1.6 auch für den Färberdistelhof (2 Werkzeug, 4 Ziegel)
+- [x] Dabei behoben: Das Panel nannte überzählige Kacheln „an älteren Betrieben“ ([Devlog 092](devlog/092-papiermuehle.md))
 
 ### 3.3 Färberei
 

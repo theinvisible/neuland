@@ -291,6 +291,20 @@
       }
     },
 
+    "paper_mill": {
+      "_": "2x2 (Devlog 092), from Blender (art/models/paper_mill.blend, built by tools/blender/build_paper_mill.py). A half-timbered mill house with a shingle roof; in front a mill race with a water wheel (the front faces the river, sim::siteRot), on the right a yard with sheets drying on a line and a stack of paper, behind it a lean-to with a stamping mill over a trough of pulp; logs along the left wall. 'stampfen' (work): the wheel and the cam shaft turn once, the three stampers are lifted in turn and drop. 'spiel': the papermaker folds a paper plane, throws it, watches it fly a loop over the yard and catches it.",
+      "mesh": "paper_mill.glb", "scale": 0.2,
+      "clip": [{"name": "stampfen", "drive": "work", "cycles": 4}, {"name": "spiel", "drive": "time", "period": 12}],
+      "colors": {
+        "boden": {"color": "#8a7c5e", "tex": "terrain:dirt"}, "stein": {"color": "#8e877b", "tex": "stone"}, "wasser": "#4f86a8",
+        "putz": {"color": "#e4dac4", "tex": "plaster"}, "fachwerk": {"color": "#4e3826", "tex": "planks"},
+        "schindel": {"color": "#6e5a48", "tex": "shingles"}, "holz": {"color": "#8a6a44", "tex": "planks"},
+        "holz_dunkel": {"color": "#5c4230", "tex": "planks"}, "rinde": {"color": "#6e5136", "tex": "planks"}, "stirn": "#c8a878",
+        "papier": {"color": "#f6f1e2", "tex": "cloth"}, "brei": {"color": "#d8d2c0", "tex": "plaster"}, "seil": "#c8b48a", "tuer": "#5a3b25",
+        "kittel": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#d8ccb0", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

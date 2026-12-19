@@ -141,8 +141,8 @@ TEST_CASE("mine: it turns its back to the mountain, whatever the player chose (D
             CHECK(w.buildings[m].rot == rot);
         }
     const sim::World w = makeMineWorld(defs, 100);
-    CHECK(sim::mineRot(w, defs[kMine], {5, 11}, 3) == 3); // nothing to turn to
-    CHECK(sim::mineRot(w, defs[kMill], {10, 6}, 3) == 3); // not a mine
+    CHECK(sim::siteRot(w, defs[kMine], {5, 11}, 3) == 3); // nothing to turn to
+    CHECK(sim::siteRot(w, defs[kMill], {10, 6}, 3) == 3); // not a mine
 }
 
 TEST_CASE("mine: iron_mine in buildings.json, its texts and the state in a savegame (Devlog 082)") {

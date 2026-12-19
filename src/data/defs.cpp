@@ -704,6 +704,7 @@ bool Defs::loadBuildings(const std::string& file) {
             def.terrainMask = defaultTerrain;
         }
         def.coast = b.value("coast", false);
+        def.river = b.value("river", false); // Devlog 092: must touch a river (sim::PlaceError::NoRiver), turns towards it
         def.road = b.value("road", false);
         def.kontor = b.value("kontor", false);
         def.pier = b.value("pier", false);

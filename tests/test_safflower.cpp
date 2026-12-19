@@ -51,7 +51,7 @@ TEST_CASE("safflower: defs — a fertility, farm and field after the tobacco pat
     const int good = defs.goodIndex("safflower");
     REQUIRE(good >= 0);
     CHECK(defs.goods()[static_cast<usize>(good)].fertility);
-    CHECK(good == static_cast<int>(defs.goods().size()) - 1); // new goods go to the end
+    CHECK(good > defs.goodIndex("felt_hat")); // new goods go to the end
     const sim::BuildingDef& farm = realDef("farm_safflower");
     const sim::BuildingDef& field = realDef("field_safflower");
     CHECK(farm.fertilityGood == good);
@@ -69,10 +69,10 @@ TEST_CASE("safflower: defs — a fertility, farm and field after the tobacco pat
         CHECK(d->reqTier == 1);
         CHECK(d->reqResidents == 100);
     }
-    // New buildings go to the end; only the villages come after them
-    const int last = defs.buildingIndex("field_safflower");
-    CHECK(defs.buildingIndex("farm_safflower") == last - 1);
-    for (usize i = static_cast<usize>(last) + 1; i < defs.buildings().size(); ++i) CHECK(defs.buildings()[i].village.active);
+    // New buildings go to the end (only the villages come after them, test_paper_mill checks the last one)
+    const int fieldIdx = defs.buildingIndex("field_safflower");
+    CHECK(defs.buildingIndex("farm_safflower") == fieldIdx - 1);
+    CHECK(fieldIdx > defs.buildingIndex("hatter"));
     // E5: no village sells it, or nobody would need the warm island
     for (const sim::BuildingDef& d : defs.buildings())
         for (const sim::BuildingDef::Village::Good& g : d.village.goods) CHECK_FALSE((g.good == good && g.sell));

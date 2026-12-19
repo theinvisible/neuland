@@ -21,7 +21,8 @@ struct BuildingDef {
     u8 category = 0;    // Index in Defs::categories()
     IVec2 footprint{1, 1};
     u32 terrainMask = 0;        // Bit = static_cast<u32>(Terrain); darauf darf gebaut werden
-    bool coast = false;         // mind. ein Footprint-Tile braucht einen Wasser-4-Nachbarn
+    bool coast = false;         // at least one footprint tile needs a water 4-neighbour
+    bool river = false;         // Devlog 092: at least one footprint tile needs a river 4-neighbour (paper mill); turns towards it
     bool road = false;          // Strasse (M19): keine Instanz, sondern Tile::roadOwner. Die Def traegt nur Kosten,
                                 // Terrain, Sprite, Kategorie. Regel (data::loadBuildings erzwingt sie): Footprint 1x1,
                                 // keine Produktion, keine Karren, kein Unterhalt, keine Puffer, kein Hub/Kontor/Anleger/Feld/Haus.
@@ -169,6 +170,7 @@ enum class PlaceError : u8 {
     DepositTaken,     // ... which no other mine works yet
     DepositEmpty,     // ... and which still holds something
     Locked,           // the party has never had enough residents for it (Devlog 081, `unlocked`)
+    NoRiver,          // a `river` building needs a river tile beside its footprint (Devlog 092)
 };
 const char* placeErrorName(PlaceError e);
 
@@ -338,6 +340,10 @@ void resolveResourceClaims(World& w, BuildingDefs defs);
 // Wie viele Tiles koennte ein Betrieb der Def `def` an `origin` beanspruchen? `self` ist sein Handle bzw. **0 fuer
 // einen Neubau** (der ist immer der juengste und bekommt genau die freien Tiles) — das ist die Ghost-Vorschau.
 i32 claimableResourceTiles(const World& w, BuildingDefs defs, u16 def, IVec2 origin, u8 player, BuildingHandle self, u8 rot = 0);
+
+// How many tiles in the radius of the standing workshop `h` older workshops hold (panel, Devlog 092). Not those it leaves free
+// because it has enough: a woodcutter in a large forest takes 20 trees and leaves the rest to nobody.
+i32 takenResourceTiles(const World& w, BuildingDefs defs, BuildingHandle h);
 
 // Wie viele Tiles beansprucht der bestehende Betrieb `h`? Fuer das Panel, damit die angezeigte Tile-Zahl zur
 // Effizienz daneben passt. Aendert die Welt nicht.

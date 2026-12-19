@@ -174,7 +174,26 @@ i32 depositOf(const World& w, BuildingDefs defs, BuildingHandle h) {
     return empty;
 }
 
-u8 mineRot(const World& w, const BuildingDef& d, IVec2 origin, u8 rot) {
+u8 siteRot(const World& w, const BuildingDef& d, IVec2 origin, u8 rot) {
+    if (d.river) { // a paper mill turns its front (the water wheel) to the side with the most river beside it (Devlog 092)
+        const IVec2 fp = rotFootprint(d.footprint, rot);
+        i32 count[4] = {0, 0, 0, 0}; // south, east, north, west: the way the front looks at rotation 0..3
+        auto add = [&](i32 side, i32 x, i32 y) {
+            if (w.inBounds(x, y) && isRiver(w.at(x, y).terrain)) ++count[side];
+        };
+        for (i32 x = origin.x; x < origin.x + fp.x; ++x) {
+            add(0, x, origin.y + fp.y);
+            add(2, x, origin.y - 1);
+        }
+        for (i32 y = origin.y; y < origin.y + fp.y; ++y) {
+            add(1, origin.x + fp.x, y);
+            add(3, origin.x - 1, y);
+        }
+        i32 best = 0;
+        for (i32 k = 1; k < 4; ++k)
+            if (count[k] > count[best]) best = k;
+        return count[best] > 0 ? static_cast<u8>(best) : rot;
+    }
     if (d.depositGood < 0) return rot;
     const IVec2 fp = rotFootprint(d.footprint, rot);
     const Deposit* at = nullptr;
