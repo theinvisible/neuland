@@ -34,20 +34,23 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   safflower from the warm ones, so one of them has to travel by ship. The dye works takes its cloth straight from the weaver,
   so build an extra weaver if your houses should not go short. It opens at 100 settlers.
 - **Kite maker.** Builds kites from paper and dyed cloth, one every 24 seconds, on any island. It opens at 100 settlers.
+- **Cigar maker.** Rolls 2 cigars from 2 tobacco and 1 paper every 60 seconds, enough for 200 residents, on any island. Tobacco
+  grows only on the warm islands, so it travels by ship to where your paper is. It opens at 100 settlers. The coastal village
+  sells cigars now instead of tobacco.
 
 ### Changed
 
 - **Settlers advance with kites.** A full settler house needs kites to become a citizen house, and citizens need them to stay at
   25 residents. Kites take paper, cloth and safflower, so the way to citizens leads over a warm island. Alcohol and tobacco no
   longer let anyone advance.
-- **Alcohol and tobacco are extras.** Settlers and citizens take them if you have them: each makes room for 2 more residents, up
+- **Alcohol and cigars are extras.** Settlers and citizens take them if you have them: each makes room for 2 more residents, up
   to 19 settlers or 29 citizens in a house. Nobody leaves the tier or gets a warning sign for lacking them.
 - **The distillery burns coal.** It makes 2 alcohol from 2 sugar cane and 1 coal every 48 seconds, enough for 250 residents. Build
   a charcoal burner near it or ship coal in.
-- **The tobacco farm needs paper.** It rolls 2 tobacco from 1 paper every 60 seconds, enough for 200 residents, and has a cart of
-  its own to fetch the paper from a paper mill or the store.
-- **Older savegames.** Their distilleries wait for coal, their tobacco farms for paper, and their citizens shrink to 15 residents
-  until they get kites. The game tells you so once when you load such a game.
+- **Tobacco is a raw material.** Houses want cigars instead of tobacco. The tobacco farm grows the leaf as before; what a house
+  already had in stock counts as cigars.
+- **Older savegames.** Their distilleries wait for coal, their tobacco needs a cigar maker, and their citizens shrink to 15
+  residents until they get kites. The game tells you so once when you load such a game.
 - **Long messages are shown in full.** A message that does not fit into the top bar now appears below it instead of being cut
   off.
 - **Opponents stop at settlers for now.** They still found a colony and bring alcohol home, but they do not build the kite chain

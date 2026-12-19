@@ -392,7 +392,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.rules[21].def == real.buildingIndex("charcoal_burner")); // Devlog 095: the distillery burns coal ...
     CHECK(a.rules[21].where == sim::AiRule::Where::Colony);
     CHECK(a.rules[21].with == real.buildingIndex("distillery"));     // ... so the burner comes once it stands
-    for (const sim::AiRule& r : a.rules) CHECK(r.def != real.buildingIndex("farm_tobacco")); // needs paper: not before step 3.6
+    for (const sim::AiRule& r : a.rules) CHECK(r.def != real.buildingIndex("farm_tobacco")); // no tobacco and no cigars before the AI learns the sea trade in raw materials (step 3.7)
     CHECK(a.upgrade.on);                                         // Devlog 065: Ausbau von Kontor und Markthaus
     CHECK(a.upgrade.maxHubLoad == 85);
     CHECK(a.upgrade.minHubJam == 0);
@@ -924,8 +924,8 @@ TEST_CASE("m20: resourceCheck setzt keinen betrieb mit effizienz 0; bauplatzqual
     CHECK(samples4 > samples1); // es wurden mehrere Kandidaten je Bauplatz bewertet
 }
 
-// Devlog 095: settlers advance with kites, and the AI learns that chain only in step 3.6 of docs/plan-warenketten.md. Until then
-// the test asks for what the sea still brings: alcohol, an extra good, in the houses at home. With 3.6 it is citizens again.
+// Devlog 095: settlers advance with kites, and the AI learns that chain only in step 3.7 of docs/plan-warenketten.md. Until then
+// the test asks for what the sea still brings: alcohol, an extra good, in the houses at home. With 3.7 it is citizens again.
 TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route und bringt alkohol heim (160er-karte, 90 min)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
@@ -971,8 +971,8 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     CHECK(seen == expected);
     CHECK(colonyTick > 0);
     CHECK(routeTick > colonyTick);
-    CHECK(alcoholTick > routeTick); // the acceptance of PLAN.md M20, until step 3.6: an AI supplies its houses across the sea
-    CHECK(citizenTick == 0);        // no kites yet (step 3.6)
+    CHECK(alcoholTick > routeTick); // the acceptance of PLAN.md M20, until step 3.7: an AI supplies its houses across the sea
+    CHECK(citizenTick == 0);        // no kites yet (step 3.7)
     CHECK(w.aiState(2).sea.island == 2); // Suedgold: die einzige Insel mit Tabak/Zucker
     CHECK(w.ships[1].owner == 2);
     CHECK(w.ships[1].route.stops[0].island == 2);
@@ -1105,8 +1105,8 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     CHECK(easy.residents20 < hard.residents20);
     MESSAGE("after 20 min: houses " << easy.houses20 << "/" << normal.houses20 << "/" << hard.houses20 << ", residents " << easy.residents20
             << "/" << normal.residents20 << "/" << hard.residents20);
-    // Devlog 095: settlers advance with kites, which the AI builds only from step 3.6 of docs/plan-warenketten.md on. Until then
-    // nobody has citizens, and what tells the levels apart is the alcohol from the colony. With 3.6 it is citizens again.
+    // Devlog 095: settlers advance with kites, which the AI builds only from step 3.7 of docs/plan-warenketten.md on. Until then
+    // nobody has citizens, and what tells the levels apart is the alcohol from the colony. With 3.7 it is citizens again.
     CHECK(easy.citizenHouses == 0);
     CHECK(normal.citizenHouses == 0);
     CHECK(hard.citizenHouses == 0);

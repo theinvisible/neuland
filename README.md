@@ -6,7 +6,7 @@ and trade across the sea.
 ![A town with farms, houses and a mill on the coast](docs/images/town.jpg)
 
 - **Islands** with mountain ranges, rivers, forests and coral reefs, on a map with three islands or a large one with six.
-- **Production chains** for fish, bread, cloth, kites, tobacco, alcohol, bricks and tools. Carts fetch every good over your roads; on stone
+- **Production chains** for fish, bread, cloth, kites, cigars, alcohol, bricks and tools. Carts fetch every good over your roads; on stone
   roads they are faster than on dirt roads.
 - **Residents** advance from pioneers to settlers to citizens, want more at each step and pay more taxes.
 - **Computer opponents** in three strengths that build and trade by the same rules as you, plus native villages to trade with.
@@ -472,8 +472,9 @@ lies within `nav.foundRadius` of an unsettled island and the Kontor's `cost` (`b
 tools) is on board ⇒ Kontor + landing stage appear and the island gets a storage of its own (empty — building material
 comes by ship). Island B (Suedgold) has the fertilities tobacco/sugar cane/safflower: `farm_tobacco`/`field_tobacco`,
 `farm_sugar`/`field_sugar`, `distillery`. Since devlog 095 the distillery burns coal (2 sugar cane + 1 coal → 2 alcohol, enough
-for 250 residents) and the tobacco farm rolls its tobacco in paper (1 paper → 2 tobacco, enough for 200; it is the first farm
-with an input and a cart of its own). Alcohol and tobacco are **extras**: settlers and citizens take them for 2 more residents
+for 250 residents). The tobacco farm grows the raw leaf (1 tobacco in 19 s); since devlog 096 the cigar maker (`cigar_maker`, on
+any island) rolls 2 tobacco and 1 paper into 2 cigars a minute, enough for 200 residents, so the tobacco usually travels by ship
+to the island with the paper mill. Alcohol and cigars are **extras**: settlers and citizens take them for 2 more residents
 each, but they count neither for advancing nor for declining. Settlers advance to citizens with **kites**. Safflower (`farm_safflower`/`field_safflower`, devlog 091) grows only on the warm islands and goes into the dye works (below).
 The paper mill (`paper_mill`, devlog 092) turns wood into paper; it must touch a river
 (`"river": true`, otherwise `NoRiver`), counts river tiles as its resource and turns towards the river by itself
@@ -486,7 +487,7 @@ since M14 (`assets/defs/ai.json`, field `opponents`). Since M20 the AI has a sta
 highest inhabited tier lacks a good for advancing that cannot be made on any of its own islands, it loads wood and
 tools, founds a Kontor on an island with new fertilities (Suedgold), builds there through the `where: colony` rules and
 sets up a trade route. Since devlog 095 that brings it alcohol but no citizens: it learns the kite chain in the next step
-(`docs/plan-warenketten.md`, 3.6). Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
+(`docs/plan-warenketten.md`, 3.7), and tobacco and cigars with it. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build` rules know `belowStock`, `aboveStock`, `minEconomy`, `where` (home/colony), `needsInputOnIsland`, and for the tool chain
 `with` (only with an own building of that kind) and `forMine` (only while such a mine could be built), and for bread
@@ -763,11 +764,12 @@ names (since devlog 029 also `river`, without a version bump), building handles 
 file shows up as "file checksum does not match" / "state hash does not match". The camera, the storage
 island shown, the speed and whether the demo timeline is running are saved as well. Saving happens at the tick boundary
 (commands of the current frame that have not been applied yet are not included). `sim_headless --save a.sav` / `--load a.sav`
-check the round trip headless (same `worldHash`). The save version is **16** (devlog 095: the new needs; the data did not change, the number only tells older games apart, which
-get a message after loading. What each version added is listed in `data/save.h`);
-versions 5 (M14–M17) to 15 are read through the
-migration chain (`kMinReadableVersion`, `migrate5to6` → … → `migrate15to16`: road buildings become dead slots before the free list,
-`builtTick` 0, profile normal, empty orders, no wait condition, all roads of dirt, food becomes fish, warm islands get safflower); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
+check the round trip headless (same `worldHash`). The save version is **17** (devlog 096: cigars; tobacco farms lose the cart and the paper they had for one version, and older
+games get a message after loading. What each version added is listed in `data/save.h`);
+versions 5 (M14–M17) to 16 are read through the
+migration chain (`kMinReadableVersion`, `migrate5to6` → … → `migrate16to17`: road buildings become dead slots before the free list,
+`builtTick` 0, profile normal, empty orders, no wait condition, all roads of dirt, food becomes fish, warm islands get safflower,
+the sugar cane of a distillery moves to its new input slot); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
 "savegame version does not match". Since v6 the map's name and size are in the savegame
 (the slot list shows them, a v5 save is called "unbekannt", unknown), and the slot list is only re-read on opening and after
 saving.

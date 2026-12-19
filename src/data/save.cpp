@@ -1195,6 +1195,45 @@ void migrate15to16(json& j, const SaveDefs& d) {
     }
     j["version"] = 16;
 }
+// v17 (Devlog 096): the tobacco farm takes no paper any more and so has no cart. Its carts go, with what they had reserved at
+// a paper mill; the paper in its input is dropped. Houses keep their slot 7: what was tobacco there counts as cigars.
+void migrate16to17(json& j) {
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate16to17: world is missing");
+    json& world = j["world"];
+    if (world.contains("buildings") && world["buildings"].is_array()) {
+        json& buildings = world["buildings"];
+        std::vector<u8> farm(buildings.size(), 0);
+        for (usize h = 0; h < buildings.size(); ++h) {
+            json& b = buildings[h];
+            if (!b.is_object() || !b.contains("def") || !b["def"].is_string() || b["def"].get<std::string>() != "farm_tobacco") continue;
+            farm[h] = 1;
+            if (b.contains("inStock") && b["inStock"].is_array())
+                for (json& n : b["inStock"]) n = 0;
+        }
+        if (world.contains("carts") && world["carts"].is_array()) {
+            json kept = json::array();
+            for (json& c : world["carts"]) {
+                const i64 home = c.is_object() && c.contains("home") && c["home"].is_number_integer() ? c["home"].get<i64>() : 0;
+                if (home <= 0 || static_cast<usize>(home) >= farm.size() || !farm[static_cast<usize>(home)]) {
+                    kept.push_back(std::move(c));
+                    continue;
+                }
+                // On its way to a workshop it has reserved goods there (Cart::reserved): give them back
+                const i64 source = c.contains("source") && c["source"].is_number_integer() ? c["source"].get<i64>() : 0;
+                const i64 reserved = c.contains("reserved") && c["reserved"].is_number_integer() ? c["reserved"].get<i64>() : 0;
+                const bool fromStock = c.contains("fromStock") && c["fromStock"].is_boolean() && c["fromStock"].get<bool>();
+                const bool toSource = c.contains("state") && c["state"].is_string() && c["state"].get<std::string>() == "to_source";
+                if (toSource && !fromStock && reserved > 0 && source > 0 && static_cast<usize>(source) < buildings.size()) {
+                    json& s = buildings[static_cast<usize>(source)];
+                    if (s.is_object() && s.contains("outReserved") && s["outReserved"].is_number_integer())
+                        s["outReserved"] = std::max<i64>(0, s["outReserved"].get<i64>() - reserved);
+                }
+            }
+            world["carts"] = std::move(kept);
+        }
+    }
+    j["version"] = 17;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1209,6 +1248,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 13: migrate13to14(j); break;
         case 14: migrate14to15(j, d); break;
         case 15: migrate15to16(j, d); break;
+        case 16: migrate16to17(j); break;
         default: break;
         }
     }

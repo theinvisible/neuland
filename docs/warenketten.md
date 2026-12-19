@@ -7,10 +7,12 @@ werden mit jeder Stufe komplexer. Waren und Konzepte sollen möglichst nicht sch
 
 - **Bedürfnisse stapeln sich:** jede höhere Stufe hat zusätzlich zu ihren eigenen Waren alle Bedürfnisse der
   niedrigeren Stufen.
-- **Tabak und Alkohol sind ab Stufe 2 freiwillige Zusatzwaren:** man braucht sie weder für das volle Haus noch für den
+- **Zigarren und Alkohol sind ab Stufe 2 freiwillige Zusatzwaren:** man braucht sie weder für das volle Haus noch für den
   Aufstieg, aber sie erhöhen die **Einwohner pro Haus**. (Heute ist „Alkohol oder Tabak“ ein Bedürfnis: Siedler brauchen
-  es zum Aufstieg, Bürger dauerhaft.) Eine Tabakfarm versorgt 200 Einwohner, eine Brennerei 250.
-  Die Brennerei braucht neben Zuckerrohr auch **Kohle**, die Tabakfarm auch **Papier**.
+  es zum Aufstieg, Bürger dauerhaft.) Ein Zigarrenmacher versorgt 200 Einwohner, eine Brennerei 250.
+  Die Brennerei braucht neben Zuckerrohr auch **Kohle**.
+- **Zigarren statt Tabak** (2026-12-19): Die Tabakfarm liefert nur den Rohstoff. Er wächst auf den warmen Inseln, fährt per
+  Schiff zur Hauptinsel und wird dort im **Zigarrenmacher** mit **Papier** zu Zigarren gerollt.
 - **Zuerst nur die drei vorhandenen Stufen.** Ihre Obergrenzen bleiben: Pioniere 8, Siedler 15, Bürger 25 Einwohner pro
   Haus.
 - **Das Maximum gibt es nur, wenn alle Bedürfnisse erfüllt sind.** Jede Ware hebt die Grenze des Hauses an, eine letzte
@@ -38,7 +40,7 @@ werden mit jeder Stufe komplexer. Waren und Konzepte sollen möglichst nicht sch
   - **Werkzeugschmiede**: Eisenbarren → Werkzeug
 - **Ketten werden nach Einwohnern freigeschaltet,** einmal frei bleibt **für immer** frei:
   - Stufe 1: Tuch ab 20, Räucherfisch ab 50
-  - Stufe 2: Brot ab 20, Filzhüte, Alkohol und Werkzeug ab 50, Flugdrachen und Tabak ab 100
+  - Stufe 2: Brot ab 20, Filzhüte, Alkohol und Werkzeug ab 50, Flugdrachen und Zigarren ab 100
   - Stufe 3: Sorbet ab 50, Edelpilze ab 100
 - **Träger:** jedes Haus hat einen Träger, je 10 Einwohner kommt einer dazu (10 Einwohner: 2, 20 Einwohner: 3).
 - **Werkzeug als Baukosten:** ab der Flugdrachen-Kette brauchen die Gebäude auch Werkzeug zum Bauen.
@@ -58,7 +60,7 @@ sind festgelegt, der Rest ist ein Vorschlag.
 | Flugdrachen | +4 | – | Aufstieg | 19 |
 | Sorbet | +3 | – | – | 22 |
 | Edelpilze | +3 | – | – | **25** |
-| *Tabak (freiwillig)* | +2 | – | obendrauf | obendrauf |
+| *Zigarren (freiwillig)* | +2 | – | obendrauf | obendrauf |
 | *Alkohol (freiwillig)* | +2 | – | obendrauf | obendrauf |
 
 - 8, 15 und 25 sind die Obergrenzen mit allen Bedürfnissen. Zusatzwaren kommen obendrauf: mit beiden sind es 19 auf

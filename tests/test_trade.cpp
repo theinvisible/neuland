@@ -8,7 +8,7 @@
 TEST_CASE("m21: defs — preise, dorf-profile als gebaeude-defs hinten, werft mit schiffstyp, schiffskosten") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    CHECK(defs.trade().price[static_cast<usize>(defs.goodIndex("tobacco"))] == 35);
+    CHECK(defs.trade().price[static_cast<usize>(defs.goodIndex("cigars"))] == 40); // Devlog 096: the village sells cigars, tobacco is a raw material
     CHECK(defs.trade().price[static_cast<usize>(defs.goodIndex("wood"))] == 8);
     CHECK(defs.trade().sellPercent == 50);
     const int v = defs.villageIndex("village_south");
@@ -23,7 +23,7 @@ TEST_CASE("m21: defs — preise, dorf-profile als gebaeude-defs hinten, werft mi
     CHECK(vd.radius == 5);
     CHECK(vd.village.roads >= vd.radius + 1);
     CHECK(vd.carts == 2);
-    const sim::BuildingDef::Village::Good* tob = vd.village.find(defs.goodIndex("tobacco"), true);
+    const sim::BuildingDef::Village::Good* tob = vd.village.find(defs.goodIndex("cigars"), true);
     REQUIRE(tob != nullptr);
     CHECK(tob->limit == 60);
     CHECK(tob->cycleTicks == 300); // 2 je Minute
@@ -452,7 +452,7 @@ TEST_CASE("m21: setupMatch mit doerfern — dorf auf suedgold vor mensch und geg
     REQUIRE(v != 0);
     CHECK(v < w.city(1, 1).kontor);                                   // Dorf zuerst gesetzt
     CHECK(w.buildings[v].owner == natives);
-    CHECK(w.city(2, natives).stock[defs.goodIndex("tobacco")] == 60);
+    CHECK(w.city(2, natives).stock[defs.goodIndex("cigars")] == 60);
     CHECK(w.city(2, natives).kontor == 0);
     CHECK_FALSE(w.islands[1].settled());                              // fuer Kontore bleibt Suedgold frei
     CHECK(w.player(2).kind == sim::PlayerKind::Ai);                   // Gegner auf Ostwacht wie zuvor
@@ -620,7 +620,7 @@ TEST_CASE("m21: textmodell — dorf-infozeilen, route mit drei stops und wartebe
     CHECK(v.find("Coastal village") != std::string::npos);
     CHECK(v.find("Native village") != std::string::npos);
     CHECK(v.find("Belongs to natives") != std::string::npos);
-    CHECK(v.find("Tobacco  35 gold · in stock 60/60") != std::string::npos);
+    CHECK(v.find("Cigars  40 gold · in stock 60/60") != std::string::npos);
     CHECK(v.find("Tools  20 gold · room for 40/40") != std::string::npos); // 40 * 50 %
     CHECK(v.find("No road to the village road") != std::string::npos);      // Kontor da, Strasse nicht
     CHECK(v.find("Bauradius") == std::string::npos);                         // kein Hub-Text fuer Doerfer

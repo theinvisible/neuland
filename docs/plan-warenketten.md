@@ -33,12 +33,13 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 3.3 Färberei | mittel | – | bricht¹ |
 | ✅ | 3.4 Drachenmacher | mittel | – | bricht¹ |
 | ✅ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | **v16** | bricht |
-| ⬜ | 3.6 KI segelt für Rohstoffe | groß | – | bricht |
-| ⬜ | 3.7 Baumenü für viele Gebäude | klein | – | gleich |
+| ✅ | 3.6 Zigarrenmacher: aus Tabak und Papier werden Zigarren | mittel | **v17** | bricht |
+| ⬜ | 3.7 KI segelt für Rohstoffe | groß | – | bricht |
+| ⬜ | 3.8 Baumenü für viele Gebäude | klein | – | gleich |
 | | **Etappe 4: Sorbet und Edelpilze** | | | |
-| ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v17** | bricht |
+| ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v18** | bricht |
 | ⬜ | 4.2 Zuckerpresse und Sorbetmacher | mittel | – | bricht¹ |
-| ⬜ | 4.3 Pilzwald in der Sim | groß | **v18** | bricht |
+| ⬜ | 4.3 Pilzwald in der Sim | groß | **v19** | bricht |
 | ⬜ | 4.4 Pilzsammler und sichtbarer Bewuchs | mittel | – | bricht¹ |
 | ⬜ | 4.5 Bedürfnisse umstellen | klein | – | bricht |
 | ⬜ | 4.6 KI für Stufe 3 | mittel | – | bricht |
@@ -78,7 +79,7 @@ Schon entschieden:
   | Alkohol | Zuckerrohrfarm, Feld, Brennerei | 50 Einwohnern der Stufe 2 |
   | Werkzeug | Mine, Köhlerei, Schmelzerei, Werkzeugschmiede | 50 Einwohnern der Stufe 2 |
   | Flugdrachen | Färberdistelhof, Feld, Papiermühle, Färberei, Drachenmacher | 100 Einwohnern der Stufe 2 |
-  | Tabak | Tabakfarm, Feld | 100 Einwohnern der Stufe 2 |
+  | Zigarren | Tabakfarm, Feld, Zigarrenmacher | 100 Einwohnern der Stufe 2 |
   | Sorbet | Eiswerk, Eiskeller, Zuckerpresse, Sorbetmacher | 50 Einwohnern der Stufe 3 |
   | Edelpilze | Pilzsammler | 100 Einwohnern der Stufe 3 |
 
@@ -106,8 +107,8 @@ Alles Vorschläge zum Messen, kein Endstand.
 | Flugdrachen | +4 | Aufstieg 2, dann 3 | 0,012 | – |
 | Sorbet | +3 | 3 | 0,012 | – |
 | Edelpilze | +3 | 3 | 0,015 | – |
-| Tabak (freiwillig) | +2 | 2 | 0,010 | zusammen 0,015 / 0,019 |
-| Alkohol (freiwillig) | +2 | 2 | 0,010 | siehe Tabak |
+| Zigarren (freiwillig, bis 3.5 Tabak) | +2 | 2 | 0,010 | zusammen 0,015 / 0,019 |
+| Alkohol (freiwillig) | +2 | 2 | 0,010 | siehe Zigarren |
 
 Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29 Einwohner) 5,0. Heute sind es 2,0.
 
@@ -124,7 +125,7 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 | Köhlerei | – | 1 Kohle | 240 | 2,5 | 1 Schmelzerei oder 2 Brennereien |
 | Schmelzerei | 1 Eisenerz, 1 Kohle | 1 Eisenbarren | 300 | 2,0 | 1 Werkzeugschmiede |
 | Werkzeugschmiede | 1 Eisenbarren | 1 Werkzeug | 300 | 2,0 | – |
-| Papiermühle | 1 Holz | 1 Papier | 200 | 3,0 | 1 Drachenmacher oder 3 Tabakfarmen |
+| Papiermühle | 1 Holz | 1 Papier | 200 | 3,0 | 1 Drachenmacher oder 3 Zigarrenmacher |
 | Färberdistelhof | – | 1 Färberdistel | 190 | 3,2 | 1 Färberei |
 | Färberei | 1 Tuch, 1 Färberdistel | 1 gefärbtes Tuch | 200 | 3,0 | 1 Drachenmacher |
 | Drachenmacher | 1 Papier, 1 gefärbtes Tuch | 1 Flugdrachen | 240 | 2,5 | 208 |
@@ -132,7 +133,8 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 | Zuckerpresse | 1 Zuckerrohr | 1 Sirup | 120 | 5,0 | 2 Sorbetmacher |
 | Sorbetmacher | 1 Eis, 1 Sirup | 1 Sorbet | 240 | 2,5 | 208 |
 | Pilzsammler | – | 1 Edelpilze | 300 | 2,0 | 133 |
-| Tabakfarm (heute 1 Tabak in 190 Takten, ohne Papier) | 1 Papier | 2 Tabak | 600 | 2,0 | **200** Einwohner (festgelegt) |
+| Tabakfarm (in 3.5 kurz mit Papier, seit 3.6 wieder ohne) | – | 1 Tabak | 190 | 3,2 | anderthalb Zigarrenmacher |
+| Zigarrenmacher | 2 Tabak, 1 Papier | 2 Zigarren | 600 | 2,0 | **200** Einwohner (festgelegt) |
 | Zuckerrohrfarm (wie heute) | – | 1 Zuckerrohr | 157 | 3,8 | anderthalb Brennereien |
 | Brennerei (heute 1 Alkohol in 72 Takten, ohne Kohle) | 2 Zuckerrohr, 1 Kohle | 2 Alkohol | 480 | 2,5 | **250** Einwohner (festgelegt; braucht 1 Zuckerrohrfarm und eine halbe Köhlerei) |
 
@@ -148,7 +150,7 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 3. **Alte Spielstände kennen die neuen Fruchtbarkeiten nicht.** Sie stehen je Insel im Spielstand. Ohne Migration
    (3.1) könnte dort nie eine Färberdistel wachsen. Ebenso wird „Nahrung“ in alten Ständen zu Fisch (2.1),
    und die Eisenvorkommen müssen beim Laden auf die alte Karte gesetzt werden (1.1).
-4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Färberdistel muss sie das lernen (3.6).
+4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Färberdistel und den Tabak muss sie das lernen (3.7).
 5. **Der Schoner hat vier Laderäume.** Färberdistel, Tabak, Alkohol und Zuckerrohr oder Sirup füllen
    ihn genau. Für Baumaterial zur Kolonie bleibt dann kein Platz auf derselben Fahrt (4.6).
 6. **Ein Einwohner je Haus holt alles zu Fuß.** Bürger sind heute 33 % der Zeit unterwegs (078). Mit dem geplanten
@@ -166,7 +168,7 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 11. **„Schwer“ war schwächer als „normal“** (078). Seit 1.6 liegt es auf der kleinen Karte leicht vorn, auf der großen gleichauf. Der
     Abstand soll größer werden (2.6).
 12. **Siedler ohne Brot stiegen ab** (2.1 bis 2.4, gelöst mit 2.4). Auf warmen Inseln gibt es kein Getreide: dort waren es 264
-    statt 74 Abstiege je Lauf, seit 2.4 sind es 6. Brot hebt nur noch die Grenze; Brot verschiffen lernt die KI in 3.6.
+    statt 74 Abstiege je Lauf, seit 2.4 sind es 6. Brot hebt nur noch die Grenze; Brot verschiffen lernt die KI in 3.7.
 13. **Zwei Verarbeiter an einem knappen Erzeuger** (gefunden in 2.3). Wer zuerst lädt, entscheidet der Prüftakt der Karren
     (alle 10 Takte, je Karren versetzt). Weil Erzeuger in festem Takt liefern, kann das immer derselbe sein. Für die Filzhüte
     umgangen (eigene Alpakawolle). Es gilt aber weiter, wo sich Betriebe einen Erzeuger teilen, etwa mehrere Mühlen an denselben
@@ -450,7 +452,7 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 - [x] Gebäude `paper_mill`: grenzt an einen Fluss (`river`, sonst „braucht einen Fluss“), Flusskacheln im Radius 2 als
       Rohstoffquelle (4 = 100 %), 1 Holz → 1 Papier in 200 Ticks, frei ab 100 Siedlern. Dreht sich selbst zum Fluss
 - [x] Rohstoffquelle **und** Zutat zugleich gab es noch nie. Die Sim konnte es schon (erst Effizienz, dann Eingang); Bauinfo,
-      Geist und Panel nennen Fluss-Tiles. Die KI baut die Mühle erst ab 3.6, ihre Platzsuche prüft `canPlace` und damit den Fluss
+      Geist und Panel nennen Fluss-Tiles. Die KI baut die Mühle erst ab 3.7, ihre Platzsuche prüft `canPlace` und damit den Fluss
 - [x] Vorher prüfen: Auf beiden Karten hat über je 20 Seeds jede Insel einen Platz mit 100 % (am knappsten Ostwacht mit 4
       möglichen Ursprüngen)
 - [x] Meldung beim Bauen: „braucht einen Fluss“
@@ -488,7 +490,7 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 ### 3.5 Bedürfnisse umstellen
 
-Entschieden (2026-12-19): 3.5 kommt allein, die KI lernt die Drachenkette in 3.6 und bleibt bis dahin bei Siedlern. Alte
+Entschieden (2026-12-19): 3.5 kommt allein, die KI lernt die Drachenkette danach (jetzt Schritt 3.7) und bleibt bis dahin bei Siedlern. Alte
 Spielstände bekommen die Version 16 und einmal eine Meldung.
 
 - [x] Flugdrachen lösen den Aufstieg zum Bürger aus
@@ -510,26 +512,53 @@ Spielstände bekommen die Version 16 und einmal eine Meldung.
 - [x] Übergang für Stufe 3 bis Etappe 4: Flugdrachen zählen dort +10 (statt +4), damit 25 erreichbar bleibt
 - [x] Test: auf einer kalten Heimatinsel wird ein Siedlerhaus ohne Seefahrt mit 15 voll, steigt aber nicht auf
 - [x] `demo.json` und `demo_512.json` bauen die ganze Drachenkette, erster Bürger nach 35 und 41 Minuten (vorher 30)
-- [x] KI, nur das Nötige: Köhlerei zur Brennerei in der Kolonie, keine Tabakfarm ohne Papier. Sie erreicht bis 3.6 keine
+- [x] KI, nur das Nötige: Köhlerei zur Brennerei in der Kolonie, keine Tabakfarm ohne Papier. Sie erreicht bis 3.7 keine
       Bürger ([Devlog 095](devlog/095-beduerfnisse.md))
 
-### 3.6 KI segelt für Rohstoffe
+### 3.6 Zigarrenmacher
+
+Entschieden (2026-12-19): Die Tabakfarm liefert nur den Rohstoff. Er fährt per Schiff zur Hauptinsel und wird dort mit Papier zu
+Zigarren. Eigener Schritt vor der KI; das Dorf verkauft Zigarren; die verspielte Animation sind Rauchringe.
+
+- [x] Ware `cigars` (Zigarren, Preis 40). Tabak bleibt mit seiner Fruchtbarkeit und ist Rohstoff (Preis 15 statt 35)
+- [x] Tabakfarm wie vor 3.5: 1 Tabak in 190 Ticks, ohne Zutat und ohne Karren
+- [x] Gebäude `cigar_maker`: 2 Tabak + 1 Papier → 2 Zigarren in 600 Ticks, frei ab 100 Siedlern, auf jeder Insel, 2 Werkzeug und
+      8 Ziegel. Der Papierbedarf ist derselbe wie in 3.5 (1 je Minute für 200 Einwohner)
+- [x] Die Häuser wollen Zigarren statt Tabak, auf demselben Platz 7 und weiter freiwillig mit +2
+- [x] Das Dorf auf Südgold verkauft Zigarren statt Tabak
+- [x] Spielstand v17: Die Karren stehender Tabakfarmen entfallen (mit ihrer Reservierung bei der Papiermühle), Papier in ihrem
+      Eingang verfällt. Was in Platz 7 eines Hauses lag, zählt als Zigarren. Die Meldung beim Laden nennt die Zigarren
+- [x] Tests: Rezept, warme Insel allein (13 von 15 Zyklen in 15 Minuten, kein Blatt geht verloren), Tabak per Schiff auf der
+      kalten Insel, alter Stand
+- [x] Modell: Laden mit gestreifter Markise und Auslage, Trockengestell mit Tabakblättern von grün bis braun, der Zigarrenmacher
+      mit Strohhut am Rolltisch, eine große Holzzigarre als Schild. `spiel`: Die Spitze seiner Zigarre glüht auf, er pafft drei
+      Rauchringe, der dritte fliegt durch den ersten ([Devlog 096](devlog/096-zigarrenmacher.md))
+- [x] KI: keine Regeln. Tabakfarm und Zigarrenmacher lernt sie in 3.7
+
+### 3.7 KI segelt für Rohstoffe
 
 Der heutige Auslöser passt weiter: Siedlerhäuser sind voll, und die Aufstiegsware fehlt.
 
-Aus 3.5 mitgenommen: Die KI hat keine Regel für die Tabakfarm mehr (sie braucht Papier). Zwei Tests in `tests/test_ai.cpp`
-prüfen seit 3.5 Alkohol statt Bürger und müssen zurück auf Bürger („see-automat“ und „profil-wirkung“).
+Aus 3.5 und 3.6 mitgenommen: Die KI hat keine Regel für die Tabakfarm und keine für den Zigarrenmacher. Zwei Tests in
+`tests/test_ai.cpp` prüfen seit 3.5 Alkohol statt Bürger und müssen zurück auf Bürger („see-automat“ und „profil-wirkung“).
 
-- [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Färberdistel
+Entschieden (2026-12-19):
+- Die Route versorgt die Kolonie mit dem Baumaterial, das ihrem nächsten Bau fehlt. Die Gründungsladung bleibt.
+- Die KI baut so viele Drachenketten, wie die Insel trägt. Flussplätze, Werkzeug und Ziegel deckeln, keine feste Obergrenze.
+- Tabak fährt als Rohstoff heim wie die Färberdistel, der Zigarrenmacher steht daheim.
+
+- [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Färberdistel, Zigarren → Tabak
 - [ ] Route lädt Rohstoffe; die Kolonie baut die Farm, die Heimat verarbeitet
+- [ ] Die KI rechnet ihre Route jede Runde neu: heim die Importwaren, hinaus Werkzeug, Ziegel und Holz für den nächsten Bau
 - [ ] Freiwillige Waren lösen keine Kolonie aus, fahren aber mit, wenn sie da sind
+- [ ] Papiermühle: bester freier Platz am Fluss im eigenen Gebiet, freigehalten wie die Minenplätze
 - [ ] Leicht segelt nicht und handelt nicht, bleibt auf kalten Inseln also bei Siedlern. Mit 0.1 vergleichen
 - [ ] Startet die KI auf einer warmen Insel, fehlen ihr Wolle und Getreide. Verhalten messen
 - [ ] Messung gegen 2.6
 
-### 3.7 Baumenü
+### 3.8 Baumenü
 
-- [ ] Nach Etappe 3 hat das Menü elf Einträge mehr, nach Etappe 4 sechzehn. Bei kleinem Fenster und großer Schrift ansehen
+- [ ] Nach Etappe 3 hat das Menü zwölf Einträge mehr, nach Etappe 4 siebzehn. Bei kleinem Fenster und großer Schrift ansehen
 - [ ] Vorschlag, falls zu voll: nach Wohnstufe gruppieren statt nach Rohstoff und Verarbeitung
 
 ---
@@ -542,7 +571,7 @@ prüfen seit 3.5 Alkohol statt Bürger und müssen zurück auf Bürger („see-a
 
 - [ ] Gebäude `ice_works`: Bergkacheln im Radius, wie der Steinmetz
 - [ ] Ware mit Feld `"melts"` in `goods.json` (Anteil je Minute). Die Regel steht in den Daten, nicht beim Eis
-- [ ] Schmelzen im Lager je Insel und Partei in festem Takt, mit ganzen Zahlen und Restspeicher (Spielstand v16)
+- [ ] Schmelzen im Lager je Insel und Partei in festem Takt, mit ganzen Zahlen und Restspeicher (Spielstand v18)
 - [ ] Gebäude `ice_cellar`: schützt eine feste Menge der Insel
 - [ ] Schmelzen im Laderaum der Schiffe
 - [ ] Anzeige: Verlust je Minute im Lager, Warnung ohne Keller
@@ -562,7 +591,7 @@ prüfen seit 3.5 Alkohol statt Bürger und müssen zurück auf Bürger („see-a
 - [ ] Wachstum reihum, je Tick nur ein kleiner Teil der Kacheln, ohne Zufall oder mit dem eigenen RNG
 - [ ] Regeln in den Defs: Wachstumszeit, wie viel Wald im Umkreis „genug“ ist, Bremse durch Holzfäller und Köhlerei (E8, E12)
 - [ ] Rodung setzt die Kachel auf 0; neu gepflanzter Wald fängt bei 0 an; die übrigen Kacheln wachsen weiter
-- [ ] Spielstand v17, platzsparend gespeichert wie die Straßen; alte Stände und neue Karten starten mit etwas Bewuchs
+- [ ] Spielstand v19, platzsparend gespeichert wie die Straßen; alte Stände und neue Karten starten mit etwas Bewuchs
 - [ ] Tests: Wachstum, Rodung und Rückkehr, zu wenig Wald, Holzfäller daneben, gleicher Hash mit und ohne Threads
 - [ ] Tickzeit und Snapshot-Kosten auf 512² messen
 

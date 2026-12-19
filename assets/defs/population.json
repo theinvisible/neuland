@@ -21,7 +21,7 @@
     { "id": "settler", "name": "Settlers", "maxResidents": 15, "taxPerResidentPerMinute": 3.0 },
     { "id": "citizen", "name": "Citizens", "maxResidents": 25, "taxPerResidentPerMinute": 4.0 }
   ],
-  "_needs": "One list for all tiers (Devlog 089). The index is the slot in the house stock: keep the order, new goods go to the end (savegames keep their stock by slot). residents: how far the good in stock raises the limit of the house; the basic goods of a tier add up to its maxResidents. fromTier: wanted from this tier on. advanceFrom: the advance good of this tier, an ordinary good from the next one on. optional: an extra good on top of maxResidents; it counts neither for the advance nor for a decline. Since Devlog 095 kites are the advance good of the settlers, and alcohol and tobacco are two extras of +2 each (slot 2 was 'alcohol or tobacco' before; what an older savegame has there counts as alcohol). Kites bring citizens +10 until stage 4 adds sorbet and mushrooms; then it is +4.",
+  "_needs": "One list for all tiers (Devlog 089). The index is the slot in the house stock: keep the order, new goods go to the end (savegames keep their stock by slot). residents: how far the good in stock raises the limit of the house; the basic goods of a tier add up to its maxResidents. fromTier: wanted from this tier on. advanceFrom: the advance good of this tier, an ordinary good from the next one on. optional: an extra good on top of maxResidents; it counts neither for the advance nor for a decline. Since Devlog 095 kites are the advance good of the settlers, and alcohol and a smoke are two extras of +2 each (slot 2 was 'alcohol or tobacco' before; what an older savegame has there counts as alcohol). Since Devlog 096 the smoke is cigars, rolled from tobacco and paper; tobacco an older savegame has in slot 7 counts as cigars. Kites bring citizens +10 until stage 4 adds sorbet and mushrooms; then it is +4.",
   "needs": [
     { "goods": ["fish"], "fromTier": "pioneer", "residents": 5, "perResidentPerMinute": 0.04 },
     { "goods": ["cloth"], "fromTier": "pioneer", "residents": 3, "perResidentPerMinute": 0.02 },
@@ -30,6 +30,6 @@
     { "goods": ["smoked_fish"], "advanceFrom": "pioneer", "residents": 2, "perResidentPerMinute": 0.02 },
     { "goods": ["felt_hat"], "fromTier": "settler", "residents": 2, "perResidentPerMinute": 0.012 },
     { "goods": ["kite"], "advanceFrom": "settler", "residents": 10, "perResidentPerMinute": 0.012 },
-    { "goods": ["tobacco"], "fromTier": "settler", "optional": true, "residents": 2, "perResidentPerMinute": 0.01 }
+    { "goods": ["cigars"], "fromTier": "settler", "optional": true, "residents": 2, "perResidentPerMinute": 0.01 }
   ]
 }

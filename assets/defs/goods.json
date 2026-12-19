@@ -9,7 +9,7 @@
     { "id": "flour",   "name": "Flour",      "price": 10 },
     { "id": "wool",    "name": "Wool",     "fertility": true, "price": 12 },
     { "id": "cloth",   "name": "Cloth",     "price": 30 },
-    { "id": "tobacco", "name": "Tobacco",     "fertility": true, "price": 35 },
+    { "id": "tobacco", "name": "Tobacco",     "fertility": true, "price": 15 },
     { "id": "sugar",   "name": "Sugar cane","fertility": true, "price": 15 },
     { "id": "alcohol", "name": "Alcohol",   "price": 45 },
     { "id": "iron_ore", "name": "Iron ore", "price": 18 },
@@ -22,6 +22,7 @@
     { "id": "safflower", "name": "Safflower", "fertility": true, "price": 18 },
     { "id": "paper", "name": "Paper", "price": 22 },
     { "id": "dyed_cloth", "name": "Dyed cloth", "price": 55 },
-    { "id": "kite", "name": "Kites", "price": 100 }
+    { "id": "kite", "name": "Kites", "price": 100 },
+    { "id": "cigars", "name": "Cigars", "price": 40 }
   ]
 }

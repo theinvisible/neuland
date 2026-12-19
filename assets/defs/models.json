@@ -336,6 +336,25 @@
         "haut": "#c89070"
       }
     },
+    "cigar_maker": {
+      "_": "2x2 (Devlog 096), from Blender (art/models/cigar_maker.blend, built by tools/blender/build_cigar_maker.py). A plastered shop with a tiled roof, a door and a shop window whose counter of cigar boxes stands under a striped awning; beside it an open drying rack with three rails of tobacco leaves, green at the back, brown at the front; in the yard the cigar maker with a straw hat and a cigar in his mouth behind his rolling table, leaves and a mould on one side, finished cigars on the other; a signpost with a big wooden cigar, a bale of tobacco, a stack of boxes. 'rollen' (work): he leans over the table and rolls a cigar under both palms, then lays it aside; all at rest at phase 0. 'spiel': the tip of his cigar flares up and he puffs three smoke rings that rise and grow wide; the third is small and fast and flies through the first.",
+      "mesh": "cigar_maker.glb", "scale": 0.2,
+      "clip": [{"name": "rollen", "drive": "work", "cycles": 5}, {"name": "spiel", "drive": "time", "period": 12}],
+      "colors": {
+        "boden": {"color": "#8a7c5e", "tex": "terrain:dirt"}, "pflaster": {"color": "#9a9184", "tex": "stone"},
+        "sockel": {"color": "#8e877b", "tex": "stone"}, "putz": {"color": "#e4d2a4", "tex": "plaster"},
+        "balken": {"color": "#5a3f28", "tex": "planks"}, "dach": {"color": "#8a4a36", "tex": "shingles"},
+        "holz": {"color": "#8a6a44", "tex": "planks"}, "holz_dunkel": {"color": "#5c4230", "tex": "planks"},
+        "tuer": "#5a3b25", "fenster": "#3a3028", "eisen": "#3e3a36", "seil": "#c8b48a",
+        "plane_hell": {"color": "#ece2c8", "tex": "cloth"}, "plane_rot": {"color": "#a8402e", "tex": "cloth"},
+        "kiste": {"color": "#a07848", "tex": "planks"}, "etikett": "#a82a24", "gold": "#d0a030",
+        "blatt_gruen": {"color": "#7a8a3a", "tex": "foliage"}, "blatt_gelb": {"color": "#b89a3c", "tex": "foliage"},
+        "blatt_braun": {"color": "#8a5a2c", "tex": "foliage"},
+        "zigarre": "#7a4a26", "asche": "#b8b4ac", "glut": "#f07a20", "rauch": "#dcdad2",
+        "kittel": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#d8ccb0", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"},
+        "haut": "#c89070", "hut": {"color": "#d8c080", "tex": "thatch"}
+      }
+    },
 
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",

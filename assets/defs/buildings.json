@@ -52,7 +52,7 @@
       "production": { "input": { "wool": 1 }, "output": "cloth", "outputAmount": 1, "cycleTicks": 92 } },
     { "id": "farm_tobacco", "name": "Tobacco farm", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 100 }, 
       "cost": { "money": 80, "wood": 4 }, "upkeep": 5, "fertility": "tobacco", "resource": { "buildings": ["field_tobacco"], "radius": 3, "tiles": 12 },
-      "production": { "input": { "paper": 1 }, "output": "tobacco", "outputAmount": 2, "cycleTicks": 600 } },
+      "production": { "output": "tobacco", "outputAmount": 1, "cycleTicks": 190 } },
     { "id": "field_tobacco", "name": "Tobacco field", "category": "raw materials", "footprint": [1, 1], "requires": { "tier": "settler", "residents": 100 }, 
       "cost": { "money": 5 }, "field": true, "for": "farm_tobacco" },
     { "id": "farm_sugar", "name": "Sugar cane farm", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 }, 
@@ -105,6 +105,9 @@
       "production": { "input": { "cloth": 1, "safflower": 1 }, "output": "dyed_cloth", "outputAmount": 1, "cycleTicks": 200 } },
     { "id": "kite_maker", "name": "Kite maker", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 100 },
       "cost": { "money": 160, "wood": 6, "tools": 2, "bricks": 8 }, "upkeep": 8,
-      "production": { "input": { "paper": 1, "dyed_cloth": 1 }, "output": "kite", "outputAmount": 1, "cycleTicks": 240 } }
+      "production": { "input": { "paper": 1, "dyed_cloth": 1 }, "output": "kite", "outputAmount": 1, "cycleTicks": 240 } },
+    { "id": "cigar_maker", "name": "Cigar maker", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 100 },
+      "cost": { "money": 140, "wood": 6, "tools": 2, "bricks": 8 }, "upkeep": 8,
+      "production": { "input": { "tobacco": 2, "paper": 1 }, "output": "cigars", "outputAmount": 2, "cycleTicks": 600 } }
   ]
 }

@@ -434,9 +434,9 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.tiers[0].maxResidents == 8);
     CHECK(p.tiers[0].taxH == 200);
     // One list for all tiers (Devlog 089): the old slots stay where they were (fish, cloth, alcohol, bread), then smoked fish and
-    // felt hats, then kites and tobacco (Devlog 095)
+    // felt hats, then kites and what was tobacco (Devlog 095) and is cigars since Devlog 096
     REQUIRE(p.needs.size() == 8);
-    const char* order[] = {"fish", "cloth", "alcohol", "bread", "smoked_fish", "felt_hat", "kite", "tobacco"};
+    const char* order[] = {"fish", "cloth", "alcohol", "bread", "smoked_fish", "felt_hat", "kite", "cigars"};
     for (usize k = 0; k < 8; ++k) CHECK(p.needs[k].goods == std::vector<i32>{defs.goodIndex(order[k])}); // no alternatives any more
     CHECK(p.needs[0].rateM == 40);
     CHECK(p.needs[3].rateM == 20);
@@ -447,7 +447,7 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.role(6, 2) == sim::NeedRole::Basic);   // ... and the citizens live on them
     CHECK(p.needs[6].residents == 10);             // until stage 4 brings sorbet and mushrooms
     CHECK(p.needs[6].rateM == 12);
-    for (const usize k : {usize{2}, usize{7}}) {   // alcohol and tobacco: extras from the settlers on
+    for (const usize k : {usize{2}, usize{7}}) {   // alcohol and cigars: extras from the settlers on
         CHECK(p.role(k, 0) == sim::NeedRole::None);
         CHECK(p.role(k, 1) == sim::NeedRole::Extra);
         CHECK(p.role(k, 2) == sim::NeedRole::Extra);

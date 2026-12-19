@@ -3,7 +3,7 @@
   "sellPercent": 50,
   "villages": [
     { "id": "village_south", "name": "Coastal village", "radius": 5, "roads": 6, "carts": 2,
-      "sells": { "tobacco": { "limit": 60, "perMinute": 2 }, "alcohol": { "limit": 40, "perMinute": 1 } },
+      "sells": { "cigars": { "limit": 60, "perMinute": 2 }, "alcohol": { "limit": 40, "perMinute": 1 } },
       "buys":  { "tools": { "limit": 40, "perMinute": 1 }, "cloth": { "limit": 60, "perMinute": 2 } } },
     { "id": "village_north", "name": "Hill village", "radius": 5, "roads": 6, "carts": 2,
       "sells": { "wool": { "limit": 60, "perMinute": 2 }, "bread": { "limit": 40, "perMinute": 2 } },

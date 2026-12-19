@@ -51,8 +51,8 @@ struct DeclineNews {
 };
 DeclineNews newlyDeclining(const data::Defs& defs, const sim::Snapshot& snap, std::vector<u8>& seen);
 
-// What the player of a savegame written before version 16 has to know (Devlog 095): citizens need kites now, distilleries coal
-// and tobacco farms paper. Empty if the game is newer or the viewing party has none of the three.
+// What the player of an older savegame has to know (Devlog 095, 096): citizens need kites now, distilleries coal, and tobacco
+// is rolled into cigars with paper. Empty if the game was written with these rules or the viewing party has nothing they touch.
 std::string oldSaveNote(const data::Defs& defs, const sim::Snapshot& snap, int version);
 
 // What a building still waits for that the viewing party has not unlocked yet (Devlog 081).

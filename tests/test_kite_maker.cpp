@@ -87,10 +87,11 @@ TEST_CASE("kite maker: defs — paper and dyed cloth into a kite in 24 s, tools 
     CHECK(amount("bricks") == 8);
     CHECK_FALSE(defs.goods()[static_cast<usize>(good("kite"))].fertility);
     CHECK(good("kite") > good("dyed_cloth")); // new goods go to the end
-    // New buildings go to the end; only the villages come after them
+    // New buildings go to the end: after it come only the cigar maker (Devlog 096) and the villages
     const int idx = defs.buildingIndex("kite_maker");
     CHECK(idx > defs.buildingIndex("dye_works"));
-    for (usize i = static_cast<usize>(idx) + 1; i < defs.buildings().size(); ++i) CHECK(defs.buildings()[i].village.active);
+    CHECK(defs.buildingIndex("cigar_maker") == idx + 1);
+    for (usize i = static_cast<usize>(idx) + 2; i < defs.buildings().size(); ++i) CHECK(defs.buildings()[i].village.active);
     for (const sim::BuildingDef& b : defs.buildings())
         for (const sim::BuildingDef::Village::Good& g : b.village.goods) CHECK_FALSE(g.good == good("kite"));
     sim::World w = makeFlatWorld(20, 10);

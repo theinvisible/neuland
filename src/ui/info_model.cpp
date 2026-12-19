@@ -342,9 +342,10 @@ std::vector<i32> newlyExhausted(const data::Defs& defs, const sim::Snapshot& sna
 }
 
 std::string oldSaveNote(const data::Defs& defs, const sim::Snapshot& snap, int version) {
-    if (version >= 16) return {};
+    if (version >= 17) return {};
     const sim::PopulationDef& pop = defs.population();
     const int kite = defs.goodIndex("kite"), distillery = defs.buildingIndex("distillery"), tobacco = defs.buildingIndex("farm_tobacco");
+    const bool before16 = version < 16; // kites and coal came with 16, cigars with 17 (which no release ever wrote)
     i32 kiteTier = -1; // the tier that needs kites as a basic good
     for (const sim::PopulationDef::Need& n : pop.needs)
         if (n.advanceTier >= 0 && std::find(n.goods.begin(), n.goods.end(), kite) != n.goods.end()) kiteTier = n.advanceTier + 1;
@@ -352,9 +353,9 @@ std::string oldSaveNote(const data::Defs& defs, const sim::Snapshot& snap, int v
     for (usize h = 1; h < snap.world.buildings.size(); ++h) {
         const sim::Building& b = snap.world.buildings[h];
         if (!b.alive || b.owner != snap.viewPlayer || b.def >= bd.size()) continue;
-        const bool changed = static_cast<int>(b.def) == distillery || static_cast<int>(b.def) == tobacco ||
-                             (bd[b.def].residence && kiteTier >= 0 && static_cast<i32>(b.tier) >= kiteTier);
-        if (changed) return tr("New rules: citizens need kites, distilleries need coal and tobacco farms need paper");
+        const bool changed = static_cast<int>(b.def) == tobacco || (before16 && static_cast<int>(b.def) == distillery) ||
+                             (before16 && bd[b.def].residence && kiteTier >= 0 && static_cast<i32>(b.tier) >= kiteTier);
+        if (changed) return tr("New rules: citizens need kites, distilleries need coal, and tobacco is rolled into cigars with paper");
     }
     return {};
 }

@@ -362,12 +362,12 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     REQUIRE(b[static_cast<usize>(tf)].resource.buildingDefs.size() == 1);
     CHECK(b[static_cast<usize>(tf)].resource.buildingDefs[0] == static_cast<u16>(tfield));
     CHECK(b[static_cast<usize>(tf)].production.outputGood == defs.goodIndex("tobacco"));
-    // Devlog 095: the tobacco farm rolls its tobacco in paper, 2 in 600 ticks (2 a minute, enough for 200 residents) ...
-    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 600);
-    CHECK(b[static_cast<usize>(tf)].production.outputAmount == 2);
-    CHECK(b[static_cast<usize>(tf)].production.inputs == std::vector<sim::GoodAmount>{{defs.goodIndex("paper"), 1}});
-    CHECK(b[static_cast<usize>(tf)].carts == 1); // the first farm with a cart of its own
-    // ... and the distillery burns coal: 2 sugar cane and 1 coal make 2 alcohol in 480 ticks (2.5 a minute, enough for 250)
+    // Devlog 096: the tobacco farm grows the raw leaf, 1 in 190 ticks, and takes nothing; the cigar maker rolls it with paper
+    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 190);
+    CHECK(b[static_cast<usize>(tf)].production.outputAmount == 1);
+    CHECK(b[static_cast<usize>(tf)].production.inputs.empty());
+    CHECK(b[static_cast<usize>(tf)].carts == 0);
+    // Devlog 095: the distillery burns coal: 2 sugar cane and 1 coal make 2 alcohol in 480 ticks (2.5 a minute, enough for 250)
     const auto& in = b[static_cast<usize>(di)].production.inputs;
     REQUIRE(in.size() == 2);
     CHECK(std::count(in.begin(), in.end(), sim::GoodAmount{defs.goodIndex("sugar"), 2}) == 1);

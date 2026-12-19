@@ -154,7 +154,7 @@ TEST_CASE("residents: decline below what the tier before holds, then advance aga
 
 TEST_CASE("residents: an extra good raises the limit on top, but counts neither for advance nor decline (Devlog 089)") {
     sim::PopulationDef pop = realDefs().population();
-    pop.needs.push_back({{good("tobacco")}, 10, 2, 1, -1, true}); // like 3.5 will have it
+    pop.needs.push_back({{good("tobacco")}, 10, 2, 1, -1, true}); // an extra of its own, as alcohol and cigars are
     CHECK(pop.role(pop.needs.size() - 1, 0) == sim::NeedRole::None);
     CHECK(pop.role(pop.needs.size() - 1, 1) == sim::NeedRole::Extra);
     House h(pop, 1, 15);

@@ -148,11 +148,11 @@ TEST_CASE("house info: an optional good is marked as such, in the house and in t
     h.b().tier = 1;
     h.b().residents = 15;
     h.stock({"fish", "cloth", "smoked_fish", "bread", "felt_hat"});
-    h.b().needStock[7] = 2; // tobacco
+    h.b().needStock[7] = 2; // cigars
     const ui::InfoLines l = h.lines();
     CHECK(says(l, "15 of 17 residents · more are moving in"));
-    CHECK(says(l, "Tobacco 2/6 · +2 residents (optional)"));
-    CHECK(says(ui::buildingDatasheetLines(defs, static_cast<u16>(defs.buildingIndex("house"))), "  optional: Alcohol +2, Tobacco +2"));
+    CHECK(says(l, "Cigars 2/6 · +2 residents (optional)"));
+    CHECK(says(ui::buildingDatasheetLines(defs, static_cast<u16>(defs.buildingIndex("house"))), "  optional: Alcohol +2, Cigars +2"));
 }
 
 TEST_CASE("house building info: what each tier wants, only what is new on it (Devlog 090)") {

@@ -1,5 +1,5 @@
-// The needs after stage 3 (Devlog 095): kites let the settlers advance and are what citizens live on, alcohol and tobacco are
-// extras, the distillery burns coal and the tobacco farm rolls its tobacco in paper. Helpers: test_common.h.
+// The needs after stage 3 (Devlog 095): kites let the settlers advance and are what citizens live on, alcohol and a smoke are
+// extras, the distillery burns coal. Since Devlog 096 the smoke is cigars (tests/test_cigar_maker.cpp). Helpers: test_common.h.
 #include "test_common.h"
 #include "ui/info_model.h"
 
@@ -126,11 +126,11 @@ bool openInTime(const sim::BuildingDef& maker, const sim::BuildingDef& user) {
 }
 } // namespace
 
-TEST_CASE("needs: a settler house advances with kites; alcohol and tobacco only add two residents each (Devlog 095)") {
+TEST_CASE("needs: a settler house advances with kites; alcohol and cigars only add two residents each (Devlog 095, 096)") {
     {
         House h(1, 15);
         h.give(kSettlerGoods);
-        h.give({"alcohol", "tobacco"});
+        h.give({"alcohol", "cigars"});
         h.run(h.pop.advanceTicks + 3000);
         CHECK(h.b().tier == 1); // full, with both extras, for five minutes: no kites, no citizens
         CHECK(h.b().residents == 19);
@@ -150,16 +150,16 @@ TEST_CASE("needs: a settler house advances with kites; alcohol and tobacco only 
     }
 }
 
-TEST_CASE("needs: citizens are 25 with kites and 29 with alcohol and tobacco; without the extras nobody declines (Devlog 095)") {
+TEST_CASE("needs: citizens are 25 with kites and 29 with alcohol and cigars; without the extras nobody declines (Devlog 095, 096)") {
     House h(2, 25);
     h.give(kSettlerGoods);
-    h.give({"kite", "alcohol", "tobacco"});
+    h.give({"kite", "alcohol", "cigars"});
     h.run(2000);
     CHECK(h.b().residents == 29);
     h.take("alcohol");
     h.run(1000);
     CHECK(h.b().residents == 27);
-    h.take("tobacco");
+    h.take("cigars");
     h.run(h.pop.declineTicks + 1000);
     CHECK(h.b().residents == 25);
     CHECK(h.b().tier == 2);
@@ -209,9 +209,10 @@ TEST_CASE("needs: when a chain opens, a maker of every input is open too, back t
         }
         for (const u16 f : d.resource.buildingDefs) CHECK(openInTime(all[f], d)); // and the fields of a farm
     }
-    // The two that changed: coal for the distillery, paper for the tobacco farm
+    // The ones that changed: coal for the distillery (Devlog 095), tobacco and paper for the cigar maker (Devlog 096)
     CHECK(openInTime(all[defIndex("charcoal_burner")], all[defIndex("distillery")]));
-    CHECK(openInTime(all[defIndex("paper_mill")], all[defIndex("farm_tobacco")]));
+    CHECK(openInTime(all[defIndex("paper_mill")], all[defIndex("cigar_maker")]));
+    CHECK(openInTime(all[defIndex("farm_tobacco")], all[defIndex("cigar_maker")]));
 }
 
 TEST_CASE("needs: the distillery burns coal — 2 sugar cane and 1 coal make 2 alcohol in 48 s, without coal it waits (Devlog 095)") {
@@ -242,82 +243,37 @@ TEST_CASE("needs: the distillery burns coal — 2 sugar cane and 1 coal make 2 a
     }
 }
 
-TEST_CASE("needs: the tobacco farm has a cart, fetches paper and rolls 2 tobacco from 1 paper in 60 s; no paper, no tobacco (Devlog 095)") {
-    const sim::BuildingDef& d = realDefs().buildings()[defIndex("farm_tobacco")];
-    CHECK(d.production.processor());
-    CHECK(d.resource.active()); // still a farm with fields
-    CHECK(d.carts == 1);
-    for (const int paper : {0, 20}) {
-        CAPTURE(paper);
-        WarmIsland k;
-        const sim::BuildingHandle farm = k.farm("farm_tobacco", "field_tobacco", {6, 5});
-        CHECK(k.cartsOf(farm) == 1); // the first farm with a cart of its own
-        k.stock("paper") = paper;
-        int cycles = 0;
-        k.run(6000, {{farm, &cycles}});
-        CHECK(k.w.buildings[farm].efficiency == 100);
-        if (paper == 0) {
-            CHECK(cycles == 0);
-            CHECK(k.total("tobacco") == 0);
-            CHECK(k.w.buildings[farm].status == sim::WorkStatus::MissingInput);
-        } else {
-            CHECK(cycles >= 9); // 10 minutes at 60 s a cycle are 10
-            CHECK(k.total("tobacco") == 2 * cycles);
-            // one paper a cycle, the one of the cycle that is running included
-            CHECK(paper - k.total("paper") == cycles + (k.w.buildings[farm].progress > 0 ? 1 : 0));
-            CHECK(k.stock("tobacco") > 0); // the carts of the hubs take it away
-        }
-    }
-}
-
-TEST_CASE("needs: a warm island makes alcohol and tobacco on its own — forest for the coal, a river for the paper (Devlog 095)") {
+TEST_CASE("needs: a warm island makes alcohol on its own — sugar cane, and forest for the coal (Devlog 095)") {
     WarmIsland k;
-    // Left of the market house: charcoal burner under its forest, sugar cane and the distillery. Right of it: woodcutter under
-    // its forest, the paper mill at the river, the tobacco farm beyond it.
+    // Left of the market house: the charcoal burner under its forest, sugar cane and the distillery
     k.forest(3, 10);
-    k.forest(16, 23);
-    riverColumn(k.w, 19, 20, 5, 12);
     const sim::BuildingHandle burner = place1(k.w, k.bd, defIndex("charcoal_burner"), {5, 2}, 1);
     const sim::BuildingHandle distillery = place1(k.w, k.bd, defIndex("distillery"), {5, 5}, 1);
     k.farm("farm_sugar", "field_sugar", {9, 5});
-    const sim::BuildingHandle cutter = place1(k.w, k.bd, defIndex("woodcutter"), {17, 2}, 1);
-    const sim::BuildingHandle mill = place1(k.w, k.bd, defIndex("paper_mill"), {17, 5}, 1);
-    const sim::BuildingHandle farm = k.farm("farm_tobacco", "field_tobacco", {23, 5});
     REQUIRE(burner != 0);
     REQUIRE(distillery != 0);
-    REQUIRE(cutter != 0);
-    REQUIRE(mill != 0);
-    int alcohol = 0, tobacco = 0;
-    k.run(9000, {{distillery, &alcohol}, {farm, &tobacco}});
-    MESSAGE("warm island in 15 minutes: " << alcohol << " cycles of the distillery, " << tobacco << " of the tobacco farm; charcoal burner "
-                                          << static_cast<int>(k.w.buildings[burner].efficiency) << " %, woodcutter "
-                                          << static_cast<int>(k.w.buildings[cutter].efficiency) << " %");
-    CHECK(k.w.buildings[mill].efficiency == 100);
+    int alcohol = 0;
+    k.run(9000, {{distillery, &alcohol}});
+    MESSAGE("warm island in 15 minutes: " << alcohol << " cycles of the distillery; charcoal burner "
+                                          << static_cast<int>(k.w.buildings[burner].efficiency) << " %");
     CHECK(alcohol >= 15); // 15 minutes at 48 s a cycle would be 18 (17 in Devlog 095)
-    CHECK(tobacco >= 12); // 15 minutes at 60 s a cycle would be 15 (13 in Devlog 095)
     CHECK(k.total("alcohol") == 2 * alcohol);
-    CHECK(k.total("tobacco") == 2 * tobacco);
     CHECK(k.stock("alcohol") > 0);
-    CHECK(k.stock("tobacco") > 0);
 }
 
-TEST_CASE("needs: coal and paper that came by ship are fetched from the trading post (Devlog 095)") {
+TEST_CASE("needs: coal that came by ship is fetched from the trading post (Devlog 095)") {
     WarmIsland k;
     const sim::BuildingHandle distillery = place1(k.w, k.bd, defIndex("distillery"), {5, 5}, 1);
     k.farm("farm_sugar", "field_sugar", {9, 5});
-    const sim::BuildingHandle farm = k.farm("farm_tobacco", "field_tobacco", {23, 5});
     REQUIRE(distillery != 0);
     k.stock("coal") = 30;
-    k.stock("paper") = 30;
-    int alcohol = 0, tobacco = 0;
-    k.run(6000, {{distillery, &alcohol}, {farm, &tobacco}});
+    int alcohol = 0;
+    k.run(6000, {{distillery, &alcohol}});
     CHECK(alcohol >= 10); // 10 minutes at 48 s are 12
-    CHECK(tobacco >= 9);
     CHECK(k.stock("coal") < 30);
-    CHECK(k.stock("paper") < 30);
 }
 
-TEST_CASE("needs: a savegame of version 15 loads as 16 — a cart for the tobacco farm, the sugar cane in its new slot, a note for the player (Devlog 095)") {
+TEST_CASE("needs: a savegame of version 15 loads through 16 — the sugar cane in its new slot, a note for the player (Devlog 095)") {
     const data::Defs& defs = realDefs();
     WarmIsland k;
     const sim::BuildingHandle farm = k.farm("farm_tobacco", "field_tobacco", {6, 5});
@@ -332,13 +288,11 @@ TEST_CASE("needs: a savegame of version 15 loads as 16 — a cart for the tobacc
     };
     for (int t = 0; t < 50 && cartOf(k.w)->inputSlot != 1; ++t) sim::step(k.w, defs.simDefsNoAi(), sim::kNoCommands);
     REQUIRE(cartOf(k.w)->inputSlot == 1);
-    // As version 15 wrote it: a farm without a cart, and the sugar cane of the distillery in slot 0, its only input then
-    std::erase_if(k.w.carts, [&](const sim::Cart& c) { return c.home == farm; });
-    REQUIRE(k.cartsOf(farm) == 0);
+    // As version 15 wrote it: the sugar cane of the distillery in slot 0, its only input then
     const data::SaveDefs saveDefs = defs.saveDefs();
     data::SaveMeta meta;
     nlohmann::json doc = data::worldToJson(k.w, saveDefs, meta);
-    CHECK(doc["version"] == 16);
+    CHECK(doc["version"] == data::kSaveVersion);
     doc["version"] = 15;
     doc["world"]["buildings"][distillery]["inStock"] = {3, 0, 0};
     for (nlohmann::json& c : doc["world"]["carts"])
@@ -348,11 +302,11 @@ TEST_CASE("needs: a savegame of version 15 loads as 16 — a cart for the tobacc
     CHECK(meta.migrated);
     CHECK(meta.version == 15);
     k.w = std::move(loaded);
-    CHECK(k.cartsOf(farm) == 1);
+    CHECK(k.cartsOf(farm) == 0); // the farm takes no paper any more (Devlog 096)
     CHECK(k.w.buildings[distillery].inStock[0] == 0); // no coal out of sugar cane
     CHECK(k.w.buildings[distillery].inStock[1] == 3);
     CHECK(cartOf(k.w)->inputSlot == 1);
-    CHECK(data::worldToJson(k.w, saveDefs, meta)["version"] == 16);
+    CHECK(data::worldToJson(k.w, saveDefs, meta)["version"] == data::kSaveVersion);
 
     auto note = [&](int version) {
         sim::Snapshot s;
@@ -360,8 +314,8 @@ TEST_CASE("needs: a savegame of version 15 loads as 16 — a cart for the tobacc
         sim::publish(k.w, defs.simDefs(), 1, scratch, s);
         return ui::oldSaveNote(defs, s, version);
     };
-    CHECK(note(15) == "New rules: citizens need kites, distilleries need coal and tobacco farms need paper");
-    CHECK(note(16).empty()); // a game of today knows
+    CHECK(note(15) == "New rules: citizens need kites, distilleries need coal, and tobacco is rolled into cigars with paper");
+    CHECK(note(data::kSaveVersion).empty()); // a game of today knows
     // Whoever has neither of the two workshops nor citizens has nothing to learn
     sim::demolish(k.w, k.bd, farm);
     CHECK_FALSE(note(15).empty()); // the distillery

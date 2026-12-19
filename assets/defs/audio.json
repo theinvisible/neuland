@@ -75,7 +75,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "weaver", "file": "amb/weaver.ogg", "source": "buildings",
-        "buildings": ["weaver", "hatter", "kite_maker"], "gain": 0.9, "radius": 14,
+        "buildings": ["weaver", "hatter", "kite_maker", "cigar_maker"], "gain": 0.9, "radius": 14,
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "distillery", "file": "amb/distillery.ogg", "source": "buildings",

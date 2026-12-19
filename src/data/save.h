@@ -35,9 +35,12 @@ namespace neuland::data {
 // 16 = new needs (Devlog 095): the number tells older games apart. Their distilleries wait for coal, their tobacco farms for
 //      paper and their citizens for kites; the game says so once after loading (SaveMeta::version). The only change of the data:
 //      the sugar cane in a distillery moves to its new input slot.
-// Saves from kMinReadableVersion on are read through the chain migrate5to6 -> ... -> migrate15to16; their stored worldHash
+// 17 = cigars (Devlog 096): the tobacco farm grows raw tobacco again and takes no paper, a cigar maker rolls cigars from both.
+//      The carts of standing tobacco farms go, the paper in their input is dropped. Slot 7 of a house was tobacco and is cigars:
+//      what lies there stays and counts as cigars. Tobacco in an island stock stays tobacco, a raw material now.
+// Saves from kMinReadableVersion on are read through the chain migrate5to6 -> ... -> migrate16to17; their stored worldHash
 // counts as not comparable there (SaveMeta::migrated). For version == kSaveVersion the worldHash check stays strict.
-constexpr int kSaveVersion = 16;
+constexpr int kSaveVersion = 17;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 
