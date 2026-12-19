@@ -786,16 +786,23 @@ TEST_CASE("hud: textmodell aus den echten defs") {
         sawProducer = true;
     }
     CHECK(sawProducer);
-    // Haus: Stufe + Beduerfnisse + Aufstiegsbalken
+    // House: tier, how many live there, one line per good with its icon; the advance bar only while it advances (Devlog 090)
     bool sawHouse = false;
     for (usize h = 1; h < w.buildings.size() && !sawHouse; ++h) {
         const sim::Building& b = w.buildings[h];
         if (!b.alive || !bd[b.def].residence) continue;
         const ui::InfoLines l = ui::buildingInfoLines(defs, snap, b, static_cast<u16>(h));
-        bool tier = false, advance = false;
-        for (const ui::InfoLine& x : l) { tier |= x.text.rfind("Tier:", 0) == 0; advance |= x.text.rfind("Advancing to", 0) == 0 && x.progress >= 0.f; }
+        bool tier = false, summary = false, good = false, bar = false;
+        for (const ui::InfoLine& x : l) {
+            tier |= x.text.rfind("Tier:", 0) == 0;
+            summary |= x.text.find(" residents") != std::string::npos && x.text.find(" of ") != std::string::npos;
+            good |= x.good >= 0;
+            bar |= x.text.rfind("Advancing to", 0) == 0 && x.progress >= 0.f;
+        }
         CHECK(tier);
-        CHECK(advance);
+        CHECK(summary);
+        CHECK(good);
+        CHECK(bar == (b.advance > 0));
         sawHouse = true;
     }
     CHECK(sawHouse);

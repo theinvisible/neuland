@@ -25,7 +25,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 2.2 Räucherei | mittel | – | bricht¹ |
 | ✅ | 2.3 Alpakafarm und Hutmacher | mittel | – | bricht¹ |
 | ✅ | 2.4 Neue Einwohnerregel | groß | – | bricht |
-| ⬜ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
+| ✅ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
 | ✅ | 2.6 KI und Balance | mittel | – | bricht |
 | | **Etappe 3: Flugdrachen** | | | |
 | ⬜ | 3.1 Warme Inseln: Farbpflanze | mittel | **v15** | bricht |
@@ -402,11 +402,13 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 ### 2.5 Anzeige
 
-- [ ] Haus-Info: je Ware Symbol, Vorrat und „+3 Einwohner“; Zeile „13 von 15, es fehlt: Filzhüte“; Aufstiegsware
-      eigens benannt; freiwillige Waren als solche gekennzeichnet
-- [ ] Bauinfo des Hauses: was jede Stufe braucht
-- [ ] Warnung, wenn ein Abstieg droht, und warum
-- [ ] Passt die Liste bei 10 Waren noch ins Feld? Mit vollem Bürgerhaus prüfen
+- [x] Haus-Info: je Ware Symbol, Vorrat und „+3 Einwohner“; Zeile „13 von 15 Einwohnern · es fehlt: Filzhüte“; Aufstiegsware
+      eigens benannt („für den Aufstieg zu Siedler“); freiwillige Waren mit „(freiwillig)“ gekennzeichnet
+- [x] Bauinfo des Hauses: was jede Stufe neu braucht und womit sie aufsteigt
+- [x] Warnung, wenn ein Abstieg droht, und warum: Zeile mit Sekunden und Grund in der Haus-Info, eine Meldung bei halber
+      Abstiegszeit. Das Warnschild über dem Haus steht nur noch, wenn es Leute verliert (entschieden 2026-12-19)
+- [x] Passt die Liste bei 10 Waren noch ins Feld? Das volle Bürgerhaus mit 6 Waren endet bei 1600×1000 auf halber Höhe der
+      Seitenleiste; 4 Waren mehr sind 4 Zeilen (~100 px), das passt. Bei kleineren Fenstern scrollt die Leiste
 
 ### 2.6 KI und Balance
 

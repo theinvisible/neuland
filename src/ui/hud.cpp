@@ -472,16 +472,21 @@ void Hud::separator() {
     fill({r.x, r.y + std::round(r.h * 0.5f), r.w, 1.f}, col::separator, Layer::Frame);
 }
 
-void Hud::infoLines(const InfoLines& lines) {
+void Hud::infoLines(const InfoLines& lines, std::span<const gfx::SpriteId> goodIcons) {
     for (const InfoLine& l : lines) {
         if (l.tone == Tone::Title) {
             header(l.text);
             continue;
         }
         const u32 fpx = bodyPx();
-        for (const std::string& part : wrap(l.text, fpx, content_.w)) {
+        const gfx::SpriteId ic = l.good >= 0 && static_cast<usize>(l.good) < goodIcons.size() ? goodIcons[static_cast<usize>(l.good)] : gfx::kInvalidSprite;
+        const f32 isz = s(m_.rowH - 6), indent = ic != gfx::kInvalidSprite ? isz + s(6) : 0.f;
+        bool firstRow = true;
+        for (const std::string& part : wrap(l.text, fpx, content_.w - indent)) {
             const Rect r = row(m_.rowH - 2);
-            text(part, r.x, r.y + std::round((r.h - lineHeight(fpx)) * 0.5f), fpx, toneColor(l.tone));
+            if (firstRow && ic != gfx::kInvalidSprite) icon(ic, {r.x, r.y + std::round((r.h - isz) * 0.5f), isz, isz});
+            firstRow = false;
+            text(part, r.x + indent, r.y + std::round((r.h - lineHeight(fpx)) * 0.5f), fpx, toneColor(l.tone));
         }
         if (l.progress >= 0.f) {
             const Rect r = row(12);

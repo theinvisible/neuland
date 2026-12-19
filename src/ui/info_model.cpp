@@ -12,6 +12,7 @@
 #include "sim/trade.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 namespace neuland::ui {
@@ -59,6 +60,88 @@ std::string ownerText(const data::Defs& defs, const sim::World& w, u8 owner) {
     case sim::PlayerKind::Neutral: return fmt(tr("natives (party %u)"), owner);
     default: return fmt(tr("party %u"), owner);
     }
+}
+
+// "Fish", or "Alcohol/Tobacco" for a need with alternatives
+std::string needName(const data::Defs& defs, const sim::PopulationDef::Need& n) {
+    std::string names;
+    for (const i32 g : n.goods) names += (names.empty() ? "" : "/") + std::string(trName(defs.goodName(g)));
+    return names.empty() ? "?" : names;
+}
+
+// The basic goods of the tier of the house that are not in stock, by name ("Bread, Felt hats"); empty if none is missing
+std::string missingNames(const data::Defs& defs, const sim::PopulationDef& pop, const sim::Building& b) {
+    std::string out;
+    for (usize k = 0; k < pop.slots(); ++k)
+        if (pop.role(k, b.tier) == sim::NeedRole::Basic && b.needStock[k] == 0) out += (out.empty() ? "" : ", ") + needName(defs, pop.needs[k]);
+    return out;
+}
+
+// The goods of one role on one tier, with what they add: "Fish +5, Cloth +3"; `onlyNew` leaves out what the tier before wanted
+// with the same role already
+std::string tierGoodsText(const data::Defs& defs, const sim::PopulationDef& pop, usize tier, sim::NeedRole role, bool withResidents, bool onlyNew) {
+    std::string out;
+    for (usize k = 0; k < pop.slots(); ++k) {
+        if (pop.role(k, tier) != role) continue;
+        if (onlyNew && tier > 0 && pop.role(k, tier - 1) == role) continue;
+        out += (out.empty() ? "" : ", ") + needName(defs, pop.needs[k]);
+        if (withResidents) out += fmt(" +%d", pop.needs[k].residents);
+    }
+    return out;
+}
+
+// The house part of the building info (Devlog 090): who lives there and why, one line per good with what it adds, advance and
+// decline with their reasons
+void houseLines(InfoLines& out, const data::Defs& defs, const sim::Snapshot& snap, const sim::Building& b) {
+    const sim::PopulationDef& pop = defs.population();
+    const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
+    const i32 tax = snap.world.taxRateOf(b.island, b.owner, b.tier);
+    add(out, Tone::Normal, fmt(tr("Tier: %s · tax %u %%"), trName(t.name), static_cast<unsigned>(tax)));
+    const bool road = b.status != sim::WorkStatus::NotConnected && b.status != sim::WorkStatus::NoRoad;
+    const i32 cap = road ? sim::residentCap(pop, b, true) : 0;
+    const i32 most = std::max(t.maxResidents, cap);
+    const std::string missing = missingNames(defs, pop, b);
+    const int residents = static_cast<int>(b.residents);
+    if (!missing.empty()) add(out, Tone::Warn, fmt(tr("%d of %d residents · missing: %s"), residents, most, missing.c_str()));
+    else if (residents < cap) add(out, Tone::Normal, fmt(tr("%d of %d residents · more are moving in"), residents, most));
+    else add(out, road ? Tone::Ok : Tone::Warn, fmt(tr("%d of %d residents"), residents, most));
+    if (tax > pop.stayMaxTax) add(out, Tone::Warn, fmt(tr("Tax above %d %%: everybody moves out"), pop.stayMaxTax));
+    else if (tax > pop.growthMaxTax) add(out, Tone::Warn, fmt(tr("Tax above %d %%: nobody moves in"), pop.growthMaxTax));
+    if (!road) add(out, Tone::Warn, fmt(tr("Status: %s"), trName(sim::workStatusName(b.status))));
+
+    const bool top = b.tier + 1u >= pop.tiers.size();
+    for (usize k = 0; k < pop.slots(); ++k) {
+        const sim::NeedRole role = pop.role(k, b.tier);
+        if (role == sim::NeedRole::None) continue;
+        const sim::PopulationDef::Need& n = pop.needs[k];
+        const std::string name = needName(defs, n);
+        const int stock = static_cast<int>(b.needStock[k]);
+        std::string text;
+        switch (role) {
+        case sim::NeedRole::Basic: text = fmt(tr("%s %d/%d · +%d residents"), name.c_str(), stock, pop.houseBuffer, n.residents); break;
+        case sim::NeedRole::Extra: text = fmt(tr("%s %d/%d · +%d residents (optional)"), name.c_str(), stock, pop.houseBuffer, n.residents); break;
+        default: text = fmt(tr("%s %d/%d · to advance to %s"), name.c_str(), stock, pop.houseBuffer, top ? "?" : trName(pop.tiers[b.tier + 1].name)); break;
+        }
+        // a missing advance good is a chance, not a lack: grey, not yellow
+        InfoLine l{std::move(text), stock > 0 ? Tone::Ok : (role == sim::NeedRole::Advance ? Tone::Dim : Tone::Warn)};
+        l.good = n.goods.empty() ? -1 : n.goods.front();
+        out.push_back(std::move(l));
+    }
+    if (!top) {
+        const char* next = trName(pop.tiers[b.tier + 1].name);
+        if (b.advance > 0)
+            add(out, Tone::Normal, fmt(tr("Advancing to %s"), next), std::clamp(static_cast<f32>(b.advance) / static_cast<f32>(std::max(1, pop.advanceTicks)), 0.f, 1.f));
+        else if (const std::string with = tierGoodsText(defs, pop, b.tier, sim::NeedRole::Advance, false, false); !with.empty())
+            add(out, Tone::Dim, fmt(tr("Advances to %s when full and with %s"), next, with.c_str()));
+    }
+    if (b.unmet > 0 && b.tier > 0) { // decline (E1): the limit without extras stays below what the tier before holds
+        const sim::PopulationDef::Tier& below = pop.tiers[b.tier - 1u];
+        const i32 left = std::max(0, pop.declineTicks - static_cast<i32>(b.unmet));
+        const int secs = static_cast<int>(std::ceil(static_cast<f64>(left) * sim::kTickSeconds));
+        add(out, Tone::Warn, fmt(tr("Declines to %s in %d s: the goods make room for only %d, it needs %d"), trName(below.name), secs, road ? sim::residentCap(pop, b, false) : 0, below.maxResidents),
+            std::clamp(static_cast<f32>(b.unmet) / static_cast<f32>(std::max(1, pop.declineTicks)), 0.f, 1.f));
+    }
+    add(out, Tone::Dim, tr("Residents collect from a trading post or market house in range"));
 }
 
 } // namespace
@@ -182,33 +265,12 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
             add(out, b.inStock[k] > 0 ? Tone::Normal : Tone::Warn, fmt(tr("Input: %d/%d %s"), b.inStock[k], d.inputBuffer, trName(defs.goodName(d.production.inputs[k].first))));
         if (!d.hub) add(out, Tone::Dim, tr("needs a road to a trading post or market house"));
     }
-    const sim::PopulationDef& pop = defs.population();
-    if (d.residence && pop.active() && b.tier < pop.tiers.size()) {
-        const sim::PopulationDef::Tier& t = pop.tiers[b.tier];
-        add(out, Tone::Normal, fmt(tr("Tier: %s  (%u/%d residents)  tax %u %%"), trName(t.name), b.residents, t.maxResidents, snap.world.taxRateOf(b.island, b.owner, b.tier)));
-        add(out, b.status == sim::WorkStatus::Working ? Tone::Ok : Tone::Warn, fmt(tr("Status: %s"), trName(sim::workStatusName(b.status))));
-        for (usize k = 0; k < pop.slots(); ++k) {
-            const sim::NeedRole role = pop.role(k, b.tier);
-            if (role == sim::NeedRole::None) continue; // what this tier does not want (the full list per good comes with step 2.5)
-            std::string names;
-            for (const i32 g : pop.needs[k].goods) {
-                if (!names.empty()) names += "/";
-                names += trName(defs.goodName(g));
-            }
-            const bool met = sim::needMet(b, k);
-            add(out, met ? Tone::Ok : Tone::Warn, fmt(tr("%s %s: in stock %d/%d%s"), met ? "✓" : "!", names.c_str(), static_cast<int>(b.needStock[k]), pop.houseBuffer, role == sim::NeedRole::Advance ? tr("  (to advance)") : ""));
-        }
-        if (b.tier + 1u < pop.tiers.size())
-            add(out, Tone::Normal, fmt(tr("Advancing to %s"), trName(pop.tiers[b.tier + 1].name)),
-                std::clamp(static_cast<f32>(b.advance) / static_cast<f32>(std::max(1, pop.advanceTicks)), 0.f, 1.f));
-        if (b.unmet > 0) add(out, Tone::Warn, fmt(tr("Basic needs unmet for %u ticks (decline at %d)"), b.unmet, pop.declineTicks));
-        add(out, Tone::Dim, tr("Residents collect from a trading post or market house in range"));
-    }
+    if (d.residence && defs.population().active() && b.tier < defs.population().tiers.size()) houseLines(out, defs, snap, b);
     int total = 0, busy = 0;
     for (const sim::Cart& c : snap.world.carts)
         if (c.home == handle) { ++total; if (c.state != sim::CartState::Idle) ++busy; }
     if (total > 0) {
-        add(out, Tone::Normal, fmt(d.residence ? tr("Residents: %d (%d on the way)") : tr("Carts: %d (%d on the way)"), total, busy));
+        add(out, Tone::Normal, fmt(d.residence ? tr("Carriers: %d (%d on the way)") : tr("Carts: %d (%d on the way)"), total, busy));
         int shown = 0;
         for (const sim::Cart& c : snap.world.carts) {
             if (c.home != handle) continue;
@@ -270,6 +332,34 @@ std::vector<i32> newlyExhausted(const data::Defs& defs, const sim::Snapshot& sna
     return out;
 }
 
+DeclineNews newlyDeclining(const data::Defs& defs, const sim::Snapshot& snap, std::vector<u8>& seen) {
+    DeclineNews news;
+    const auto& bs = snap.world.buildings;
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const sim::PopulationDef& pop = defs.population();
+    const bool first = seen.empty();
+    seen.resize(bs.size(), 0);
+    const u32 half = static_cast<u32>(std::max(1, pop.declineTicks / 2));
+    std::array<bool, sim::kMaxNeeds> missing{};
+    for (usize h = 1; h < bs.size(); ++h) {
+        const sim::Building& b = bs[h];
+        const bool house = b.alive && b.owner == snap.viewPlayer && b.def < bd.size() && bd[b.def].residence && b.tier < pop.tiers.size();
+        if (!house || b.unmet == 0) {
+            seen[h] = 0;
+            continue;
+        }
+        if (seen[h] || b.unmet < half) continue;
+        seen[h] = 1;
+        if (first) continue;
+        if (news.houses++ == 0) news.island = b.island;
+        for (usize k = 0; k < pop.slots(); ++k)
+            if (pop.role(k, b.tier) == sim::NeedRole::Basic && b.needStock[k] == 0) missing[k] = true;
+    }
+    for (usize k = 0; k < pop.slots(); ++k)
+        if (missing[k]) news.missing += (news.missing.empty() ? "" : ", ") + needName(defs, pop.needs[k]);
+    return news;
+}
+
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     InfoLines out;
     const auto& b = defs.buildings();
@@ -284,13 +374,24 @@ InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def) {
     add(out, Tone::Normal, withMaterials(fmt(tr("Cost: %d gold"), d.cost.money), d.cost));
     if (d.bridge) add(out, Tone::Normal, withMaterials(fmt(tr("Bridge over a river: %d gold"), d.bridgeCost.money), d.bridgeCost));
     if (d.upkeepH > 0) add(out, Tone::Normal, fmt(tr("Upkeep: %.1f gold / min"), static_cast<f64>(d.upkeepH) / 100.0));
-    if (d.residence && !defs.population().tiers.empty())
-        add(out, Tone::Dim, fmt(tr("House: %s, up to %d residents"), trName(defs.population().tiers[0].name), defs.population().tiers[0].maxResidents));
+    if (d.residence) { // what each tier wants (Devlog 090): only what is new on it, then what it advances with
+        const sim::PopulationDef& pop = defs.population();
+        for (usize t = 0; t < pop.tiers.size(); ++t) {
+            const std::string basic = tierGoodsText(defs, pop, t, sim::NeedRole::Basic, true, true);
+            const char* name = trName(pop.tiers[t].name);
+            add(out, Tone::Normal, t == 0 ? fmt(tr("%s, up to %d residents: %s"), name, pop.tiers[t].maxResidents, basic.c_str())
+                                          : fmt(tr("%s, up to %d residents: also %s"), name, pop.tiers[t].maxResidents, basic.c_str()));
+            if (const std::string extra = tierGoodsText(defs, pop, t, sim::NeedRole::Extra, true, true); !extra.empty()) add(out, Tone::Dim, fmt(tr("  optional: %s"), extra.c_str()));
+            if (const std::string adv = tierGoodsText(defs, pop, t, sim::NeedRole::Advance, false, false); !adv.empty()) add(out, Tone::Dim, fmt(tr("  advance with %s"), adv.c_str()));
+        }
+    }
     if (d.production.active()) add(out, Tone::Normal, productionText(defs, d));
     if (d.hub) add(out, Tone::Dim, fmt(tr("Hub: build radius %d, storage +%d, %d carts%s"), d.radius, d.storage, d.carts, d.kontor ? "" : tr(" – needs a road to the trading post")));
     if (!d.upgrades.empty()) add(out, Tone::Dim, fmt(tr("Upgrades up to %s"), trName(d.upgrades.back().name)));
     if (d.production.active()) add(out, Tone::Dim, fmt(tr("Buffer %d, collected by carts"), d.buffer));
-    if (d.carts > 0) add(out, Tone::Dim, fmt(tr("Carts: %d (capacity %d)%s"), d.carts, d.cartCapacity, d.production.processor() ? tr(" – fetches inputs from the producer") : ""));
+    if (d.residence && d.carts > 0 && defs.population().residentsPerWalker > 0)
+        add(out, Tone::Dim, fmt(tr("Carriers: 1, one more per %d residents (capacity %d)"), defs.population().residentsPerWalker, d.cartCapacity));
+    else if (d.carts > 0) add(out, Tone::Dim, fmt(tr("Carts: %d (capacity %d)%s"), d.carts, d.cartCapacity, d.production.processor() ? tr(" – fetches inputs from the producer") : ""));
     if (d.resource.active()) {
         std::string what;
         if (d.resource.terrainMask & sim::terrainBit(sim::Terrain::Forest)) what = tr("forest tiles");

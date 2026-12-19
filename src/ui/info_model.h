@@ -26,7 +26,8 @@ enum class Tone : u8 { Normal, Dim, Ok, Warn, Title };
 struct InfoLine {
     std::string text;
     Tone tone = Tone::Normal;
-    f32 progress = -1.f; // >= 0: zusaetzlich ein Fortschrittsbalken (0..1)
+    f32 progress = -1.f; // >= 0: a progress bar as well (0..1)
+    i32 good = -1;       // >= 0: the icon of this good before the text (Devlog 090)
 };
 using InfoLines = std::vector<InfoLine>;
 
@@ -39,6 +40,16 @@ InfoLines buildingInfoLines(const data::Defs& defs, const sim::Snapshot& snap, c
 std::vector<i32> newlyExhausted(const data::Defs& defs, const sim::Snapshot& snap, std::vector<i32>& seen);
 
 InfoLines buildingDatasheetLines(const data::Defs& defs, u16 def);
+
+// Own houses that have come halfway to a decline since `seen` was last updated, for the warning about it (Devlog 090); like
+// newlyExhausted. One flag per building handle, cleared once the house is safe again (unmet == 0), so a short gap warns nobody.
+// The first call with an empty `seen` (new world) only takes note.
+struct DeclineNews {
+    int houses = 0;           // 0 = nothing new
+    u8 island = 0;            // island of the first of them
+    std::string missing;      // the basic goods missing in any of them, by name; empty = no road to a market
+};
+DeclineNews newlyDeclining(const data::Defs& defs, const sim::Snapshot& snap, std::vector<u8>& seen);
 
 // What a building still waits for that the viewing party has not unlocked yet (Devlog 081).
 struct LockInfo {

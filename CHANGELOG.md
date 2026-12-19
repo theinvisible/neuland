@@ -37,6 +37,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   100 settlers.
 - **Opponents follow the new rules.** They build smokehouses, alpaca farms and hatters, and more woodcutters and fishers, and they
   hardly ever fall back a tier.
+- **Houses tell you what they need.** The house info shows each good with its icon, its stock and how many people it makes room
+  for, a line like "13 of 15 residents · missing: Felt hats", and which good lets the house advance. The building info in the
+  build menu lists what each tier wants.
+- **A warning before a house falls back.** When a house is halfway to falling back a tier you get a message with the island and the
+  missing goods, and the house info counts down the seconds and says why. The warning sign over a house now only shows while it
+  loses people, not just because it is not full yet.
 
 - **Stronger computer opponents.** They grow faster and get much larger on every level, reach their first settlers about six minutes
   earlier and almost never get stuck in the early game any more. *Hard* is no longer weaker than *normal*.

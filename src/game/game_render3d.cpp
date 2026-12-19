@@ -17,6 +17,7 @@
 #include "platform/paths.h"
 #include "sim/deposits.h"
 #include "sim/buildings.h"
+#include "sim/population.h"
 #include "ui/party_colors.h"
 
 #include <SDL3/SDL.h>
@@ -718,13 +719,17 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         buildingInstances3d(b, i, hit ? rgb3(120, 255, 120, 102) : 0u, S.solid); // gezaehlte Felder gruen getoent
         if (&b == outlineB) buildingInstances3d(b, i, 0u, S.outlined);               // dasselbe noch einmal in die Kontur-Maske
 
-        // Status-Icon: ein HUD-Sprite als Billboard ueber dem Dach, im Sprite-Batch unter dem HUD.
+        // Status icon: a HUD sprite as a billboard over the roof, in the sprite batch below the HUD. A house shows the warning only
+        // when it loses people (Devlog 090); one that is just not full yet says what it lacks in its info.
         gfx::SpriteId icon = gfx::kInvalidSprite;
         switch (b.status) {
         case sim::WorkStatus::NotConnected: case sim::WorkStatus::NoRoad: case sim::WorkStatus::NoResource: icon = iconError_; break;
-        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: case sim::WorkStatus::NoOrder: case sim::WorkStatus::Exhausted: icon = iconWarn_; break;
+        case sim::WorkStatus::MissingInput: case sim::WorkStatus::StorageFull: case sim::WorkStatus::NoOrder: case sim::WorkStatus::Exhausted:
+            if (!d.residence) icon = iconWarn_;
+            break;
         default: break;
         }
+        if (d.residence && icon == gfx::kInvalidSprite && sim::houseInDanger(b)) icon = iconWarn_;
         if (icon != gfx::kInvalidSprite) {
             Vec2 px;
             const gfx::SpriteRegion& ir = sprites_.get(icon);

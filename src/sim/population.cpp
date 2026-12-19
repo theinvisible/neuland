@@ -27,10 +27,6 @@ i32 walkersFor(const PopulationDef& pop, i32 residents) {
 }
 
 namespace {
-// Building::progress of a house is the timer for moving in or out; this bit says it runs for moving out. A change of direction
-// starts it again, so a short gap never lets somebody leave at once, not even right after a long wait for the next one to come.
-constexpr u32 kMovingOut = 1u << 31;
-
 // One more walker per residentsPerWalker residents (Devlog 089). A new one goes to the end of World::carts, like the carts of an
 // upgrade (applyUpgrade). One too many leaves only when it stands empty at home, so no goods vanish; the last of the house first.
 void fitWalkers(World& w, const SimDefs& defs) {

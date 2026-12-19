@@ -800,7 +800,7 @@ void Game::hudBuildingInfo(const sim::Building& b, sim::BuildingHandle handle) {
     const sim::BuildingDefs bd = defs_.buildingDefs();
     if (b.def >= bd.size()) return;
     const sim::BuildingDef& d = bd[b.def];
-    hud_.infoLines(ui::buildingInfoLines(defs_, snap(), b, handle));
+    hud_.infoLines(ui::buildingInfoLines(defs_, snap(), b, handle), goodIcon_);
     hud_.spacing(8);
     const Rect content = hud_.content();
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4), half = std::floor((content.w - bgap) * 0.5f);
@@ -923,7 +923,7 @@ void Game::hudIslandInfo() {
     hud_.infoLines(ui::islandInfoLines(defs_, snap(), stickyTile_, localPlayer_));
     if (const sim::Building* b = world().buildingAt(stickyTile_.x, stickyTile_.y); b && !mouseOnUi()) {
         hud_.spacing(4);
-        hud_.infoLines(ui::buildingInfoLines(defs_, snap(), *b, world().at(stickyTile_.x, stickyTile_.y).building));
+        hud_.infoLines(ui::buildingInfoLines(defs_, snap(), *b, world().at(stickyTile_.x, stickyTile_.y).building), goodIcon_);
     }
     if (buildMode_.active() && !mouseOnUi()) {
         const IVec2 h = hoveredTile();

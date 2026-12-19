@@ -375,6 +375,13 @@ void Game::frame(f64 dt) {
     }
     if (const std::vector<i32> dry = ui::newlyExhausted(defs_, snap(), depositsSeen_); !dry.empty() && inGame_)
         toast(fmt(tr("A mine is exhausted: no %s left"), trName(defs_.goodName(dry.front()))), true, 8.f); // Devlog 082
+    if (const ui::DeclineNews d = ui::newlyDeclining(defs_, snap(), declineSeen_); d.houses > 0 && inGame_) { // Devlog 090
+        const char* island = d.island != 0 && d.island <= world().islands.size() ? world().islands[d.island - 1].name.c_str() : "?";
+        if (!d.missing.empty())
+            toast(fmt(trn(d.houses, "%d house on %s is about to decline (missing: %s)", "%d houses on %s are about to decline (missing: %s)"), d.houses, island, d.missing.c_str()), true, 8.f);
+        else
+            toast(fmt(trn(d.houses, "%d house on %s is about to decline (no road to a market)", "%d houses on %s are about to decline (no road to a market)"), d.houses, island), true, 8.f);
+    }
     // Fahrbefehl ohne Weg: einmal melden — nur fuer eigene Schiffe, fremde Fahrten sind nicht unsere Meldung (M20)
     if (selectedShip_ != 0 && selectedShip_ <= world().ships.size() && world().ships[selectedShip_ - 1].owner == localPlayer_) {
         const bool noPath = world().ships[selectedShip_ - 1].noPath;

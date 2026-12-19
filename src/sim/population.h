@@ -110,6 +110,14 @@ struct TierStats {
 // party (signature like taxPerMinuteH) — otherwise the top bar would count the residents of others.
 void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTiers>& out, u8 island = 0, u8 player = 0);
 
+// Building::progress of a house is the timer for moving in or out; this bit says it runs for moving out. A change of direction
+// starts it again, so a short gap never lets somebody leave at once, not even right after a long wait for the next one to come.
+constexpr u32 kMovingOut = 1u << 31;
+
+// Is the house losing people (Devlog 090): a decline is coming (unmet > 0) or residents are moving out. Only for houses; this is
+// what the sign over the roof and the warning about a decline go by. A house that just is not full is not in danger.
+inline bool houseInDanger(const Building& house) { return house.unmet > 0 || (house.residents > 0 && (house.progress & kMovingOut) != 0); }
+
 // Is need k of the house met (stock > 0 or no residents)?
 bool needMet(const Building& b, usize slot);
 

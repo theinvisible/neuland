@@ -138,7 +138,8 @@ public:
     void labelRow(std::string_view utf8, u32 color = col::text, u32 fontPx = 0); // eine Zeile, ellipsiert
     void header(std::string_view utf8);                                          // Titel + Trennlinie
     void separator();
-    void infoLines(const InfoLines& lines);                                      // Zeilen mit Ton, Umbruch, Balken
+    // Lines with tone, wrapping and bar; a line with a good gets that good's icon from `goodIcons` in front (Devlog 090)
+    void infoLines(const InfoLines& lines, std::span<const gfx::SpriteId> goodIcons = {});
     bool button(const char* id, std::string_view label, Rect r, bool enabled = true, bool toggled = false, gfx::SpriteId icon = gfx::kInvalidSprite);
     bool iconButton(const char* id, gfx::SpriteId icon, Rect r, bool enabled = true, bool toggled = false);
     int tabBar(Rect r, std::span<const char* const> names, std::span<const gfx::SpriteId> icons, int active);
