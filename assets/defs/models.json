@@ -266,6 +266,31 @@
       }
     },
 
+    "farm_safflower": {
+      "_": "2x2 (Devlog 091), from Blender (art/models/farm_safflower.blend, built by tools/blender/build_farm_safflower.py). A drying yard: an open shed on posts with a thatched roof, baskets of blossoms and sacks in it; in front two cloths with orange and yellow blossoms drying, three rows of safflower on the right; a man in a smock with a straw hat and a rake. 'spiel': he rakes the blossoms on the left cloth; a gust whirls a heap of blossoms into the corner, he runs after it, carries it back to the cloth and goes back to his place (one clip: the rake hangs on the man).",
+      "mesh": "farm_safflower.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 12},
+      "colors": {
+        "boden": {"color": "#a08a5a", "tex": "terrain:sand"}, "erde": {"color": "#6a4a2a", "tex": "soil"},
+        "stroh": {"color": "#c8a85a", "tex": "thatch"}, "bretter": {"color": "#8a6a3a", "tex": "planks"},
+        "holz_dunkel": {"color": "#5c4230", "tex": "planks"}, "korb": {"color": "#a8844a", "tex": "thatch"},
+        "sack": {"color": "#e0d4b8", "tex": "cloth"}, "tuch": {"color": "#ece2c8", "tex": "cloth"},
+        "bluete": {"color": "#e8701e", "tex": "foliage"}, "bluete_gelb": {"color": "#f2b42a", "tex": "foliage"},
+        "blatt": {"color": "#6a9a3a", "tex": "crop"},
+        "kittel": {"color": "party", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"}, "hut": {"color": "#d8b860", "tex": "thatch"}
+      }
+    },
+
+    "field_safflower": {
+      "_": "1x1 (Devlog 091), from Blender (art/models/field_safflower.blend, built by tools/blender/build_field.py, KIND=safflower). Four rows of safflower, bushy green stems with orange and yellow tufts. 'spiel': a bumblebee visits three flowers in turn and buzzes back to the first.",
+      "mesh": "field_safflower.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 10},
+      "colors": {
+        "erde": {"color": "#7a5a34", "tex": "soil"}, "blatt": {"color": "#6a9a3a", "tex": "crop"},
+        "bluete": {"color": "#e8701e", "tex": "foliage"}, "bluete_gelb": {"color": "#f2b42a", "tex": "foliage"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

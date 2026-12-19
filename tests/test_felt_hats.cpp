@@ -86,13 +86,14 @@ TEST_CASE("felt hats: defs — alpaca farm with its own pasture, hatter, unlocke
         CHECK(d->reqResidents == 50);
         for (const sim::GoodAmount& m : d->cost.materials) CHECK(m.first != defs.goodIndex("tools"));
     }
-    // New buildings and goods go to the end (the AI and old saves keep their numbers); only the villages come after them
+    // New buildings and goods go to the end (the AI and old saves keep their numbers): what came later stands behind them
+    // (since Devlog 091 the safflower farm), then the villages
     const int last = defs.buildingIndex("hatter");
     CHECK(defs.buildingIndex("farm_alpaca") == last - 2);
     CHECK(defs.buildingIndex("alpaca_pasture") == last - 1);
-    for (usize i = static_cast<usize>(last) + 1; i < defs.buildings().size(); ++i) CHECK(defs.buildings()[i].village.active);
-    CHECK(wool == static_cast<int>(defs.goods().size()) - 2);
-    CHECK(hats == static_cast<int>(defs.goods().size()) - 1);
+    CHECK(defs.buildingIndex("farm_safflower") > last);
+    CHECK(hats == wool + 1);
+    CHECK(defs.goodIndex("safflower") > hats);
 }
 
 TEST_CASE("felt hats: an alpaca pasture only goes next to an alpaca farm, and only alpaca pastures feed it (Devlog 088)") {

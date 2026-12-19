@@ -25,6 +25,9 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   wool into felt hats, which settlers want. All three open at 50 settlers.
 - **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. The hill village sells bread
   now.
+- **Safflower.** A thistle with orange flowers that grows only on the warm islands, where tobacco and sugar cane grow. The
+  safflower farm with its fields opens at 100 settlers; the dye works that needs it comes next. Warm islands in existing
+  savegames get it when you load them.
 
 ### Changed
 
@@ -50,6 +53,11 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   workshops away once the ore is gone.
 - **Fish instead of food.** Fishers catch fish, two per trip, so one feeds twice as many people as before. A bakery bakes half as fast,
   enough for 250 residents. In older savegames the food in your stores, on carts and ships turns into fish when you load them.
+
+### Fixed
+
+- On some maps the starting trading post stood on the shore of a lake inside the island, and the ship could not sail anywhere.
+  Trading posts and piers now go to the open sea first.
 
 ## [0.2.0] - 2026-12-16
 

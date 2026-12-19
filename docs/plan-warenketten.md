@@ -28,7 +28,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
 | ✅ | 2.6 KI und Balance | mittel | – | bricht |
 | | **Etappe 3: Flugdrachen** | | | |
-| ⬜ | 3.1 Warme Inseln: Farbpflanze | mittel | **v15** | bricht |
+| ✅ | 3.1 Warme Inseln: Färberdistel | mittel | **v15** | bricht |
 | ⬜ | 3.2 Papiermühle | mittel | – | bricht¹ |
 | ⬜ | 3.3 Färberei | mittel | – | bricht¹ |
 | ⬜ | 3.4 Drachenmacher | mittel | – | bricht¹ |
@@ -56,8 +56,8 @@ Mit Empfehlung. Ohne Widerspruch baue ich nach der Empfehlung; alle Zahlen stehe
 | E1 | Wann steigt ein Haus ab? | Wenn seine Grenze (ohne Zusatzwaren) lange unter dem Maximum der vorigen Stufe liegt: Siedler unter 8, Bürger unter 15 | 2.4 |
 | E2 | Steht die Räucherei an der Küste? | Nein, frei: den Fisch bringt der Karren. Küstenplätze sind knapp | 2.2 |
 | E3 | Einwohner je Zusatzware | +2 je Ware, also höchstens 19 und 29 | 3.5 |
-| E5 | Verkaufen Dörfer die Farbpflanze? | Vorerst nein, sonst ist die zweite Insel nicht nötig | 3.1 |
-| E6 | Wie heißt die Farbpflanze? | Arbeitstitel „Farbpflanze“; kein Indigo, das gab es in Anno 1503 | 3.1 |
+| E5 | Verkaufen Dörfer die Färberdistel? | **Entschieden:** nein, sonst ist die zweite Insel nicht nötig (Test in 3.1) | 3.1 |
+| E6 | Wie heißt die Farbpflanze? | **Entschieden (2026-12-19):** Färberdistel (engl. *Safflower*), orange-gelbe Blüten; kein Indigo | 3.1 |
 | E7 | Wo schmilzt Eis? | Im Lager ohne Eiskeller und im Schiff; auf dem Karren erst, wenn es sich im Spiel zu harmlos anfühlt | 4.1 |
 | E8 | Wie stark bremst ein Holzfäller den Pilzbewuchs? | Auf den Waldkacheln in seinem Radius wächst nichts nach, Vorhandenes bleibt | 4.3 |
 | E9 | Was passiert, wenn ein Vorkommen leer ist? | Es bleibt leer, die Mine meldet „erschöpft“ und wird abgerissen. Nachschub kommt von anderen Inseln | 1.1 |
@@ -77,7 +77,7 @@ Schon entschieden:
   | Filzhüte | Alpakafarm, Alpakaweide, Hutmacher | 50 Einwohnern der Stufe 2 |
   | Alkohol | Zuckerrohrfarm, Feld, Brennerei | 50 Einwohnern der Stufe 2 |
   | Werkzeug | Mine, Köhlerei, Schmelzerei, Werkzeugschmiede | 50 Einwohnern der Stufe 2 |
-  | Flugdrachen | Farbpflanzenfarm, Feld, Papiermühle, Färberei, Drachenmacher | 100 Einwohnern der Stufe 2 |
+  | Flugdrachen | Färberdistelhof, Feld, Papiermühle, Färberei, Drachenmacher | 100 Einwohnern der Stufe 2 |
   | Tabak | Tabakfarm, Feld | 100 Einwohnern der Stufe 2 |
   | Sorbet | Eiswerk, Eiskeller, Zuckerpresse, Sorbetmacher | 50 Einwohnern der Stufe 3 |
   | Edelpilze | Pilzsammler | 100 Einwohnern der Stufe 3 |
@@ -125,8 +125,8 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 | Schmelzerei | 1 Eisenerz, 1 Kohle | 1 Eisenbarren | 300 | 2,0 | 1 Werkzeugschmiede |
 | Werkzeugschmiede | 1 Eisenbarren | 1 Werkzeug | 300 | 2,0 | – |
 | Papiermühle | 1 Holz | 1 Papier | 200 | 3,0 | 1 Drachenmacher oder 3 Tabakfarmen |
-| Farbpflanzenfarm | – | 1 Farbpflanze | 190 | 3,2 | 1 Färberei |
-| Färberei | 1 Tuch, 1 Farbpflanze | 1 gefärbtes Tuch | 200 | 3,0 | 1 Drachenmacher |
+| Färberdistelhof | – | 1 Färberdistel | 190 | 3,2 | 1 Färberei |
+| Färberei | 1 Tuch, 1 Färberdistel | 1 gefärbtes Tuch | 200 | 3,0 | 1 Drachenmacher |
 | Drachenmacher | 1 Papier, 1 gefärbtes Tuch | 1 Flugdrachen | 240 | 2,5 | 208 |
 | Eiswerk | – | 1 Eis | 200 | 3,0 | 1 Sorbetmacher |
 | Zuckerpresse | 1 Zuckerrohr | 1 Sirup | 120 | 5,0 | 2 Sorbetmacher |
@@ -146,10 +146,10 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 2. **Höchstens zwei Zutaten je Betrieb.** `kMaxInputs` erlaubt drei, aber `pickForProcessor` (`src/sim/logistics.cpp`)
    holt die dritte nie. Alle Rezepte hier kommen mit zwei aus. Wer später drei braucht, muss das zuerst beheben.
 3. **Alte Spielstände kennen die neuen Fruchtbarkeiten nicht.** Sie stehen je Insel im Spielstand. Ohne Migration
-   (3.1) könnte dort nie eine Farbpflanze wachsen. Ebenso wird „Nahrung“ in alten Ständen zu Fisch (2.1),
+   (3.1) könnte dort nie eine Färberdistel wachsen. Ebenso wird „Nahrung“ in alten Ständen zu Fisch (2.1),
    und die Eisenvorkommen müssen beim Laden auf die alte Karte gesetzt werden (1.1).
-4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Farbpflanze muss sie das lernen (3.6).
-5. **Der Schoner hat vier Laderäume.** Farbpflanze, Tabak, Alkohol und Zuckerrohr oder Sirup füllen
+4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Färberdistel muss sie das lernen (3.6).
+5. **Der Schoner hat vier Laderäume.** Färberdistel, Tabak, Alkohol und Zuckerrohr oder Sirup füllen
    ihn genau. Für Baumaterial zur Kolonie bleibt dann kein Platz auf derselben Fahrt (4.6).
 6. **Ein Einwohner je Haus holt alles zu Fuß.** Bürger sind heute 33 % der Zeit unterwegs (078). Mit dem geplanten
    Verbrauch wären es grob 63 %, mit Tabak und Alkohol 82 %, entfernte Häuser kämen nicht mehr nach. Deshalb bekommt
@@ -428,16 +428,20 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 ## Etappe 3: Flugdrachen
 
-### 3.1 Warme Inseln: Farbpflanze
+### 3.1 Warme Inseln: Färberdistel
 
 **Ziel:** Ein Rohstoff, den es nur auf den warmen Inseln gibt.
 
-- [ ] Ware `dye_plant` mit `fertility`
-- [ ] `islands.json` und `islands_512.json`: warme Inseln (heute Tabak und Zuckerrohr) bekommen sie
-- [ ] Farbpflanzenfarm mit Feld nach dem Muster der Tabakfarm, Feld in kräftigen Blütenfarben
-- [ ] Hauptmenü und Inselinfo zeigen die neue Fruchtbarkeit
-- [ ] Spielstand v15: warme Inseln alter Stände bekommen die Fruchtbarkeit
-- [ ] Test: auf jeder Karte hat mindestens eine Insel Farbpflanzen, und sie ist per Schiff erreichbar
+- [x] Ware `safflower` (Färberdistel) mit `fertility`
+- [x] `islands.json` und `islands_512.json`: die warmen Inseln (Tabak und Zuckerrohr) bekommen sie
+- [x] Färberdistelhof mit Feld nach dem Muster der Tabakfarm, frei ab 100 Siedlern. Modell: Trockenhof mit offenem
+      Schuppen, Blüten auf Tüchern; ein Windstoß wirbelt Blüten auf, der Mann jagt ihnen nach. Feld mit orange-gelben
+      Köpfen und einer Hummel
+- [x] Hauptmenü und Inselinfo zeigen die neue Fruchtbarkeit (ohne Codeänderung, beide lesen die Defs)
+- [x] Spielstand v15: warme Inseln alter Stände bekommen die Fruchtbarkeit
+- [x] Test: auf jeder Karte hat mindestens eine Insel Färberdisteln, und das Schiff des Spielers erreicht sie
+- [x] Dabei gefunden und behoben: Auf der 512er-Karte stand bei einem von 20 Seeds das Startkontor an einem Binnensee, das
+      Schiff kam nirgendwohin. Kontor und Anleger wählen jetzt Küste am offenen Meer zuerst ([Devlog 091](devlog/091-faerberdistel.md))
 
 ### 3.2 Papiermühle
 
@@ -451,11 +455,11 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 ### 3.3 Färberei
 
-**Ziel:** Tuch + Farbpflanze → gefärbtes Tuch.
+**Ziel:** Tuch + Färberdistel → gefärbtes Tuch.
 
 - [ ] Ware `dyed_cloth`, Gebäude `dye_works`
 - [ ] Tuch ist zugleich Bedürfnis und Zutat. Test: die Färberei nimmt den Häusern nicht alles weg
-- [ ] Beide Wege müssen gehen: Farbpflanze zur Heimat oder Tuch auf die warme Insel
+- [ ] Beide Wege müssen gehen: Färberdistel zur Heimat oder Tuch auf die warme Insel
 - [ ] Modell: offene Bottiche in kräftigen Farben, bunte Tuchbahnen auf der Leine; `spiel`: jemand kleckert einen Farbfleck
 
 ### 3.4 Drachenmacher
@@ -485,7 +489,7 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 Der heutige Auslöser passt weiter: Siedlerhäuser sind voll, und die Aufstiegsware fehlt.
 
-- [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Farbpflanze
+- [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Färberdistel
 - [ ] Route lädt Rohstoffe; die Kolonie baut die Farm, die Heimat verarbeitet
 - [ ] Freiwillige Waren lösen keine Kolonie aus, fahren aber mit, wenn sie da sind
 - [ ] Leicht segelt nicht und handelt nicht, bleibt auf kalten Inseln also bei Siedlern. Mit 0.1 vergleichen

@@ -18,6 +18,7 @@
     { "id": "bread", "name": "Bread", "price": 16 },
     { "id": "smoked_fish", "name": "Smoked fish", "price": 24 },
     { "id": "alpaca_wool", "name": "Alpaca wool", "price": 14 },
-    { "id": "felt_hat", "name": "Felt hats", "price": 30 }
+    { "id": "felt_hat", "name": "Felt hats", "price": 30 },
+    { "id": "safflower", "name": "Safflower", "fertility": true, "price": 18 }
   ]
 }

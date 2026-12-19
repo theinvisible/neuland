@@ -91,6 +91,11 @@
       "cost": { "money": 5 }, "field": true, "for": "farm_alpaca" },
     { "id": "hatter", "name": "Hatter", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
       "cost": { "money": 130, "wood": 8 }, "upkeep": 7,
-      "production": { "input": { "alpaca_wool": 1 }, "output": "felt_hat", "outputAmount": 1, "cycleTicks": 185 } }
+      "production": { "input": { "alpaca_wool": 1 }, "output": "felt_hat", "outputAmount": 1, "cycleTicks": 185 } },
+    { "id": "farm_safflower", "name": "Safflower farm", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 100 },
+      "cost": { "money": 80, "wood": 4 }, "upkeep": 5, "fertility": "safflower", "resource": { "buildings": ["field_safflower"], "radius": 3, "tiles": 12 },
+      "production": { "output": "safflower", "outputAmount": 1, "cycleTicks": 190 } },
+    { "id": "field_safflower", "name": "Safflower field", "category": "raw materials", "footprint": [1, 1], "requires": { "tier": "settler", "residents": 100 },
+      "cost": { "money": 5 }, "field": true, "for": "farm_safflower" }
   ]
 }

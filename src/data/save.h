@@ -30,10 +30,11 @@ namespace neuland::data {
 // 11 = stock of a house apart from the buffers of workshops (Devlog 079): building.needStock and needAcc, up to the last slot in use.
 // 12 = ore deposits (Devlog 080): world.deposits. Older worlds get theirs on loading, by the rule of the map (SaveDefs::deposits).
 // 13 = most residents a party ever had, per tier (Devlog 081): players[].peak. Older worlds count who lives there now.
-// Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate12to13 gelesen, der gespeicherte
-// worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die
-// worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 14;
+// 14 = the good "food" is "fish" (Devlog 086).
+// 15 = safflower (Devlog 091): every island with the fertility tobacco or sugar cane gets safflower as well.
+// Saves from kMinReadableVersion on are read through the chain migrate5to6 -> ... -> migrate14to15; their stored worldHash
+// counts as not comparable there (SaveMeta::migrated). For version == kSaveVersion the worldHash check stays strict.
+constexpr int kSaveVersion = 15;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 

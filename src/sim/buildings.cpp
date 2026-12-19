@@ -92,17 +92,60 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
 }
 
 // Erstes Wasser-Tile 4-adjazent zum Footprint, auf das der Anleger passt; (-1,-1) wenn keins.
-IVec2 pierSpot(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 player,
-               std::span<const u8> hubActive) {
-    if (pierDef >= defs.size()) return {-1, -1};
+// Water connected to the edge of the map, the open sea (Devlog 091): 1 per tile. A lake or a closed lagoon is not, a ship
+// there can go nowhere. Thread-bound like checkScratch: kontorSpot also runs on the planner threads of the AI.
+std::span<const u8> openSea(const World& w) {
+    static thread_local std::vector<u8> sea;
+    static thread_local std::vector<IVec2> todo;
+    sea.assign(static_cast<usize>(w.size.x) * static_cast<usize>(w.size.y), 0);
+    todo.clear();
+    auto visit = [&](i32 x, i32 y) {
+        if (!w.inBounds(x, y) || !isWater(w.at(x, y).terrain)) return;
+        u8& s = sea[static_cast<usize>(y) * static_cast<usize>(w.size.x) + static_cast<usize>(x)];
+        if (s) return;
+        s = 1;
+        todo.push_back({x, y});
+    };
+    for (i32 x = 0; x < w.size.x; ++x) {
+        visit(x, 0);
+        visit(x, w.size.y - 1);
+    }
+    for (i32 y = 0; y < w.size.y; ++y) {
+        visit(0, y);
+        visit(w.size.x - 1, y);
+    }
+    for (usize i = 0; i < todo.size(); ++i)
+        for (const IVec2 n : kNeighbors4) visit(todo[i].x + n.x, todo[i].y + n.y);
+    return sea;
+}
+
+bool isSea(const World& w, std::span<const u8> sea, IVec2 q) {
+    return !sea.empty() && w.inBounds(q.x, q.y) && sea[static_cast<usize>(q.y) * static_cast<usize>(w.size.x) + static_cast<usize>(q.x)] != 0;
+}
+
+// Does the footprint touch the open sea on one of its sides?
+bool touchesSea(const World& w, std::span<const u8> sea, IVec2 origin, IVec2 fp) {
     for (i32 dy = 0; dy < fp.y; ++dy)
         for (i32 dx = 0; dx < fp.x; ++dx)
-            for (const IVec2 n : kNeighbors4) {
-                const IVec2 q{origin.x + dx + n.x, origin.y + dy + n.y};
-                if (q.x >= origin.x && q.x < origin.x + fp.x && q.y >= origin.y && q.y < origin.y + fp.y) continue;
-                u8 found = 0;
-                if (canPlaceDef(w, defs, defs[pierDef], q, player, hubActive, &found) == PlaceError::None && found == island) return q;
-            }
+            for (const IVec2 n : kNeighbors4)
+                if (isSea(w, sea, {origin.x + dx + n.x, origin.y + dy + n.y})) return true;
+    return false;
+}
+
+// The water tile for the pier beside a footprint; with `sea`, one on the open sea first (Devlog 091).
+IVec2 pierSpot(const World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 player,
+               std::span<const u8> hubActive, std::span<const u8> sea = {}) {
+    if (pierDef >= defs.size()) return {-1, -1};
+    for (int pass = sea.empty() ? 1 : 0; pass < 2; ++pass)
+        for (i32 dy = 0; dy < fp.y; ++dy)
+            for (i32 dx = 0; dx < fp.x; ++dx)
+                for (const IVec2 n : kNeighbors4) {
+                    const IVec2 q{origin.x + dx + n.x, origin.y + dy + n.y};
+                    if (q.x >= origin.x && q.x < origin.x + fp.x && q.y >= origin.y && q.y < origin.y + fp.y) continue;
+                    if (pass == 0 && !isSea(w, sea, q)) continue;
+                    u8 found = 0;
+                    if (canPlaceDef(w, defs, defs[pierDef], q, player, hubActive, &found) == PlaceError::None && found == island) return q;
+                }
     return {-1, -1};
 }
 
@@ -554,13 +597,16 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
     // Siedlung waere von der ersten Minute an geteilt und jede zweite Strasse eine Bruecke. Ohne Fluss auf der Insel
     // aendert die Regel nichts (Kontrollkarte --no-rivers).
     BuildingDef d = defs[static_cast<usize>(kontorDef)];
+    // A coast on a lake or a closed lagoon counts only when there is no other (Devlog 091): a ship there goes nowhere. Only
+    // for hubs that need a coast; villages do not, and they stay where they were.
+    const std::span<const u8> sea = d.coast ? openSea(w) : std::span<const u8>{};
     IVec2 best{-1, -1};
     for (int pass = 0; pass < 2 && best.x < 0; ++pass) {
         if (pass == 1) {
             log::warn("kontorSpot: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
             d.coast = false;
         }
-        constexpr int kClasses = 8; // bit 0: forest below the footprint, bit 1: river nearby, bit 2: ore nearby
+        constexpr int kClasses = 16; // bit 0: forest below the footprint, bit 1: river nearby, bit 2: ore nearby, bit 3: no open sea
         i64 bestDist[kClasses];
         IVec2 bestAt[kClasses];
         std::fill(std::begin(bestDist), std::end(bestDist), INT64_MAX);
@@ -572,7 +618,8 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
                 if (canPlaceDef(w, defs, d, {x, y}, player, rs.hubActive, &found) != PlaceError::None || found != island) continue;
                 const i64 cx = x + d.footprint.x / 2 - center.x, cy = y + d.footprint.y / 2 - center.y;
                 const i64 dist = cx * cx + cy * cy;
-                const int k = (footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0) + (riverNear(w, {x, y}, d.footprint, island) ? 2 : 0) + (oreNear(w, d, {x, y}, island) ? 4 : 0);
+                const int k = (footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0) + (riverNear(w, {x, y}, d.footprint, island) ? 2 : 0) +
+                              (oreNear(w, d, {x, y}, island) ? 4 : 0) + (d.coast && !touchesSea(w, sea, {x, y}, d.footprint) ? 8 : 0);
                 if (dist < bestDist[k]) {
                     bestDist[k] = dist;
                     bestAt[k] = {x, y};
@@ -584,14 +631,14 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
     if (best.x < 0) return false;
     origin = best;
     const i32 pierDef = pierDefIndex(defs);
-    if (pierDef >= 0) pier = pierSpot(w, defs, best, d.footprint, island, static_cast<u16>(pierDef), player, rs.hubActive);
+    if (pierDef >= 0) pier = pierSpot(w, defs, best, d.footprint, island, static_cast<u16>(pierDef), player, rs.hubActive, sea);
     return true;
 }
 
 BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 owner) {
     RoadScratch& rs = checkScratch();
     roadReach(w, defs, rs);
-    const IVec2 q = pierSpot(w, defs, origin, fp, island, pierDef, owner, rs.hubActive);
+    const IVec2 q = pierSpot(w, defs, origin, fp, island, pierDef, owner, rs.hubActive, openSea(w));
     if (q.x < 0) return 0;
     return placeBuilding(w, defs, pierDef, q, island, owner);
 }

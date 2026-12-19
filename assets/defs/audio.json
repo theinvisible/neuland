@@ -91,7 +91,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "field", "file": "amb/field.ogg", "source": "buildings",
-        "buildings": ["farm_grain", "farm_tobacco", "farm_sugar"], "gain": 0.85, "radius": 16,
+        "buildings": ["farm_grain", "farm_tobacco", "farm_sugar", "farm_safflower"], "gain": 0.85, "radius": 16,
         "curve": { "min": 0.0, "max": 1.6, "exp": 0.8 } },
 
       { "id": "fisher", "file": "amb/fisher.ogg", "source": "buildings",

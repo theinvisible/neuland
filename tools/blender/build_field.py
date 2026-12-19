@@ -7,9 +7,11 @@
 #   sugar    hohes Zuckerrohr                                    -> field_sugar
 #   pasture  Weide mit Zaun und zwei Schafen                     -> pasture
 #   alpaca   alpaca pasture with a fence and two alpacas           -> alpaca_pasture (devlog 088)
+#   safflower rows of thistles with orange and yellow tufts           -> field_safflower (devlog 091)
 # Wie im parts-Modell liegen vier Reihen entlang x. Felder gibt es sehr viele: hoechstens 400 Dreiecke (mit einem
 # Tierchen 450), hoechstens drei bewegte Objekte. Pflanzen und Schafe bauen dieselben Funktionen wie in den Hoefen
-# (build_farm_tobacco.py: plant, build_farm_sugar.py: cane, build_farm_sheep.py: sheep, build_farm_alpaca.py: alpaca) — wer
+# (build_farm_tobacco.py: plant, build_farm_sugar.py: cane, build_farm_sheep.py: sheep, build_farm_alpaca.py: alpaca,
+# build_farm_safflower.py: thistle) — wer
 # dort etwas aendert, aendert es hier mit.
 #
 # Umlauf "spiel" (48 Bilder, verspielt):
@@ -18,6 +20,7 @@
 #   sugar    eine Windboe laeuft durch die Reihen, das Rohr wiegt sich (drei Reihengruppen)
 #   pasture  ein Schaf grast, das andere macht zwei Bockspruenge
 #   alpaca   one alpaca grazes, the other kneels down, rolls on its side and gets up again
+#   safflower a bumblebee visits three flowers in turn, sits on each for a while and buzzes back to the first
 #
 # Konvention wie bei Gebaeuden: Footprint x in [0, 5], y in [-5, 0]; die Bodenplatte reicht von z = -1.25 bis 0.15.
 import math
@@ -27,8 +30,8 @@ import bpy
 
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
 KIND = str(globals().get("KIND", os.environ.get("NEULAND_KIND", "grain")))
-if KIND not in ("grain", "tobacco", "sugar", "pasture", "alpaca"):
-    raise ValueError("KIND must be grain, tobacco, sugar, pasture or alpaca, not %r" % KIND)
+if KIND not in ("grain", "tobacco", "sugar", "pasture", "alpaca", "safflower"):
+    raise ValueError("KIND must be grain, tobacco, sugar, pasture, alpaca or safflower, not %r" % KIND)
 NAME = {"pasture": "pasture", "alpaca": "alpaca_pasture"}.get(KIND, "field_" + KIND)
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
@@ -44,6 +47,8 @@ COLORS = {
     "sugar": {"erde": "#9a8a4a", "rohr": "#b8c95a", "blatt": "#8fae48"},
     "pasture": {"gras": "#7bb85a", "zaun": "#8b6b3e", "wolle": "#f4f1e8", "schaf_kopf": "#3a3a3a"},
     "alpaca": {"gras": "#7bb85a", "zaun": "#8b6b3e", "alpaka": "#ece0c6", "alpaka_braun": "#a5703f", "alpaka_dunkel": "#4e3626"},
+    "safflower": {"erde": "#7a5a34", "blatt": "#6a9a3a", "bluete": "#e8701e", "bluete_gelb": "#f2b42a", "hummel": "#e8b828",
+                  "hummel_dunkel": "#2a2420", "fluegel": "#e8eef0"},
 }[KIND]
 for name, hexc in COLORS.items():
     material(name, hexc)
@@ -102,6 +107,21 @@ def plant(part, x, y, z0, h, ang, mat="blatt"):
         rings.append([(x + r * s * math.cos(aa + k * math.pi / 2), y + r * s * math.sin(aa + k * math.pi / 2), z0 + z * s)
                       for k in range(4)])
     part.loft(rings, [mat] * 4, cap0=mat, cap1=mat)
+
+
+def thistle(part, x, y, z0, h, ang, heads=2, first=0):
+    """Safflower: a bushy green stem widening upwards, with `heads` orange or yellow tufts on top (about 18 triangles for the
+    bush, 12 per head); `first` = 1 starts with a yellow one. The same function is in build_farm_safflower.py."""
+    def ring(r, z, a):
+        return [(x + r * math.cos(a + k * math.pi / 2), y + r * math.sin(a + k * math.pi / 2), z) for k in range(4)]
+    part.loft([ring(0.07 * h, z0, ang), ring(0.3 * h, z0 + 0.5 * h, ang + math.pi / 4), ring(0.14 * h, z0 + 0.82 * h, ang)],
+              ["blatt"] * 4, cap1="blatt")
+    for k in range(heads):
+        a = ang + k * math.pi + math.pi / 4
+        hx, hy = x + (0.13 * h * math.cos(a) if heads > 1 else 0.0), y + (0.13 * h * math.sin(a) if heads > 1 else 0.0)
+        zt = z0 + (0.78 + 0.1 * k) * h
+        part.frustum((hx, hy, zt), (0.05 * h, 0.05 * h), (hx, hy, zt + 0.16 * h), (0.14 * h, 0.14 * h),
+                     "bluete" if (k + first) % 2 == 0 else "bluete_gelb")
 
 
 def cane(part, x, y, z0, h, ang, stretch=1.0):
@@ -191,6 +211,7 @@ elif KIND == "alpaca":
 else:
     B((0.15, -4.85, -1.25), (4.85, -0.15, 0.15), "erde")
     rows = {}
+    tops = []
     for i, y in enumerate(ROWS):
         if KIND == "grain":
             # Halme als durchgehender Streifen, darueber sechs spitze, gedrehte Aehrenbueschel
@@ -201,6 +222,11 @@ else:
                 lo = [(x - 0.34, y - 0.27, 0.5), (x + 0.34, y - 0.27, 0.5), (x + 0.34, y + 0.27, 0.5), (x - 0.34, y + 0.27, 0.5)]
                 hi = [(x, y - 0.14, top), (x + 0.13, y, top), (x, y + 0.14, top), (x - 0.13, y, top)]
                 body.loft([lo, hi], ["aehre"] * 4, cap0="aehre", cap1="aehre")
+        elif KIND == "safflower":
+            for k, x in enumerate((0.85, 2.5, 4.15)):
+                px, h = x + 0.12 * ((i % 2) * 2 - 1), 1.05 + 0.1 * ((i + k) % 2)
+                thistle(body, px, y, 0.15, h, math.radians(25 * i + 40 * k), heads=1, first=(i + 2 * k) % 3 == 1)
+                tops.append((px, y, 0.15 + 0.94 * h))
         elif KIND == "tobacco":
             for k, x in enumerate((0.85, 2.5, 4.15)):
                 plant(body, x + 0.1 * ((i % 2) * 2 - 1), y, 0.15, 1.15 + 0.1 * ((i + k) % 2),
@@ -295,6 +321,51 @@ else:
                 (ob, "rotation_euler", 2, table([v - yaw[0] for v in yaw])),
                 (ob, "scale", 1, (lambda i: lambda t: -0.75 * abs(math.sin(math.pi * (24 * t + 0.5 * i))))(i)),
             ]
+    elif KIND == "safflower":
+        # A bumblebee: body with a dark band, the wings a child that beats (scale across the body)
+        A, Bt, C = tops[1], tops[6], tops[10]
+        K = 1.5
+        p = Part()
+        p.frustum((A[0] - 0.07 * K, A[1], A[2] + 0.06 * K), (0.035 * K, 0.04 * K), (A[0] + 0.07 * K, A[1], A[2] + 0.06 * K), (0.05 * K, 0.05 * K),
+                  "hummel", axis="X")
+        p.box((A[0] - 0.01 * K, A[1] - 0.055 * K, A[2] + 0.005 * K), (A[0] + 0.025 * K, A[1] + 0.055 * K, A[2] + 0.115 * K), "hummel_dunkel")
+        bee = p.finish("hummel", (A[0], A[1], A[2] + 0.02), col, root)
+        p = Part()
+        p.box((A[0] - 0.05 * K, A[1] - 0.16 * K, A[2] + 0.115 * K), (A[0] + 0.03 * K, A[1] + 0.16 * K, A[2] + 0.125 * K), "fluegel")
+        wings = p.finish("hummel.fluegel", (A[0], A[1], A[2] + 0.12 * K), col, bee)
+        stops = [(0.0, A), (0.2, A), (0.33, Bt), (0.53, Bt), (0.66, C), (0.84, C), (1.0, A)]
+
+        def where(t):
+            for (a, pa), (b, pb) in zip(stops, stops[1:]):
+                if t <= b:
+                    if pa == pb:  # sitting: a little wobble
+                        return pa[0], pa[1], pa[2] + 0.02 * math.sin(2 * math.pi * 6 * t), True
+                    u = ramp(t, a, b)
+                    return (pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u,
+                            pa[2] + (pb[2] - pa[2]) * u + 0.7 * math.sin(math.pi * u) + 0.06 * math.sin(2 * math.pi * 7 * u), False)
+            return A[0], A[1], A[2], True
+
+        pts = [where(f / FRAMES) for f in range(FRAMES + 1)]
+        yaw, prev = [], math.atan2(A[1] - C[1], A[0] - C[0])  # at the start it sits as it came from C
+        for f in range(FRAMES + 1):
+            if pts[f][3]:   # sitting: keeps the heading it came with
+                yaw.append(prev)
+                continue
+            a, b = pts[max(0, f - 1)], pts[min(FRAMES, f + 1)]
+            ang = math.atan2(b[1] - a[1], b[0] - a[0])
+            while ang - prev > math.pi:
+                ang -= 2 * math.pi
+            while ang - prev < -math.pi:
+                ang += 2 * math.pi
+            yaw.append(ang)
+            prev = ang
+        tracks = [
+            (bee, "location", 0, table([q[0] - A[0] for q in pts])),
+            (bee, "location", 1, table([q[1] - A[1] for q in pts])),
+            (bee, "location", 2, table([q[2] - A[2] for q in pts])),
+            (bee, "rotation_euler", 2, table(yaw)),
+            (wings, "scale", 1, lambda t: -0.8 * abs(math.sin(math.pi * 40 * t))),
+        ]
     else:
         # Boe: jede Reihengruppe neigt sich um ihren Fuss (Achse entlang x), die Welle laeuft von hinten nach vorn
         for g in sorted(rows):

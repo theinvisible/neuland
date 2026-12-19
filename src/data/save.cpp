@@ -1146,6 +1146,20 @@ void migrate13to14(json& j) {
     }
     j["version"] = 14;
 }
+// v15 (Devlog 091): safflower grows on the warm islands, the ones with tobacco or sugar cane. Only if the defs know the good.
+void migrate14to15(json& j, const SaveDefs& d) {
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate14to15: world is missing");
+    json& world = j["world"];
+    const bool known = std::find(d.goodIds.begin(), d.goodIds.end(), "safflower") != d.goodIds.end();
+    if (known && world.contains("islands") && world["islands"].is_array())
+        for (json& isl : world["islands"]) {
+            if (!isl.is_object() || !isl.contains("fertility") || !isl["fertility"].is_array()) continue;
+            json& f = isl["fertility"];
+            const auto has = [&](const char* id) { return std::any_of(f.begin(), f.end(), [&](const json& g) { return g.is_string() && g.get<std::string>() == id; }); };
+            if ((has("tobacco") || has("sugar")) && !has("safflower")) f.push_back("safflower");
+        }
+    j["version"] = 15;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1158,6 +1172,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 11: migrate11to12(j); break;
         case 12: migrate12to13(j); break;
         case 13: migrate13to14(j); break;
+        case 14: migrate14to15(j, d); break;
         default: break;
         }
     }
