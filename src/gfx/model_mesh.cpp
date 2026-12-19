@@ -159,6 +159,7 @@ void buildStatic(const data::ModelDef& def, MeshBuilder& out) {
 
 u32 ModelSet::add(const data::ModelDef& def) {
     CompiledModel cm;
+    cm.marker = def.marker;
     bool any = false;
     auto grow = [&](Vec3 lo, Vec3 hi) {
         if (!any) {

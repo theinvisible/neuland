@@ -31,7 +31,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 3.1 Warme Inseln: Färberdistel | mittel | **v15** | bricht |
 | ✅ | 3.2 Papiermühle | mittel | – | bricht¹ |
 | ✅ | 3.3 Färberei | mittel | – | bricht¹ |
-| ⬜ | 3.4 Drachenmacher | mittel | – | bricht¹ |
+| ✅ | 3.4 Drachenmacher | mittel | – | bricht¹ |
 | ⬜ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | – | bricht |
 | ⬜ | 3.6 KI segelt für Rohstoffe | groß | – | bricht |
 | ⬜ | 3.7 Baumenü für viele Gebäude | klein | – | gleich |
@@ -477,8 +477,14 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 **Ziel:** Papier + gefärbtes Tuch → Flugdrachen.
 
-- [ ] Ware `kite`, Gebäude `kite_maker`
-- [ ] Modell: ein bunter Drachen steht über dem Dach; `spiel`: er macht einen Looping
+- [x] Ware `kite` (Preis 100), Gebäude `kite_maker`: 1 Papier + 1 gefärbter Stoff → 1 Flugdrachen in 240 Ticks, frei ab 100
+      Siedlern, auf jeder Insel, 2 Werkzeug und 8 Ziegel. Noch ohne Abnehmer, die Häuser brauchen ihn ab 3.5
+- [x] Test: die ganze Kette auf einer Insel (Weberei, Färberei, Papiermühle am Fluss, Drachenmacher) schafft 35 von 37 Zyklen
+      in 15 Minuten, kein Drachen geht verloren; Zutaten aus dem Lager gehen auch
+- [x] Modell: ein Rauten-Drache in Rot und Orange mit gelben Schleifen fliegt an einer Schnur vom First; `spiel`: er wiegt sich
+      und dreht einen Looping. Arbeit: der Drachenmacher bespannt und bemalt ein Gestell (entschieden 2026-12-19)
+      ([Devlog 094](devlog/094-drachenmacher.md))
+- [x] Dabei: neues Feld `"marker"` in `models.json`, damit das Statussymbol über dem Dach bleibt statt über dem Drachen
 
 ### 3.5 Bedürfnisse umstellen
 

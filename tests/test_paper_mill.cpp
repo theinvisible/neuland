@@ -89,7 +89,7 @@ TEST_CASE("paper mill: defs — wood into paper in 20 s by a river, tools and br
     const sim::BuildingDef& farm = defs.buildings()[static_cast<usize>(defs.buildingIndex("farm_safflower"))];
     CHECK(amount(farm, "tools") == 2);
     CHECK(amount(farm, "bricks") == 4);
-    // New buildings go to the end (test_dye_works checks that only the villages come after the last one)
+    // New buildings go to the end (test_kite_maker checks that only the villages come after the last one)
     CHECK(millDef() > defs.buildingIndex("field_safflower"));
     for (const sim::BuildingDef& b : defs.buildings())
         for (const sim::BuildingDef::Village::Good& g : b.village.goods) CHECK_FALSE((g.good == paper && g.sell));

@@ -428,6 +428,12 @@ f32 Game::modelTop3d(u16 def, u8 tier, u8 level) const {
     return m < s3_.modelSet.models.size() ? std::max(0.15f, s3_.modelSet.models[m].hi.y) : 0.5f;
 }
 
+f32 Game::markerTop3d(u16 def, u8 tier, u8 level) const {
+    const u32 m = modelOf3d(def, tier, level);
+    if (m < s3_.modelSet.models.size() && s3_.modelSet.models[m].marker > 0.f) return s3_.modelSet.models[m].marker;
+    return modelTop3d(def, tier, level);
+}
+
 u16 Game::pickShip(Vec2 screenPx, f32* outDepth) const {
     const gfx::Ray3 ray = s3_.cam.ray(screenPx, static_cast<f32>(app_->stats().pixelWidth), static_cast<f32>(app_->stats().pixelHeight));
     static thread_local std::vector<Scene3D::Inst> insts;
@@ -733,7 +739,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
         if (icon != gfx::kInvalidSprite) {
             Vec2 px;
             const gfx::SpriteRegion& ir = sprites_.get(icon);
-            if (ir.valid() && cam.project({origin.x + static_cast<f32>(fp.x) * 0.5f, top + 0.25f, origin.z + static_cast<f32>(fp.y) * 0.5f}, vw, vh, px)) {
+            const f32 iconY = markerTop3d(b.def, b.tier, b.level) + 0.25f; // over the roof, not over a kite high above it
+            if (ir.valid() && cam.project({origin.x + static_cast<f32>(fp.x) * 0.5f, iconY, origin.z + static_cast<f32>(fp.y) * 0.5f}, vw, vh, px)) {
                 const f32 bob = 2.f * iconScale * static_cast<f32>(std::sin(realTime_ * 3.0 + static_cast<f64>(i) * 1.3));
                 batch_.draw(ir, px.x - static_cast<f32>(ir.w) * 0.5f, px.y - static_cast<f32>(ir.h) + bob, gfx::kWhite, kWorldIconDepth);
             }

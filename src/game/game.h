@@ -211,6 +211,7 @@ private:
     void buildModels3d();                 // models.json -> ein Netz + Tabellen; verwirft die Chunks (Baeume)
     u32 modelOf3d(u16 def, u8 tier, u8 level = 0) const;
     f32 modelTop3d(u16 def, u8 tier, u8 level = 0) const;
+    f32 markerTop3d(u16 def, u8 tier, u8 level = 0) const; // where the status icon and the ghost label sit (ModelDef::marker)
     template <class Phase>
     void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const;
     void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);

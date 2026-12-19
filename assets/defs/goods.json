@@ -21,6 +21,7 @@
     { "id": "felt_hat", "name": "Felt hats", "price": 30 },
     { "id": "safflower", "name": "Safflower", "fertility": true, "price": 18 },
     { "id": "paper", "name": "Paper", "price": 22 },
-    { "id": "dyed_cloth", "name": "Dyed cloth", "price": 55 }
+    { "id": "dyed_cloth", "name": "Dyed cloth", "price": 55 },
+    { "id": "kite", "name": "Kite", "price": 100 }
   ]
 }

@@ -163,7 +163,7 @@ void Game::hudGhostEfficiency() {
     const ui::GhostEfficiency g = ui::ghostEfficiency(defs_, snap(), def, it->tile, localPlayer_, buildMode_.rot());
     if (!g.show) return;
     const IVec2 fp = sim::rotFootprint(defs_.buildings()[def].footprint, buildMode_.rot());
-    const gfx::Vec3 anchor{static_cast<f32>(it->tile.x) + static_cast<f32>(fp.x) * 0.5f, modelTop3d(def, 0) + 0.35f,
+    const gfx::Vec3 anchor{static_cast<f32>(it->tile.x) + static_cast<f32>(fp.x) * 0.5f, markerTop3d(def, 0) + 0.35f,
                       static_cast<f32>(it->tile.y) + static_cast<f32>(fp.y) * 0.5f};
     Vec2 px;
     if (!s3_.cam.project(anchor, fbSize_.x, fbSize_.y, px)) return;

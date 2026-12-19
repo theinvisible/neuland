@@ -102,6 +102,9 @@
       "production": { "input": { "wood": 1 }, "output": "paper", "outputAmount": 1, "cycleTicks": 200 } },
     { "id": "dye_works", "name": "Dye works", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 100 },
       "cost": { "money": 140, "wood": 6, "tools": 2, "bricks": 8 }, "upkeep": 8,
-      "production": { "input": { "cloth": 1, "safflower": 1 }, "output": "dyed_cloth", "outputAmount": 1, "cycleTicks": 200 } }
+      "production": { "input": { "cloth": 1, "safflower": 1 }, "output": "dyed_cloth", "outputAmount": 1, "cycleTicks": 200 } },
+    { "id": "kite_maker", "name": "Kite maker", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 100 },
+      "cost": { "money": 160, "wood": 6, "tools": 2, "bricks": 8 }, "upkeep": 8,
+      "production": { "input": { "paper": 1, "dyed_cloth": 1 }, "output": "kite", "outputAmount": 1, "cycleTicks": 240 } }
   ]
 }

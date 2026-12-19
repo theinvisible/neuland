@@ -320,6 +320,23 @@
       }
     },
 
+    "kite_maker": {
+      "_": "2x2 (Devlog 094), from Blender (art/models/kite_maker.blend, built by tools/blender/build_kite_maker.py). A half-timbered workshop with a shingle roof and two finished kites on its front wall; from a mast on the ridge a string runs up to a diamond kite in red and orange with a tail of yellow bows; in the yard the kite maker stands behind his bench with a paper-covered frame, pots of paint and rolls of paper; a crate of kites, laths and a reel of string. 'bespannen' (work): he leans over the bench, smooths the paper over the frame and paints it; all at rest at phase 0. 'spiel': the kite sways on its string, the tail swings, and once a round it flies a loop (the string turns and stretches with it). 'marker' keeps the status icon over the roof instead of over the kite.",
+      "mesh": "kite_maker.glb", "scale": 0.2, "marker": 1.0,
+      "clip": [{"name": "bespannen", "drive": "work", "cycles": 2}, {"name": "spiel", "drive": "time", "period": 12}],
+      "colors": {
+        "boden": {"color": "#8a7c5e", "tex": "terrain:dirt"}, "pflaster": {"color": "#9a9184", "tex": "stone"},
+        "sockel": {"color": "#8e877b", "tex": "stone"}, "putz": {"color": "#e6dcc4", "tex": "plaster"},
+        "balken": {"color": "#5a3f28", "tex": "planks"}, "dach": {"color": "#6e5a48", "tex": "shingles"},
+        "holz": {"color": "#8a6a44", "tex": "planks"}, "holz_dunkel": {"color": "#5c4230", "tex": "planks"}, "leiste": "#c8a878",
+        "tuer": "#5a3b25", "papier": {"color": "#f4eedc", "tex": "cloth"},
+        "rot": {"color": "#d0302a", "tex": "cloth"}, "orange": {"color": "#f08a30", "tex": "cloth"}, "gelb": "#f8c838",
+        "seil": "#e8dcc0",
+        "kittel": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#d8ccb0", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"},
+        "haut": "#c89070"
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

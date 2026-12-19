@@ -97,10 +97,8 @@ TEST_CASE("dye works: defs — cloth and safflower into dyed cloth in 20 s, tool
     CHECK(amount("bricks") == 8);
     CHECK_FALSE(defs.goods()[static_cast<usize>(good("dyed_cloth"))].fertility);
     CHECK(good("dyed_cloth") > good("paper")); // new goods go to the end
-    // New buildings go to the end; only the villages come after them
-    const int idx = defs.buildingIndex("dye_works");
-    CHECK(idx > defs.buildingIndex("paper_mill"));
-    for (usize i = static_cast<usize>(idx) + 1; i < defs.buildings().size(); ++i) CHECK(defs.buildings()[i].village.active);
+    // New buildings go to the end (test_kite_maker checks that only the villages come after the last one)
+    CHECK(defs.buildingIndex("dye_works") > defs.buildingIndex("paper_mill"));
     for (const sim::BuildingDef& b : defs.buildings())
         for (const sim::BuildingDef::Village::Good& g : b.village.goods) CHECK_FALSE((g.good == good("dyed_cloth") && g.sell));
     sim::World w = makeFlatWorld(20, 10);

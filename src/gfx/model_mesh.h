@@ -74,6 +74,7 @@ struct CompiledModel {
     std::vector<CompiledClipPart> clipParts;
     std::vector<AnimSource> clips; // Antriebe der clipParts (CompiledClipPart::clip)
     Vec3 lo{}, hi{}; // Huellbox in Modellkoordinaten; bewegte Teile zaehlen mit ihrem ganzen Schwenkbereich
+    f32 marker = 0.f; // height of the status icon (data::ModelDef::marker), 0 = hi.y
 };
 
 // Alle Modelle in einem Netz. Die Indizes sind absolut, die Bereiche in `parts` zeigen hinein.

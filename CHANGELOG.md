@@ -26,13 +26,15 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. The hill village sells bread
   now.
 - **Safflower.** A thistle with orange flowers that grows only on the warm islands, where tobacco and sugar cane grow. The
-  safflower farm with its fields opens at 100 settlers; the dye works turns it into dyed cloth. Warm islands in existing
+  safflower farm with its fields opens at 100 settlers; the dye works turns it into dyed cloth, and the kite maker turns that into kites. Warm islands in existing
   savegames get it when you load them.
 - **Paper mill.** It turns wood into paper, one sheet every 20 seconds. It must stand by a river and turns its water wheel towards
   it by itself; it works at full speed with four river tiles nearby. It opens at 100 settlers.
 - **Dye works.** Dyes cloth with safflower: one of each gives a dyed cloth every 20 seconds. Cloth comes from the cold islands,
   safflower from the warm ones, so one of them has to travel by ship. The dye works takes its cloth straight from the weaver,
   so build an extra weaver if your houses should not go short. It opens at 100 settlers.
+- **Kite maker.** Builds kites from paper and dyed cloth, one every 24 seconds, on any island. It opens at 100 settlers. Houses
+  don't use kites yet.
 
 ### Changed
 

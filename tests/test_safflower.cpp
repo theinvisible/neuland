@@ -69,7 +69,7 @@ TEST_CASE("safflower: defs — a fertility, farm and field after the tobacco pat
         CHECK(d->reqTier == 1);
         CHECK(d->reqResidents == 100);
     }
-    // New buildings go to the end (only the villages come after them, test_paper_mill checks the last one)
+    // New buildings go to the end (only the villages come after them, test_kite_maker checks the last one)
     const int fieldIdx = defs.buildingIndex("field_safflower");
     CHECK(defs.buildingIndex("farm_safflower") == fieldIdx - 1);
     CHECK(fieldIdx > defs.buildingIndex("hatter"));

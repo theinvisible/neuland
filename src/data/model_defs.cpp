@@ -695,6 +695,11 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
                 if (reach >= 0.f && reach <= 2.f) def.tripReach = reach;
                 else c.warn("reach: erwartet 0..2 Tiles — nehme 0");
             }
+            if (m.contains("marker")) {
+                const f32 marker = m.value("marker", 0.f);
+                if (marker > 0.f && marker <= 3.f) def.marker = marker;
+                else c.warn("marker: expects 0..3 tiles — using the top of the model");
+            }
             if (def.parts.empty() && def.rotors.empty() && def.mesh.empty()) {
                 c.warn("kein gueltiges Teil — uebersprungen");
                 continue;

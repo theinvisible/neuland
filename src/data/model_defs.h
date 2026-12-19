@@ -157,6 +157,9 @@ struct ModelDef {
     // Puffer hoch). Dazwischen arbeitet er am Ziel. "trip": [out, back] mit 0 < out < back < 1. "reach": so viele Tiles
     // vor dem Ziel bleibt er stehen (der Baum aus workspot:<def> steht dann vor ihm).
     f32 tripOut = 0.25f, tripBack = 0.75f, tripReach = 0.f;
+    // "marker": height in tiles of the status icon over a building, for models whose top is something that flies high above the
+    // roof (the kite of the kite maker, Devlog 094). 0 = the top of the model.
+    f32 marker = 0.f;
 };
 
 struct ModelDefs {
