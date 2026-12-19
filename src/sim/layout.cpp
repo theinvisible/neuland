@@ -152,6 +152,15 @@ bool roadRouteImpl(const World& w, BuildingDefs defs, u16 roadDef, IVec2 origin,
 
 } // namespace
 
+bool anySiteReachable(const World& w, BuildingDefs defs, const std::vector<IVec2>& origins, IVec2 fp, u8 island, u8 player, LayoutScratch& s) {
+    if (origins.empty()) return false;
+    const i32 roadDef = roadDefIndex(defs);
+    if (roadDef < 0) return true; // no roads in these defs: nothing to reach
+    roadReach(w, defs, s.roads);
+    floodFromNetwork(w, defs, static_cast<u16>(roadDef), island, player, s, true, true, true);
+    return std::any_of(origins.begin(), origins.end(), [&](IVec2 o) { return touchesOpen(w, s, o, fp); });
+}
+
 bool ownFieldAt(const World& w, BuildingDefs defs, IVec2 p, u8 player) {
     const Building* b = w.buildingAt(p.x, p.y);
     return b && b->owner == player && b->def < defs.size() && defs[b->def].field;

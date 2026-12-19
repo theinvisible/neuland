@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include "core/types.h"
 #include "sim/buildings.h"
 #include "sim/world.h"
@@ -40,6 +41,8 @@ PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVe
 // Where the mine `d` could stand beside this deposit right now: on free ground, a tile away from every building and, with a
 // `player`, in reach of one of its hubs. {-1, -1} = nowhere. Looks neither at the road nor at the cost (AI, Devlog 085).
 IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player);
+// Every such site, in the same order (Devlog 086: the first one may be out of reach of a road).
+void freeMineSites(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player, std::vector<IVec2>& out);
 // Does the island have a deposit with such a site?
 bool depositInReach(const World& w, BuildingDefs defs, const BuildingDef& d, u8 island, u8 player);
 // The deposit the standing mine `h` works, preferably one that is not empty. -1 = none.

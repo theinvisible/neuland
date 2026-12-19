@@ -1,5 +1,5 @@
 {
-  "_comment": "Demo-Siedlung auf Nordland mit Kolonie auf Suedgold. Seit Devlog 065 startet jede Partei mit 20 Holz: die Siedlung waechst deshalb in Etappen (build-Schritte auf Insel 1), jede so gross, wie das bis dahin geschlagene Holz reicht (drei Holzfaeller, rund 6 Holz/min) — zuerst Holzfaeller, Haeuser und Fischer, danach die Ketten, zuletzt das Markthaus. Die Kolonie folgt bei Minute 16, sobald 40 Holz fuer die Ladung da sind; der erste Buerger kommt nach rund 23 Spielminuten. Das Fenster ist groesser als der Default, weil die Strassen frueher Etappen das kleine Fenster zerstueckeln; die Kolonie behaelt den Default.",
+  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Since Devlog 065 every party starts with 20 wood, so the settlement grows in stages (build steps on island 1), each as large as the wood cut by then allows (three woodcutters, about 6 wood a minute): first woodcutters, houses and fishers, then the chains, the market house last. The colony follows at minute 16, once the 40 wood for the cargo are there. The first citizen arrives after about 23 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default. Since Devlog 086 a fisher catches twice as much: one fisher less per stage, otherwise the carts are busy with fish and the wood for the next stage is missing.",
   "island": 1,
   "roads": true,
   "window": {
@@ -34,7 +34,7 @@
           },
           {
             "id": "fisher",
-            "count": 2
+            "count": 1
           }
         ]
       }
@@ -98,10 +98,6 @@
         "buildings": [
           {
             "id": "markthaus",
-            "count": 1
-          },
-          {
-            "id": "fisher",
             "count": 1
           }
         ]

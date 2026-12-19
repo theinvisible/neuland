@@ -294,9 +294,15 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     REQUIRE(def("mill").production.inputs.size() == 1);
     CHECK(def("mill").production.inputs[0].first == defs.goodIndex("grain"));
     CHECK(def("mill").production.inputs[0].second == 1);
-    // Devlog 065: Gebaeudeverhaeltnis des Vorbilds 4 Hoefe : 2 Muehlen : 1 Baeckerei bei 1:1-Umwandlung, Kette = 10 Nahrung/min
+    // Devlog 065: 4 farms : 2 mills : 1 bakery at 1:1. Since Devlog 086 the bakery bakes half as fast (5 bread a minute, 250 residents).
     CHECK(def("mill").production.cycleTicks == 120);
-    CHECK(def("bakery").production.cycleTicks == 60);
+    CHECK(def("bakery").production.cycleTicks == 120);
+    CHECK(def("bakery").production.outputGood == defs.goodIndex("bread"));
+    // Devlog 086: the fisher brings 2 fish a trip at the same pace, and keeps as much time for the cart as before
+    CHECK(def("fisher").production.outputGood == defs.goodIndex("fish"));
+    CHECK(def("fisher").production.outputAmount == 2);
+    CHECK(def("fisher").production.cycleTicks == 240);
+    CHECK(def("fisher").buffer == 8);
     CHECK(def("farm_grain").production.cycleTicks == 240);
     // Felder/Weiden: flache 1x1-Defs, an ihren Hof gebunden, zaehlen fuer dessen Effizienz
     CHECK(def("field_grain").field);
@@ -310,7 +316,7 @@ TEST_CASE("defs: production, hub, storage, needsTerrain, startStock, scenario") 
     CHECK(def("farm_grain").resource.tiles == 12);
     CHECK(def("farm_sheep").resource.buildingDefs[0] == static_cast<u16>(defs.buildingIndex("pasture")));
     CHECK_FALSE(def("field_grain").production.active());
-    CHECK(def("bakery").production.outputAmount == 1); // Devlog 065: 1 Mehl -> 1 Nahrung
+    CHECK(def("bakery").production.outputAmount == 1); // Devlog 065: 1 flour -> 1 bread (Devlog 086)
     CHECK_FALSE(def("house").production.active());
     CHECK(def("house").cost.money == 50);
     REQUIRE(def("house").cost.materials.size() == 1);
@@ -382,7 +388,7 @@ TEST_CASE("logistics: muehle holt direkt bei der farm, baeckerei bei der muehle 
     // Ohne Kontor-Karren (carts 0): die Kette laeuft nur ueber die Verarbeiter-Karren.
     // farm(80): Getreide bei 80 im Puffer. Muehle {9,1} -> Farm {6,1}: Pfad (9,3),(8,3),(7,3) = 3 Tiles = 400 -> 20 Ticks
     // je Richtung: Dispatch 80, laden 100, zu Hause 120 -> Intake 121, Mehl bei 160 im Muehlen-Puffer.
-    // Baeckerei {12,1} -> Muehle: 3 Tiles: Dispatch 160, laden 180, zu Hause 200 -> Intake 201, 2 Nahrung bei 260.
+    // Baeckerei {12,1} -> Muehle: 3 Tiles: Dispatch 160, laden 180, zu Hause 200 -> Intake 201, 2 Brot bei 260.
     auto defs = makeTestDefs();
     defs[kKontor].carts = 0;
     sim::World w = makeFlatWorld(40, 12);
@@ -426,7 +432,7 @@ TEST_CASE("logistics: muehle holt direkt bei der farm, baeckerei bei der muehle 
     // Ohne Hub-Karren erreicht nichts das Insel-Lager
     CHECK(w.islands[0].city(1).stock[gGrain] == 0);
     CHECK(w.islands[0].city(1).stock[gFlour] == 0);
-    CHECK(w.islands[0].city(1).stock[gFood] == 0);
+    CHECK(w.islands[0].city(1).stock[gFish] == 0);
 }
 
 TEST_CASE("logistics: fallback insel-lager, wenn kein produzent liefert") {
@@ -566,7 +572,7 @@ TEST_CASE("production: deterministisch auf echter karte, 6000 ticks headless < 1
     run(a, bd, 599);
     run(b, bd, 599);
     CHECK(sim::worldHash(a) == sim::worldHash(b));
-    CHECK(a.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("food"))] > 30); // Fischer + Startlager 30
+    CHECK(a.islands[0].city(1).stock[static_cast<usize>(defs.goodIndex("fish"))] > 30); // fisher + 30 in the starting stock
 
     // Nur die Tick-Schleife messen (ohne Defs/Mapgen/Szenario)
     sim::World t = base;

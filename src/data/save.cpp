@@ -1081,6 +1081,69 @@ void migrate12to13(json& j) {
     }
     j["version"] = 13;
 }
+// v14 (Devlog 086): the good "food" is now "fish" (bread is new and simply not there yet). Only fields that hold a good are
+// renamed, so a save name or an island called "food" stays as it is.
+void renameGood(json& g, const char* from, const char* to) {
+    if (g.is_string() && g.get<std::string>() == from) g = to;
+}
+void renameKey(json& obj, const char* from, const char* to) {
+    if (!obj.is_object() || !obj.contains(from)) return;
+    json v = std::move(obj[from]);
+    obj.erase(from);
+    if (obj.contains(to) && obj[to].is_number_integer() && v.is_number_integer()) v = obj[to].get<i64>() + v.get<i64>();
+    obj[to] = std::move(v);
+}
+void renameGoodAmounts(json& list, const char* from, const char* to) { // [{good, amount}]
+    if (!list.is_array()) return;
+    for (json& g : list)
+        if (g.is_object() && g.contains("good")) renameGood(g["good"], from, to);
+}
+void renameRoute(json& route, const char* from, const char* to) {
+    if (!route.is_object() || !route.contains("stops") || !route["stops"].is_array()) return;
+    for (json& st : route["stops"]) {
+        if (!st.is_object()) continue;
+        if (st.contains("goods")) renameGoodAmounts(st["goods"], from, to);
+        if (st.contains("wait") && st["wait"].is_object() && st["wait"].contains("good")) renameGood(st["wait"]["good"], from, to);
+    }
+}
+void migrate13to14(json& j) {
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate13to14: world is missing");
+    json& world = j["world"];
+    const char* from = "food";
+    const char* to = "fish";
+    if (world.contains("islands") && world["islands"].is_array())
+        for (json& isl : world["islands"]) {
+            if (!isl.is_object()) continue;
+            if (isl.contains("fertility") && isl["fertility"].is_array())
+                for (json& f : isl["fertility"]) renameGood(f, from, to);
+            if (!isl.contains("cities") || !isl["cities"].is_array()) continue;
+            for (json& c : isl["cities"]) {
+                if (!c.is_object()) continue;
+                if (c.contains("stock")) renameKey(c["stock"], from, to);
+                if (c.contains("trade")) renameKey(c["trade"], from, to);
+            }
+        }
+    if (world.contains("carts") && world["carts"].is_array())
+        for (json& c : world["carts"])
+            if (c.is_object() && c.contains("good")) renameGood(c["good"], from, to);
+    if (world.contains("ships") && world["ships"].is_array())
+        for (json& s : world["ships"]) {
+            if (!s.is_object()) continue;
+            if (s.contains("hold")) renameGoodAmounts(s["hold"], from, to);
+            if (s.contains("route")) renameRoute(s["route"], from, to);
+        }
+    if (world.contains("deposits")) renameGoodAmounts(world["deposits"], from, to);
+    if (j.contains("meta") && j["meta"].is_object() && j["meta"].contains("scenario") && j["meta"]["scenario"].is_object()) {
+        json& sc = j["meta"]["scenario"];
+        if (sc.contains("timeline") && sc["timeline"].is_array())
+            for (json& step : sc["timeline"]) {
+                if (!step.is_object()) continue;
+                if (step.contains("goods")) renameGoodAmounts(step["goods"], from, to);
+                if (step.contains("route")) renameRoute(step["route"], from, to);
+            }
+    }
+    j["version"] = 14;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1092,6 +1155,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 10: migrate10to11(j, d); break;
         case 11: migrate11to12(j); break;
         case 12: migrate12to13(j); break;
+        case 13: migrate13to14(j); break;
         default: break;
         }
     }

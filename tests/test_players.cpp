@@ -383,7 +383,7 @@ TEST_CASE("m13: snapshot ist eine treue kopie — und ein vergessenes publish fa
     REQUIRE(house != 0);
     placeRoad(w, defs, {5, 4});
     w.buildings[house].residents = 8;
-    w.city(1, kP1).stock[gFood] = 100;
+    w.city(1, kP1).stock[gFish] = 100;
     run(w, sd, 30); // erzeugt Karren, laesst Produktion/Wirtschaft laufen
 
     sim::RoadScratch scratch;

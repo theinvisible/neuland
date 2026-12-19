@@ -45,6 +45,7 @@ struct SimStats {
     u64 cartLoadsShort = 0;   // weniger geladen als gewollt (rationiert oder Stufe erreicht)
     u64 cartBlockedShare = 0; // Dispatch unterblieben, weil das Haus dem aermsten schon voraus ist
     u64 forestSpared = 0; // findBuildSpot: Kandidaten mit keepForest verworfen (je Partei: AiPartyStats::forestSpared)
+    std::array<u64, kMaxPlayers> declines{}; // houses that fell back a tier, per party (Devlog 086: settlers without bread)
     std::array<AiPartyStats, kMaxPlayers> ai{};
 };
 

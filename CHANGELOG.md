@@ -19,6 +19,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   to make do with the tools you start with. The four buildings of this chain cost no tools themselves.
 - **Buildings to unlock.** Some buildings need a certain number of residents first: the whole tool chain opens at 50 settlers. Until then
   the build menu shows them greyed out with your progress. What is unlocked stays unlocked, even if people leave.
+- **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. Without bread a settler house
+  loses people and falls back to pioneers. Pioneers still get along with fish alone. The hill village sells bread now.
 
 ### Changed
 
@@ -26,6 +28,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   earlier and almost never get stuck in the early game any more. *Hard* is no longer weaker than *normal*.
 - **Opponents make their own tools.** On *normal* and *hard* they dig for iron when their tools run low, and clear the mine and its
   workshops away once the ore is gone.
+- **Fish instead of food.** Fishers catch fish, two per trip, so one feeds twice as many people as before. A bakery bakes half as fast,
+  enough for 250 residents. In older savegames the food in your stores, on carts and ships turns into fish when you load them.
 
 ## [0.2.0] - 2026-12-16
 

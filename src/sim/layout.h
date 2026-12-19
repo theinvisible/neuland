@@ -70,6 +70,11 @@ bool findBuildSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pla
                    u32 maxTries, bool roads, u16 roadDef, LayoutScratch& s, IVec2& outOrigin,
                    std::vector<IVec2>& outRoads, bool keepForest = false, bool throughFields = false);
 
+// Could a road of `player` reach a building at one of these sites, without leaving its own building area? One flood from the
+// road network for all of them, through forest, rivers and own fields as findBuildSpot would in its last pass (Devlog 086: a
+// mine site behind a mountain is close enough to the hub, but the only way there leads outside the area). Computes s.roads.
+bool anySiteReachable(const World& w, BuildingDefs defs, const std::vector<IVec2>& origins, IVec2 fp, u8 island, u8 player, LayoutScratch& s);
+
 // Is there a field (or pasture) of `player` on this tile?
 bool ownFieldAt(const World& w, BuildingDefs defs, IVec2 p, u8 player);
 

@@ -1,8 +1,8 @@
 {
-  "_comment": "Bedarfsraten nach dem Vorbild: dort 0,95 t Nahrung je 80 Einwohner je Zyklus, flach ueber alle Stufen (Tuch ~0,53x, Alkohol ~0,47x davon). Uebernommen ist das Verhaeltnis, nicht die Absolutzahl — 0,04 Nahrung/Einwohner/Minute laesst einen Fischer (2,5/min) 62,5 Einwohner tragen, im Vorbild traegt eine Fischerhuette 63. perResidentPerMinute wird in Tausendstel geladen (sim/population.h, kNeedScale).",
+  "_comment": "Consumption after the model: there 0.95 t of food per 80 residents and cycle, flat over all tiers (cloth ~0.53x, alcohol ~0.47x of it). Taken over is the ratio, not the absolute number. Since step 2.1 (Devlog 086) fish replaces food on every tier (0.04 per resident and minute: a fisher with 2 fish per trip, 5 per minute, carries 125 residents), and settlers and citizens also need bread (0.02: a bakery, 5 per minute, carries 250). Bread sits in the last slot so that the slots of the older needs stay where they were. perResidentPerMinute is loaded in thousandths (sim/population.h, kNeedScale).",
   "economy": {
     "startMoney": 5000,
-    "startStock": { "wood": 20, "tools": 20, "food": 30 },
+    "startStock": { "wood": 20, "tools": 20, "fish": 30 },
     "moveInTicks": 100,
     "moveOutTicks": 200,
     "advanceTicks": 900,
@@ -18,20 +18,22 @@
   "tiers": [
     { "id": "pioneer", "name": "Pioneers", "maxResidents": 8, "taxPerResidentPerMinute": 2.0,
       "needs": [
-        { "goods": ["food"], "perResidentPerMinute": 0.04 },
+        { "goods": ["fish"], "perResidentPerMinute": 0.04 },
         { "goods": ["cloth"], "perResidentPerMinute": 0.008, "forAdvance": true }
       ] },
     { "id": "settler", "name": "Settlers", "maxResidents": 15, "taxPerResidentPerMinute": 3.0,
       "needs": [
-        { "goods": ["food"], "perResidentPerMinute": 0.04 },
+        { "goods": ["fish"], "perResidentPerMinute": 0.04 },
         { "goods": ["cloth"], "perResidentPerMinute": 0.019 },
-        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.015, "forAdvance": true }
+        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.015, "forAdvance": true },
+        { "goods": ["bread"], "perResidentPerMinute": 0.02 }
       ] },
     { "id": "citizen", "name": "Citizens", "maxResidents": 25, "taxPerResidentPerMinute": 4.0,
       "needs": [
-        { "goods": ["food"], "perResidentPerMinute": 0.04 },
+        { "goods": ["fish"], "perResidentPerMinute": 0.04 },
         { "goods": ["cloth"], "perResidentPerMinute": 0.021 },
-        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.019 }
+        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.019 },
+        { "goods": ["bread"], "perResidentPerMinute": 0.02 }
       ] }
   ]
 }

@@ -21,7 +21,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 1.5 Schmelzerei und Werkzeugschmiede | mittel | – | bricht¹ |
 | ✅ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
 | | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
-| ⬜ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
+| ✅ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
 | ⬜ | 2.2 Räucherei | mittel | – | bricht¹ |
 | ⬜ | 2.3 Hutmacher | mittel | – | bricht¹ |
 | ⬜ | 2.4 Neue Einwohnerregel | groß | – | bricht |
@@ -164,6 +164,8 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
     `ai.json` mit `atLeast` führen, dann wartet sie auf ihn, statt das Land mit Häusern zuzubauen.
 11. **„Schwer“ war schwächer als „normal“** (078). Seit 1.6 liegt es auf der kleinen Karte leicht vorn, auf der großen gleichauf. Der
     Abstand soll größer werden (2.6).
+12. **Siedler ohne Brot steigen ab** (2.1 bis 2.4). Auf warmen Inseln gibt es kein Getreide, und die KI verschifft nur
+    Aufstiegswaren: dort 264 statt 74 Abstiege je Lauf. Mit 2.4 hebt Brot nur die Grenze; Brot verschiffen lernt die KI in 3.6.
 
 ## Rezept: ein neues Gebäude
 
@@ -316,19 +318,24 @@ Einzelheiten: [Devlog 085](devlog/085-ki-werkzeug.md).
 
 **Ziel:** Die Ware „Nahrung“ verschwindet. Fischereien liefern Fisch, Bäckereien Brot.
 
-- [ ] `goods.json`: `food` wird `fish` (das Symbol zeigt schon heute einen Fisch), neu `bread` mit eigenem Symbol
-- [ ] `buildings.json`: Fischerei → Fisch, Bäckerei → Brot. Die Bäckerei backt nur noch halb so schnell (120 statt 60
+- [x] `goods.json`: `food` wird `fish` (das Symbol zeigt schon heute einen Fisch), neu `bread` mit eigenem Symbol
+- [x] `buildings.json`: Fischerei → Fisch, Bäckerei → Brot. Die Bäckerei backt nur noch halb so schnell (120 statt 60
       Takte), eine versorgt damit 250 Einwohner. Ändert sich der Brotverbrauch, zieht die Taktzahl mit
-- [ ] Die Fischerei bringt 2 Fische je Fahrt statt 1. Die Fahrt dauert gleich lang, sonst würde das Boot doppelt so
-      schnell rudern (die Animation folgt dem Produktionstakt). Passt das zum Ausgangspuffer von 4?
-- [ ] `population.json`: Fisch auf allen Stufen, Brot ab den Siedlern; Startlager 30 Fisch statt 30 Nahrung
-- [ ] `trade.json`: das Bergdorf verkauft heute Nahrung, künftig Fisch oder Brot (Vorschlag: Brot)
-- [ ] `ai.json`: `belowStock` der Fischer auf Fisch; Getreide, Mühle und Bäckerei erst, wenn Siedler da sind
-- [ ] Spielstand v14: `food` wird überall zu `fish`, also in Lagern, Karren, Laderäumen, Routen und Aufträgen; die Häuser
-      bekommen den Brotplatz leer dazu
-- [ ] Tests und Szenarien, die „food“ benutzen, umstellen
+- [x] Die Fischerei bringt 2 Fische je Fahrt statt 1. Die Fahrt dauert gleich lang, sonst würde das Boot doppelt so
+      schnell rudern (die Animation folgt dem Produktionstakt). Ausgangspuffer 8 statt 4: gleich viel Zeit zum Abholen
+- [x] `population.json`: Fisch auf allen Stufen, Brot ab den Siedlern; Startlager 30 Fisch statt 30 Nahrung
+- [x] `trade.json`: das Bergdorf verkauft Brot statt Nahrung
+- [x] `ai.json`: `belowStock` der Fischer auf Fisch; Getreide, Mühle und Bäckerei erst, wenn Siedler da sind (`fromTier`),
+      dafür bis zu 4 Bäckereien statt 2
+- [x] Spielstand v14: `food` wird überall zu `fish`, also in Lagern, Karren, Laderäumen, Routen und Aufträgen; die Häuser
+      bekommen den Brotplatz leer dazu (letzter Platz, kein Umzug)
+- [x] Tests und Szenarien, die „food“ benutzen, umstellen; die Demos haben je Etappe eine Fischerei weniger
 
 Auf warmen Inseln wächst kein Getreide. Wer dort startet, braucht für Brot die zweite Insel, wie heute schon für Tuch.
+
+**Bis 2.4** ist Brot Grundbedürfnis der Siedler und Bürger (festgelegt 2026-12-19): Ohne Bäckerei steigen Siedlerhäuser ab
+und wieder auf. Dazu behoben: Die KI baute die Köhlerei für eine Mine, zu der keine Straße führt. Einzelheiten:
+[Devlog 086](devlog/086-fisch-und-brot.md).
 
 ### 2.2 Räucherei
 

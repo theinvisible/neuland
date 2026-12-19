@@ -1,5 +1,5 @@
 {
-  "_comment": "Wie demo.json (dieselben Etappen ab 20 Holz, Devlog 065), aber ohne Seehandel: zeigt, dass Siedler ohne Alkohol/Tabak von Insel B nicht zu Buergern aufsteigen (Design-Anker Handelszwang).",
+  "_comment": "Like demo.json (the same stages from 20 wood, Devlog 065), but without sea trade: shows that settlers without alcohol or tobacco from island B do not advance to citizens (design anchor: trade is a must). Since Devlog 086 a fisher catches twice as much: one fisher less per stage, as in demo.json.",
   "island": 1,
   "roads": true,
   "window": {
@@ -34,7 +34,7 @@
           },
           {
             "id": "fisher",
-            "count": 2
+            "count": 1
           }
         ]
       }
@@ -98,10 +98,6 @@
         "buildings": [
           {
             "id": "markthaus",
-            "count": 1
-          },
-          {
-            "id": "fisher",
             "count": 1
           }
         ]

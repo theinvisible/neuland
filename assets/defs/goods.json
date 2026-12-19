@@ -4,7 +4,7 @@
     { "id": "wood",    "name": "Wood",      "price": 8 },
     { "id": "tools",   "name": "Tools",  "price": 40 },
     { "id": "bricks",  "name": "Bricks",    "price": 20 },
-    { "id": "food",    "name": "Food",   "price": 12 },
+    { "id": "fish",    "name": "Fish",   "price": 12 },
     { "id": "grain",   "name": "Grain",  "fertility": true, "price": 6 },
     { "id": "flour",   "name": "Flour",      "price": 10 },
     { "id": "wool",    "name": "Wool",     "fertility": true, "price": 12 },
@@ -14,6 +14,7 @@
     { "id": "alcohol", "name": "Alcohol",   "price": 45 },
     { "id": "iron_ore", "name": "Iron ore", "price": 18 },
     { "id": "coal", "name": "Coal", "price": 12 },
-    { "id": "iron_bar", "name": "Iron bars", "price": 32 }
+    { "id": "iron_bar", "name": "Iron bars", "price": 32 },
+    { "id": "bread", "name": "Bread", "price": 16 }
   ]
 }

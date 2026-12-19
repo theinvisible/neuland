@@ -414,7 +414,7 @@ TEST_CASE("ship: laderaum transfer round-trip am kontor-anleger") {
     REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
     sim::World w2 = w; // Determinismus
     auto& stock = w.islands[0].city(1).stock;
-    stock[gWood] = 100; stock[gTools] = 20; stock[gFood] = 30; stock[gGrain] = 20;
+    stock[gWood] = 100; stock[gTools] = 20; stock[gFish] = 30; stock[gGrain] = 20;
     w2.islands[0].city(1).stock = stock;
     const sim::Ship& s = w.ships[0];
     REQUIRE(sim::dockedIsland(w, bdefs, s) == 1);
@@ -427,10 +427,10 @@ TEST_CASE("ship: laderaum transfer round-trip am kontor-anleger") {
     sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
     CHECK(s.hold[0].amount == 50); CHECK(s.hold[1].good == gWood); CHECK(s.hold[1].amount == 10); CHECK(stock[gWood] == 40);
     CHECK(sim::holdTotal(s, gWood) == 60);
-    cmds = {sim::Transfer{1, gTools, 10}, sim::Transfer{1, gFood, 5}};
+    cmds = {sim::Transfer{1, gTools, 10}, sim::Transfer{1, gFish, 5}};
     sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
     CHECK(s.hold[2].good == gTools); CHECK(s.hold[2].amount == 10); CHECK(stock[gTools] == 10);
-    CHECK(s.hold[3].good == gFood); CHECK(s.hold[3].amount == 5); CHECK(stock[gFood] == 25);
+    CHECK(s.hold[3].good == gFish); CHECK(s.hold[3].amount == 5); CHECK(stock[gFish] == 25);
     cmds = {sim::Transfer{1, gGrain, 5}}; // kein freier Slot
     sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
     CHECK(sim::holdTotal(s, gGrain) == 0); CHECK(stock[gGrain] == 20);
@@ -441,16 +441,16 @@ TEST_CASE("ship: laderaum transfer round-trip am kontor-anleger") {
     sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
     CHECK(sim::holdTotal(s, gWood) == 100);
 
-    // Entladen: alles Holz zurueck, Slots werden frei; Werkzeug ueber Bestand -> nur 10; Nahrung ueber Kapazitaet -> geclampt
+    // Entladen: alles Holz zurueck, Slots werden frei; Werkzeug ueber Bestand -> nur 10; Fisch ueber Kapazitaet -> geclampt
     cmds = {sim::Transfer{1, gWood, -100}, sim::Transfer{1, gTools, -100}};
     sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
     CHECK(stock[gWood] == 100); CHECK(stock[gTools] == 20);
     CHECK(s.hold[0].good == -1); CHECK(s.hold[1].good == -1); CHECK(s.hold[2].good == -1);
     CHECK(sim::holdTotal(s, gTools) == 0);
-    stock[gFood] = 98; w2.islands[0].city(1).stock[gFood] = 98;
-    cmds = {sim::Transfer{1, gFood, -5}};
+    stock[gFish] = 98; w2.islands[0].city(1).stock[gFish] = 98;
+    cmds = {sim::Transfer{1, gFish, -5}};
     sim::step(w, sd, cmds); sim::step(w2, sd, cmds);
-    CHECK(stock[gFood] == 100); CHECK(sim::holdTotal(s, gFood) == 3);
+    CHECK(stock[gFish] == 100); CHECK(sim::holdTotal(s, gFish) == 3);
     CHECK(sim::worldHash(w) == sim::worldHash(w2));
 
     // Nicht gedockt: Transfer wird ignoriert

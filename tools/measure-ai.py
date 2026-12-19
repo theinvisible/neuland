@@ -28,15 +28,18 @@ SETUPS = (
     ("512", "islands_512.json", 3, 0.25),
 )
 ROW = re.compile(r"^ *(\d+) +(\d+) +(-?\d+) +([+-][\d.]+) +(\d+) +(\d+) +(\d+) +(\d+) +(\d+)/(\d+)")
+DECLINES = re.compile(r"Partei 2: (\d+) Abstiege")
 WALK = re.compile(r"Wege (\w+) +Einwohner zu ([\d.]+) % unterwegs, hoechstens ([\d.]+) %, (\d+) von (\d+)")
 
 
 def run(task):
-    exe, setup, map_file, island, profile, seed, tmp = task
+    exe, setup, map_file, island, profile, seed, tmp, defs = task
     path = os.path.join(tmp, f"{setup.replace(' ', '_')}_{seed}.json")
-    out = subprocess.run([exe, "--map", path, "--no-scenario", "--minutes", str(AT[-1]), "--report-all", "--walkers",
-                          "--opponent", f"{island}:{profile}"], capture_output=True, text=True, check=True).stdout
-    r = {"setup": setup, "profile": profile, "seed": seed, "firstSettler": None, "firstCitizen": None, "at": {}, "walk": {}}
+    out = subprocess.run([exe, *(["--defs", defs] if defs else []), "--map", path, "--no-scenario", "--minutes", str(AT[-1]),
+                          "--report-all", "--walkers", "--opponent", f"{island}:{profile}"], capture_output=True, text=True, check=True).stdout
+    # declines: houses that fell back a tier in the whole run (Devlog 086; older measurements do not have it)
+    r = {"setup": setup, "profile": profile, "seed": seed, "firstSettler": None, "firstCitizen": None, "at": {}, "walk": {},
+         "declines": 0}
     for line in out.splitlines():
         if m := ROW.match(line):
             party, minute = int(m[1]), int(m[2])
@@ -49,6 +52,8 @@ def run(task):
                 r["firstCitizen"] = minute
             if minute in AT:
                 r["at"][str(minute)] = {"gold": int(m[3]), "net": float(m[4]), "tiers": tiers, "houses": int(m[8])}
+        elif m := DECLINES.search(line):
+            r["declines"] = int(m[1])
         elif m := WALK.search(line):
             r["walk"][m[1]] = {"mean": float(m[2]), "max": float(m[3]), "over80": int(m[4]), "houses": int(m[5])}
         elif line.startswith("worldHash"):
@@ -80,13 +85,13 @@ def measure(args):
     tasks = []
     with tempfile.TemporaryDirectory() as tmp:
         for setup, map_name, island, share in SETUPS:
-            with open(os.path.join(DEFS, map_name), encoding="utf-8") as f:
+            with open(os.path.join(args.defs or DEFS, map_name), encoding="utf-8") as f:
                 base = json.load(f)
             for k in range(max(1, int(args.seeds * share))):
                 seed = 1000 + k
                 with open(os.path.join(tmp, f"{setup.replace(' ', '_')}_{seed}.json"), "w", encoding="utf-8") as f:
                     json.dump({**base, "seed": seed}, f)
-                tasks += [(args.bin, setup, map_name, island, p, seed, tmp) for p in PROFILES]
+                tasks += [(args.bin, setup, map_name, island, p, seed, tmp, args.defs) for p in PROFILES]
         with cf.ThreadPoolExecutor(args.jobs) as pool:
             runs = list(pool.map(run, tasks))
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -112,10 +117,15 @@ def total(r, minute="90"):
     return sum(r["at"][minute]["tiers"])
 
 
+def declines(rs):
+    v = [r["declines"] for r in rs if "declines" in r]
+    return f"{st.fmean(v):.1f}" if len(v) == len(rs) else "–"
+
+
 def summary(doc):
     print(f"commit {doc['commit']}, {doc['seeds']} seeds\n")
-    print("| map | AI | residents 30 / 60 / 90 min | tiers at 90 min | gold 90 | gold/min | first settler | first citizen |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("| map | AI | residents 30 / 60 / 90 min | tiers at 90 min | gold 90 | gold/min | first settler | first citizen | declines |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for (setup, prof), rs in groups(doc).items():
         res = " / ".join(f"{mean_se([total(r, str(m)) for r in rs])[0]:.0f}" for m in AT)
         tiers = " / ".join(f"{st.fmean(r['at']['90']['tiers'][t] for r in rs):.0f}" for t in range(3))
@@ -124,7 +134,7 @@ def summary(doc):
             return f"{st.median(v):.0f} min ({100 * len(v) // len(rs)} %)" if v else "never"
         print(f"| {setup} | {prof} | {res} (±{mean_se([total(r) for r in rs])[1]:.0f}) | {tiers} | "
               f"{st.fmean(r['at']['90']['gold'] for r in rs):.0f} | {st.fmean(r['at']['90']['net'] for r in rs):+.0f} | "
-              f"{first('firstSettler')} | {first('firstCitizen')} |")
+              f"{first('firstSettler')} | {first('firstCitizen')} | {declines(rs)} |")
     print("\n| map | AI | tier | under way, mean | busiest house, mean | houses at 80 % or more |\n|---|---|---|---|---|---|")
     for (setup, prof), rs in groups(doc).items():
         for tier in ("Pioneers", "Settlers", "Citizens"):
@@ -141,7 +151,7 @@ def summary(doc):
 def compare(a, b):
     a, b = (json.load(open(p, encoding="utf-8")) for p in (a, b))
     print(f"{a['commit']} -> {b['commit']}; difference ± standard error, paired by seed\n")
-    print("| map | AI | residents 60 | residents 90 | citizens 90 | gold 90 | same hash |\n|---|---|---|---|---|---|---|")
+    print("| map | AI | residents 60 | residents 90 | citizens 90 | gold 90 | declines | same hash |\n|---|---|---|---|---|---|---|---|")
     gb = groups(b)
     for key, ra in groups(a).items():
         other = {r["seed"]: r for r in gb.get(key, [])}
@@ -151,7 +161,8 @@ def compare(a, b):
             return f"{st.fmean(f(x) for x, _ in pairs):.0f} {m:+.0f} ±{se:.0f}"
         if pairs:
             print(f"| {key[0]} | {key[1]} | {delta(lambda r: total(r, '60'))} | {delta(total)} | {delta(lambda r: r['at']['90']['tiers'][2])} | "
-                  f"{delta(lambda r: r['at']['90']['gold'])} | {sum(x['hash'] == y['hash'] for x, y in pairs)}/{len(pairs)} |")
+                  f"{delta(lambda r: r['at']['90']['gold'])} | {declines([x for x, _ in pairs])} -> {declines([y for _, y in pairs])} | "
+                  f"{sum(x['hash'] == y['hash'] for x, y in pairs)}/{len(pairs)} |")
     for name, t in a["timing"].items():
         u = b["timing"][name]
         print(f"\n{name}: {t['usPerTick']:.1f} -> {u['usPerTick']:.1f} µs per tick, slowest {t['maxTickUs'] / 1000:.1f} -> {u['maxTickUs'] / 1000:.1f} ms")
@@ -164,6 +175,7 @@ if __name__ == "__main__":
     ap.add_argument("--show", metavar="FILE", help="print the tables of an existing measurement")
     ap.add_argument("--seeds", type=int, default=96)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--defs", help="defs directory for sim_headless (default: the one it finds itself), e.g. an older state")
     ap.add_argument("--bin", default=os.path.join(ROOT, "build", "linux-gcc-release", "bin", "sim_headless"))
     args = ap.parse_args()
     if args.compare:

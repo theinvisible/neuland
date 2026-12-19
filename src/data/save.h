@@ -33,7 +33,7 @@ namespace neuland::data {
 // Staende ab kMinReadableVersion werden ueber die Kette migrate5to6 -> ... -> migrate12to13 gelesen, der gespeicherte
 // worldHash gilt dort als nicht vergleichbar (SaveMeta::migrated). Fuer version == kSaveVersion bleibt die
 // worldHash-Selbstpruefung hart.
-constexpr int kSaveVersion = 13;
+constexpr int kSaveVersion = 14;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 

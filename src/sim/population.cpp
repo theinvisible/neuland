@@ -1,6 +1,7 @@
 #include "sim/population.h"
 
 #include "sim/roads.h"
+#include "sim/stats.h"
 
 #include <algorithm>
 
@@ -89,6 +90,7 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s) {
         // Decline: a basic need unmet for long
         if (b.tier > 0 && b.unmet >= static_cast<u16>(std::clamp(pop.declineTicks, 1, 0xFFFF))) {
             --b.tier;
+            if (validPlayer(b.owner)) ++simStats().declines[b.owner - 1]; // counter only, not hashed
             b.unmet = 0;
             b.advance = 0;
             b.residents = static_cast<u16>(std::min<i32>(b.residents, pop.tiers[b.tier].maxResidents));

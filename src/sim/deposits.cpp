@@ -114,9 +114,11 @@ PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVe
     return err;
 }
 
-IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player) {
-    const IVec2 fp = d.footprint, none{-1, -1};
-    if (o.good != d.depositGood || o.amount <= 0 || !w.inBounds(o.tile.x, o.tile.y)) return none;
+namespace {
+// Calls `found` with every free site for a mine of d beside o, in a fixed order, until it returns true.
+template <class F> void eachMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player, F&& found) {
+    const IVec2 fp = d.footprint;
+    if (o.good != d.depositGood || o.amount <= 0 || !w.inBounds(o.tile.x, o.tile.y)) return;
     const u8 island = w.at(o.tile.x, o.tile.y).island;
     auto usable = [&](IVec2 origin) {
         for (i32 y = origin.y; y < origin.y + fp.y; ++y)
@@ -139,8 +141,18 @@ IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, cons
     };
     for (i32 y = o.tile.y - fp.y; y <= o.tile.y + 1; ++y)
         for (i32 x = o.tile.x - fp.x; x <= o.tile.x + 1; ++x)
-            if (mineSite(w, defs, d, {x, y}, fp) == PlaceError::None && usable({x, y})) return {x, y};
-    return none;
+            if (mineSite(w, defs, d, {x, y}, fp) == PlaceError::None && usable({x, y}) && found(IVec2{x, y})) return;
+}
+} // namespace
+
+IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player) {
+    IVec2 at{-1, -1};
+    eachMineSite(w, defs, d, o, player, [&](IVec2 p) { at = p; return true; });
+    return at;
+}
+
+void freeMineSites(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player, std::vector<IVec2>& out) {
+    eachMineSite(w, defs, d, o, player, [&](IVec2 p) { out.push_back(p); return false; });
 }
 
 bool depositInReach(const World& w, BuildingDefs defs, const BuildingDef& d, u8 island, u8 player) {

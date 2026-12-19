@@ -234,6 +234,20 @@ const AiDef::Preset* AiDef::preset(std::string_view id) const {
     return nullptr;
 }
 
+namespace {
+// Is there a free site for the mine d on the island that a road of the party can reach (Devlog 086)? depositInReach only
+// measures the distance to a hub; behind a mountain that is not enough, and the AI kept the bricks for a chain it could
+// never finish. The scratch is per thread like the planner (THREADING.md), its contents never leave this call.
+bool mineInReach(const World& w, BuildingDefs defs, const BuildingDef& d, u8 island, u8 player) {
+    thread_local std::vector<IVec2> sites;
+    thread_local LayoutScratch scratch;
+    sites.clear();
+    for (const Deposit& o : w.deposits)
+        if (w.inBounds(o.tile.x, o.tile.y) && w.at(o.tile.x, o.tile.y).island == island) freeMineSites(w, defs, d, o, player, sites);
+    return anySiteReachable(w, defs, sites, d.footprint, island, player, scratch);
+}
+} // namespace
+
 bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof) {
     if (r.def >= defs.size() || island == 0 || island > w.islands.size() || !validPlayer(player)) return false;
     if (static_cast<u8>(AiDef::level(prof.economy) + 1) < r.minEconomy) return false;
@@ -241,6 +255,9 @@ bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, 
     if (r.where == AiRule::Where::Colony && homeIsland) return false;
     const BuildingDef& d = defs[r.def];
     if (!unlocked(w, d, player)) return false; // not yet (Devlog 081): no failed attempt, the next rule gets its turn
+    // Bread (Devlog 086): the chain waits for the first settlers. The peak stays, so it is not torn down when they decline.
+    if (r.fromTier >= 0 && (r.fromTier >= static_cast<i32>(kMaxTiers) || w.player(player).peakResidents[static_cast<usize>(r.fromTier)] <= 0))
+        return false;
     // Fruchtbarkeit: eine Regel fuer einen Hof (oder sein Feld) gilt nur, wo die Insel sie hat — sonst wuerde
     // place() nur NoFertility kassieren und die Regel als "gescheitert" zaehlen.
     i32 fertility = d.fertilityGood;
@@ -263,8 +280,8 @@ bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, 
         }
         if (!found) return false;
     }
-    if (r.forMine >= 0 && !depositInReach(w, defs, defs[static_cast<usize>(r.forMine)], island, player)) return false;
-    if (d.depositGood >= 0 && !depositInReach(w, defs, d, island, player)) return false;
+    if (r.forMine >= 0 && !mineInReach(w, defs, defs[static_cast<usize>(r.forMine)], island, player)) return false;
+    if (d.depositGood >= 0 && !mineInReach(w, defs, d, island, player)) return false;
     // Devlog 065: Betrieb mit Terrain-Ressource (Steinmetz: Berg) nur, wenn das Terrain in Reichweite des eigenen Gebiets
     // liegt — Baugebiet eines eigenen Hubs plus Ressourcenradius. Liegt der Berg weiter weg, koennte kein Bauplatz ihn
     // erreichen; die Platzsuche scheiterte jede Runde und hielte die Wachstumsphase fest (fails/failsBeforeGiveUp).
@@ -821,7 +838,7 @@ struct AiRound {
             if (p.outputGood >= 0) made[static_cast<usize>(p.outputGood)] = true;
             for (const GoodAmount& in : p.inputs) used[static_cast<usize>(in.first)] = true;
         }
-        if (partner.depositGood >= 0 && depositInReach(w, defs, partner, b.island, player)) return false;
+        if (partner.depositGood >= 0 && mineInReach(w, defs, partner, b.island, player)) return false;
         if (!own.processor()) return own.outputGood >= 0 && !used[static_cast<usize>(own.outputGood)];
         if (b.status == WorkStatus::Working || b.outStock > 0) return false;
         const IslandCity& city = w.city(b.island, player);

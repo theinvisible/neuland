@@ -85,6 +85,8 @@ struct AiRule {
     i32 with = -1;        // only with an own building of this def on the island that still has something to do (-1 = always)
     i32 forMine = -1;     // only while a mine of this def could be built here: the charcoal burner goes first, good forest is harder to
                           // find than the ore. Once the partner of either kind is gone for good, the building goes too (chainDead).
+    // --- Bread (Devlog 086) ---
+    i32 fromTier = -1;    // only once the party has or had residents of this tier (Player::peakResidents, -1 = always)
 };
 
 // Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.

@@ -620,6 +620,8 @@ int main(int argc, char** argv) {
     if (sim::simStats().tradeBought || sim::simStats().tradeSold)
         std::printf("  Handel gesamt: %llu Einheiten gekauft, %llu verkauft\n", static_cast<unsigned long long>(sim::simStats().tradeBought),
                     static_cast<unsigned long long>(sim::simStats().tradeSold));
+    for (u8 p = 1; p <= sim::kMaxPlayers; ++p)
+        if (const u64 n = sim::simStats().declines[p - 1]) std::printf("  Partei %u: %llu Abstiege\n", p, static_cast<unsigned long long>(n));
     // Status histogram per def
     std::printf("\n== Gebaeude (Status)\n");
     for (usize d = 0; d < bd.size(); ++d) {

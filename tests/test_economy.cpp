@@ -361,7 +361,7 @@ TEST_CASE("logistics: hub laesst dem verarbeiter den vortritt, bis der puffer vo
     }
 }
 
-TEST_CASE("logistics: kette bis nahrung im lager mit kontor-karren, puffer-grenzen") {
+TEST_CASE("logistics: kette bis brot im lager mit kontor-karren, puffer-grenzen") {
     const auto defs = makeTestDefs();
     sim::World w = makeFlatWorld(40, 12);
     place1(w, defs, kKontor, {1, 1}, 1);
@@ -378,12 +378,12 @@ TEST_CASE("logistics: kette bis nahrung im lager mit kontor-karren, puffer-grenz
             REQUIRE(w.buildings[h].inStock[0] <= 4); // der Eingangspuffer ist eine echte Obergrenze, keine Schwelle
                                                      // (bis Devlog 040 stand hier 4 + 2: "Nachholen unter 4 plus eine Ladung")
         }
-        REQUIRE(w.islands[0].city(1).stock[gFood] <= 100);
+        REQUIRE(w.islands[0].city(1).stock[gBread] <= 100);
     }
-    CHECK(w.islands[0].city(1).stock[gFood] > 0);
-    CHECK(w.buildings[bakery].progress + w.buildings[bakery].outStock + w.islands[0].city(1).stock[gFood] > 0);
+    CHECK(w.islands[0].city(1).stock[gBread] > 0);
+    CHECK(w.buildings[bakery].progress + w.buildings[bakery].outStock + w.islands[0].city(1).stock[gBread] > 0);
     // Kontor-Karren konkurrieren um Getreide/Mehl: was sie holen, landet im Lager und dient der Muehle als Fallback
-    CHECK(w.islands[0].city(1).stock[gFood] >= 4);
+    CHECK(w.islands[0].city(1).stock[gBread] >= 4);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -434,12 +434,21 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.tiers[0].maxResidents == 8);
     CHECK(p.tiers[0].taxH == 200);
     REQUIRE(p.tiers[0].needs.size() == 2);
-    CHECK(p.tiers[0].needs[0].goods == std::vector<i32>{defs.goodIndex("food")});
+    CHECK(p.tiers[0].needs[0].goods == std::vector<i32>{defs.goodIndex("fish")});
     CHECK(p.tiers[0].needs[0].rateM == 40);
     CHECK_FALSE(p.tiers[0].needs[0].forAdvance);
     CHECK(p.tiers[0].needs[1].forAdvance);
-    REQUIRE(p.tiers[1].needs.size() == 3);
+    REQUIRE(p.tiers[1].needs.size() == 4);
     CHECK(p.tiers[1].needs[2].goods == std::vector<i32>{defs.goodIndex("alcohol"), defs.goodIndex("tobacco")});
+    // Devlog 086: bread from the settlers on, a basic need in the last slot (the older slots stay where they were)
+    for (usize t = 1; t < 3; ++t) {
+        REQUIRE(p.tiers[t].needs.size() == 4);
+        CHECK(p.tiers[t].needs[3].goods == std::vector<i32>{defs.goodIndex("bread")});
+        CHECK(p.tiers[t].needs[3].rateM == 20);
+        CHECK_FALSE(p.tiers[t].needs[3].forAdvance);
+    }
+    for (const sim::GoodAmount& g : p.startStock) CHECK(g.first != defs.goodIndex("bread"));
+    CHECK(std::count(p.startStock.begin(), p.startStock.end(), sim::GoodAmount{defs.goodIndex("fish"), 30}) == 1);
     const sim::BuildingDef& house = defs.buildings()[static_cast<usize>(defs.buildingIndex("house"))];
     CHECK(house.residence);
     CHECK(house.carts == 1);
@@ -462,7 +471,7 @@ TEST_CASE("population: einwohner holt beim kontor ab (exakte laufzeit), zuzug al
     sim::initEconomy(w, pop);
     CHECK(w.player(1).money == 1000);
     REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
-    w.islands[0].city(1).stock[gFood] = 10;
+    w.islands[0].city(1).stock[gFish] = 10;
     const sim::BuildingHandle house = place1(w, defs, kHouse, {4, 4}, 1); // Pfad (4,3) = 1 Tile = 10 Ticks je Richtung
     placeRoad(w, defs, {4, 3});
     const int hc = cartOf(w, house);
@@ -472,17 +481,17 @@ TEST_CASE("population: einwohner holt beim kontor ab (exakte laufzeit), zuzug al
     CHECK(c.state == sim::CartState::ToSource);
     CHECK(c.fromStock);
     CHECK(c.source == 1);
-    CHECK(c.good == gFood);
+    CHECK(c.good == gFish);
     CHECK(c.inputSlot == 0);
     CHECK(c.path.size() == 1);
     run(w, sd, 10); // 11: geladen
     CHECK(c.amount == 2);
-    CHECK(w.islands[0].city(1).stock[gFood] == 8);
+    CHECK(w.islands[0].city(1).stock[gFish] == 8);
     run(w, sd, 10); // 21: zu Hause
     CHECK(w.buildings[house].needStock[0] == 2);
     run(w, sd, 21); // 42: zweiter Gang, Vorrat voll
     CHECK(w.buildings[house].needStock[0] == 4);
-    CHECK(w.islands[0].city(1).stock[gFood] == 6);
+    CHECK(w.islands[0].city(1).stock[gFish] == 6);
     run(w, sd, 1); // 43: nichts mehr zu holen
     CHECK(c.state == sim::CartState::Idle);
     CHECK(w.buildings[house].status == sim::WorkStatus::Working);
@@ -506,7 +515,7 @@ TEST_CASE("population: der hausvorrat laeuft nicht ueber — 6 sind 6, nicht 9")
     sim::World w = makeFlatWorld(40, 12);
     sim::initEconomy(w, pop);
     REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) != 0);
-    w.islands[0].city(1).stock[gFood] = 20;
+    w.islands[0].city(1).stock[gFish] = 20;
     const sim::BuildingHandle house = place1(w, defs, kHouse, {4, 4}, 1);
     REQUIRE(house != 0);
     placeRoad(w, defs, {4, 3});
@@ -515,7 +524,7 @@ TEST_CASE("population: der hausvorrat laeuft nicht ueber — 6 sind 6, nicht 9")
     CHECK(w.buildings[house].needStock[0] == 4);        // erste Ladung voll
     run(w, sd, 21);
     CHECK(w.buildings[house].needStock[0] == 6);        // zweite nur noch 2 — vorher 8, mit der dritten 9
-    CHECK(w.islands[0].city(1).stock[gFood] == 14);   // exakt 6 aus dem Lager, kein Schwund
+    CHECK(w.islands[0].city(1).stock[gFish] == 14);   // exakt 6 aus dem Lager, kein Schwund
     // Ueber die ganze Zuzugs- und Verbrauchsphase: der Vorrat bleibt unter der Grenze, und er wird auch erreicht.
     i32 seenMax = 0;
     for (int t = 0; t < 3000; ++t) {
@@ -551,7 +560,7 @@ TEST_CASE("logistics: knappe ware verteilt sich auf nahe und ferne haeuser (stuf
     }
 
     // Block 1: fester, knapper Bestand. Vier Haeuser wollen zusammen 24, da sind 9.
-    w.islands[0].city(1).stock[gFood] = 9;
+    w.islands[0].city(1).stock[gFish] = 9;
     run(w, sd, 600);
     i32 lo = 1000, hi = 0, sum = 0;
     for (const sim::BuildingHandle hh : h) {
@@ -560,14 +569,14 @@ TEST_CASE("logistics: knappe ware verteilt sich auf nahe und ferne haeuser (stuf
         hi = std::max(hi, v);
         sum += v;
     }
-    CHECK(sum + w.islands[0].city(1).stock[gFood] == 9); // Erhaltung: nichts entsteht, nichts verfaellt
+    CHECK(sum + w.islands[0].city(1).stock[gFish] == 9); // Erhaltung: nichts entsteht, nichts verfaellt
     CHECK(hi - lo <= pop.houseShareStep);                // die Spanne ist die Aussage (vorher: 6 gegen 0)
     CHECK(lo >= 2);                                      // auch das fernste Haus wurde bedient
 
     // Block 2: Dauerbetrieb mit Verbrauch und knappem Zufluss — niemand darf abrutschen.
-    for (const sim::BuildingHandle hh : h) w.buildings[hh].residents = 8; // 1 Nahrung je 300 Ticks je Haus
+    for (const sim::BuildingHandle hh : h) w.buildings[hh].residents = 8; // 1 Fisch je 300 Ticks je Haus
     for (int t = 0; t < 3000; ++t) {
-        if (t % 80 == 0) w.islands[0].city(1).stock[gFood] += 1; // ~94 % Deckung: knapp, aber tragbar
+        if (t % 80 == 0) w.islands[0].city(1).stock[gFish] += 1; // ~94 % Deckung: knapp, aber tragbar
         sim::step(w, sd, sim::kNoCommands);
         for (const sim::BuildingHandle hh : h) REQUIRE(w.buildings[hh].needStock[0] <= pop.houseBuffer);
     }
@@ -620,7 +629,7 @@ TEST_CASE("population: steuern bremsen den zuzug (>120 %) und treiben aus (>160 
         sim::World w = makeFlatWorld(40, 12);
         sim::initEconomy(w, pop);
         place1(w, defs, kKontor, {1, 1}, 1);
-        w.islands[0].city(1).stock[gFood] = 100;
+        w.islands[0].city(1).stock[gFish] = 100;
         const sim::BuildingHandle house = place1(w, defs, kHouse, {4, 4}, 1);
         placeRoad(w, defs, {4, 3});
         w.buildings[house].residents = residents;
@@ -659,12 +668,12 @@ TEST_CASE("population: aufstieg mit stoff nach advanceTicks, abstieg ohne nahrun
     sim::World w = makeFlatWorld(40, 12);
     sim::initEconomy(w, pop);
     REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
-    w.islands[0].city(1).stock[gFood] = 100;
+    w.islands[0].city(1).stock[gFish] = 100;
     w.islands[0].city(1).stock[gCloth] = 100;
     const sim::BuildingHandle house = place1(w, defs, kHouse, {4, 4}, 1);
     placeRoad(w, defs, {4, 3});
     w.buildings[house].residents = 8; // voll
-    // Einwohner: Nahrung bei 21 zu Hause, Stoff bei 42 -> ab Tick 42 alles erfuellt -> Aufstieg bei 42 + 899 = 941
+    // Einwohner: Fisch bei 21 zu Hause, Stoff bei 42 -> ab Tick 42 alles erfuellt -> Aufstieg bei 42 + 899 = 941
     run(w, sd, 42);
     CHECK(w.buildings[house].needStock[0] == 2);
     CHECK(w.buildings[house].needStock[1] == 2);
@@ -680,8 +689,8 @@ TEST_CASE("population: aufstieg mit stoff nach advanceTicks, abstieg ohne nahrun
     CHECK(w.buildings[house].residents == 12);
     CHECK(w.buildings[house].tier == 1);
 
-    // Nahrung kappen: Lager und Vorrat leer, unterwegs nichts mehr
-    w.islands[0].city(1).stock[gFood] = 0;
+    // Fisch kappen: Lager und Vorrat leer, unterwegs nichts mehr
+    w.islands[0].city(1).stock[gFish] = 0;
     w.buildings[house].needStock[0] = 0;
     for (sim::Cart& c : w.carts) if (c.home == house) c.amount = 0;
     run(w, sd, 1);
@@ -700,7 +709,7 @@ TEST_CASE("economy: steuern und unterhalt exakt, SetTax, geld darf negativ werde
     sim::World w = makeFlatWorld(40, 12);
     sim::initEconomy(w, pop);
     REQUIRE(place1(w, defs, kKontor, {1, 1}, 1) == 1);
-    w.islands[0].city(1).stock[gFood] = 100;
+    w.islands[0].city(1).stock[gFish] = 100;
     const sim::BuildingHandle house = place1(w, defs, kHouse, {4, 4}, 1);
     placeRoad(w, defs, {4, 3});
     w.buildings[house].residents = 8;
@@ -739,7 +748,7 @@ TEST_CASE("economy: steuersatz gilt je insel / stadt") {
     sim::initEconomy(w, pop);
     auto settle = [&](u8 island, i32 x) { // Kontor + versorgtes Haus, Layout je Insel gleich
         place1(w, defs, kKontor, {x + 1, 1}, island);
-        w.islands[island - 1].city(1).stock[gFood] = 100;
+        w.islands[island - 1].city(1).stock[gFish] = 100;
         const sim::BuildingHandle house = place1(w, defs, kHouse, {x + 4, 4}, island);
         placeRoad(w, defs, {x + 4, 3});
         w.buildings[house].residents = 8;
@@ -965,9 +974,9 @@ TEST_CASE("ausbau: kontor — bedingung, kosten, mehr lager und karren, hoechste
     CHECK(sim::canUpgrade(w, defs, house, kP1) == sim::UpgradeError::BadBuilding);
 
     // Die Sim laeuft mit den neuen Karren weiter, das Lager haelt die neue Grenze
-    w.city(1, kP1).stock[gFood] = 240;
+    w.city(1, kP1).stock[gFish] = 240;
     run(w, sd, 50);
-    CHECK(w.city(1, kP1).stock[gFood] <= 250);
+    CHECK(w.city(1, kP1).stock[gFish] <= 250);
 }
 
 TEST_CASE("ausbau: markthaus — karren und unterhalt der stufe, abriss nimmt alle karren mit, save behaelt die stufe (Devlog 065)") {

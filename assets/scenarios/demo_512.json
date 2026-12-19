@@ -1,5 +1,5 @@
 {
-  "_comment": "demo.json fuer die 512er-Karte (islands_512.json): dieselbe Siedlung in denselben Etappen ab 20 Holz (Devlog 065), Zeitleiste auf die laengere Ueberfahrt Nordland -> Suedgold (~276 Tiles, Schoner 3 Tiles/s) gestreckt. Die Gruendung von Kontor B muss im --report sichtbar sein, sonst misst man eine halbe Welt (Devlog 017).",
+  "_comment": "demo.json for the 512 map (islands_512.json): the same settlement in the same stages from 20 wood (Devlog 065), with the timeline stretched for the longer voyage Nordland -> Suedgold (~276 tiles, schooner 3 tiles/s). The founding of trading post B has to show in --report, otherwise only half a world is measured (Devlog 017). Since Devlog 086 a fisher catches twice as much: one fisher less per stage, as in demo.json.",
   "island": 1,
   "roads": true,
   "window": {
@@ -34,7 +34,7 @@
           },
           {
             "id": "fisher",
-            "count": 2
+            "count": 1
           }
         ]
       }

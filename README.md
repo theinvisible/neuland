@@ -6,7 +6,7 @@ and trade across the sea.
 ![A town with farms, houses and a mill on the coast](docs/images/town.jpg)
 
 - **Islands** with mountain ranges, rivers, forests and coral reefs, on a map with three islands or a large one with six.
-- **Production chains** for food, cloth, tobacco, alcohol and bricks. Carts fetch every good over your roads; on stone
+- **Production chains** for fish, bread, cloth, tobacco, alcohol, bricks and tools. Carts fetch every good over your roads; on stone
   roads they are faster than on dirt roads.
 - **Residents** advance from pioneers to settlers to citizens, want more at each step and pay more taxes.
 - **Computer opponents** in three strengths that build and trade by the same rules as you, plus native villages to trade with.
@@ -472,14 +472,16 @@ lies within `nav.foundRadius` of an unsettled island and the Kontor's `cost` (`b
 tools) is on board ⇒ Kontor + landing stage appear and the island gets a storage of its own (empty — building material
 comes by ship). Island B (Suedgold) has the fertilities tobacco/sugar cane: `farm_tobacco`/`field_tobacco`,
 `farm_sugar`/`field_sugar`, `distillery` (sugar cane → alcohol) — settlers need alcohol **or** tobacco to advance to
-citizens. Island C (Ostwacht) has grain/wool like Nordland and has been the home of the AI opponent in the default match
+citizens. Since devlog 086 every tier eats fish (a fisher brings 2 a trip, enough for 125 residents), and settlers and
+citizens also want bread (grain farm, mill, bakery; one bakery feeds 250). Island C (Ostwacht) has grain/wool like Nordland and has been the home of the AI opponent in the default match
 since M14 (`assets/defs/ai.json`, field `opponents`). Since M20 the AI has a starting ship and a sea automaton: if the
 highest inhabited tier lacks a good for advancing that cannot be made on any of its own islands, it loads wood and
 tools, founds a Kontor on an island with new fertilities (Suedgold), builds there through the `where: colony` rules and
 sets up a trade route — and reaches citizens. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build` rules know `belowStock`, `aboveStock`, `minEconomy`, `where` (home/colony), `needsInputOnIsland`, and for the tool chain
-`with` (only with an own building of that kind) and `forMine` (only while such a mine could be built). Where building areas
+`with` (only with an own building of that kind) and `forMine` (only while such a mine could be built), and for bread
+`fromTier` (only once the party has or had residents of that tier, devlog 086). Where building areas
 overlap, the area has belonged since M20 to whoever was there first (oldest hub). Forest has been **clearable** since
 devlog 027: with the tool "Clear forest" or simply by building on it (the tile becomes grass) — only in your own building area,
 free of charge. The site search of scenario and AI only takes forest when there is no room without it; normal/hard spare
@@ -517,7 +519,7 @@ the ship is launched at the neighbouring water tile.
 Trading post II", command `UpgradeBuilding`). Every level adds carts, and the Kontor also storage per good for the whole island
 (100/170/250/330); unlocked by population (30 settlers, 100 or 250 citizens, all islands, higher tiers count as well),
 paid with gold, wood and, from Kontor III/Markthaus II, with **bricks**. The Kontor costs 15 gold of upkeep per minute at
-every level; every party starts with 20 wood, 20 tools and 30 food (`population.json`, all maps). Bricks are made by the
+every level; every party starts with 20 wood, 20 tools and 30 fish (`population.json`, all maps). Bricks are made by the
 **stonemason** (`stonemason`, 2.9/min) from the mountain tiles in its radius — so bricks are only available on
 islands with mountains. The production rates follow the building ratios of the Vorbild (4 farms : 2 mills : 1 bakery, 2
 sheep farms : 1 weaver, a good 2 sugar farms : 1 distillery), conversion always 1:1.
@@ -615,7 +617,7 @@ A production building only works if there is an active hub within the radius **a
 leads to the Kontor through the road network — otherwise status "No road". Efficiency scales the progress per tick
 (`progress += efficiency`, cycle complete at `cycleTicks × 100`). The island's storage is an integer per good
 (`Island::stock`), capacity = sum of the `storage` of all active hubs on the island; only carts fill it (see Logistics).
-Each party's starting package (wood, tools, food) has been in `assets/defs/population.json` (`economy.startStock`) since
+Each party's starting package (wood, tools, fish) has been in `assets/defs/population.json` (`economy.startStock`) since
 M20 and goes into the storage of the starting island along with the starting Kontor — every island is an equal start; a
 map file may override it for the whole map (no shipped map does), `startStock` per island no longer exists.
 `assets/scenarios/*.json` describes settlements for `--demo` and `sim_headless`. Since M18 a map file carries a `"name"`;

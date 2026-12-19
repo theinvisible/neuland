@@ -53,7 +53,7 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    Aussehen `mountain:iron` (≤ 60 Dreiecke, `addOre`), weniger Brocken, je mehr abgebaut ist.
    Minen (Devlog 082, `"deposit"` in `buildings.json`) verbrauchen sie und drehen sich selbst zum Berg (`mineRot`).
    Die KI hält neben jedem Vorkommen einen Minenplatz frei (Devlog 085, `LayoutScratch::keepFree`). Wer an KI-Regeln oder Baukosten
-   dreht, misst mit `tools/measure-ai.py` gegen `docs/messungen/` und achtet auf Läufe ohne Siedler.
+   dreht, misst mit `tools/measure-ai.py` gegen `docs/messungen/` und achtet auf Läufe ohne Siedler und auf Abstiege (Devlog 086).
    Koordinaten und Matrizen der Szene legt **`gfx/math3d.h`** fest (rechtshändig, x = Tile-x, z = Tile-y, y oben).
 6. **Sichtbarer Text läuft über `core/i18n.h`** (Devlog 069): `tr("…")` für Literale, `trn` für Mehrzahl, `trName` für Namen aus
    Defs und Sim, Zahlen über `fmt(tr("…"), …)`. Schlüssel ist der **englische** Text; jeder neue braucht einen Eintrag in

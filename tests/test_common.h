@@ -121,16 +121,16 @@ sim::World makeFlatWorld(i32 w, i32 h, sim::Terrain t = sim::Terrain::Grass) {
     return world;
 }
 
-// Minimale Defs ohne JSON. Good-Indizes wie goods.json: wood 0, food 3, grain 4, flour 5.
+// Minimal defs without JSON. Good indices as in goods.json: wood 0, fish 3, grain 4, flour 5, bread 14 (Devlog 086).
 //  0 house 2x2 · 1 fisher (Kueste) · 2 farm (Fruchtbarkeit grain, grain/80) · 3 road ·
 //  4 kontor 3x3 (hub, radius 12, storage 100; nicht baubar, unzerstoerbar) · 5 pier (Wasser) ·
 //  6 woodcutter (resource forest, radius 3, tiles 1, wood/60) · 7 mill (grain -> flour /40) ·
-//  8 bakery (flour -> 2 food /60) · 9 markthaus (hub, radius 10, storage 0) · 10 field (1x1, fuer farm: 2 Felder in r3 = 100 %)
+//  8 bakery (flour -> 2 bread /60) · 9 markthaus (hub, radius 10, storage 0) · 10 field (1x1, fuer farm: 2 Felder in r3 = 100 %)
 //  M7: 11 tobaccoFarm (Fruchtbarkeit tobacco 8, Felder 12) · 12 tobaccoField · 13 sugarFarm (9, Felder 14) · 14 sugarField ·
 //  15 distillery (sugar -> alcohol 10 /150). Kontor kostet 100 Gold + 20 Holz + 5 Werkzeug (nur FoundKontor bezahlt).
 enum TestDef : u16 { kHouse, kFisher, kFarm, kRoad, kKontor, kPier, kWoodcutter, kMill, kBakery, kMarkthaus, kField,
                      kTobaccoFarm, kTobaccoField, kSugarFarm, kSugarField, kDistillery };
-enum TestGood : i32 { gWood = 0, gTools = 1, gFood = 3, gGrain = 4, gFlour = 5, gCloth = 7, gTobacco = 8, gSugar = 9, gAlcohol = 10 };
+enum TestGood : i32 { gWood = 0, gTools = 1, gFish = 3, gGrain = 4, gFlour = 5, gCloth = 7, gTobacco = 8, gSugar = 9, gAlcohol = 10, gBread = 14 };
 
 std::vector<sim::BuildingDef> makeTestDefs() {
     const u32 land = sim::terrainBit(sim::Terrain::Grass) | sim::terrainBit(sim::Terrain::Beach);
@@ -154,7 +154,7 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     d[kMill].id = "mill"; d[kMill].production.inputs = {{gGrain, 1}};
     d[kMill].production.outputGood = gFlour; d[kMill].production.outputAmount = 1; d[kMill].production.cycleTicks = 40;
     d[kBakery].id = "bakery"; d[kBakery].production.inputs = {{gFlour, 1}};
-    d[kBakery].production.outputGood = gFood; d[kBakery].production.outputAmount = 2; d[kBakery].production.cycleTicks = 60;
+    d[kBakery].production.outputGood = gBread; d[kBakery].production.outputAmount = 2; d[kBakery].production.cycleTicks = 60;
     d[kMarkthaus].id = "markthaus"; d[kMarkthaus].hub = true; d[kMarkthaus].radius = 10; d[kMarkthaus].storage = 0;
     d[kKontor].cost.money = 100; d[kKontor].cost.materials = {{gWood, 20}, {gTools, 5}};
     d[kTobaccoFarm].id = "farm_tobacco"; d[kTobaccoFarm].fertilityGood = gTobacco; d[kTobaccoFarm].cost.materials = {{gWood, 4}};
@@ -174,17 +174,17 @@ std::vector<sim::BuildingDef> makeTestDefs() {
     return d;
 }
 
-// Test-Bevoelkerung: 2 Stufen. Pioniere max 8, Steuer 2 Gold/Einwohner/min, Nahrung 0,25/Einwohner/min (Raten in Tausendsteln)
-// (8 Einwohner -> 1 Ware je 300 Ticks), Stoff 0,25 fuer den Aufstieg; Siedler max 12, Steuer 3, Nahrung + Stoff.
+// Test population: 2 tiers. Pioneers max 8, tax 2 gold per resident and minute, fish 0.25 per resident and minute (rates in
+// thousandths: 8 residents -> 1 unit every 300 ticks), cloth 0.25 for the advance; settlers max 12, tax 3, fish + cloth.
 sim::PopulationDef makeTestPop() {
     sim::PopulationDef p;
     p.startMoney = 1000; p.moveInTicks = 100; p.moveOutTicks = 200; p.advanceTicks = 900; p.declineTicks = 1200;
     p.houseBuffer = 4; p.growthMaxTax = 120; p.stayMaxTax = 160;
     sim::PopulationDef::Tier t0; t0.id = "pioneer"; t0.name = "Pioniere"; t0.maxResidents = 8; t0.taxH = 200;
-    t0.needs.push_back({{gFood}, 250, false});
+    t0.needs.push_back({{gFish}, 250, false});
     t0.needs.push_back({{gCloth}, 250, true});
     sim::PopulationDef::Tier t1; t1.id = "settler"; t1.name = "Siedler"; t1.maxResidents = 12; t1.taxH = 300;
-    t1.needs.push_back({{gFood}, 250, false});
+    t1.needs.push_back({{gFish}, 250, false});
     t1.needs.push_back({{gCloth}, 250, false});
     p.tiers = {t0, t1};
     return p;
@@ -301,7 +301,7 @@ data::SaveDefs makeTestSaveDefs(const std::vector<sim::BuildingDef>& bdefs, cons
     sd.buildings = bdefs;
     sd.ships = sdefs;
     sd.population = pop;
-    sd.goodIds = {"wood", "tools", "bricks", "food", "grain", "flour", "wool", "cloth", "tobacco", "sugar", "alcohol"};
+    sd.goodIds = {"wood", "tools", "bricks", "fish", "grain", "flour", "wool", "cloth", "tobacco", "sugar", "alcohol", "iron_ore", "coal", "iron_bar", "bread"};
     return sd;
 }
 
@@ -432,7 +432,7 @@ sim::World makeTwoPartyIsland(sim::BuildingDefs defs, const sim::PopulationDef& 
         REQUIRE(house != 0);
         w.buildings[house].residents = 8;
         w.buildings[house].needStock[0] = 4;
-        w.city(1, p).stock[gFood] = 100;
+        w.city(1, p).stock[gFish] = 100;
     }
     return w;
 }

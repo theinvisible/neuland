@@ -191,6 +191,12 @@ void Defs::loadAi(const std::string& file) {
             rule.*field = buildingIndex(other);
             if (rule.*field < 0) log::warn("ai.json: unknown building '{}' in '{}' of '{}'", other, key, r.value("id", ""));
         }
+        if (r.contains("fromTier") && r["fromTier"].is_string()) { // Devlog 086; population.json is loaded before ai.json
+            const std::string tier = r["fromTier"].get<std::string>();
+            for (usize t = 0; t < population_.tiers.size(); ++t)
+                if (population_.tiers[t].id == tier) rule.fromTier = static_cast<i32>(t);
+            if (rule.fromTier < 0) log::warn("ai.json: unknown tier '{}' in 'fromTier' of '{}'", tier, r.value("id", ""));
+        }
         rule.minEconomy = level3(r, "minEconomy", 1);
         const std::string where = r.value("where", "any");
         if (where == "home") rule.where = sim::AiRule::Where::Home;
