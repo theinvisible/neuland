@@ -472,10 +472,11 @@ lies within `nav.foundRadius` of an unsettled island and the Kontor's `cost` (`b
 tools) is on board ⇒ Kontor + landing stage appear and the island gets a storage of its own (empty — building material
 comes by ship). Island B (Suedgold) has the fertilities tobacco/sugar cane/safflower: `farm_tobacco`/`field_tobacco`,
 `farm_sugar`/`field_sugar`, `distillery` (sugar cane → alcohol) — settlers need alcohol **or** tobacco to advance to
-citizens. Safflower (`farm_safflower`/`field_safflower`, devlog 091) grows only on the warm islands; the dye works that
-uses it comes with stage 3. The paper mill (`paper_mill`, devlog 092) turns wood into paper; it must touch a river
+citizens. Safflower (`farm_safflower`/`field_safflower`, devlog 091) grows only on the warm islands and goes into the dye works (below).
+The paper mill (`paper_mill`, devlog 092) turns wood into paper; it must touch a river
 (`"river": true`, otherwise `NoRiver`), counts river tiles as its resource and turns towards the river by itself
-(`sim::siteRot`, like a mine towards its deposit). Since devlog 086 every tier eats fish (a fisher brings 2 a trip, enough for 125 residents), and settlers and
+(`sim::siteRot`, like a mine towards its deposit). The dye works (`dye_works`, devlog 093) turns cloth and safflower
+into dyed cloth on any island; one of its inputs always comes by ship. Since devlog 086 every tier eats fish (a fisher brings 2 a trip, enough for 125 residents), and settlers and
 citizens also want bread (grain farm, mill, bakery; one bakery feeds 250). Island C (Ostwacht) has grain/wool like Nordland and has been the home of the AI opponent in the default match
 since M14 (`assets/defs/ai.json`, field `opponents`). Since M20 the AI has a starting ship and a sea automaton: if the
 highest inhabited tier lacks a good for advancing that cannot be made on any of its own islands, it loads wood and

@@ -305,6 +305,21 @@
       }
     },
 
+    "dye_works": {
+      "_": "2x2 (Devlog 093), from Blender (art/models/dye_works.blend, built by tools/blender/build_dye_works.py). A plank workshop with a board roof and four lengths of coloured cloth drying under its eaves; in the yard three vats of dye on stone plinths, red, orange and yellow, a reel over the red one; the dyer in an apron spotted with dye stirs the orange vat. 'faerben' (work): the reel turns and the cloth dips into the red dye and comes up again, the dyer stirs. 'spiel': a white cat balances on the rim of the red vat, falls in with a splash, a red cat jumps out, shakes itself and runs into the workshop; later the white one comes out again (two cats, the absent one shrunk to nothing).",
+      "mesh": "dye_works.glb", "scale": 0.2,
+      "clip": [{"name": "faerben", "drive": "work", "cycles": 2}, {"name": "spiel", "drive": "time", "period": 12}],
+      "colors": {
+        "boden": {"color": "#8a7c5e", "tex": "terrain:dirt"}, "stein": {"color": "#8e877b", "tex": "stone"},
+        "bretter": {"color": "#8a6a44", "tex": "planks"}, "dach": {"color": "#6a5038", "tex": "planks"}, "holz_dunkel": {"color": "#5c4230", "tex": "planks"},
+        "fass": {"color": "#7a5634", "tex": "planks"}, "reif": "#3e3a36", "rot": "#b8242a", "orange": "#e8701e", "gelb": "#f2b42a",
+        "tuch_rot": {"color": "#c8302a", "tex": "cloth"}, "tuch_orange": {"color": "#ee8030", "tex": "cloth"},
+        "tuch_gelb": {"color": "#f6c43a", "tex": "cloth"}, "tuch_rosa": {"color": "#e87890", "tex": "cloth"}, "seil": "#c8b48a", "tuer": "#5a3b25",
+        "kittel": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#d8ccb0", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"},
+        "katze_weiss": "#f2eee6", "katze_rot": "#c8282e", "nase": "#e89aa0"
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

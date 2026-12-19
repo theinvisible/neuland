@@ -79,7 +79,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "distillery", "file": "amb/distillery.ogg", "source": "buildings",
-        "buildings": ["distillery"], "gain": 0.9, "radius": 14,
+        "buildings": ["distillery", "dye_works"], "gain": 0.9, "radius": 14,
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "bakery", "file": "amb/bakery.ogg", "source": "buildings",

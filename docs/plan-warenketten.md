@@ -30,7 +30,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | | **Etappe 3: Flugdrachen** | | | |
 | ✅ | 3.1 Warme Inseln: Färberdistel | mittel | **v15** | bricht |
 | ✅ | 3.2 Papiermühle | mittel | – | bricht¹ |
-| ⬜ | 3.3 Färberei | mittel | – | bricht¹ |
+| ✅ | 3.3 Färberei | mittel | – | bricht¹ |
 | ⬜ | 3.4 Drachenmacher | mittel | – | bricht¹ |
 | ⬜ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | – | bricht |
 | ⬜ | 3.6 KI segelt für Rohstoffe | groß | – | bricht |
@@ -463,10 +463,15 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 **Ziel:** Tuch + Färberdistel → gefärbtes Tuch.
 
-- [ ] Ware `dyed_cloth`, Gebäude `dye_works`
-- [ ] Tuch ist zugleich Bedürfnis und Zutat. Test: die Färberei nimmt den Häusern nicht alles weg
-- [ ] Beide Wege müssen gehen: Färberdistel zur Heimat oder Tuch auf die warme Insel
-- [ ] Modell: offene Bottiche in kräftigen Farben, bunte Tuchbahnen auf der Leine; `spiel`: jemand kleckert einen Farbfleck
+- [x] Ware `dyed_cloth` (im Spiel „Gefärbter Stoff“, weil Tuch dort „Stoff“ heißt), Gebäude `dye_works`: 1 + 1 → 1 in
+      200 Ticks, frei ab 100 Siedlern, auf jeder Insel, 2 Werkzeug und 8 Ziegel
+- [x] Tuch ist zugleich Bedürfnis und Zutat. Entschieden (2026-12-19): kein Vorrang für die Häuser, wie bei der Räucherei.
+      Test: mit genug Webereien bleiben die Häuser versorgt (keinen Tick ohne Stoff) und die Färberei schafft 44 von 45 Zyklen.
+      In der Demo mit nur einer Weberei kostet sie 6 Bürger
+- [x] Beide Wege gehen (Test): Färberdistel im Lager einer kalten Insel mit Weberei, Stoff im Lager einer warmen Insel mit
+      Färberdistelhof
+- [x] Modell: Bottiche in Rot, Orange und Gelb, Haspel über dem roten, bunte Tuchbahnen; `spiel`: eine weiße Katze fällt in
+      den roten Bottich und springt rot wieder heraus (entschieden 2026-12-19) ([Devlog 093](devlog/093-faerberei.md))
 
 ### 3.4 Drachenmacher
 
