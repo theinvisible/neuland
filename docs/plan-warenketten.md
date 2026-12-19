@@ -22,7 +22,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 1.6 KI und Werkzeugkosten | mittel | – | bricht |
 | | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
 | ✅ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
-| ⬜ | 2.2 Räucherei | mittel | – | bricht¹ |
+| ✅ | 2.2 Räucherei | mittel | – | bricht¹ |
 | ⬜ | 2.3 Hutmacher | mittel | – | bricht¹ |
 | ⬜ | 2.4 Neue Einwohnerregel | groß | – | bricht |
 | ⬜ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
@@ -341,10 +341,13 @@ und wieder auf. Dazu behoben: Die KI baute die Köhlerei für eine Mine, zu der 
 
 **Ziel:** Fisch + Holz → Räucherfisch.
 
-- [ ] Ware `smoked_fish`, Gebäude `smokehouse`, frei ab 50 Einwohnern der Stufe 1
-- [ ] Häuser und Räucherei teilen sich den Fisch. Test: bei knappem Fisch werden zuerst die Häuser satt, sonst ziehen
-      Pioniere aus, während geräuchert wird
-- [ ] Modell: Holzhaus mit Räucherkammer, Fische an der Stange, Rauch; `spiel`: eine Möwe stiehlt einen Fisch
+- [x] Ware `smoked_fish`, Gebäude `smokehouse`, frei ab 50 Einwohnern der Stufe 1; steht frei, nicht an der Küste (E2)
+- [x] Häuser und Räucherei teilen sich den Fisch **ohne Vorrang** (entschieden 2026-12-19): Man muss genug Überschuss fangen.
+      Test: mit Überschuss bleiben die Häuser satt, und die Räucherei arbeitet. Mit knappem Überschuss (10 Fang gegen 9,25
+      Bedarf) fehlte den Häusern ein Drittel der Zeit kurz Fisch
+- [x] Modell: Blockhaus mit Räucherkammer, Fische an der Stange, Rauch; `spiel`: eine Möwe stiehlt einen Fisch
+
+Bis 2.4 braucht niemand Räucherfisch. Einzelheiten: [Devlog 087](devlog/087-raeucherei.md).
 
 ### 2.3 Hutmacher
 
@@ -394,7 +397,8 @@ eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
 ### 2.6 KI und Balance
 
 - [ ] Regeln für Räucherei und Hutmacher; Bedarf an Fisch, Holz und Wolle nachziehen (Fischer, Holzfäller, Schaffarmen)
-- [ ] Reichen die Küstenplätze? Heute höchstens 6 Fischereien je KI, das wären 750 Einwohner ohne Räucherei
+- [ ] Reichen die Küstenplätze? Heute höchstens 6 Fischereien je KI, das wären 750 Einwohner ohne Räucherei. Die Räucherei hat
+      keinen Vorrang hinter den Häusern (2.2): die KI braucht Fisch im Überschuss, sonst hungern ihre Häuser
 - [ ] Neue Eröffnung: vier Häuser mit Fisch, dann Tuch (ab 20), dann Räucherei (ab 50, sieben Häuser mit Fisch und Tuch).
       Die KI setzt heute nur zwei Häuser vorweg und baut Schaffarm und Weberei sofort; sie darf nicht auf die Sperre
       warten und dabei stehen bleiben

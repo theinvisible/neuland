@@ -15,6 +15,7 @@
     { "id": "iron_ore", "name": "Iron ore", "price": 18 },
     { "id": "coal", "name": "Coal", "price": 12 },
     { "id": "iron_bar", "name": "Iron bars", "price": 32 },
-    { "id": "bread", "name": "Bread", "price": 16 }
+    { "id": "bread", "name": "Bread", "price": 16 },
+    { "id": "smoked_fish", "name": "Smoked fish", "price": 24 }
   ]
 }

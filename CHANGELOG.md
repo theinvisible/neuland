@@ -19,6 +19,9 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   to make do with the tools you start with. The four buildings of this chain cost no tools themselves.
 - **Buildings to unlock.** Some buildings need a certain number of residents first: the whole tool chain opens at 50 settlers. Until then
   the build menu shows them greyed out with your progress. What is unlocked stays unlocked, even if people leave.
+- **Smokehouse.** It smokes fish over wood: one fish and one log give two smoked fish every 48 seconds. It opens at 50 residents and
+  takes its fish straight from the fishers, so build enough of them for your houses too. Nobody needs smoked fish yet; that comes
+  with the new rules for residents.
 - **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. Without bread a settler house
   loses people and falls back to pioneers. Pioneers still get along with fish alone. The hill village sells bread now.
 

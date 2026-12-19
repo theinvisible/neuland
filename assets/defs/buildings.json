@@ -80,6 +80,9 @@
       "production": { "input": { "iron_ore": 1, "coal": 1 }, "output": "iron_bar", "outputAmount": 1, "cycleTicks": 300 } },
     { "id": "toolsmith", "name": "Toolsmith", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
       "cost": { "money": 160, "wood": 8, "bricks": 4 }, "upkeep": 8,
-      "production": { "input": { "iron_bar": 1 }, "output": "tools", "outputAmount": 1, "cycleTicks": 300 } }
+      "production": { "input": { "iron_bar": 1 }, "output": "tools", "outputAmount": 1, "cycleTicks": 300 } },
+    { "id": "smokehouse", "name": "Smokehouse", "category": "processing", "footprint": [2, 2], "requires": { "tier": "pioneer", "residents": 50 },
+      "cost": { "money": 100, "wood": 6 }, "upkeep": 6,
+      "production": { "input": { "fish": 1, "wood": 1 }, "output": "smoked_fish", "outputAmount": 2, "cycleTicks": 480 } }
   ]
 }

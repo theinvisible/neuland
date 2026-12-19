@@ -211,6 +211,21 @@
       }
     },
 
+    "smokehouse": {
+      "_": "2x2 (Devlog 087), from Blender (art/models/smokehouse.blend, built by tools/blender/build_smokehouse.py). Dark log house with a shingle roof, a smoking chamber of clay with a glowing hatch and a sooty chimney, a rack with two rods of fish turning gold, a stack of beech logs, baskets of fresh fish. 'raeuchern' (work): smoke rises from the chimney and seeps from the roof of the chamber, the smoker lifts his rod of fish to the hatch; no smoke at phase 0, where it stands when the buffer is full. 'spiel': a gull glides in, lands on the rack, tugs at a fish and flies off with it; later the fish hangs there again.",
+      "mesh": "smokehouse.glb", "scale": 0.2,
+      "clip": [{"name": "raeuchern", "drive": "work", "cycles": 8}, {"name": "spiel", "drive": "time", "period": 14}],
+      "colors": {
+        "boden": {"color": "#7a6c58", "tex": "terrain:dirt"}, "russ": {"color": "#3e3833", "tex": "terrain:dirt"},
+        "stein": {"color": "#8e877b", "tex": "stone"}, "stein_dunkel": {"color": "#6f6960", "tex": "stone"},
+        "lehm": {"color": "#a5866a", "tex": "plaster"}, "lehm_dunkel": {"color": "#7d644e", "tex": "plaster"},
+        "holz": {"color": "#7a5a3a", "tex": "planks"}, "holz_hell": {"color": "#9a7a52", "tex": "planks"}, "holz_dunkel": {"color": "#4e3826", "tex": "planks"},
+        "balken": {"color": "#5e4329", "tex": "planks"}, "dach": {"color": "#4f3f36", "tex": "shingles"},
+        "rinde": {"color": "#6e5136", "tex": "planks"}, "korb": {"color": "#b08a50", "tex": "thatch"},
+        "kittel": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#c9b99a", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [
