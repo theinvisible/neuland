@@ -24,9 +24,9 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
 | ✅ | 2.2 Räucherei | mittel | – | bricht¹ |
 | ✅ | 2.3 Alpakafarm und Hutmacher | mittel | – | bricht¹ |
-| ⬜ | 2.4 Neue Einwohnerregel | groß | – | bricht |
+| ✅ | 2.4 Neue Einwohnerregel | groß | – | bricht |
 | ⬜ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
-| ⬜ | 2.6 KI und Balance | mittel | – | bricht |
+| ✅ | 2.6 KI und Balance | mittel | – | bricht |
 | | **Etappe 3: Flugdrachen** | | | |
 | ⬜ | 3.1 Warme Inseln: Farbpflanze | mittel | **v15** | bricht |
 | ⬜ | 3.2 Papiermühle | mittel | – | bricht¹ |
@@ -165,8 +165,8 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
     `ai.json` mit `atLeast` führen, dann wartet sie auf ihn, statt das Land mit Häusern zuzubauen.
 11. **„Schwer“ war schwächer als „normal“** (078). Seit 1.6 liegt es auf der kleinen Karte leicht vorn, auf der großen gleichauf. Der
     Abstand soll größer werden (2.6).
-12. **Siedler ohne Brot steigen ab** (2.1 bis 2.4). Auf warmen Inseln gibt es kein Getreide, und die KI verschifft nur
-    Aufstiegswaren: dort 264 statt 74 Abstiege je Lauf. Mit 2.4 hebt Brot nur die Grenze; Brot verschiffen lernt die KI in 3.6.
+12. **Siedler ohne Brot stiegen ab** (2.1 bis 2.4, gelöst mit 2.4). Auf warmen Inseln gibt es kein Getreide: dort waren es 264
+    statt 74 Abstiege je Lauf, seit 2.4 sind es 6. Brot hebt nur noch die Grenze; Brot verschiffen lernt die KI in 3.6.
 13. **Zwei Verarbeiter an einem knappen Erzeuger** (gefunden in 2.3). Wer zuerst lädt, entscheidet der Prüftakt der Karren
     (alle 10 Takte, je Karren versetzt). Weil Erzeuger in festem Takt liefern, kann das immer derselbe sein. Für die Filzhüte
     umgangen (eigene Alpakawolle). Es gilt aber weiter, wo sich Betriebe einen Erzeuger teilen, etwa mehrere Mühlen an denselben
@@ -373,30 +373,32 @@ Bis 2.4 braucht niemand Filzhüte. Einzelheiten: [Devlog 088](devlog/088-alpakas
 
 **Ziel:** Jede vorrätige Ware hebt die Grenze des Hauses, die letzte Ware löst den Aufstieg aus.
 
-- [ ] `population.json`: **eine** Liste für alle Stufen. Je Eintrag: Ware(n), ab welcher Stufe, Einwohner, Verbrauch,
+Zusammen mit 2.6 gebaut (entschieden 2026-12-19): Ohne Räucherei und Alpakakette wäre die KI bei Pionieren stecken geblieben.
+
+- [x] `population.json`: **eine** Liste für alle Stufen. Je Eintrag: Ware(n), ab welcher Stufe, Einwohner, Verbrauch,
       Aufstiegsware von Stufe, freiwillig. Die Position in der Liste ist der Platz im Hausvorrat und bleibt beim
-      Aufstieg gleich
-- [ ] `sim::residentCap(Haus)`: Summe der vorrätigen Waren der Stufe, mit und ohne Zusatzwaren
-- [ ] Zuzug bis zur Grenze, Auszug bis zur Grenze, **nicht** mehr bis 0. Steuerregeln bleiben
-- [ ] Aufstieg: Einwohner mindestens am Maximum der Stufe und Aufstiegsware vorrätig, `advanceTicks` wie heute
-- [ ] Abstieg nach E1
-- [ ] Kurze Lücken dürfen nicht flackern: ist eine Ware nur einen Moment leer, zieht wegen `moveOutTicks` noch
-      niemand aus. Test dafür
-- [ ] Warenverteilung (Devlog 043): Aufstiegswaren sind heute von der gleichmäßigen Verteilung ausgenommen. Bleibt so,
-      aber nur für Häuser, denen sie noch zum Aufstieg fehlt
-- [ ] Tuchkette (Schaffarm, Weide, Weberei) erst ab 20 Einwohnern der Stufe 1. Nur mit Fisch sind das vier Häuser zu 5
-- [ ] Brot erst ab 20, Filzhüte und Alkohol ab 50, Tabak ab 100 Einwohnern der Stufe 2
-- [ ] Träger nach Einwohnern: 1 + Einwohner / 10, also ab 10 zwei, ab 20 drei. Steigt die Zahl, kommt ein Träger dazu;
-      sinkt sie, geht einer, aber erst wenn er leer zu Hause steht (keine Ware verschwindet)
-- [ ] Zwei Träger desselben Hauses holen nicht dieselbe fehlende Ware doppelt. Wege danach messen (`--walkers`)
-- [ ] Laden prüft: die Summe je Stufe ergibt genau `maxResidents`
-- [ ] `bis_buerger.json`, Demos und Referenz-Hashes anpassen
+      Aufstieg gleich. Die alten Plätze bleiben (Fisch, Tuch, Alkohol/Tabak, Brot), Räucherfisch und Filzhüte kommen dahinter
+- [x] `sim::residentCap(Haus)`: Summe der vorrätigen Waren der Stufe, mit und ohne Zusatzwaren
+- [x] Zuzug bis zur Grenze, Auszug bis zur Grenze, **nicht** mehr bis 0. Steuerregeln bleiben. Ein neues Haus füllt sich mit
+      der ersten Ware
+- [x] Aufstieg: Einwohner mindestens am Maximum der Stufe, alle Grundwaren und die Aufstiegsware vorrätig, `advanceTicks` wie heute
+- [x] Abstieg nach E1
+- [x] Kurze Lücken flackern nicht: Der Zeitgeber merkt sich die Richtung und beginnt bei einem Wechsel neu. Test dafür
+- [x] Warenverteilung (Devlog 043): Aufstiegswaren bleiben ungeteilt, aber nur für Häuser, deren Aufstiegsware sie sind
+- [x] Tuchkette (Schaffarm, Weide, Weberei) erst ab 20 Einwohnern der Stufe 1
+- [x] Brot erst ab 20, Alkohol ab 50, Tabak ab 100 Einwohnern der Stufe 2 (Filzhüte ab 50 seit 2.3)
+- [x] Träger nach Einwohnern: 1 + Einwohner / 10. Einer, der zu viel ist, geht erst, wenn er leer zu Hause steht
+- [x] Zwei Träger desselben Hauses holen nicht dieselbe fehlende Ware doppelt. Wege gemessen (`--walkers`): weniger unterwegs
+      als vorher
+- [x] Laden prüft: die Summe je Stufe ergibt genau `maxResidents`
+- [x] `bis_buerger.json`, Demos und Referenz-Hashes angepasst. Die Zeitleisten bauen jetzt mit `ensure`-Schritten: Summen, gesetzt,
+      sobald sie frei und bezahlbar sind. Feste Takte verloren ein Gebäude, das zu seinem Takt noch gesperrt war
 
 **Zwischenstand bis Etappe 3,** damit Stufe 3 erreichbar bleibt: „Alkohol oder Tabak“ löst weiter den Aufstieg zum
 Bürger aus und bringt dort +10. Stufe 1 und 2 stehen schon mit den endgültigen Werten.
 
-**Tests:** 5 → 8 → Aufstieg auf Stufe 1; jede Ware einzeln weg und wieder da; Abstieg und Wiederaufstieg; Migration
-eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
+**Tests:** 5 → 8 → Aufstieg auf Stufe 1; jede Ware einzeln weg und wieder da; Abstieg und Wiederaufstieg; ein älterer Stand
+mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](devlog/089-einwohnerregel.md).
 
 ### 2.5 Anzeige
 
@@ -408,15 +410,17 @@ eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
 
 ### 2.6 KI und Balance
 
-- [ ] Regeln für Räucherei, Alpakafarm (mit Weiden) und Hutmacher; Bedarf an Fisch und Holz nachziehen (Fischer, Holzfäller)
-- [ ] Reichen die Küstenplätze? Heute höchstens 6 Fischereien je KI, das wären 750 Einwohner ohne Räucherei. Die Räucherei hat
-      keinen Vorrang hinter den Häusern (2.2): die KI braucht Fisch im Überschuss, sonst hungern ihre Häuser
-- [ ] Neue Eröffnung: vier Häuser mit Fisch, dann Tuch (ab 20), dann Räucherei (ab 50, sieben Häuser mit Fisch und Tuch).
-      Die KI setzt heute nur zwei Häuser vorweg und baut Schaffarm und Weberei sofort; sie darf nicht auf die Sperre
-      warten und dabei stehen bleiben
-- [ ] `perHouses` gegen die Tabelle „reicht für“ prüfen
-- [ ] Messung gegen 1.6. Ziel: leicht < normal < schwer (seit 1.6 liegen normal und schwer gleichauf, leicht knapp dahinter), niemand verarmt, Siedler und Bürger werden
-      erreicht. Wie viel langsamer es werden darf, entscheiden wir an den Zahlen
+- [x] Regeln für Räucherei, Alpakafarm (mit Weiden) und Hutmacher; mehr Fischer (bis 8) und Holzfäller (2, dann je 4 Häuser
+      einer, bis 6). Holz war der Engpass: Die Räucherei braucht es auch
+- [x] Küstenplätze reichen: Die normale KI hat nach 90 Minuten 8 Fischereien und Fisch im Überfluss (über 300 im Lager)
+- [x] Eröffnung: Die KI baut Häuser zu 5 Einwohnern weiter, bis Tuch frei ist, und wartet nicht auf die Sperre
+- [x] `perHouses` gegen die Tabelle „reicht für“ geprüft: Räucherei je 10 Häuser (höchstens 5), Alpakafarm und Hutmacher je 20
+      (höchstens 3). Mehr Alpakafarmen nahmen der Köhlerei den Wald, die Werkzeugkette kam nicht mehr
+- [x] Steuern und Kolonie richten sich nach der Grenze der Häuser statt nach dem Maximum der Stufe
+- [x] Messung gegen 2.1 (`docs/messungen/2.6-einwohnerregel.json`): früh langsamer (erster Siedler nach 12–15 statt 5–6 Minuten),
+      dafür Bürger nach 33–37 statt 43–47 Minuten und doppelt so viele, mehr Gold bei normal und schwer. Leicht < normal <
+      schwer beim Gold und bei den Bürgern; Abstiege fast weg. Warme Inseln bleiben unter 2.1, sie brauchen Tuch und Brot von
+      der zweiten Insel
 
 ---
 

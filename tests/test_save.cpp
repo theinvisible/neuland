@@ -23,8 +23,8 @@ TEST_CASE("save: round-trip auf der echten karte (demo, abriss, karren, schiff u
     };
     const auto t0 = std::chrono::steady_clock::now();
     stepTimeline(w, cmds);
-    // Bis kurz nach der Abfahrt nach Suedgold (Zeitleiste seit Devlog 065: laden 9600, sail 9700): Schiff unterwegs, Karren fahren
-    while (w.tick < 9800) stepTimeline(w, cmds);
+    // Until shortly after setting sail for Suedgold (timeline since Devlog 089: load 13200, sail 13300): ship under way, carts moving
+    while (w.tick < 13400) stepTimeline(w, cmds);
     REQUIRE(w.ships[0].state == sim::ShipState::Moving);
     // Einen Betrieb abreissen -> Free-List nicht leer, tote Slots im Vektor
     u16 victim = 0;

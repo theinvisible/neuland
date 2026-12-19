@@ -161,7 +161,7 @@ ticks (600 ticks = 1 game minute) and prints, per island, the storage table, a s
 ticks/s and the `worldHash` (two runs must give the same hash). `--csv` writes a line
 `tick,island,capacity,money,residents,houses,working,idle,<goods...>` every `--every` ticks — for tuning
 `buildings.json`/`population.json`; `--report` prints gold, balance, residents per tier, houses and active producers
-per game minute. Scenarios: `demo.json` (complete loop with a trade route from tick 12600), `start.json` (starting
+per game minute. Scenarios: `demo.json` (complete loop with a trade route from tick 16400), `start.json` (starting
 layout without a timeline), `bis_buerger.json` (the demo without sea trade — stays at settlers).
 `--sail X,Y` sends the starting ship there at tick 1 (land → nearest water); the final output shows each ship's state,
 position, heading, remaining waypoints and hold, plus "erster Buerger bei Tick N" (first citizen at tick N) and the
@@ -531,11 +531,13 @@ what is left above a reserve (`ai.json` `pave`, `economy[].pavePerRound`).
 
 **Scenario timeline** (`assets/scenarios/*.json`, optional `timeline`): steps at fixed sim ticks for ship 1 —
 `{ "tick": N, "sail": { "island": 2 } | { "tile": [x, y] } }`, `"found": { "island": 2 }`, `"load"`/`"unload": { "wood": 40 }`,
-`"build": { "island": 2, "roads": true, "buildings": [ ... ] }`. Island targets are only resolved on execution (the
-island's landing stage; unsettled: the prospective landing stage next to the best Kontor site). `--demo`,
-`sim_headless` and the acceptance test play the same timeline; `demo.json` reaches its first citizen after ~23 game
-minutes. Since devlog 065 every party starts with 20 wood, so the demo builds its settlement on island 1 in `build`
-stages (each as large as the wood cut by then allows) and only founds the colony at minute 17.
+`"build": { "island": 2, "roads": true, "ensure": false, "buildings": [ ... ] }`. Island targets are only resolved on
+execution (the island's landing stage; unsettled: the prospective landing stage next to the best Kontor site). With
+`"ensure": true` (devlog 089) the counts are totals on the island: from its tick on, the step looks every 60 ticks and
+places what is missing, as far as it is unlocked and affordable — a step at a fixed tick lost a building for good when it
+was still locked. `--demo`, `sim_headless` and the acceptance test play the same timeline; `demo.json` reaches its first
+citizen after ~30 game minutes. Every party starts with 20 wood (devlog 065), so the demo grows its settlement on island 1
+in `ensure` steps as the chains open, and founds the colony at minute 22.
 
 **Site window** (M18): `"window": { "x": -10, "y": -8, "w": 21, "h": 19 }` (default = the old fixed window) sets where
 `buildSettlement` looks for sites relative to the Kontor — large islands with a coastal Kontor need more, and a `build`
@@ -547,17 +549,21 @@ the sim warns (`szenario: 'markthaus' nur 0/1 gesetzt …`) instead of keeping q
 
 | Field | Meaning |
 |---|---|
-| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, growthMaxTax, stayMaxTax }` | Starting money; intervals for moving in/out; ticks until advancing/declining; house stock per need; reorder threshold (0 = houseBuffer) and step plan per island (0 = off, see Logistics); speed/capacity of the residents; tax thresholds in % (moving in up to `growthMaxTax`, moving out from `stayMaxTax`+1) |
-| `tiers[] { id, name, maxResidents, taxPerResidentPerMinute, needs[] }` | Tiers (pioneers → settlers → citizens; model `tier:<id>` in `models.json`), tax per resident |
-| `needs[] { goods [...], perResidentPerMinute, forAdvance }` | Need: list of alternatives (citizens: alcohol **or** tobacco), consumption per resident and minute, loaded in steps of **one thousandth** (0.008 can be represented, 0.0004 becomes 0); `forAdvance` only counts for advancing, not for basic satisfaction |
+| `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, residentsPerWalker, growthMaxTax, stayMaxTax }` | Starting money; intervals for moving in/out; ticks until advancing/declining; house stock per need; reorder threshold (0 = houseBuffer) and step plan per island (0 = off, see Logistics); speed/capacity of the residents; one more walker per `residentsPerWalker` residents (0 = always one); tax thresholds in % (moving in up to `growthMaxTax`, moving out from `stayMaxTax`+1) |
+| `tiers[] { id, name, maxResidents, taxPerResidentPerMinute }` | Tiers (pioneers → settlers → citizens; model `tier:<id>` in `models.json`), tax per resident. `maxResidents` has to be the sum of the basic goods of the tier (checked when loading) |
+| `needs[] { goods [...], residents, perResidentPerMinute, fromTier \| advanceFrom, optional }` | **One** list for all tiers (devlog 089); the index is the slot in the house stock, so new goods go to the end. A list of alternatives (alcohol **or** tobacco); how far the good in stock raises the limit of the house; consumption per resident and minute in steps of **one thousandth**; wanted from `fromTier` on, or the advance good of `advanceFrom` and an ordinary good from the next tier on; `optional` = an extra good on top of `maxResidents` that counts neither for advancing nor for declining |
 
 Houses (`residence: true` in `buildings.json`) have a **residents' cart** that fetches goods from the island's storage at
 the active Kontor/Markthaus within the radius (road required; `walkerSpeed`, `walkerCapacity`) and puts them into the
-house stock (`inStock`, max `houseBuffer`) — it only loads what still fits there, so `houseBuffer` is threshold and upper
-limit at once (the same goes for the processors' `inputBuffer`). Consumption is taken from the stock every tick. Basic
-needs met and tax ≤ `growthMaxTax` ⇒ residents move in; a basic need missing or tax > `stayMaxTax` ⇒ they move out; a
-full house with **all** needs met for `advanceTicks` ⇒ next tier (the model changes, the residents stay); basic needs
-unmet for `declineTicks` ⇒ one tier back. Taxes: `residents × taxPerResidentPerMinute × Island::taxRate[tier]` — the rate
+house stock (`needStock`, max `houseBuffer`) — it only loads what still fits there, so `houseBuffer` is threshold and upper
+limit at once (the same goes for the processors' `inputBuffer`). A bigger house has more walkers (`residentsPerWalker`);
+they never fetch the same need twice, and one that is no longer needed leaves only when it stands empty at home.
+Consumption is taken from the stock every tick. **Every good in stock raises the limit of the house** by its `residents`
+(devlog 089): residents move in up to the limit (tax ≤ `growthMaxTax`) and out down to it, one per `moveInTicks` or
+`moveOutTicks` — a missing good costs only its share, and a short gap costs nobody. A full house with all basic goods and
+its advance good in stock for `advanceTicks` ⇒ next tier (the model changes, the residents stay). A house whose limit
+without extras stays below the most the tier before can hold for `declineTicks` ⇒ one tier back. A tax above `stayMaxTax`
+empties the house. Taxes: `residents × taxPerResidentPerMinute × Island::taxRate[tier]` — the rate
 applies **per city/island** (command `SetTax{island, tier, percent}`, one HUD slider per tier); upkeep: `upkeep`
 (gold/min) per building in `buildings.json`; building cost on placement (`cost.money` — money may go negative;
 `cost.<good>` has to be in the island's storage, otherwise "materials missing").
@@ -598,8 +604,8 @@ fairly among the houses instead of turning it into a race (before, one house had
   "first come, takes all".
 - **Step plan per island** (`houseShareStep` in `population.json`): No house gets more than one step ahead of the poorest
   *serviceable* house of the same city. The value also limits the load per trip and is therefore a throughput limit — 1
-  would literally mean "nobody gets a second before everyone has a first", but it starves distant houses. Goods for
-  advancing (`forAdvance`) are exempt: spreading them evenly would mean that **no** house ever holds enough for long
+  would literally mean "nobody gets a second before everyone has a first", but it starves distant houses. The advance
+  good of a house's tier is exempt (smoked fish for pioneers, not for settlers): spreading them evenly would mean that **no** house ever holds enough for long
   enough to advance. `houseReorder` is the hysteresis for it — reordering only starts below this level, otherwise the cart
   keeps driving for single units.
 

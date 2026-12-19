@@ -433,20 +433,29 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.tiers[0].id == "pioneer");
     CHECK(p.tiers[0].maxResidents == 8);
     CHECK(p.tiers[0].taxH == 200);
-    REQUIRE(p.tiers[0].needs.size() == 2);
-    CHECK(p.tiers[0].needs[0].goods == std::vector<i32>{defs.goodIndex("fish")});
-    CHECK(p.tiers[0].needs[0].rateM == 40);
-    CHECK_FALSE(p.tiers[0].needs[0].forAdvance);
-    CHECK(p.tiers[0].needs[1].forAdvance);
-    REQUIRE(p.tiers[1].needs.size() == 4);
-    CHECK(p.tiers[1].needs[2].goods == std::vector<i32>{defs.goodIndex("alcohol"), defs.goodIndex("tobacco")});
-    // Devlog 086: bread from the settlers on, a basic need in the last slot (the older slots stay where they were)
-    for (usize t = 1; t < 3; ++t) {
-        REQUIRE(p.tiers[t].needs.size() == 4);
-        CHECK(p.tiers[t].needs[3].goods == std::vector<i32>{defs.goodIndex("bread")});
-        CHECK(p.tiers[t].needs[3].rateM == 20);
-        CHECK_FALSE(p.tiers[t].needs[3].forAdvance);
+    // One list for all tiers (Devlog 089): the old slots stay where they were (fish, cloth, alcohol/tobacco, bread), smoked fish
+    // and felt hats come after them
+    REQUIRE(p.needs.size() == 6);
+    const char* order[] = {"fish", "cloth", "alcohol", "bread", "smoked_fish", "felt_hat"};
+    for (usize k = 0; k < 6; ++k) CHECK(p.needs[k].goods[0] == defs.goodIndex(order[k]));
+    CHECK(p.needs[2].goods == std::vector<i32>{defs.goodIndex("alcohol"), defs.goodIndex("tobacco")});
+    CHECK(p.needs[0].rateM == 40);
+    CHECK(p.needs[3].rateM == 20);
+    CHECK(p.role(0, 0) == sim::NeedRole::Basic);
+    CHECK(p.role(4, 0) == sim::NeedRole::Advance); // smoked fish: the advance good of the pioneers ...
+    CHECK(p.role(4, 1) == sim::NeedRole::Basic);   // ... and an ordinary good of the settlers
+    CHECK(p.role(2, 1) == sim::NeedRole::Advance); // alcohol or tobacco until stage 3
+    CHECK(p.role(3, 0) == sim::NeedRole::None);    // no bread for pioneers
+    CHECK(p.residentsPerWalker == 10);
+    // The basic goods of each tier add up to its maxResidents
+    for (usize t = 0; t < 3; ++t) {
+        i32 sum = 0;
+        for (usize k = 0; k < p.slots(); ++k)
+            if (p.role(k, t) == sim::NeedRole::Basic) sum += p.needs[k].residents;
+        CHECK(sum == p.tiers[t].maxResidents);
     }
+    CHECK(p.tiers[1].maxResidents == 15);
+    CHECK(p.tiers[2].maxResidents == 25);
     for (const sim::GoodAmount& g : p.startStock) CHECK(g.first != defs.goodIndex("bread"));
     CHECK(std::count(p.startStock.begin(), p.startStock.end(), sim::GoodAmount{defs.goodIndex("fish"), 30}) == 1);
     const sim::BuildingDef& house = defs.buildings()[static_cast<usize>(defs.buildingIndex("house"))];
@@ -495,10 +504,13 @@ TEST_CASE("population: einwohner holt beim kontor ab (exakte laufzeit), zuzug al
     run(w, sd, 1); // 43: nichts mehr zu holen
     CHECK(c.state == sim::CartState::Idle);
     CHECK(w.buildings[house].status == sim::WorkStatus::Working);
-    // Zuzug: +1 alle 100 Ticks (ab Tick 1), 8 Einwohner bei 800
-    run(w, sd, 57); // 100
+    // Moving in: +1 every 100 ticks from the moment the first fish lies in the house (tick 21; Devlog 089: an empty house fills
+    // with its first good), 8 residents at 820
+    run(w, sd, 76); // 119
+    CHECK(w.buildings[house].residents == 0);
+    run(w, sd, 1); // 120
     CHECK(w.buildings[house].residents == 1);
-    run(w, sd, 700); // 800
+    run(w, sd, 700); // 820
     CHECK(w.buildings[house].residents == 8);
     CHECK(w.buildings[house].tier == 0);
     CHECK(w.player(1).money > 1000); // Steuern sind geflossen
@@ -614,7 +626,7 @@ TEST_CASE("population: verbrauch exakt, ohne nachschub fehlt der bedarf und einw
     CHECK(w.buildings[house].residents == 8);
     run(w, sd, 1); // 1399: 200 Ticks unerfuellt -> einer geht
     CHECK(w.buildings[house].residents == 7);
-    CHECK(w.buildings[house].unmet == 200);
+    CHECK(w.buildings[house].unmet == 0); // pioneers have no tier below them to fall back to (before Devlog 089 it counted anyway)
     CHECK(w.buildings[house].needAcc[0] == 199 * 8 * 250); // 1200 auf 0 verbraucht, dann 199 Ticks mit 8 Einwohnern (Abzug erst danach)
     run(w, sd, 200); // 1599: Akkumulator laengst am Deckel, keine Schulden
     CHECK(w.buildings[house].needAcc[0] == sim::kNeedScale);
@@ -864,7 +876,7 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
         residents += h.residents;
         CHECK(h.residents > 0);
     }
-    CHECK(houses == 4);
+    CHECK(houses == 8); // Devlog 089: three at the start, the ensure steps bring them to 8 (before: 2 + 2)
     CHECK(residents >= 20);
     CHECK(a.player(1).money > 3000);                                          // Baukosten ~1300, danach positive Bilanz
     CHECK(sim::taxPerMinuteH(a, sd) > sim::upkeepPerMinuteH(a, bd)); // laufende Bilanz positiv
@@ -1052,10 +1064,11 @@ TEST_CASE("ausbau: zwei karren je verarbeiter fuellen den eingangspuffer nicht u
 TEST_CASE("economy: a house with a need in every slot — the resident fetches all of them, each is used up, none overflows") {
     auto defs = makeTestDefs();
     sim::PopulationDef pop = makeTestPop();
-    // Every slot is a need of its own; the goods differ, so a mix-up of slots would show.
-    sim::PopulationDef::Tier& t = pop.tiers[0];
-    t.needs.clear();
-    for (usize k = 0; k < sim::kMaxNeeds; ++k) t.needs.push_back({{static_cast<i32>(k)}, 100, false});
+    // Every slot is a need of its own; the goods differ, so a mix-up of slots would show. The first one makes room for all
+    // residents, so they stay whatever the others do.
+    const sim::PopulationDef::Tier& t = pop.tiers[0];
+    pop.needs.clear();
+    for (usize k = 0; k < sim::kMaxNeeds; ++k) pop.needs.push_back({{static_cast<i32>(k)}, 100, k == 0 ? 8 : 0, 0, -1, false});
     const sim::SimDefs sd{defs, &pop};
     sim::World w = makeFlatWorld(40, 12);
     sim::initEconomy(w, pop);

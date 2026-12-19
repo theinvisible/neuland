@@ -361,7 +361,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.presetFor(sim::AiProfile{1, 2, 3}) == nullptr);
     CHECK(&a.eco(sim::AiProfile{0, 0, 0}) == &a.economy[1]);
     CHECK(&a.eco(sim::AiProfile{3, 1, 1}) == &a.economy[2]);
-    REQUIRE(a.rules.size() == 22); // Devlog 065: + stonemason, 085: + tool chain
+    REQUIRE(a.rules.size() == 25); // Devlog 065: + stonemason, 085: + tool chain, 089: + smokehouse, alpaca farm, hatter
     CHECK(a.rules[0].where == sim::AiRule::Where::Home);       // Kette der Heimat
     CHECK(a.rules[2].belowGood == real.goodIndex("fish"));       // more fishers only while fish is short
     CHECK(a.rules[2].belowAmount == 60);
@@ -369,23 +369,26 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     for (const usize k : {4u, 5u, 6u})                           // Devlog 086: the bread chain waits for the first settlers
         CHECK(a.rules[k].fromTier == 1);
     CHECK(a.rules[0].fromTier == -1);
-    CHECK(a.rules[9].def == real.buildingIndex("stonemason"));   // Devlog 065: Ziegel fuer die Ausbaustufen
-    CHECK(a.rules[9].needsResourceOnIsland);                     // ... nur, wo ein Berg in Reichweite liegt
-    CHECK(a.rules[10].forMine == real.buildingIndex("iron_mine")); // Devlog 085: the charcoal burner first, then the mine, ...
-    CHECK(a.rules[11].with == real.buildingIndex("charcoal_burner"));
-    CHECK(a.rules[12].with == real.buildingIndex("iron_mine"));    // ... smelter and toolsmith once it stands
-    CHECK(a.rules[13].with == real.buildingIndex("iron_mine"));
-    CHECK(a.rules[14].saveHouses == 6);
+    CHECK(a.rules[9].def == real.buildingIndex("smokehouse"));   // Devlog 089: smoked fish, alpaca wool, felt hats after the weaver
+    CHECK(a.rules[10].def == real.buildingIndex("farm_alpaca"));
+    CHECK(a.rules[11].def == real.buildingIndex("hatter"));
+    CHECK(a.rules[12].def == real.buildingIndex("stonemason"));   // Devlog 065: Ziegel fuer die Ausbaustufen
+    CHECK(a.rules[12].needsResourceOnIsland);                     // ... nur, wo ein Berg in Reichweite liegt
+    CHECK(a.rules[13].forMine == real.buildingIndex("iron_mine")); // Devlog 085: the charcoal burner first, then the mine, ...
+    CHECK(a.rules[14].with == real.buildingIndex("charcoal_burner"));
+    CHECK(a.rules[15].with == real.buildingIndex("iron_mine"));    // ... smelter and toolsmith once it stands
+    CHECK(a.rules[16].with == real.buildingIndex("iron_mine"));
+    CHECK(a.rules[17].saveHouses == 6);
     CHECK(a.economy[0].essentialPatience == 12);
     CHECK(a.economy[0].maxPackage == 30);
     CHECK(a.expansion[1].saveHouses == 18);
-    CHECK(a.rules[14].expand);                                   // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
-    CHECK(a.rules[14].minEconomy == 1);                          // ... und zwar fuer jede Stufe, auch die leichte
-    CHECK(a.rules[14].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
-    CHECK(a.rules[14].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
-    CHECK(a.rules[14].minGain == 40);
-    CHECK(a.rules[16].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
-    CHECK(a.rules[16].def == real.buildingIndex("farm_tobacco"));
+    CHECK(a.rules[17].expand);                                   // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
+    CHECK(a.rules[17].minEconomy == 1);                          // ... und zwar fuer jede Stufe, auch die leichte
+    CHECK(a.rules[17].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
+    CHECK(a.rules[17].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
+    CHECK(a.rules[17].minGain == 40);
+    CHECK(a.rules[19].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
+    CHECK(a.rules[19].def == real.buildingIndex("farm_tobacco"));
     CHECK(a.upgrade.on);                                         // Devlog 065: Ausbau von Kontor und Markthaus
     CHECK(a.upgrade.maxHubLoad == 85);
     CHECK(a.upgrade.minHubJam == 0);
@@ -758,7 +761,7 @@ TEST_CASE("m20: echter v7-spielstand (tests/fixtures/v7_demo.sav) laedt migriert
     }
     CHECK(w.player(2).kind == sim::PlayerKind::Ai); // der Gegner aus dem alten Stand, ohne Schiff
     for (const sim::Ship& s : w.ships) CHECK(s.owner == 1);
-    CHECK(hex16(sim::worldHash(w)) == "63ca8b41ccd546b2"); // Devlog 081: most residents ever are hashed; behaviour unchanged. Before: fa602e0493fc23ad · Devlog 080: ore deposits are hashed; behaviour unchanged. Before: 103fa3c0b89e5143 · Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: db65fd26553ab7c4 · M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
+    CHECK(hex16(sim::worldHash(w)) == "74a6a4c1f77907c8"); // Devlog 089: the houses of the old savegame follow the new rule for residents (every good raises the limit, more walkers). Before: 63ca8b41ccd546b2 · Devlog 081: most residents ever are hashed; behaviour unchanged. Before: fa602e0493fc23ad · Devlog 080: ore deposits are hashed; behaviour unchanged. Before: 103fa3c0b89e5143 · Devlog 071: the def of the stone road moved the def indices; behaviour unchanged. Before: db65fd26553ab7c4 · M20: eb7b159ee2354d42; M21 (trade/wait im Hash): 650762434a34fe20 ; Devlog 044: zweiter Markthaus-Karren
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
@@ -1047,13 +1050,14 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
     const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
-    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 citizenHouses = 0; u64 hash = 0; };
-    auto count = [&](const sim::World& w, i32& buildings, i32* houses = nullptr, i32* citizens = nullptr) {
+    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 residents20 = 0; i32 citizenHouses = 0; u64 hash = 0; };
+    auto count = [&](const sim::World& w, i32& buildings, i32* houses = nullptr, i32* citizens = nullptr, i32* residents = nullptr) {
         for (usize i = 1; i < w.buildings.size(); ++i) {
             const sim::Building& b = w.buildings[i];
             if (!b.alive || b.owner != 2) continue;
             ++buildings;
             if (houses && b.def < sd.buildings.size() && sd.buildings[b.def].residence) ++*houses;
+            if (residents && b.def < sd.buildings.size() && sd.buildings[b.def].residence) *residents += b.residents;
             if (citizens && b.tier >= 2 && b.residents > 0) ++*citizens;
         }
     };
@@ -1067,7 +1071,7 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
         Result r;
         for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
             sim::step(w, sd, sim::kNoCommands);
-            if (w.tick == 20 * sim::kTicksPerMinute) count(w, r.buildings20, &r.houses20);
+            if (w.tick == 20 * sim::kTicksPerMinute) count(w, r.buildings20, &r.houses20, nullptr, &r.residents20);
         }
         r.hash = sim::worldHash(w);
         count(w, r.buildings, nullptr, &r.citizenHouses);
@@ -1082,8 +1086,14 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     // die schwere KI fertig und die leichte noch lange nicht.
     CHECK(easy.buildings20 < normal.buildings20);
     CHECK(easy.buildings20 < hard.buildings20);
-    CHECK(easy.houses20 < normal.houses20);
-    CHECK(easy.houses20 < hard.houses20);
+    // Since Devlog 089 a house grows with its goods: the hard AI has its chains earlier, the easy one about as many houses
+    // after 20 minutes (16 to 16 on this map) but fewer people in them. The houses may tie, the residents may not.
+    CHECK(easy.houses20 <= normal.houses20);
+    CHECK(easy.houses20 <= hard.houses20);
+    CHECK(easy.residents20 < normal.residents20);
+    CHECK(easy.residents20 < hard.residents20);
+    MESSAGE("after 20 min: houses " << easy.houses20 << "/" << normal.houses20 << "/" << hard.houses20 << ", residents " << easy.residents20
+            << "/" << normal.residents20 << "/" << hard.residents20);
     CHECK(easy.citizenHouses == 0);   // ohne See kein Alkohol/Tabak, also keine Buerger
     CHECK(normal.citizenHouses > 0);
     CHECK(hard.citizenHouses > 0);

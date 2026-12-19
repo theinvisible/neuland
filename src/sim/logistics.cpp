@@ -37,7 +37,8 @@ i32 roomFor(const SimDefs& sd, const ProduceScratch& s, const Building& home, Bu
             i32 own = 0) {
     if (!slotOk(hd, slot)) return hd.cartCapacity; // hub or trade: no slot to fill
     const i32 buffer = hd.residence ? sd.pop().houseBuffer : hd.inputBuffer;
-    const i32 others = hd.residence ? 0 : std::max(0, s.inboundOf(h, slot) - own);
+    // What the other carts (walkers) of the same building already bring counts too: since Devlog 089 a house has several walkers
+    const i32 others = std::max(0, s.inboundOf(h, slot) - own);
     return std::max(0, buffer - slotStock(hd, home, slot) - others);
 }
 
@@ -54,13 +55,11 @@ bool stockFree(const World& w, const ProduceScratch& s, const Building& home, i3
 
 constexpr i32 kNoShareLimit = 1 << 20; // "kein Limit"; geht nur in std::min ein
 
-// Unterliegt dieser Bedarf des Hauses dem Stufenplan? Aufstiegswaren (forAdvance) nicht — siehe buildClaims.
+// Is this need of the house shared out evenly (Devlog 043)? Not the advance good of its tier — see buildClaims.
 bool sharedNeed(const SimDefs& sd, const BuildingDef& hd, const Building& home, i32 slot) {
     if (!hd.residence || !slotOk(hd, slot)) return false;
-    const PopulationDef& pop = sd.pop();
-    if (home.tier >= pop.tiers.size()) return false;
-    const std::vector<PopulationDef::Need>& needs = pop.tiers[home.tier].needs;
-    return static_cast<usize>(slot) < needs.size() && !needs[static_cast<usize>(slot)].forAdvance;
+    const NeedRole r = sd.pop().role(static_cast<usize>(slot), home.tier);
+    return r == NeedRole::Basic || r == NeedRole::Extra;
 }
 
 // Stufenplan je Insel: wie viel darf dieses Haus jetzt holen, ohne dem aermsten bedienbaren Haus derselben
@@ -267,18 +266,19 @@ Pick pickStockFallback(const World& w, BuildingDefs defs, const ProduceScratch& 
 Pick pickForResident(const World& w, const SimDefs& sd, const ProduceScratch& s, const Building& home, BuildingHandle h) {
     const PopulationDef& pop = sd.pop();
     if (home.tier >= pop.tiers.size()) return {};
-    const PopulationDef::Tier& t = pop.tiers[home.tier];
-    const usize n = std::min(t.needs.size(), kMaxNeeds);
     usize order[kMaxNeeds];
-    for (usize k = 0; k < n; ++k) order[k] = k;
+    usize n = 0;
+    for (usize k = 0; k < pop.slots(); ++k)
+        if (pop.role(k, home.tier) != NeedRole::None) order[n++] = k; // only what this tier wants
     for (usize a = 1; a < n; ++a) // insertion sort by stock, ascending (stable, n is small)
         for (usize k = a; k > 0 && home.needStock[order[k]] < home.needStock[order[k - 1]]; --k) std::swap(order[k], order[k - 1]);
     for (usize k = 0; k < n; ++k) {
         const usize slot = order[k];
-        if (home.needStock[slot] >= pop.reorderPoint()) continue;
+        // Stock plus what the other walkers of the house already bring (Devlog 089): two of them never fetch the same need twice
         const i32 level = home.needStock[slot] + s.inboundOf(h, static_cast<i32>(slot));
-        const bool share = !t.needs[slot].forAdvance; // Aufstiegswaren bleiben ungeteilt (siehe buildClaims)
-        for (const i32 good : t.needs[slot].goods) {
+        if (level >= pop.reorderPoint()) continue;
+        const bool share = pop.role(slot, home.tier) != NeedRole::Advance; // the advance good stays unshared (see buildClaims)
+        for (const i32 good : pop.needs[slot].goods) {
             if (good < 0 || static_cast<usize>(good) >= kMaxGoods) continue;
             if (!stockFree(w, s, home, good)) continue;
             if (share && shareRoom(sd, s, home, level, good) <= 0) {
@@ -603,7 +603,7 @@ void buildClaims(const World& w, const SimDefs& sd, ProduceScratch& s) {
         }
     }
     const PopulationDef& pop = sd.pop();
-    if (pop.houseShareStep <= 0 || pop.tiers.empty()) return; // Stufe aus: needFloor bleibt kNoFloor = unwirksam
+    if (pop.houseShareStep <= 0 || pop.tiers.empty()) return; // sharing off: needFloor stays kNoFloor = no effect
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const Building& b = w.buildings[i];
         if (!b.alive || b.def >= defs.size() || !defs[b.def].residence) continue;
@@ -611,17 +611,16 @@ void buildClaims(const World& w, const SimDefs& sd, ProduceScratch& s) {
         const IVec2 fp = footprintOf(defs, b);
         if (!hubConnected(s, b.island, b.owner, b.origin, fp)) continue;
         if (!hasRoadAccess(w, s.roads.reach, b.island, b.owner, b.origin, fp)) continue;
-        const PopulationDef::Tier& t = pop.tiers[b.tier];
-        const usize n = std::min(t.needs.size(), kMaxNeeds);
-        for (usize k = 0; k < n; ++k) {
-            // Nur Grundbeduerfnisse. Eine Aufstiegsware (forAdvance) gleichmaessig zu verteilen hilft niemandem:
-            // jeder bekommt ein Stueck, verbraucht es, und **keiner** haelt sie die advanceTicks am Stueck —
-            // gemessen erreichte die normale KI dadurch gar keine Buerger mehr. Der Stufenplan soll Hunger
-            // verhindern, nicht Aufstiege; knapper Luxus darf sich weiter bei einzelnen Haeusern sammeln.
-            if (t.needs[k].forAdvance) continue;
+        for (usize k = 0; k < pop.slots(); ++k) {
+            // Not the advance good of the tier. Sharing it evenly helps nobody: everybody gets a piece, uses it up, and **nobody**
+            // keeps it for advanceTicks in a row — measured, the normal AI reached no citizens at all that way. The plan is there
+            // against hunger, not against advancing; scarce luxury may still gather at single houses. For a higher tier the same
+            // good is an ordinary one and is shared (Devlog 089: smoked fish).
+            const NeedRole r = pop.role(k, b.tier);
+            if (r == NeedRole::None || r == NeedRole::Advance) continue;
             const i32 level = b.needStock[k] + s.inboundOf(static_cast<BuildingHandle>(i), static_cast<i32>(k));
-            // Alternativen-Bedarf: das Haus ist in *diesem* Bedarf arm, egal welche der Waren es bekommt.
-            for (const i32 g : t.needs[k].goods) s.lowerFloor(b.island, b.owner, g, level);
+            // A need with alternatives: the house is poor in *this* need, whichever of the goods it gets.
+            for (const i32 g : pop.needs[k].goods) s.lowerFloor(b.island, b.owner, g, level);
         }
     }
 }

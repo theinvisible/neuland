@@ -33,29 +33,35 @@ struct HouseWorld {
 };
 } // namespace
 
-TEST_CASE("population: pioneers need no bread to advance, settlers without bread decline (Devlog 086)") {
+TEST_CASE("population: pioneers advance with smoked fish, settlers without bread keep their tier (Devlog 086, 089)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::PopulationDef& real = defs.population();
     REQUIRE(defs.goodIndex("fish") == gFish);
     REQUIRE(defs.goodIndex("cloth") == gCloth);
     REQUIRE(defs.goodIndex("bread") == gBread);
+    const usize smoked = static_cast<usize>(defs.goodIndex("smoked_fish")), hats = static_cast<usize>(defs.goodIndex("felt_hat"));
 
-    // Fish and cloth: the pioneers advance, bread does not come into it
+    // Fish and cloth fill the pioneer house, but without smoked fish nobody advances (Devlog 089; before, cloth did that)
     HouseWorld a(real);
-    REQUIRE(a.runUntilTier(1, 3000) > 0);
+    CHECK(a.runUntilTier(1, 3000) < 0);
     CHECK(a.b().residents == 8);
+    // With smoked fish they advance; bread does not come into it
+    a.w.islands[0].city(1).stock[smoked] = 100;
+    REQUIRE(a.runUntilTier(1, 3000) > 0);
     run(a.w, a.sd(), 20);
-    CHECK(a.b().status == sim::WorkStatus::MissingInput); // the settlers want bread at once
+    CHECK(a.b().status == sim::WorkStatus::MissingInput); // the settlers want bread and felt hats
     CHECK(a.b().needStock[3] == 0);
-    // ... and without it they move out and go back to being pioneers after declineTicks
-    const int back = a.runUntilTier(0, real.declineTicks + 100);
-    CHECK(back > 0);
-    CHECK(a.b().residents < 8);
+    // ... but fish, cloth and smoked fish make room for 10, more than a pioneer house: no decline (Devlog 086 had one here)
+    run(a.w, a.sd(), real.declineTicks + 600);
+    CHECK(a.b().tier == 1);
+    CHECK(a.b().residents == 10);
 
-    // With bread they stay and grow to the full settler house
+    // With bread and felt hats they grow to the full settler house
     HouseWorld b(real);
+    b.w.islands[0].city(1).stock[smoked] = 100;
     b.w.islands[0].city(1).stock[gBread] = 100;
+    b.w.islands[0].city(1).stock[hats] = 100;
     REQUIRE(b.runUntilTier(1, 3000) > 0);
     run(b.w, b.sd(), 3000);
     CHECK(b.b().tier == 1);

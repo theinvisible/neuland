@@ -1,5 +1,5 @@
 {
-  "_comment": "Like demo.json (the same stages from 20 wood, Devlog 065), but without sea trade: shows that settlers without alcohol or tobacco from island B do not advance to citizens (design anchor: trade is a must). Since Devlog 086 a fisher catches twice as much: one fisher less per stage, as in demo.json.",
+  "_comment": "Like demo.json (the same ensure steps, Devlog 089), but without sea trade: shows that settlers without alcohol or tobacco from island B do not advance to citizens (design anchor: trade is a must).",
   "island": 1,
   "roads": true,
   "window": {
@@ -14,12 +14,12 @@
       "count": 3
     },
     {
-      "id": "house",
-      "count": 2
-    },
-    {
       "id": "fisher",
       "count": 1
+    },
+    {
+      "id": "house",
+      "count": 3
     }
   ],
   "timeline": [
@@ -27,22 +27,79 @@
       "tick": 1200,
       "build": {
         "island": 1,
+        "ensure": true,
         "buildings": [
           {
-            "id": "house",
-            "count": 2
+            "id": "farm_sheep",
+            "count": 1
           },
           {
-            "id": "fisher",
+            "id": "pasture",
+            "count": 12
+          },
+          {
+            "id": "weaver",
             "count": 1
           }
         ]
       }
     },
     {
-      "tick": 2400,
+      "tick": 1800,
       "build": {
         "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "house",
+            "count": 7
+          },
+          {
+            "id": "woodcutter",
+            "count": 5
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "markthaus",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3600,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "smokehouse",
+            "count": 1
+          },
+          {
+            "id": "fisher",
+            "count": 2
+          },
+          {
+            "id": "house",
+            "count": 8
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4800,
+      "build": {
+        "island": 1,
+        "ensure": true,
         "buildings": [
           {
             "id": "farm_grain",
@@ -55,49 +112,30 @@
           {
             "id": "mill",
             "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "tick": 3300,
-      "build": {
-        "island": 1,
-        "buildings": [
+          },
           {
             "id": "bakery",
             "count": 1
-          },
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4800,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
           {
-            "id": "farm_sheep",
+            "id": "farm_alpaca",
             "count": 1
           },
           {
-            "id": "pasture",
+            "id": "alpaca_pasture",
             "count": 12
-          }
-        ]
-      }
-    },
-    {
-      "tick": 4200,
-      "build": {
-        "island": 1,
-        "buildings": [
+          },
           {
-            "id": "weaver",
-            "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "tick": 5700,
-      "build": {
-        "island": 1,
-        "buildings": [
-          {
-            "id": "markthaus",
+            "id": "hatter",
             "count": 1
           }
         ]

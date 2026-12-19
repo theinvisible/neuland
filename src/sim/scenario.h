@@ -28,6 +28,11 @@ struct TimelineStep {
     std::vector<GoodAmount> goods;   // Load/Unload (Transfer +/-)
     std::vector<ScenarioItem> items; // Build: Siedlung um das Kontor der Insel (buildSettlement)
     bool roads = true;               // Build
+    // Build (Devlog 089): `items` are totals on the island. From `tick` on, every kEnsureEvery ticks, the step places what is
+    // missing of them, as far as it is unlocked and affordable. Steps of fixed ticks lost a building for good when it was still
+    // locked at their tick; this one waits for it, and it never builds anything twice. Only from the state of the world, so it
+    // stays deterministic.
+    bool ensure = false;
     IRect window{0, 0, 0, 0};        // Build: eigenes Suchfenster (M18); w == 0 -> das des Szenarios. Kontor B liegt oft
                                      // an einer anderen Kueste als Kontor A, das Fenster muss dann in eine andere Richtung zeigen.
     TradeRoute route;                // Route (M9): Handelsroute setzen (SetRoute, active) — Stops mit load/unload
@@ -42,10 +47,14 @@ struct Scenario {
     // Inseln mit Kuesten-Kontor brauchen mehr, sonst passen nur Fischer und Haeuser hinein und der Rest faellt still aus.
     IRect window{-10, -8, 21, 19};
     std::vector<ScenarioItem> items;
+    bool quiet = false; // no warning for what does not fit (an `ensure` step simply tries again later)
     std::vector<TimelineStep> timeline;
 };
 
-// Commands aller Zeitleisten-Schritte mit step.tick == tick fuer Schiff `ship` (Nr. + 1), an `out` angehaengt.
+constexpr u64 kEnsureEvery = 60; // how often an `ensure` step looks again, in ticks
+
+// Commands aller Zeitleisten-Schritte mit step.tick == tick fuer Schiff `ship` (Nr. + 1), an `out` angehaengt; `ensure` steps
+// from their tick on every kEnsureEvery ticks.
 // Aufruf pro Tick vor sim::step mit w.tick.
 void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 tick, u16 ship, std::vector<Command>& out);
 

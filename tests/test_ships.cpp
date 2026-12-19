@@ -400,7 +400,8 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     CHECK(t[3].kind == K::Unload);
     CHECK(t[4].kind == K::Build);
     CHECK(t[4].island == 2);
-    CHECK(t[4].items.size() == 5);
+    CHECK(t[4].items.size() == 3); // Devlog 089: sugar cane farm, fields and distillery; tobacco opens only at 100 settlers
+    CHECK(t[4].ensure);
 }
 
 TEST_CASE("ship: laderaum transfer round-trip am kontor-anleger") {
@@ -632,7 +633,7 @@ TEST_CASE("scenario: zeitleiste mit symbolischen zielen") {
     CHECK(farm);
 }
 
-TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deterministisch)") {
+TEST_CASE("demo: bis zum ersten buerger in <= 32 spielminuten (zeitleiste, deterministisch)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
@@ -665,15 +666,17 @@ TEST_CASE("demo: bis zum ersten buerger in <= 25 spielminuten (zeitleiste, deter
     const auto t0 = std::chrono::steady_clock::now();
     u64 first1 = 0, first2 = 0, kb1 = 0, kb2 = 0;
     i32 imp1 = 0, imp2 = 0;
-    const sim::World a = play(25 * sim::kTicksPerMinute, first1, imp1, kb1);
+    // Devlog 089: 32 instead of 25 minutes. The chains open with the residents now (cloth at 20 pioneers, bread at 20 settlers,
+    // alcohol and felt hats at 50), and the pioneers need smoked fish to advance: the first citizen comes after 29.6 minutes.
+    const sim::World a = play(32 * sim::kTicksPerMinute, first1, imp1, kb1);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
-    const sim::World b = play(25 * sim::kTicksPerMinute, first2, imp2, kb2);
+    const sim::World b = play(32 * sim::kTicksPerMinute, first2, imp2, kb2);
     INFO("Kontor B bei Tick ", kb1, ", Import max ", imp1, ", erster Buerger bei Tick ", first1, ", Geld ", a.player(1).money);
     CHECK(kb1 > 0);
-    CHECK(kb1 < 10500); // Devlog 065: gruendet bei Tick 10100 (vorher 2000), erst wenn 40 Holz fuer die Ladung da sind
+    CHECK(kb1 < 14500); // Devlog 089: founds at tick 14000 (Devlog 065: 10100), once the home chains stand and the wood is there
     CHECK(imp1 > 0);
     CHECK(first1 > 0);
-    CHECK(first1 <= 25 * sim::kTicksPerMinute);
+    CHECK(first1 <= 32 * sim::kTicksPerMinute);
     CHECK(a.player(1).money > 0);
     CHECK(a.ships[0].route.active); // Zeitleiste endet mit einer Handelsroute (M9): das Schiff pendelt weiter
     CHECK(sim::worldHash(a) == sim::worldHash(b));

@@ -949,9 +949,8 @@ struct AiRound {
                     if (!g.sell || g.good < 0 || g.good >= static_cast<i32>(kMaxGoods) || city.trade[static_cast<usize>(g.good)] != 0) continue;
                     if (tradePrice(d, g.good) <= 0 || producibleWith(defs, ownMask, g.good)) continue;
                     bool needed = false;
-                    for (const PopulationDef::Tier& tier : d.pop().tiers)
-                        for (const PopulationDef::Need& need : tier.needs)
-                            for (const i32 ng : need.goods) needed = needed || ng == g.good;
+                    for (const PopulationDef::Need& need : d.pop().needs)
+                        for (const i32 ng : need.goods) needed = needed || ng == g.good;
                     if (!needed) continue;
                     out.push_back(SetTrade{isl, g.good, exp.tradeTarget});
                     ++emitted;
@@ -1013,7 +1012,8 @@ struct AiRound {
                 u32 ownMask = 0;
                 for (const Island& isl : w.islands)
                     if (isl.city(player).kontor != 0) ownMask |= isl.fertilityMask;
-                // Fehlende Aufstiegswaren der hoechsten bewohnten Stufe (Heimat)
+                // Goods of the highest tier lived in at home that the own islands cannot make (Devlog 089: every good it wants, not only
+                // the advance good — on a warm island a house with fish alone stays at 5 of 8 for want of cloth)
                 std::array<TierStats, kMaxTiers> tiers{};
                 tierStats(w, d, tiers, home, player);
                 int topTier = -1;
@@ -1022,9 +1022,9 @@ struct AiRound {
                 s.goods.clear(); // Waren, die eine Kolonie liefern muesste
                 i32 fullHouses = 0, homeHouses = 0;
                 if (topTier >= 0) {
-                    const PopulationDef::Tier& tier = pop.tiers[static_cast<usize>(topTier)];
-                    for (const PopulationDef::Need& need : tier.needs) {
-                        if (!need.forAdvance) continue;
+                    for (usize k = 0; k < pop.slots(); ++k) {
+                        if (pop.role(k, static_cast<usize>(topTier)) == NeedRole::None) continue;
+                        const PopulationDef::Need& need = pop.needs[k];
                         bool ok = false;
                         for (const i32 g : need.goods) {
                             if (producibleWith(defs, ownMask, g) || (g >= 0 && g < static_cast<i32>(kMaxGoods) && w.city(home, player).stock[static_cast<usize>(g)] > 0)) ok = true;
@@ -1036,10 +1036,10 @@ struct AiRound {
                     }
                     for (usize i = 1; i < w.buildings.size(); ++i) {
                         const Building& b = w.buildings[i];
-                        if (b.alive && b.owner == player && b.island == home && b.def < defs.size() && defs[b.def].residence) ++homeHouses;
-                        if (b.alive && b.owner == player && b.island == home && b.def < defs.size() && defs[b.def].residence &&
-                            b.tier == static_cast<u8>(topTier) && b.residents >= tier.maxResidents)
-                            ++fullHouses;
+                        if (!b.alive || b.owner != player || b.island != home || b.def >= defs.size() || !defs[b.def].residence) continue;
+                        ++homeHouses;
+                        // Full = at the limit its goods allow (Devlog 089): it grows no further without new goods
+                        if (b.tier == static_cast<u8>(topTier) && b.residents > 0 && b.residents >= residentCap(pop, b)) ++fullHouses;
                     }
                 }
                 auto emitSea = [&](Command c) {
@@ -1176,23 +1176,22 @@ struct AiRound {
                     route.stops[0].island = sea.island;
                     route.stops[1].island = home;
                     bool ready = false;
-                    for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t)
-                        for (const PopulationDef::Need& need : pop.tiers[t].needs)
-                            for (const i32 g : need.goods) {
-                                if (g < 0 || g >= static_cast<i32>(kMaxGoods)) continue;
-                                const bool colonyHas = producibleWith(defs, colonyMask, g) || (exp.trade && villageSelling(w, defs, sea.island, g));
-                                if (!colonyHas || producibleWith(defs, homeMask, g)) continue;
-                                bool dup = false;
-                                for (const GoodAmount& ga : route.stops[0].goods) dup = dup || ga.first == g;
-                                if (dup) continue;
-                                route.stops[0].goods.push_back({g, exp.routeAmount});
-                                route.stops[1].goods.push_back({g, -exp.routeAmount});
-                                if (w.city(sea.island, player).stock[static_cast<usize>(g)] > 0) ready = true;
-                                for (usize i = 1; i < w.buildings.size() && !ready; ++i) {
-                                    const Building& b = w.buildings[i];
-                                    if (b.alive && b.owner == player && b.island == sea.island && b.def < defs.size() && defs[b.def].production.outputGood == g) ready = true;
-                                }
+                    for (const PopulationDef::Need& need : pop.needs)
+                        for (const i32 g : need.goods) {
+                            if (g < 0 || g >= static_cast<i32>(kMaxGoods)) continue;
+                            const bool colonyHas = producibleWith(defs, colonyMask, g) || (exp.trade && villageSelling(w, defs, sea.island, g));
+                            if (!colonyHas || producibleWith(defs, homeMask, g)) continue;
+                            bool dup = false;
+                            for (const GoodAmount& ga : route.stops[0].goods) dup = dup || ga.first == g;
+                            if (dup) continue;
+                            route.stops[0].goods.push_back({g, exp.routeAmount});
+                            route.stops[1].goods.push_back({g, -exp.routeAmount});
+                            if (w.city(sea.island, player).stock[static_cast<usize>(g)] > 0) ready = true;
+                            for (usize i = 1; i < w.buildings.size() && !ready; ++i) {
+                                const Building& b = w.buildings[i];
+                                if (b.alive && b.owner == player && b.island == sea.island && b.def < defs.size() && defs[b.def].production.outputGood == g) ready = true;
                             }
+                        }
                     if (!ready || route.stops[0].goods.empty()) break;
                     if (validateRoute(w, d, shipNo, route)) {
                         sea.phase = AiSeaPhase::Trading;
@@ -1526,9 +1525,10 @@ struct AiRound {
                 tierStats(w, d, tiers, island, player);
                 for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t) {
                     if (tiers[t].houses == 0) continue;
-                    // Achtung: ueber growthMaxTax waechst nicht nur niemand mehr zu, es steigt auch niemand mehr auf
-                    // (population.cpp). Kassiert wird deshalb erst, wenn eine Stufe voll *und* die letzte ist.
-                    const bool room = tiers[t].residents < tiers[t].houses * pop.tiers[t].maxResidents;
+                    // Careful: above growthMaxTax nobody moves in, and nobody advances either (population.cpp). So the AI only
+                    // collects once a tier is full *and* the last one. Full means at the limit the goods in stock allow (Devlog 089),
+                    // not houses times maxResidents: with a good missing that would never be reached.
+                    const bool room = tiers[t].residents < tiers[t].capacity;
                     const bool canAdvance = t + 1 < pop.tiers.size();
                     const u8 want = static_cast<u8>(std::clamp(room || canAdvance ? pop.growthMaxTax : pop.stayMaxTax, 0, 200));
                     if (w.taxRateOf(island, player, static_cast<u8>(t)) == want) continue;

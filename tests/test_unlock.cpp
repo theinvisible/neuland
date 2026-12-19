@@ -5,7 +5,8 @@
 #include <fstream>
 
 namespace {
-// The shipped defs, but the weaver needs 20 residents and the distillery 50 settlers
+// The shipped defs, the weaver at 20 pioneers and the distillery at 50 settlers (since Devlog 089 they ship that way), the mill
+// with an unknown tier
 struct LockedDefs {
     std::filesystem::path dir = std::filesystem::temp_directory_path() / "neuland_test_unlock";
     data::Defs defs;
@@ -174,7 +175,9 @@ TEST_CASE("unlock: buildings.json requires, what the menu says and the message w
     w.player(1).peakResidents = {25, 0, 0, 0};
     const sim::Snapshot snap = snapshotOf(w, defs.simDefs(), 1);
     CHECK_FALSE(ui::lockInfo(defs, snap, weaver));
-    CHECK(ui::newlyUnlocked(defs, snap, seen) == std::vector<u16>{weaver});
+    // Since Devlog 089 the shipped defs open the whole cloth chain at 20 pioneers, sheep farm and pasture with the weaver
+    const std::vector<u16> cloth{static_cast<u16>(defs.buildingIndex("farm_sheep")), static_cast<u16>(defs.buildingIndex("pasture")), weaver};
+    CHECK(ui::newlyUnlocked(defs, snap, seen) == cloth);
     CHECK(ui::newlyUnlocked(defs, snap, seen).empty()); // said once
 }
 

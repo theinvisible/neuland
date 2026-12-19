@@ -600,6 +600,7 @@ json scenarioJson(const SaveDefs& d, const sim::Scenario& sc) {
         sj["items"] = itemsJson(d, s.items);
         sj["roads"] = s.roads;
         sj["window"] = rectJson(s.window);
+        if (s.ensure) sj["ensure"] = true; // Devlog 089, optional: older saves do not have it
         if (s.kind == sim::TimelineStep::Kind::Route) sj["route"] = routeJson(d, s.route);
         tl.push_back(std::move(sj));
     }
@@ -626,6 +627,7 @@ sim::Scenario readScenario(const SaveDefs& d, const json& j) {
         s.items = readItems(d, field(sj, "items", "scenario.timeline"), "scenario.timeline.items");
         s.roads = boolean(sj, "roads", "scenario.timeline");
         s.window = toRect(field(sj, "window", "scenario.timeline"), "scenario.timeline.window");
+        s.ensure = sj.contains("ensure") && boolean(sj, "ensure", "scenario.timeline");
         if (s.kind == sim::TimelineStep::Kind::Route) s.route = readRoute(d, field(sj, "route", "scenario.timeline"));
         sc.timeline.push_back(std::move(s));
     }

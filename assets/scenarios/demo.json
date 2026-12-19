@@ -1,5 +1,5 @@
 {
-  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Since Devlog 065 every party starts with 20 wood, so the settlement grows in stages (build steps on island 1), each as large as the wood cut by then allows (three woodcutters, about 6 wood a minute): first woodcutters, houses and fishers, then the chains, the market house last. The colony follows at minute 16, once the 40 wood for the cargo are there. The first citizen arrives after about 23 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default. Since Devlog 086 a fisher catches twice as much: one fisher less per stage, otherwise the carts are busy with fish and the wood for the next stage is missing.",
+  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Every party starts with 20 wood (Devlog 065): three woodcutters, a fisher and three houses first. Since Devlog 089 the build steps are 'ensure' steps: totals on the island, placed as soon as they are unlocked and affordable, checked every 60 ticks. In that order: the cloth chain (open at 20 pioneers), more houses and woodcutters, the market house, smokehouse and a second fisher (50 pioneers), bread (20 settlers), alpaca farm and hatter (50 settlers). The colony follows at minute 22 with sugar cane and a distillery (50 settlers), the route brings alcohol home. The first citizen arrives after about 30 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default.",
   "island": 1,
   "roads": true,
   "window": {
@@ -14,12 +14,12 @@
       "count": 3
     },
     {
-      "id": "house",
-      "count": 2
-    },
-    {
       "id": "fisher",
       "count": 1
+    },
+    {
+      "id": "house",
+      "count": 3
     }
   ],
   "timeline": [
@@ -27,22 +27,79 @@
       "tick": 1200,
       "build": {
         "island": 1,
+        "ensure": true,
         "buildings": [
           {
-            "id": "house",
-            "count": 2
+            "id": "farm_sheep",
+            "count": 1
           },
           {
-            "id": "fisher",
+            "id": "pasture",
+            "count": 12
+          },
+          {
+            "id": "weaver",
             "count": 1
           }
         ]
       }
     },
     {
-      "tick": 2400,
+      "tick": 1800,
       "build": {
         "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "house",
+            "count": 7
+          },
+          {
+            "id": "woodcutter",
+            "count": 5
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "markthaus",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3600,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "smokehouse",
+            "count": 1
+          },
+          {
+            "id": "fisher",
+            "count": 2
+          },
+          {
+            "id": "house",
+            "count": 8
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4800,
+      "build": {
+        "island": 1,
+        "ensure": true,
         "buildings": [
           {
             "id": "farm_grain",
@@ -55,93 +112,67 @@
           {
             "id": "mill",
             "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "tick": 3300,
-      "build": {
-        "island": 1,
-        "buildings": [
+          },
           {
             "id": "bakery",
             "count": 1
-          },
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4800,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
           {
-            "id": "farm_sheep",
+            "id": "farm_alpaca",
             "count": 1
           },
           {
-            "id": "pasture",
+            "id": "alpaca_pasture",
             "count": 12
-          }
-        ]
-      }
-    },
-    {
-      "tick": 4200,
-      "build": {
-        "island": 1,
-        "buildings": [
+          },
           {
-            "id": "weaver",
+            "id": "hatter",
             "count": 1
           }
         ]
       }
     },
     {
-      "tick": 5700,
-      "build": {
-        "island": 1,
-        "buildings": [
-          {
-            "id": "markthaus",
-            "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "tick": 9600,
+      "tick": 13200,
       "load": {
         "wood": 40,
         "tools": 8
       }
     },
     {
-      "tick": 9700,
+      "tick": 13300,
       "sail": {
         "island": 2
       }
     },
     {
-      "tick": 10100,
+      "tick": 14000,
       "found": {
         "island": 2
       }
     },
     {
-      "tick": 10200,
+      "tick": 14100,
       "unload": {
         "wood": 40,
         "tools": 8
       }
     },
     {
-      "tick": 10210,
+      "tick": 14120,
       "build": {
         "island": 2,
+        "ensure": true,
         "buildings": [
-          {
-            "id": "farm_tobacco",
-            "count": 1
-          },
-          {
-            "id": "field_tobacco",
-            "count": 12
-          },
           {
             "id": "farm_sugar",
             "count": 1
@@ -164,20 +195,18 @@
       }
     },
     {
-      "tick": 12600,
+      "tick": 16400,
       "route": {
         "stops": [
           {
             "island": 2,
             "load": {
-              "tobacco": 50,
               "alcohol": 50
             }
           },
           {
             "island": 1,
             "unload": {
-              "tobacco": 50,
               "alcohol": 50
             }
           }

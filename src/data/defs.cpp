@@ -129,7 +129,8 @@ bool Defs::loadScenario(const std::string& file, sim::Scenario& out) const {
     return true;
 }
 
-// population.json: economy-Block + tiers[] mit needs[] (goods = Alternativliste). Raten/Steuern in Hundertsteln.
+// population.json: economy block, tiers[] and one list needs[] for all tiers (Devlog 089; goods = alternatives). Rates and taxes
+// in hundredths and thousandths.
 
 static void parseGoodAmounts(const json& obj, const Defs& defs, const char* what, const std::string& owner,
                              std::vector<sim::GoodAmount>& out, const char* skipKey = nullptr);
@@ -325,6 +326,7 @@ bool Defs::loadPopulation(const std::string& file) {
         population_.houseBuffer = std::max(1, e.value("houseBuffer", 4));
         population_.growthMaxTax = e.value("growthMaxTax", 120);
         population_.stayMaxTax = e.value("stayMaxTax", 160);
+        population_.residentsPerWalker = std::max(0, e.value("residentsPerWalker", 0));
         walkerSpeed = e.value("walkerSpeed", 1.0);
         walkerCapacity = std::max(1, e.value("walkerCapacity", 2));
         // Warenverteilung (Devlog 043), beide fehlend = aus. houseShareStep deckelt auch die Lademenge je Fahrt,
@@ -345,30 +347,7 @@ bool Defs::loadPopulation(const std::string& file) {
         tier.name = t.value("name", tier.id);
         tier.maxResidents = std::max(1, t.value("maxResidents", 8));
         tier.taxH = static_cast<i32>(t.value("taxPerResidentPerMinute", 0.0) * 100.0 + 0.5);
-        for (const json& n : t.value("needs", json::array())) {
-            sim::PopulationDef::Need need;
-            if (n.contains("goods") && n["goods"].is_array()) {
-                for (const json& g : n["goods"]) {
-                    const int idx = goodIndex(g.get<std::string>());
-                    if (idx < 0) log::warn("defs: unbekannte Ware '{}' in population.json Stufe '{}'", g.get<std::string>(), tier.id);
-                    else need.goods.push_back(idx);
-                }
-            } else if (n.contains("good")) {
-                const int idx = goodIndex(n["good"].get<std::string>());
-                if (idx >= 0) need.goods.push_back(idx);
-            }
-            need.rateM = static_cast<i32>(n.value("perResidentPerMinute", 0.0) * 1000.0 + 0.5);
-            need.forAdvance = n.value("forAdvance", false);
-            if (need.goods.empty()) {
-                log::warn("defs: Bedarf ohne gueltige Ware in Stufe '{}' uebersprungen", tier.id);
-                continue;
-            }
-            tier.needs.push_back(std::move(need));
-        }
-        if (tier.needs.size() > sim::kMaxNeeds) {
-            log::warn("defs: Stufe '{}' hat {} Beduerfnisse, erlaubt sind {} — Rest ignoriert", tier.id, tier.needs.size(), sim::kMaxNeeds);
-            tier.needs.resize(sim::kMaxNeeds);
-        }
+        if (t.contains("needs")) log::warn("defs: tier '{}' has needs of its own; since Devlog 089 there is one list 'needs' for all tiers", tier.id);
         if (tier.id.empty()) {
             log::warn("defs: Stufe ohne id in {}", file);
             continue;
@@ -378,6 +357,52 @@ bool Defs::loadPopulation(const std::string& file) {
     if (population_.tiers.size() > sim::kMaxTiers) {
         log::warn("defs: mehr als {} Stufen — Rest ignoriert", sim::kMaxTiers);
         population_.tiers.resize(sim::kMaxTiers);
+    }
+    auto tierIndex = [&](const json& n, const char* key, const std::string& what) -> i32 {
+        if (!n.contains(key)) return -1;
+        const std::string id = n[key].is_string() ? n[key].get<std::string>() : std::string();
+        for (usize t = 0; t < population_.tiers.size(); ++t)
+            if (population_.tiers[t].id == id) return static_cast<i32>(t);
+        log::warn("defs: unknown tier '{}' in '{}' of the need for {}", id, key, what);
+        return -1;
+    };
+    for (const json& n : j.value("needs", json::array())) {
+        sim::PopulationDef::Need need;
+        std::string what;
+        if (n.contains("goods") && n["goods"].is_array()) {
+            for (const json& g : n["goods"]) {
+                const int idx = goodIndex(g.get<std::string>());
+                what += (what.empty() ? "" : "/") + g.get<std::string>();
+                if (idx < 0) log::warn("defs: unbekannte Ware '{}' in population.json", g.get<std::string>());
+                else need.goods.push_back(idx);
+            }
+        }
+        if (need.goods.empty()) {
+            log::warn("defs: need without a valid good skipped ({})", what);
+            continue;
+        }
+        need.rateM = static_cast<i32>(n.value("perResidentPerMinute", 0.0) * 1000.0 + 0.5);
+        need.residents = std::max(0, n.value("residents", 0));
+        need.optional = n.value("optional", false);
+        need.advanceTier = tierIndex(n, "advanceFrom", what);
+        need.fromTier = need.advanceTier >= 0 ? need.advanceTier + 1 : std::max(0, tierIndex(n, "fromTier", what));
+        if (n.contains("advanceFrom") && n.contains("fromTier")) log::warn("defs: need {} has both advanceFrom and fromTier; advanceFrom wins", what);
+        population_.needs.push_back(std::move(need));
+    }
+    if (population_.needs.size() > sim::kMaxNeeds) {
+        log::warn("defs: {} needs, allowed are {} — the rest is ignored", population_.needs.size(), sim::kMaxNeeds);
+        population_.needs.resize(sim::kMaxNeeds);
+    }
+    // The basic goods of a tier together make its maxResidents (Devlog 089). If not, the sum counts: it is what the houses reach.
+    for (usize t = 0; t < population_.tiers.size(); ++t) {
+        i32 sum = 0;
+        for (usize k = 0; k < population_.slots(); ++k)
+            if (population_.role(k, t) == sim::NeedRole::Basic) sum += population_.needs[k].residents;
+        sim::PopulationDef::Tier& tier = population_.tiers[t];
+        if (sum != tier.maxResidents) {
+            log::warn("defs: tier '{}': its basic goods make {} residents, maxResidents is {} — {} counts", tier.id, sum, tier.maxResidents, sum);
+            tier.maxResidents = std::max(1, sum);
+        }
     }
     const i32 speed = std::max(1, static_cast<i32>(walkerSpeed * 100.0 * sim::kTickSeconds + 0.5));
     for (sim::BuildingDef& d : buildings_) {
@@ -915,6 +940,7 @@ bool Defs::loadScenarioFrom(const std::string& file, sim::Scenario& out) const {
             const json& b = s["build"];
             st.island = static_cast<u8>(b.value("island", out.island));
             st.roads = b.value("roads", true);
+            st.ensure = b.value("ensure", false); // Devlog 089: totals, placed once they are unlocked
             if (b.contains("window") && b["window"].is_object()) { // eigenes Fenster fuer diese Insel (M18)
                 const json& wj = b["window"];
                 st.window = {wj.value("x", out.window.x), wj.value("y", out.window.y), std::max(1, wj.value("w", out.window.w)),

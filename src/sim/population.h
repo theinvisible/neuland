@@ -11,27 +11,42 @@
 #include <vector>
 
 // Population (M5): houses (BuildingDef::residence) have a tier (Building::tier), residents and a stock per need
-// (Building::needStock[k], slot k = PopulationDef::Tier::needs[k], up to kMaxNeeds). The resident is a cart (World::carts,
-// home = the house) that fetches goods from the island stock at the active trading post or market house in range
+// (Building::needStock[k], slot k = PopulationDef::needs[k], up to kMaxNeeds). The residents are carts (World::carts,
+// home = the house) that fetch goods from the island stock at the active trading post or market house in range
 // (sim/logistics.h). Consumption, moving in and out, advance and decline happen here, taxes in sim/economy.h.
 // All integers: rates in thousandths per resident and minute, accumulators in kNeedScale.
+//
+// The rule for residents (Devlog 089): every good in stock raises the limit of the house by its residents (residentCap); a
+// missing good only costs its share. The advance good of a tier triggers the advance once the house is full, and from the
+// next tier on it is an ordinary good.
 namespace neuland::sim {
 
 // One unit is used up when needAcc (+= residents * rateM per tick) reaches kNeedScale.
 constexpr u32 kNeedScale = 1000 * kTicksPerMinute; // thousandths * ticks per minute = 600000
 
+// What a slot of the house stock means for a tier
+enum class NeedRole : u8 {
+    None,    // not wanted on this tier: not fetched, not used up
+    Basic,   // raises the limit of the house; all basic goods together give maxResidents
+    Extra,   // raises the limit on top of maxResidents, counts neither for advance nor for decline
+    Advance, // triggers the advance to the next tier; no residents on this tier
+};
+
 struct PopulationDef {
     struct Need {
         std::vector<i32> goods; // alternatives (good indices): the first one in stock is fetched (citizens: alcohol or tobacco)
         i32 rateM = 0;          // consumption in thousandths of a unit per resident and minute (steps of 0.001 in population.json)
-        bool forAdvance = false; // does not count as a basic need, but for the advance
+        i32 residents = 0;      // how far the good raises the limit of the house
+        i32 fromTier = 0;       // wanted from this tier on (Basic or Extra)
+        i32 advanceTier = -1;   // on this tier the advance good (fromTier is then advanceTier + 1)
+        bool optional = false;  // an extra good (Extra instead of Basic)
     };
     struct Tier {
         std::string id, name;
-        i32 maxResidents = 8;
+        i32 maxResidents = 8;    // the sum of the residents of the basic goods (checked when loading)
         i32 taxH = 100;          // tax in hundredths of gold per resident and minute at 100 %
-        std::vector<Need> needs; // keep the order of the slots the same in all tiers (the stock stays when a house advances)
     };
+    std::vector<Need> needs;     // one list for all tiers; the index is the slot in the house stock and stays when a house advances
     std::vector<Tier> tiers;     // Index = Building::tier
     i64 startMoney = 0;
     std::vector<GoodAmount> startStock; // starting stock per party (M20): goes into the stock of the starting island with the first trading post
@@ -51,7 +66,16 @@ struct PopulationDef {
                                  // city, in units. It also caps the load per trip and so limits the throughput — 1 would
                                  // literally be "nobody gets a second one before everybody has the first", but it
                                  // chokes distant houses (Devlog 043).
+    i32 residentsPerWalker = 0;  // one more walker per so many residents (Devlog 089); 0 = always one
     i32 reorderPoint() const { return houseReorder > 0 ? std::min(houseReorder, houseBuffer) : houseBuffer; }
+    NeedRole role(usize slot, usize tier) const {
+        if (slot >= needs.size() || slot >= kMaxNeeds) return NeedRole::None;
+        const Need& n = needs[slot];
+        if (n.advanceTier >= 0 && static_cast<usize>(n.advanceTier) == tier) return NeedRole::Advance;
+        if (n.fromTier >= 0 && tier >= static_cast<usize>(n.fromTier)) return n.optional ? NeedRole::Extra : NeedRole::Basic;
+        return NeedRole::None;
+    }
+    usize slots() const { return std::min(needs.size(), kMaxNeeds); }
     bool active() const { return !tiers.empty(); }
 };
 
@@ -80,6 +104,7 @@ void updatePopulation(World& w, const SimDefs& defs, ProduceScratch& s);
 
 struct TierStats {
     i32 houses = 0, residents = 0, satisfied = 0; // satisfied = houses with their basic needs met
+    i32 capacity = 0;                             // sum of residentCap: room the goods in stock make (Devlog 089)
 };
 // island = 0: all islands, else only the houses of this island / city. player = 0: all parties, else only the houses of this
 // party (signature like taxPerMinuteH) — otherwise the top bar would count the residents of others.
@@ -87,5 +112,11 @@ void tierStats(const World& w, const SimDefs& defs, std::array<TierStats, kMaxTi
 
 // Is need k of the house met (stock > 0 or no residents)?
 bool needMet(const Building& b, usize slot);
+
+// How many people the goods in stock make room for (Devlog 089): the residents of every Basic slot with stock, with
+// `extras` also of every Extra slot.
+i32 residentCap(const PopulationDef& pop, const Building& house, bool extras = true);
+// Walkers a house wants for its residents: 1 + residents / residentsPerWalker.
+i32 walkersFor(const PopulationDef& pop, i32 residents);
 
 } // namespace neuland::sim

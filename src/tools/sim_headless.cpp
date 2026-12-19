@@ -651,7 +651,7 @@ int main(int argc, char** argv) {
             } else if (bd[b.def].residence) {
                 // Tier, residents, stock per need — all needs of the tier, otherwise the distribution is only half measurable
                 int n = std::snprintf(buf, sizeof buf, "T%u %uE ", b.tier, b.residents);
-                const usize needs = b.tier < defs.population().tiers.size() ? std::min(defs.population().tiers[b.tier].needs.size(), sim::kMaxNeeds) : 0;
+                const usize needs = defs.population().slots();
                 for (usize k = 0; k < needs && n > 0 && n < static_cast<int>(sizeof buf); ++k)
                     n += std::snprintf(buf + n, sizeof buf - static_cast<usize>(n), "%s%u", k ? "/" : "", b.needStock[k]);
             }

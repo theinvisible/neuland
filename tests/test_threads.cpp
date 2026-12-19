@@ -37,16 +37,18 @@ TEST_CASE("m15: gegentest — derselbe command einen tick spaeter ergibt einen a
                                   sim::PlaceBuilding{static_cast<u16>(road), {66, 37}},
                                   sim::SetTax{1, 0, 40}};
     constexpr u64 kTicks = 900;
+    // The commands come at tick 600 (until Devlog 089: 300). The tax only shows where people live, and since 089 a house fills
+    // from its first good on: at tick 300 the runner's houses were still empty, and both runs ended alike.
 
-    const RunnerRun early = runViaRunner(defs, sc, true, 0, kTicks, 300, cmds);
-    const RunnerRun late = runViaRunner(defs, sc, true, 0, kTicks, 301, cmds);
+    const RunnerRun early = runViaRunner(defs, sc, true, 0, kTicks, 600, cmds);
+    const RunnerRun late = runViaRunner(defs, sc, true, 0, kTicks, 601, cmds);
     CHECK(early.tick == late.tick);
     // Ohne diesen Fall beweist der Test darueber nichts: er zeigt nur, dass die Zuordnung
     // Command -> Tick ueberhaupt sichtbar ist. Waere sie es nicht, koennte ein Thread sie unbemerkt
     // verschieben, ohne dass ein Hash-Vergleich anschlaegt.
     CHECK(early.hash != late.hash);
     // Und beide sind fuer sich reproduzierbar, auch unter Jitter.
-    CHECK(runViaRunner(defs, sc, true, 200, kTicks, 300, cmds).hash == early.hash);
+    CHECK(runViaRunner(defs, sc, true, 200, kTicks, 600, cmds).hash == early.hash);
 }
 
 TEST_CASE("m15: der host tickt wie die alte hand-gefuehrte schleife (zeitleiste sim-seitig)") {

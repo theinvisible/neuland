@@ -75,7 +75,7 @@ std::vector<Command> buildSettlement(const World& w, BuildingDefs defs, const Sc
             from = static_cast<u32>((origin.y - window.y) * window.w + (origin.x - window.x)) + 1;
         }
         // Nie still ausfallen (Devlog 017, M18): ein Szenario, das nur halb steht, misst eine halbe Welt.
-        if (count > 0)
+        if (count > 0 && !sc.quiet)
             log::warn("szenario: '{}' nur {}/{} gesetzt (Insel {}, Fenster {}x{} ab {}/{}, Holz {} Geld {})", defs[item.def].id,
                       item.count - count, item.count, sc.island, window.w, window.h, window.x, window.y,
                       scratch.city(sc.island, sc.player).stock[0], scratch.player(sc.player).money);
@@ -100,7 +100,7 @@ IVec2 pierTarget(const World& w, BuildingDefs defs, u8 island, u8 player) {
 
 void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 tick, u16 ship, std::vector<Command>& out) {
     for (const TimelineStep& st : sc.timeline) {
-        if (st.tick != tick) continue;
+        if (st.ensure ? tick < st.tick || (tick - st.tick) % kEnsureEvery != 0 : st.tick != tick) continue;
         switch (st.kind) {
         case TimelineStep::Kind::Sail: {
             const IVec2 t = st.tile.x >= 0 ? st.tile : pierTarget(w, d.buildings, st.island, sc.player);
@@ -125,6 +125,19 @@ void timelineCommands(const World& w, const SimDefs& d, const Scenario& sc, u64 
             sub.roads = st.roads;
             sub.window = st.window.w > 0 ? st.window : sc.window;
             sub.items = st.items;
+            sub.quiet = st.ensure;
+            if (st.ensure) {
+                // Totals: only what is missing, and only what is open by now (canPlace would refuse the rest anyway)
+                sub.items.clear();
+                for (const ScenarioItem& it : st.items) {
+                    if (it.def >= d.buildings.size() || !unlocked(w, d.buildings[it.def], sc.player)) continue;
+                    i32 have = 0;
+                    for (const Building& b : w.buildings)
+                        if (b.alive && b.def == it.def && b.island == st.island && b.owner == sc.player) ++have;
+                    if (have < it.count) sub.items.push_back({it.def, it.count - have});
+                }
+                if (sub.items.empty()) break;
+            }
             const std::vector<Command> cmds = buildSettlement(w, d.buildings, sub);
             out.insert(out.end(), cmds.begin(), cmds.end());
             break;

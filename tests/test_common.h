@@ -181,12 +181,12 @@ sim::PopulationDef makeTestPop() {
     p.startMoney = 1000; p.moveInTicks = 100; p.moveOutTicks = 200; p.advanceTicks = 900; p.declineTicks = 1200;
     p.houseBuffer = 4; p.growthMaxTax = 120; p.stayMaxTax = 160;
     sim::PopulationDef::Tier t0; t0.id = "pioneer"; t0.name = "Pioniere"; t0.maxResidents = 8; t0.taxH = 200;
-    t0.needs.push_back({{gFish}, 250, false});
-    t0.needs.push_back({{gCloth}, 250, true});
     sim::PopulationDef::Tier t1; t1.id = "settler"; t1.name = "Siedler"; t1.maxResidents = 12; t1.taxH = 300;
-    t1.needs.push_back({{gFish}, 250, false});
-    t1.needs.push_back({{gCloth}, 250, false});
     p.tiers = {t0, t1};
+    // One list for both tiers (Devlog 089), with the meaning the tests always had: fish alone fills a pioneer house (8), cloth
+    // is the advance good of the pioneers and brings settlers 4 more. One walker per house (residentsPerWalker 0).
+    p.needs.push_back({{gFish}, 250, 8, 0, -1, false});
+    p.needs.push_back({{gCloth}, 250, 4, 1, 0, false});
     return p;
 }
 

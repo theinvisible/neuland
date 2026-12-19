@@ -34,8 +34,8 @@
 //    * **Rationierung:** reicht der Bestand nicht fuer alle Ansprueche, teilt `load()` integer-proportional auf,
 //      mindestens 1 je Karren. Bei nur einem Karren ist das bitgleich zum alten min(want, stock).
 //    * **Stufenplan** (`houseShareStep`): kein Haus laeuft dem aermsten *bedienbaren* Haus derselben Stadt um mehr
-//      als eine Stufe voraus — der Boden ist das Minimum aus Hausvorrat + schon Unterwegs. Aufstiegswaren
-//      (forAdvance) sind ausgenommen: sie gleichmaessig zu streuen hiesse, dass **keiner** aufsteigt.
+//      als eine Stufe voraus — der Boden ist das Minimum aus Hausvorrat + schon Unterwegs. The advance good of a house's
+//      tier (NeedRole::Advance, Devlog 089) is exempt: spreading it evenly would mean that **nobody** advances.
 //    Hub-Wahl: `pickHub` nimmt den naechsten im Radius, aber "im Radius" heisst nicht "auf demselben Strassennetz"
 //    (roadReach kettet ueber Markthaus-Footprints, roadPath nicht). dispatch geht deshalb zum naechsten Hub
 //    weiter und faellt zuletzt auf den naechsten per Strasse erreichbaren zurueck — sonst hungert ein Haus bei

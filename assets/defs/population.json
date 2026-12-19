@@ -1,5 +1,5 @@
 {
-  "_comment": "Consumption after the model: there 0.95 t of food per 80 residents and cycle, flat over all tiers (cloth ~0.53x, alcohol ~0.47x of it). Taken over is the ratio, not the absolute number. Since step 2.1 (Devlog 086) fish replaces food on every tier (0.04 per resident and minute: a fisher with 2 fish per trip, 5 per minute, carries 125 residents), and settlers and citizens also need bread (0.02: a bakery, 5 per minute, carries 250). Bread sits in the last slot so that the slots of the older needs stay where they were. perResidentPerMinute is loaded in thousandths (sim/population.h, kNeedScale).",
+  "_comment": "Consumption after the model: there 0.95 t of food per 80 residents and cycle, flat over all tiers (cloth ~0.53x, alcohol ~0.47x of it). Taken over is the ratio, not the absolute number. Since step 2.1 (Devlog 086) fish replaces food on every tier (0.04 per resident and minute: a fisher with 2 fish per trip, 5 per minute, carries 125 residents), and settlers and citizens also need bread (0.02: a bakery, 5 per minute, carries 250). Since Devlog 089 one list of needs serves all tiers, see _needs. perResidentPerMinute is loaded in thousandths (sim/population.h, kNeedScale).",
   "economy": {
     "startMoney": 5000,
     "startStock": { "wood": 20, "tools": 20, "fish": 30 },
@@ -13,27 +13,21 @@
     "walkerSpeed": 1.0,
     "walkerCapacity": 4,
     "growthMaxTax": 120,
-    "stayMaxTax": 160
+    "stayMaxTax": 160,
+    "residentsPerWalker": 10
   },
   "tiers": [
-    { "id": "pioneer", "name": "Pioneers", "maxResidents": 8, "taxPerResidentPerMinute": 2.0,
-      "needs": [
-        { "goods": ["fish"], "perResidentPerMinute": 0.04 },
-        { "goods": ["cloth"], "perResidentPerMinute": 0.008, "forAdvance": true }
-      ] },
-    { "id": "settler", "name": "Settlers", "maxResidents": 15, "taxPerResidentPerMinute": 3.0,
-      "needs": [
-        { "goods": ["fish"], "perResidentPerMinute": 0.04 },
-        { "goods": ["cloth"], "perResidentPerMinute": 0.019 },
-        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.015, "forAdvance": true },
-        { "goods": ["bread"], "perResidentPerMinute": 0.02 }
-      ] },
-    { "id": "citizen", "name": "Citizens", "maxResidents": 25, "taxPerResidentPerMinute": 4.0,
-      "needs": [
-        { "goods": ["fish"], "perResidentPerMinute": 0.04 },
-        { "goods": ["cloth"], "perResidentPerMinute": 0.021 },
-        { "goods": ["alcohol", "tobacco"], "perResidentPerMinute": 0.019 },
-        { "goods": ["bread"], "perResidentPerMinute": 0.02 }
-      ] }
+    { "id": "pioneer", "name": "Pioneers", "maxResidents": 8, "taxPerResidentPerMinute": 2.0 },
+    { "id": "settler", "name": "Settlers", "maxResidents": 15, "taxPerResidentPerMinute": 3.0 },
+    { "id": "citizen", "name": "Citizens", "maxResidents": 25, "taxPerResidentPerMinute": 4.0 }
+  ],
+  "_needs": "One list for all tiers (Devlog 089). The index is the slot in the house stock: keep the order, new goods go to the end (savegames keep their stock by slot). residents: how far the good in stock raises the limit of the house; the basic goods of a tier add up to its maxResidents. fromTier: wanted from this tier on. advanceFrom: the advance good of this tier, an ordinary good from the next one on. optional: an extra good on top of maxResidents (from step 3.5). Alcohol or tobacco is the advance good of the settlers until stage 3 and brings citizens +10.",
+  "needs": [
+    { "goods": ["fish"], "fromTier": "pioneer", "residents": 5, "perResidentPerMinute": 0.04 },
+    { "goods": ["cloth"], "fromTier": "pioneer", "residents": 3, "perResidentPerMinute": 0.02 },
+    { "goods": ["alcohol", "tobacco"], "advanceFrom": "settler", "residents": 10, "perResidentPerMinute": 0.015 },
+    { "goods": ["bread"], "fromTier": "settler", "residents": 3, "perResidentPerMinute": 0.02 },
+    { "goods": ["smoked_fish"], "advanceFrom": "pioneer", "residents": 2, "perResidentPerMinute": 0.02 },
+    { "goods": ["felt_hat"], "fromTier": "settler", "residents": 2, "perResidentPerMinute": 0.012 }
   ]
 }

@@ -26,7 +26,7 @@ constexpr int kTerrainCount = 7;
 // Building::progress zaehlt in Hundertsteln eines Ticks: pro Tick += efficiency (0..100).
 constexpr u32 kProgressScale = 100;
 
-// Input buffers of a workshop (production.inputs) and goods a house can keep in stock (PopulationDef::Tier::needs). Loading
+// Input buffers of a workshop (production.inputs) and goods a house can keep in stock (PopulationDef::needs). Loading
 // limits the defs to them. Two numbers, because a house needs far more goods than a workshop has ingredients.
 // kMaxNeeds may be raised at any time, here and nowhere else (Devlog 079): savegames store only the slots in use and load
 // with any larger number, worldHash skips unused slots. It costs 6 bytes per slot and building.

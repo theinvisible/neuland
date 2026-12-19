@@ -19,15 +19,24 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   to make do with the tools you start with. The four buildings of this chain cost no tools themselves.
 - **Buildings to unlock.** Some buildings need a certain number of residents first: the whole tool chain opens at 50 settlers. Until then
   the build menu shows them greyed out with your progress. What is unlocked stays unlocked, even if people leave.
-- **Smokehouse.** It smokes fish over wood: one fish and one log give two smoked fish every 48 seconds. It opens at 50 residents and
-  takes its fish straight from the fishers, so build enough of them for your houses too. Nobody needs smoked fish yet; that comes
-  with the new rules for residents.
+- **Smokehouse.** It smokes fish over wood: one fish and one log give two smoked fish every 48 seconds. It opens at 50 pioneers and
+  takes its fish straight from the fishers, so build enough of them for your houses too. Pioneers need smoked fish to become settlers.
 - **Alpaca farm and hatter.** Alpacas graze on pastures of their own around the alpaca farm, on every island. The hatter turns their
-  wool into felt hats. All three open at 50 settlers. Nobody needs felt hats yet; that comes with the new rules for residents.
-- **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. Without bread a settler house
-  loses people and falls back to pioneers. Pioneers still get along with fish alone. The hill village sells bread now.
+  wool into felt hats, which settlers want. All three open at 50 settlers.
+- **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. The hill village sells bread
+  now.
 
 ### Changed
+
+- **Every good counts.** Each good in a house's stock makes room for more people: fish for 5, cloth for 3 more, so a pioneer house
+  is full with both. Settlers add bread, smoked fish and felt hats, up to 15. A missing good costs only its share of the residents,
+  not the whole house, and a short gap costs nobody. Pioneers advance with smoked fish, settlers still with alcohol or tobacco. A
+  house falls back a tier only when its goods hold fewer people than the tier below.
+- **More walkers.** A house sends one more walker for every 10 residents, so big houses keep their stocks up.
+- **Chains open with your town.** The cloth chain opens at 20 pioneers, bread at 20 settlers, alcohol at 50 settlers and tobacco at
+  100 settlers.
+- **Opponents follow the new rules.** They build smokehouses, alpaca farms and hatters, and more woodcutters and fishers, and they
+  hardly ever fall back a tier.
 
 - **Stronger computer opponents.** They grow faster and get much larger on every level, reach their first settlers about six minutes
   earlier and almost never get stuck in the early game any more. *Hard* is no longer weaker than *normal*.

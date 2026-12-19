@@ -1,5 +1,5 @@
 {
-  "_comment": "demo.json for the 512 map (islands_512.json): the same settlement in the same stages from 20 wood (Devlog 065), with the timeline stretched for the longer voyage Nordland -> Suedgold (~276 tiles, schooner 3 tiles/s). The founding of trading post B has to show in --report, otherwise only half a world is measured (Devlog 017). Since Devlog 086 a fisher catches twice as much: one fisher less per stage, as in demo.json.",
+  "_comment": "demo.json on the 512 map (islands_512.json): the same ensure steps (Devlog 089); the colony sails at minute 23 and needs longer for the way.",
   "island": 1,
   "roads": true,
   "window": {
@@ -14,35 +14,92 @@
       "count": 3
     },
     {
-      "id": "house",
-      "count": 2
-    },
-    {
       "id": "fisher",
       "count": 1
+    },
+    {
+      "id": "house",
+      "count": 3
     }
   ],
   "timeline": [
     {
-      "tick": 1500,
+      "tick": 1200,
       "build": {
         "island": 1,
+        "ensure": true,
         "buildings": [
           {
-            "id": "house",
-            "count": 2
+            "id": "farm_sheep",
+            "count": 1
           },
           {
-            "id": "fisher",
+            "id": "pasture",
+            "count": 12
+          },
+          {
+            "id": "weaver",
             "count": 1
           }
         ]
       }
     },
     {
-      "tick": 2700,
+      "tick": 1800,
       "build": {
         "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "house",
+            "count": 7
+          },
+          {
+            "id": "woodcutter",
+            "count": 5
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "markthaus",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 3600,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "smokehouse",
+            "count": 1
+          },
+          {
+            "id": "fisher",
+            "count": 2
+          },
+          {
+            "id": "house",
+            "count": 8
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4800,
+      "build": {
+        "island": 1,
+        "ensure": true,
         "buildings": [
           {
             "id": "farm_grain",
@@ -55,99 +112,67 @@
           {
             "id": "mill",
             "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "tick": 3600,
-      "build": {
-        "island": 1,
-        "buildings": [
+          },
           {
             "id": "bakery",
             "count": 1
-          },
+          }
+        ]
+      }
+    },
+    {
+      "tick": 4800,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
           {
-            "id": "farm_sheep",
+            "id": "farm_alpaca",
             "count": 1
           },
           {
-            "id": "pasture",
+            "id": "alpaca_pasture",
             "count": 12
-          }
-        ]
-      }
-    },
-    {
-      "tick": 4500,
-      "build": {
-        "island": 1,
-        "buildings": [
+          },
           {
-            "id": "weaver",
+            "id": "hatter",
             "count": 1
           }
         ]
       }
     },
     {
-      "tick": 6000,
-      "build": {
-        "island": 1,
-        "buildings": [
-          {
-            "id": "markthaus",
-            "count": 1
-          }
-        ]
-      }
-    },
-    {
-      "tick": 10200,
+      "tick": 13800,
       "load": {
         "wood": 50,
         "tools": 8
       }
     },
     {
-      "tick": 10300,
+      "tick": 13900,
       "sail": {
         "island": 2
       }
     },
     {
-      "tick": 11700,
+      "tick": 15200,
       "found": {
         "island": 2
       }
     },
     {
-      "tick": 11800,
+      "tick": 15300,
       "unload": {
         "wood": 50,
         "tools": 8
       }
     },
     {
-      "tick": 11810,
+      "tick": 15320,
       "build": {
         "island": 2,
-        "window": {
-          "x": -6,
-          "y": -6,
-          "w": 41,
-          "h": 41
-        },
+        "ensure": true,
         "buildings": [
-          {
-            "id": "farm_tobacco",
-            "count": 1
-          },
-          {
-            "id": "field_tobacco",
-            "count": 12
-          },
           {
             "id": "farm_sugar",
             "count": 1
@@ -160,24 +185,28 @@
             "id": "distillery",
             "count": 1
           }
-        ]
+        ],
+        "window": {
+          "x": -10,
+          "y": -8,
+          "w": 21,
+          "h": 19
+        }
       }
     },
     {
-      "tick": 14200,
+      "tick": 17600,
       "route": {
         "stops": [
           {
             "island": 2,
             "load": {
-              "tobacco": 50,
               "alcohol": 50
             }
           },
           {
             "island": 1,
             "unload": {
-              "tobacco": 50,
               "alcohol": 50
             }
           }
