@@ -6,16 +6,18 @@
 #   tobacco  Tabakpflanzen mit breiten Blaettern                 -> field_tobacco
 #   sugar    hohes Zuckerrohr                                    -> field_sugar
 #   pasture  Weide mit Zaun und zwei Schafen                     -> pasture
+#   alpaca   alpaca pasture with a fence and two alpacas           -> alpaca_pasture (devlog 088)
 # Wie im parts-Modell liegen vier Reihen entlang x. Felder gibt es sehr viele: hoechstens 400 Dreiecke (mit einem
 # Tierchen 450), hoechstens drei bewegte Objekte. Pflanzen und Schafe bauen dieselben Funktionen wie in den Hoefen
-# (build_farm_tobacco.py: plant, build_farm_sugar.py: cane, build_farm_sheep.py: sheep) — wer dort etwas aendert,
-# aendert es hier mit.
+# (build_farm_tobacco.py: plant, build_farm_sugar.py: cane, build_farm_sheep.py: sheep, build_farm_alpaca.py: alpaca) — wer
+# dort etwas aendert, aendert es hier mit.
 #
 # Umlauf "spiel" (48 Bilder, verspielt):
 #   grain    eine Kraehe auf dem Arm der Vogelscheuche kraechzt, fliegt eine Runde um die Scheuche und landet wieder
 #   tobacco  zwei Schmetterlinge umtanzen einander und ziehen dabei eine Runde ueber das Feld
 #   sugar    eine Windboe laeuft durch die Reihen, das Rohr wiegt sich (drei Reihengruppen)
 #   pasture  ein Schaf grast, das andere macht zwei Bockspruenge
+#   alpaca   one alpaca grazes, the other kneels down, rolls on its side and gets up again
 #
 # Konvention wie bei Gebaeuden: Footprint x in [0, 5], y in [-5, 0]; die Bodenplatte reicht von z = -1.25 bis 0.15.
 import math
@@ -25,9 +27,9 @@ import bpy
 
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
 KIND = str(globals().get("KIND", os.environ.get("NEULAND_KIND", "grain")))
-if KIND not in ("grain", "tobacco", "sugar", "pasture"):
-    raise ValueError("KIND muss grain, tobacco, sugar oder pasture sein, nicht %r" % KIND)
-NAME = "pasture" if KIND == "pasture" else "field_" + KIND
+if KIND not in ("grain", "tobacco", "sugar", "pasture", "alpaca"):
+    raise ValueError("KIND must be grain, tobacco, sugar, pasture or alpaca, not %r" % KIND)
+NAME = {"pasture": "pasture", "alpaca": "alpaca_pasture"}.get(KIND, "field_" + KIND)
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 Part, material, empty, animate = kit["Part"], kit["material"], kit["empty"], kit["animate"]
@@ -41,6 +43,7 @@ COLORS = {
                 "falter_koerper": "#3a3028"},
     "sugar": {"erde": "#9a8a4a", "rohr": "#b8c95a", "blatt": "#8fae48"},
     "pasture": {"gras": "#7bb85a", "zaun": "#8b6b3e", "wolle": "#f4f1e8", "schaf_kopf": "#3a3a3a"},
+    "alpaca": {"gras": "#7bb85a", "zaun": "#8b6b3e", "alpaka": "#ece0c6", "alpaka_braun": "#a5703f", "alpaka_dunkel": "#4e3626"},
 }[KIND]
 for name, hexc in COLORS.items():
     material(name, hexc)
@@ -68,6 +71,26 @@ def sheep(part, x, y, facing, z0=0.1, head=None, size=1.0):
     hp.box((hx + facing * 0.06 * s - 0.04 * s, y - 0.22 * s, z0 + 0.78 * s), (hx + facing * 0.06 * s + 0.04 * s, y + 0.22 * s, z0 + 0.84 * s),
            "schaf_kopf")
     return (hx, y, z0 + 0.66 * s)   # Drehpunkt des Kopfes (Nacken)
+
+
+def alpaca(part, x, y, facing, z0=0.1, head=None, size=1.0, coat="alpaka"):
+    """Alpaca around (x, y), head towards +x (facing=1) or -x (facing=-1), hooves on z0. Body 0.84 m long, back at z0 + 1.06, the
+    ears at z0 + 1.85; about 116 triangles. Without `head` neck and head go into the same part, else into the part `head` (its own
+    object, pivot = the return value, the base of the neck). The same function is in build_farm_alpaca.py: change both."""
+    s, f = size, facing
+    part.prism((x, y, z0 + 0.8 * s), "X", 0.26 * s, 0.42 * s, 6, coat, phase=math.pi / 6)
+    for dx in (-0.28, 0.28):
+        for dy in (-0.12, 0.12):
+            part.box((x + (dx - 0.05) * s, y + (dy - 0.05) * s, z0), (x + (dx + 0.05) * s, y + (dy + 0.05) * s, z0 + 0.62 * s), coat)
+    nx = x + f * 0.34 * s
+    hp = head if head is not None else part
+    hp.frustum((nx, y, z0 + 0.82 * s), (0.14 * s, 0.13 * s), (nx + f * 0.08 * s, y, z0 + 1.6 * s), (0.1 * s, 0.1 * s), coat)
+    hp.frustum((nx + f * 0.02 * s, y, z0 + 1.62 * s), (0.11 * s, 0.11 * s), (nx + f * 0.32 * s, y, z0 + 1.55 * s), (0.06 * s, 0.065 * s),
+               coat, axis="X")
+    for sy in (-1, 1):  # banana ears
+        hp.frustum((nx + f * 0.05 * s, y + sy * 0.07 * s, z0 + 1.68 * s), (0.03 * s, 0.025 * s),
+                   (nx + f * 0.08 * s, y + sy * 0.1 * s, z0 + 1.88 * s), (0.015 * s, 0.015 * s), "alpaka_dunkel")
+    return (nx, y, z0 + 0.82 * s)
 
 
 def plant(part, x, y, z0, h, ang, mat="blatt"):
@@ -120,7 +143,7 @@ def table(values):
 FRAMES = 48
 root = empty(NAME, (0, 0, 0), col)
 tracks = []
-if KIND == "pasture":
+if KIND in ("pasture", "alpaca"):
     B((0.15, -4.85, -1.25), (4.85, -0.15, 0.15), "gras")
     # Zaun am Rand: Eckpfosten und je ein Mittelpfosten vorn/hinten, zwei Riegel je Seite
     X0, X1, Y0, Y1 = 0.3, 4.7, -4.7, -0.3
@@ -131,6 +154,7 @@ if KIND == "pasture":
             B((X0, y - 0.03, z - 0.05), (X1, y + 0.03, z + 0.05), "zaun")
         for x in (X0, X1):
             B((x - 0.03, Y0, z - 0.05), (x + 0.03, Y1, z + 0.05), "zaun")
+if KIND == "pasture":
     hp = Part()
     neck = sheep(body, 1.8, -2.0, 1, z0=0.15, head=hp)
     body.finish("feld", (0, 0, 0), col, root)
@@ -146,6 +170,23 @@ if KIND == "pasture":
          + 0.4 * (math.sin(2 * math.pi * (t - J2[0]) / (J2[1] - J2[0])) if J2[0] < t < J2[1] else 0)),
         (jumper, "rotation_euler", 2, lambda t: -0.5 * bump(t, *J1) + 0.5 * bump(t, *J2)),
         (jumper, "rotation_euler", 0, lambda t: 0.3 * bump(t, *J2)),
+    ]
+elif KIND == "alpaca":
+    hp = Part()
+    neck = alpaca(body, 1.6, -1.6, 1, z0=0.15, head=hp, coat="alpaka_braun")
+    body.finish("feld", (0, 0, 0), col, root)
+    head = hp.finish("alpaka_hals", neck, col, root)
+    # The roller: pivot in the middle of its body, so it can sink and roll about its long axis
+    RX, RY, RZ = 3.0, -3.4, 0.15 + 0.8
+    p = Part()
+    alpaca(p, RX, RY, -1, z0=0.15)
+    roller = p.finish("alpaka", (RX, RY, RZ), col, root)
+    DOWN, UP = (0.3, 0.42), (0.82, 0.94)
+    lying = lambda t: ramp(t, *DOWN) * (1 - ramp(t, *UP))  # noqa: E731
+    tracks = [
+        (head, "rotation_euler", 1, lambda t: math.radians(100) * (1 - ramp(t, 0.36, 0.44) + ramp(t, 0.8, 0.9))),
+        (roller, "location", 2, lambda t: -0.5 * lying(t)),
+        (roller, "rotation_euler", 0, lambda t: 1.25 * (bump(t, 0.46, 0.62) - 0.7 * bump(t, 0.62, 0.78)) * lying(t)),
     ]
 else:
     B((0.15, -4.85, -1.25), (4.85, -0.15, 0.15), "erde")

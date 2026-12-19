@@ -71,10 +71,11 @@ TEST_CASE("smokehouse: defs — recipe, unlocked at 50 pioneers, no tools, anywh
         CHECK(m.first != defs.goodIndex("bricks"));
     }
     CHECK_FALSE(d.coast);
-    // New buildings go to the end of buildings.json (the AI keeps def numbers); only the villages come after them
+    // New buildings go to the end of buildings.json (the AI keeps def numbers): after everything older, before the villages
     const int idx = defs.buildingIndex("smokehouse");
-    for (usize i = static_cast<usize>(idx) + 1; i < defs.buildings().size(); ++i) CHECK(defs.buildings()[i].village.active);
-    CHECK(defs.goodIndex("smoked_fish") == static_cast<int>(defs.goods().size()) - 1);
+    CHECK(idx > defs.buildingIndex("toolsmith"));
+    for (usize i = 0; i < static_cast<usize>(idx); ++i) CHECK_FALSE(defs.buildings()[i].village.active);
+    CHECK(defs.goodIndex("smoked_fish") == defs.goodIndex("bread") + 1);
 }
 
 TEST_CASE("smokehouse: one fish and one wood give two smoked fish after 480 ticks, without either it waits (Devlog 087)") {

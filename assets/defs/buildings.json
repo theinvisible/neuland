@@ -83,6 +83,14 @@
       "production": { "input": { "iron_bar": 1 }, "output": "tools", "outputAmount": 1, "cycleTicks": 300 } },
     { "id": "smokehouse", "name": "Smokehouse", "category": "processing", "footprint": [2, 2], "requires": { "tier": "pioneer", "residents": 50 },
       "cost": { "money": 100, "wood": 6 }, "upkeep": 6,
-      "production": { "input": { "fish": 1, "wood": 1 }, "output": "smoked_fish", "outputAmount": 2, "cycleTicks": 480 } }
+      "production": { "input": { "fish": 1, "wood": 1 }, "output": "smoked_fish", "outputAmount": 2, "cycleTicks": 480 } },
+    { "id": "farm_alpaca", "name": "Alpaca farm", "category": "raw materials", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 100, "wood": 4 }, "upkeep": 5, "resource": { "buildings": ["alpaca_pasture"], "radius": 3, "tiles": 12 },
+      "production": { "output": "alpaca_wool", "outputAmount": 1, "cycleTicks": 185 } },
+    { "id": "alpaca_pasture", "name": "Alpaca pasture", "category": "raw materials", "footprint": [1, 1], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 5 }, "field": true, "for": "farm_alpaca" },
+    { "id": "hatter", "name": "Hatter", "category": "processing", "footprint": [2, 2], "requires": { "tier": "settler", "residents": 50 },
+      "cost": { "money": 130, "wood": 6, "bricks": 4 }, "upkeep": 7,
+      "production": { "input": { "alpaca_wool": 1 }, "output": "felt_hat", "outputAmount": 1, "cycleTicks": 185 } }
   ]
 }

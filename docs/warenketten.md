@@ -77,7 +77,7 @@ Die ersten drei Stufen sind festgelegt, Stufe 4 und das Feuerwerk sind Ideen.
 | | Tuch | Wolle → Tuch |
 | | Räucherfisch | Fisch + Holz |
 | 2 Siedler | Brot | Getreide → Mehl → Brot |
-| | Filzhüte | Wolle → Hut |
+| | Filzhüte | Alpakawolle (Alpakafarm mit Weiden) → Hut |
 | | Flugdrachen | Holz → Papier; Tuch + Farbpflanze → gefärbtes Tuch; beides zusammen → Flugdrachen |
 | 3 Bürger | Sorbet | Bergeis + Sirup (aus Zuckerrohr) |
 | | Edelpilze | Pilzsammler (Arbeitstitel), braucht Wald mit Pilzbewuchs |

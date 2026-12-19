@@ -75,7 +75,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "weaver", "file": "amb/weaver.ogg", "source": "buildings",
-        "buildings": ["weaver"], "gain": 0.9, "radius": 14,
+        "buildings": ["weaver", "hatter"], "gain": 0.9, "radius": 14,
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "distillery", "file": "amb/distillery.ogg", "source": "buildings",
@@ -87,7 +87,7 @@
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "sheep", "file": "amb/sheep.ogg", "source": "buildings",
-        "buildings": ["farm_sheep"], "gain": 0.95, "radius": 16,
+        "buildings": ["farm_sheep", "farm_alpaca"], "gain": 0.95, "radius": 16,
         "curve": { "min": 0.0, "max": 1.2, "exp": 0.8 } },
 
       { "id": "field", "file": "amb/field.ogg", "source": "buildings",

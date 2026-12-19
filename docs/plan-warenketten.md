@@ -23,7 +23,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | | **Etappe 2: Fisch und Brot, Räucherfisch, Filzhüte, Einwohnerregel** | | | |
 | ✅ | 2.1 Aus Nahrung werden Fisch und Brot | mittel | **v14** | bricht |
 | ✅ | 2.2 Räucherei | mittel | – | bricht¹ |
-| ⬜ | 2.3 Hutmacher | mittel | – | bricht¹ |
+| ✅ | 2.3 Alpakafarm und Hutmacher | mittel | – | bricht¹ |
 | ⬜ | 2.4 Neue Einwohnerregel | groß | – | bricht |
 | ⬜ | 2.5 Anzeige im Haus und in der Bauinfo | klein | – | gleich |
 | ⬜ | 2.6 KI und Balance | mittel | – | bricht |
@@ -74,7 +74,7 @@ Schon entschieden:
   | Tuch | Schaffarm, Weide, Weberei | 20 Einwohnern der Stufe 1 |
   | Räucherfisch | Räucherei | 50 Einwohnern der Stufe 1 |
   | Brot | Getreidefarm, Feld, Mühle, Bäckerei | 20 Einwohnern der Stufe 2 |
-  | Filzhüte | Hutmacher | 50 Einwohnern der Stufe 2 |
+  | Filzhüte | Alpakafarm, Alpakaweide, Hutmacher | 50 Einwohnern der Stufe 2 |
   | Alkohol | Zuckerrohrfarm, Feld, Brennerei | 50 Einwohnern der Stufe 2 |
   | Werkzeug | Mine, Köhlerei, Schmelzerei, Werkzeugschmiede | 50 Einwohnern der Stufe 2 |
   | Flugdrachen | Farbpflanzenfarm, Feld, Papiermühle, Färberei, Drachenmacher | 100 Einwohnern der Stufe 2 |
@@ -118,7 +118,8 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 | Fischerei (heute 1 je Fahrt) | – | 2 Fisch | 240 | 5,0 | **125** Einwohner (festgelegt: doppelt so viele wie heute) |
 | Bäckerei (heute 60 Takte) | 1 Mehl | 1 Brot | 120 | 5,0 | **250** (festgelegt; braucht 1 Mühle und 2 Getreidefarmen) |
 | Räucherei | 1 Fisch, 1 Holz | 2 Räucherfisch | 480 | 2,5 | 125 |
-| Hutmacher | 1 Wolle | 1 Filzhut | 185 | 3,2 | 270 |
+| Alpakafarm (mit 12 Weiden, jede Insel) | – | 1 Alpakawolle | 185 | 3,2 | 1 Hutmacher |
+| Hutmacher | 1 Alpakawolle | 1 Filzhut | 185 | 3,2 | 270 |
 | Mine | Vorkommen | 1 Eisenerz | 300 | 2,0 | 1 Schmelzerei; 100 Erz reichen 50 Minuten |
 | Köhlerei | – | 1 Kohle | 240 | 2,5 | 1 Schmelzerei oder 2 Brennereien |
 | Schmelzerei | 1 Eisenerz, 1 Kohle | 1 Eisenbarren | 300 | 2,0 | 1 Werkzeugschmiede |
@@ -166,6 +167,10 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
     Abstand soll größer werden (2.6).
 12. **Siedler ohne Brot steigen ab** (2.1 bis 2.4). Auf warmen Inseln gibt es kein Getreide, und die KI verschifft nur
     Aufstiegswaren: dort 264 statt 74 Abstiege je Lauf. Mit 2.4 hebt Brot nur die Grenze; Brot verschiffen lernt die KI in 3.6.
+13. **Zwei Verarbeiter an einem knappen Erzeuger** (gefunden in 2.3). Wer zuerst lädt, entscheidet der Prüftakt der Karren
+    (alle 10 Takte, je Karren versetzt). Weil Erzeuger in festem Takt liefern, kann das immer derselbe sein. Für die Filzhüte
+    umgangen (eigene Alpakawolle). Es gilt aber weiter, wo sich Betriebe einen Erzeuger teilen, etwa mehrere Mühlen an denselben
+    Getreidefarmen. Wird es dort sichtbar, hilft „wer länger wartet, holt zuerst“.
 
 ## Rezept: ein neues Gebäude
 
@@ -349,13 +354,20 @@ und wieder auf. Dazu behoben: Die KI baute die Köhlerei für eine Mine, zu der 
 
 Bis 2.4 braucht niemand Räucherfisch. Einzelheiten: [Devlog 087](devlog/087-raeucherei.md).
 
-### 2.3 Hutmacher
+### 2.3 Alpakafarm und Hutmacher
 
-**Ziel:** Wolle → Filzhut.
+**Ziel:** Alpakawolle → Filzhut.
 
-- [ ] Ware `felt_hat`, Gebäude `hatter`
-- [ ] Weber und Hutmacher teilen sich die Wolle. Test: bei knapper Wolle bekommen beide etwas
-- [ ] Modell: Werkstatt mit großem Hut als Ladenschild; `spiel`: ein Hut fliegt weg und kommt zurück
+**Entschieden (2026-12-19):** Filzhüte werden aus **Alpakawolle** gemacht, nicht aus der Wolle der Schafe. Die Alpakafarm ist
+ein eigener Hof mit eigenen Weiden und geht auf jeder Insel. Weber und Hutmacher teilen sich also nichts. Grund: An derselben
+Schaffarm hätte bei knapper Wolle der Karren gewonnen, dessen Prüftakt zuerst kommt, und der andere Betrieb wäre leer ausgegangen.
+
+- [x] Waren `alpaca_wool` und `felt_hat`, Gebäude `farm_alpaca`, `alpaca_pasture` und `hatter`, alle frei ab 50 Siedlern
+- [x] Die Alpakaweide gehört nur zur Alpakafarm; Test: eine Weide an einer anderen Farm geht nicht, ein fremdes Feld zählt nicht
+- [x] Modell Hutmacher: Werkstatt mit großem Hut als Ladenschild; `spiel`: ein Hut fliegt weg und kommt zurück
+- [x] Modell Alpakafarm: Steinhütte mit Pferch und drei Alpakas; `spiel`: ein Alpaka spuckt den Hirten an
+
+Bis 2.4 braucht niemand Filzhüte. Einzelheiten: [Devlog 088](devlog/088-alpakas-und-filzhuete.md).
 
 ### 2.4 Neue Einwohnerregel
 
@@ -396,7 +408,7 @@ eines alten Stands mit Bürgern; gleicher Lauf mit und ohne Sim-Thread.
 
 ### 2.6 KI und Balance
 
-- [ ] Regeln für Räucherei und Hutmacher; Bedarf an Fisch, Holz und Wolle nachziehen (Fischer, Holzfäller, Schaffarmen)
+- [ ] Regeln für Räucherei, Alpakafarm (mit Weiden) und Hutmacher; Bedarf an Fisch und Holz nachziehen (Fischer, Holzfäller)
 - [ ] Reichen die Küstenplätze? Heute höchstens 6 Fischereien je KI, das wären 750 Einwohner ohne Räucherei. Die Räucherei hat
       keinen Vorrang hinter den Häusern (2.2): die KI braucht Fisch im Überschuss, sonst hungern ihre Häuser
 - [ ] Neue Eröffnung: vier Häuser mit Fisch, dann Tuch (ab 20), dann Räucherei (ab 50, sieben Häuser mit Fisch und Tuch).

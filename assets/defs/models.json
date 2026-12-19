@@ -226,6 +226,46 @@
       }
     },
 
+    "hatter": {
+      "_": "2x2 (Devlog 088), from Blender (art/models/hatter.blend, built by tools/blender/build_hatter.py). Half-timbered workshop, a big hat on an iron arm out of the gable as the shop sign, a board of finished hats by the door, a bench with hat blocks, a copper kettle on a fire, a basket of alpaca fleece. 'filzen' (work): the hatter presses and rolls the felt over the block, steam rises from the kettle; all at rest at phase 0. 'spiel': a gust lifts a hat off the board, it tumbles round the yard and drops back.",
+      "mesh": "hatter.glb", "scale": 0.2,
+      "clip": [{"name": "filzen", "drive": "work", "cycles": 3}, {"name": "spiel", "drive": "time", "period": 12}],
+      "colors": {
+        "boden": {"color": "#8a7a62", "tex": "terrain:dirt"}, "pflaster": {"color": "#9a9184", "tex": "stone"},
+        "sockel": {"color": "#8e877b", "tex": "stone"}, "stein": {"color": "#7a7266", "tex": "stone"},
+        "putz": {"color": "#e2d6bc", "tex": "plaster"}, "balken": {"color": "#5e4329", "tex": "planks"},
+        "dach": {"color": "#6a4a3a", "tex": "shingles"}, "holz": {"color": "#8a6a44", "tex": "planks"},
+        "holz_dunkel": {"color": "#4e3826", "tex": "planks"}, "korb": {"color": "#b08a50", "tex": "thatch"},
+        "filz": {"color": "#7d5a3c", "tex": "cloth"}, "filz_dunkel": {"color": "#4a3628", "tex": "cloth"},
+        "filz_grau": {"color": "#6e6a66", "tex": "cloth"}, "alpaka": {"color": "#ece0c6", "tex": "cloth"}, "alpaka_braun": {"color": "#a5703f", "tex": "cloth"},
+        "kittel": {"color": "party", "tex": "cloth"}, "schuerze": {"color": "#c9b99a", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"}
+      }
+    },
+
+    "farm_alpaca": {
+      "_": "2x2 (Devlog 088), from Blender (art/models/farm_alpaca.blend, built by tools/blender/build_farm_alpaca.py). Hut of field stone with a thatched roof, a pen with three alpacas, a feeding rack and a trough, sacks of wool, a shearing bench with a fleece, hay; the herder in a poncho with a felt hat and a staff. 'grasen': the brown alpaca and the young one lower their necks in turn. 'spiel': the cream alpaca lays back its head and spits at the herder, who ducks.",
+      "mesh": "farm_alpaca.glb", "scale": 0.2,
+      "clip": [{"name": "grasen", "drive": "time", "period": 6}, {"name": "spiel", "drive": "time", "period": 8}],
+      "colors": {
+        "gras": {"color": "#86b25a", "tex": "terrain:grass"}, "erde": {"color": "#9a8458", "tex": "terrain:sand"},
+        "stein": {"color": "#9a9184", "tex": "stone"}, "stein_dunkel": {"color": "#76705f", "tex": "stone"},
+        "stroh": {"color": "#c8a85a", "tex": "thatch"}, "heu": {"color": "#d8c070", "tex": "thatch"},
+        "holz": {"color": "#7a5a3a", "tex": "planks"}, "sack": {"color": "#e8e0cc", "tex": "cloth"},
+        "alpaka": {"color": "#ece0c6", "tex": "cloth"}, "alpaka_braun": {"color": "#a5703f", "tex": "cloth"},
+        "poncho": {"color": "party", "tex": "cloth"}, "poncho_rand": {"color": "#e8c060", "tex": "cloth"}, "hose": {"color": "#4a3c30", "tex": "cloth"}
+      }
+    },
+
+    "alpaca_pasture": {
+      "_": "1x1 (Devlog 088), from Blender (art/models/alpaca_pasture.blend, built by tools/blender/build_field.py, KIND=alpaca). Pasture with a fence and two alpacas (the same as in the pen of the alpaca farm). 'spiel': one grazes, the other kneels down, rolls on its side and gets up again.",
+      "mesh": "alpaca_pasture.glb", "scale": 0.2,
+      "clip": {"name": "spiel", "drive": "time", "period": 8},
+      "colors": {
+        "gras": {"color": "#7bb85a", "tex": "terrain:grass"}, "zaun": "#8b6b3e",
+        "alpaka": {"color": "#ece0c6", "tex": "cloth"}, "alpaka_braun": {"color": "#a5703f", "tex": "cloth"}
+      }
+    },
+
     "road": {
       "_": "Roads are terrain and are never drawn as a building — this model is only the picture in the build menu.",
       "parts": [

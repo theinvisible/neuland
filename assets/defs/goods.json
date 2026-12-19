@@ -1,5 +1,5 @@
 {
-  "_comment": "price (M21): Kaufpreis je Einheit beim Eingeborenendorf; Verkauf bringt price * trade.json sellPercent / 100. 0 = nicht handelbar.",
+  "_comment": "price (M21): price per unit when buying from a native village; selling yields price * trade.json sellPercent / 100. 0 = not tradeable. New goods go at the end.",
   "goods": [
     { "id": "wood",    "name": "Wood",      "price": 8 },
     { "id": "tools",   "name": "Tools",  "price": 40 },
@@ -16,6 +16,8 @@
     { "id": "coal", "name": "Coal", "price": 12 },
     { "id": "iron_bar", "name": "Iron bars", "price": 32 },
     { "id": "bread", "name": "Bread", "price": 16 },
-    { "id": "smoked_fish", "name": "Smoked fish", "price": 24 }
+    { "id": "smoked_fish", "name": "Smoked fish", "price": 24 },
+    { "id": "alpaca_wool", "name": "Alpaca wool", "price": 14 },
+    { "id": "felt_hat", "name": "Felt hats", "price": 30 }
   ]
 }

@@ -22,6 +22,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **Smokehouse.** It smokes fish over wood: one fish and one log give two smoked fish every 48 seconds. It opens at 50 residents and
   takes its fish straight from the fishers, so build enough of them for your houses too. Nobody needs smoked fish yet; that comes
   with the new rules for residents.
+- **Alpaca farm and hatter.** Alpacas graze on pastures of their own around the alpaca farm, on every island. The hatter turns their
+  wool into felt hats. All three open at 50 settlers. Nobody needs felt hats yet; that comes with the new rules for residents.
 - **Bread.** The bakery now bakes bread instead of food, and settlers and citizens want it besides fish. Without bread a settler house
   loses people and falls back to pioneers. Pioneers still get along with fish alone. The hill village sells bread now.
 
