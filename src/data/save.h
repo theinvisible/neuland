@@ -32,9 +32,12 @@ namespace neuland::data {
 // 13 = most residents a party ever had, per tier (Devlog 081): players[].peak. Older worlds count who lives there now.
 // 14 = the good "food" is "fish" (Devlog 086).
 // 15 = safflower (Devlog 091): every island with the fertility tobacco or sugar cane gets safflower as well.
-// Saves from kMinReadableVersion on are read through the chain migrate5to6 -> ... -> migrate14to15; their stored worldHash
+// 16 = new needs (Devlog 095): the number tells older games apart. Their distilleries wait for coal, their tobacco farms for
+//      paper and their citizens for kites; the game says so once after loading (SaveMeta::version). The only change of the data:
+//      the sugar cane in a distillery moves to its new input slot.
+// Saves from kMinReadableVersion on are read through the chain migrate5to6 -> ... -> migrate15to16; their stored worldHash
 // counts as not comparable there (SaveMeta::migrated). For version == kSaveVersion the worldHash check stays strict.
-constexpr int kSaveVersion = 15;
+constexpr int kSaveVersion = 16;
 constexpr int kMinReadableVersion = 5;
 constexpr const char* kSaveMagic = "neuland-save";
 
@@ -64,6 +67,7 @@ struct SaveMeta {
         f32 targetX = 0.f, targetY = 0.f, yaw = 0.f, pitch = 0.f, dist = 0.f;
     };
     std::optional<Camera3> camera3;
+    int version = 0; // only when reading: the version the document was written with (Devlog 095), before any migration
 };
 
 // ID-Aufloesung fuer den Save: Defs-Listen + Waren-IDs (Index = Good). Tests koennen sie ohne JSON bauen.

@@ -128,6 +128,8 @@ void Game::applyLoadResult(const SimRunner::LoadResult& r) {
     mapName_ = r.meta.mapName;
     const std::string size = std::to_string(world().size.x) + "x" + std::to_string(world().size.y);
     toast(fmt(tr("Loaded: %s %s, tick %llu"), trName(mapName_), size, world().tick) + (r.meta.migrated ? tr(" (migrated)") : ""));
+    // An older game under the new needs (Devlog 095): say once what its buildings and citizens are waiting for now
+    if (std::string note = ui::oldSaveNote(defs_, snap(), r.meta.version); !note.empty()) toast(std::move(note), true, 12.f);
     if (r.meta.mapName != defs_.mapgen().name)
         log::info("load: Spielstand von Karte '{}' ({}), aktive Kartendefinition ist '{}'", r.meta.mapName, size, defs_.mapgen().name);
 }

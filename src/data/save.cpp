@@ -1160,6 +1160,41 @@ void migrate14to15(json& j, const SaveDefs& d) {
         }
     j["version"] = 15;
 }
+// v16 (Devlog 095): the needs changed. Slot 2 of a house was "alcohol or tobacco" and is alcohol now; what lies there stays and
+// counts as alcohol. The distillery got coal as a second input, and inputs are kept by slot, in the order of their ids: its sugar
+// cane moves from slot 0 to where the defs have it now, in the building and on its carts. Otherwise it would turn into coal.
+void migrate15to16(json& j, const SaveDefs& d) {
+    if (!j.contains("world") || !j["world"].is_object()) fail(LoadError::Corrupt, "migrate15to16: world is missing");
+    json& world = j["world"];
+    const auto sugar = std::find(d.goodIds.begin(), d.goodIds.end(), "sugar");
+    if (sugar != d.goodIds.end() && world.contains("buildings") && world["buildings"].is_array()) {
+        const i32 good = static_cast<i32>(sugar - d.goodIds.begin());
+        json& buildings = world["buildings"];
+        std::vector<i32> moved(buildings.size(), 0); // per handle: the new slot of the sugar cane, 0 = unchanged
+        for (usize h = 0; h < buildings.size(); ++h) {
+            json& b = buildings[h];
+            if (!b.is_object() || !b.contains("def") || !b["def"].is_string() || b["def"].get<std::string>() != "distillery") continue;
+            const u16 def = toDef(d, b["def"], "building");
+            if (def >= d.buildings.size()) continue;
+            const auto& in = d.buildings[def].production.inputs;
+            usize slot = 0;
+            while (slot < in.size() && in[slot].first != good) ++slot;
+            if (slot == 0 || slot >= in.size() || slot >= sim::kMaxInputs) continue;
+            if (!b.contains("inStock") || !b["inStock"].is_array() || b["inStock"].size() <= slot) fail(LoadError::Corrupt, "migrate15to16: inStock");
+            b["inStock"][slot] = b["inStock"][0];
+            b["inStock"][0] = 0;
+            moved[h] = static_cast<i32>(slot);
+        }
+        if (world.contains("carts") && world["carts"].is_array())
+            for (json& c : world["carts"]) {
+                if (!c.is_object() || !c.contains("home") || !c["home"].is_number_integer() || !c.contains("inputSlot")) continue;
+                const i64 home = c["home"].get<i64>();
+                if (home > 0 && static_cast<usize>(home) < moved.size() && moved[static_cast<usize>(home)] != 0 && c["inputSlot"] == 0)
+                    c["inputSlot"] = moved[static_cast<usize>(home)];
+            }
+    }
+    j["version"] = 16;
+}
 void migrateChain(json& j, const SaveDefs& d, int from) {
     for (; from < kSaveVersion; ++from) {
         switch (from) {
@@ -1173,6 +1208,7 @@ void migrateChain(json& j, const SaveDefs& d, int from) {
         case 12: migrate12to13(j); break;
         case 13: migrate13to14(j); break;
         case 14: migrate14to15(j, d); break;
+        case 15: migrate15to16(j, d); break;
         default: break;
         }
     }
@@ -1194,6 +1230,7 @@ LoadError worldFromJson(const json& j, const SaveDefs& d, sim::World& w, SaveMet
     sim::World loaded;
     SaveMeta m;
     m.migrated = version < kSaveVersion;
+    m.version = version;
     try {
         if (m.migrated) { // im try: Migrationsschritte melden Strukturfehler wie readWorld (LoadFail -> Corrupt)
             migratedDoc = j;

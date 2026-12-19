@@ -823,8 +823,12 @@ struct AiRound {
     // bars are still in stock or in the building, and not while another deposit is waiting.
     bool chainDead(const Building& b) const {
         const AiRule* rule = nullptr;
-        for (const AiRule& r : ai.rules)
-            if ((r.with >= 0 || r.forMine >= 0) && r.def == b.def) rule = &r;
+        // The rule of its island (Devlog 095): the charcoal burner at home goes with the mine, the one of a colony with the distillery
+        for (const AiRule& r : ai.rules) {
+            if ((r.with < 0 && r.forMine < 0) || r.def != b.def) continue;
+            if ((r.where == AiRule::Where::Home && b.island != home) || (r.where == AiRule::Where::Colony && b.island == home)) continue;
+            rule = &r;
+        }
         if (!rule || b.status == WorkStatus::NoRoad) return false;
         const i32 partnerDef = rule->with >= 0 ? rule->with : rule->forMine;
         const BuildingDef& partner = defs[static_cast<usize>(partnerDef)];

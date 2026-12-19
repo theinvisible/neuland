@@ -362,11 +362,19 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     REQUIRE(b[static_cast<usize>(tf)].resource.buildingDefs.size() == 1);
     CHECK(b[static_cast<usize>(tf)].resource.buildingDefs[0] == static_cast<u16>(tfield));
     CHECK(b[static_cast<usize>(tf)].production.outputGood == defs.goodIndex("tobacco"));
-    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 190); // Devlog 065: 3,2/min (halbe Tabakwaren-Rate des Vorbilds)
-    REQUIRE(b[static_cast<usize>(di)].production.inputs.size() == 1);
-    CHECK(b[static_cast<usize>(di)].production.inputs[0].first == defs.goodIndex("sugar"));
+    // Devlog 095: the tobacco farm rolls its tobacco in paper, 2 in 600 ticks (2 a minute, enough for 200 residents) ...
+    CHECK(b[static_cast<usize>(tf)].production.cycleTicks == 600);
+    CHECK(b[static_cast<usize>(tf)].production.outputAmount == 2);
+    CHECK(b[static_cast<usize>(tf)].production.inputs == std::vector<sim::GoodAmount>{{defs.goodIndex("paper"), 1}});
+    CHECK(b[static_cast<usize>(tf)].carts == 1); // the first farm with a cart of its own
+    // ... and the distillery burns coal: 2 sugar cane and 1 coal make 2 alcohol in 480 ticks (2.5 a minute, enough for 250)
+    const auto& in = b[static_cast<usize>(di)].production.inputs;
+    REQUIRE(in.size() == 2);
+    CHECK(std::count(in.begin(), in.end(), sim::GoodAmount{defs.goodIndex("sugar"), 2}) == 1);
+    CHECK(std::count(in.begin(), in.end(), sim::GoodAmount{defs.goodIndex("coal"), 1}) == 1);
     CHECK(b[static_cast<usize>(di)].production.outputGood == defs.goodIndex("alcohol"));
-    CHECK(b[static_cast<usize>(di)].production.cycleTicks == 72); // Devlog 065: 8,3 Alkohol/min, 2,2 Zuckerfarmen je Brennerei
+    CHECK(b[static_cast<usize>(di)].production.outputAmount == 2);
+    CHECK(b[static_cast<usize>(di)].production.cycleTicks == 480);
     CHECK(b[static_cast<usize>(di)].carts == 1);
     CHECK(b[static_cast<usize>(k)].cost.money == 500);
     REQUIRE(b[static_cast<usize>(k)].cost.materials.size() == 2);
@@ -390,9 +398,10 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     REQUIRE(sc.timeline.size() >= k0 + 5);
     const sim::TimelineStep* t = sc.timeline.data() + k0;
     CHECK(t[0].kind == K::Load);
-    REQUIRE(t[0].goods.size() == 2);
+    REQUIRE(t[0].goods.size() == 3);
     CHECK(hasAmount(t[0].goods, {defs.goodIndex("wood"), 40}));
-    CHECK(hasAmount(t[0].goods, {defs.goodIndex("tools"), 8}));
+    CHECK(hasAmount(t[0].goods, {defs.goodIndex("tools"), 9}));  // Devlog 095: trading post 5, distillery 2, safflower farm 2
+    CHECK(hasAmount(t[0].goods, {defs.goodIndex("bricks"), 8})); // the safflower farm costs 4
     CHECK(t[1].kind == K::Sail);
     CHECK(t[1].island == 2);
     CHECK(t[2].kind == K::Found);
@@ -400,7 +409,7 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     CHECK(t[3].kind == K::Unload);
     CHECK(t[4].kind == K::Build);
     CHECK(t[4].island == 2);
-    CHECK(t[4].items.size() == 3); // Devlog 089: sugar cane farm, fields and distillery; tobacco opens only at 100 settlers
+    CHECK(t[4].items.size() == 4); // sugar cane farm, fields, distillery and, since Devlog 095, the charcoal burner for its coal
     CHECK(t[4].ensure);
 }
 
@@ -633,14 +642,14 @@ TEST_CASE("scenario: zeitleiste mit symbolischen zielen") {
     CHECK(farm);
 }
 
-TEST_CASE("demo: bis zum ersten buerger in <= 32 spielminuten (zeitleiste, deterministisch)") {
+TEST_CASE("demo: bis zum ersten buerger in <= 40 spielminuten (zeitleiste, deterministisch)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
     REQUIRE(!sc.timeline.empty());
-    const int tobacco = defs.goodIndex("tobacco"), alcohol = defs.goodIndex("alcohol");
+    const int safflower = defs.goodIndex("safflower"), alcohol = defs.goodIndex("alcohol");
 
     auto play = [&](u64 ticks, u64& firstCitizen, i32& maxImport, u64& kontorBTick) {
         sim::World w;
@@ -656,7 +665,7 @@ TEST_CASE("demo: bis zum ersten buerger in <= 32 spielminuten (zeitleiste, deter
             sim::step(w, sd, cmds);
             cmds.clear();
             if (!kontorBTick && w.islands[1].city(1).kontor) kontorBTick = w.tick;
-            maxImport = std::max(maxImport, w.islands[0].city(1).stock[static_cast<usize>(tobacco)] + w.islands[0].city(1).stock[static_cast<usize>(alcohol)]);
+            maxImport = std::max(maxImport, w.islands[0].city(1).stock[static_cast<usize>(safflower)] + w.islands[0].city(1).stock[static_cast<usize>(alcohol)]);
             if (!firstCitizen)
                 for (usize i = 1; i < w.buildings.size(); ++i)
                     if (w.buildings[i].alive && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { firstCitizen = w.tick; break; }
@@ -666,17 +675,17 @@ TEST_CASE("demo: bis zum ersten buerger in <= 32 spielminuten (zeitleiste, deter
     const auto t0 = std::chrono::steady_clock::now();
     u64 first1 = 0, first2 = 0, kb1 = 0, kb2 = 0;
     i32 imp1 = 0, imp2 = 0;
-    // Devlog 089: 32 instead of 25 minutes. The chains open with the residents now (cloth at 20 pioneers, bread at 20 settlers,
-    // alcohol and felt hats at 50), and the pioneers need smoked fish to advance: the first citizen comes after 29.6 minutes.
-    const sim::World a = play(32 * sim::kTicksPerMinute, first1, imp1, kb1);
+    // Devlog 095: 40 instead of 32 minutes (Devlog 089: 32 instead of 25). Settlers advance with kites now: the chain opens at
+    // 100 settlers, the safflower comes from the colony, and in this world without villages the first citizen comes after 37.0 minutes (before: 29.6).
+    const sim::World a = play(40 * sim::kTicksPerMinute, first1, imp1, kb1);
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
-    const sim::World b = play(32 * sim::kTicksPerMinute, first2, imp2, kb2);
+    const sim::World b = play(40 * sim::kTicksPerMinute, first2, imp2, kb2);
     INFO("Kontor B bei Tick ", kb1, ", Import max ", imp1, ", erster Buerger bei Tick ", first1, ", Geld ", a.player(1).money);
     CHECK(kb1 > 0);
     CHECK(kb1 < 14500); // Devlog 089: founds at tick 14000 (Devlog 065: 10100), once the home chains stand and the wood is there
     CHECK(imp1 > 0);
     CHECK(first1 > 0);
-    CHECK(first1 <= 32 * sim::kTicksPerMinute);
+    CHECK(first1 <= 40 * sim::kTicksPerMinute);
     CHECK(a.player(1).money > 0);
     CHECK(a.ships[0].route.active); // Zeitleiste endet mit einer Handelsroute (M9): das Schiff pendelt weiter
     CHECK(sim::worldHash(a) == sim::worldHash(b));

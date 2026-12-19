@@ -85,7 +85,11 @@ TEST_CASE("house info: how many live there, what is missing, and what every good
     REQUIRE(smoked);
     CHECK(smoked->text == "Smoked fish 3/6 · +2 residents");
     CHECK(smoked->tone == ui::Tone::Ok);
-    CHECK(says(l, "Alcohol/Tobacco 0/6 · to advance to Citizens"));
+    CHECK(says(l, "Kites 0/6 · to advance to Citizens"));
+    const ui::InfoLine* alcohol = lineWith(l, "Alcohol 0/6");
+    REQUIRE(alcohol);
+    CHECK(alcohol->text == "Alcohol 0/6 · +2 residents (optional)");
+    CHECK(alcohol->tone == ui::Tone::Dim); // an extra that is missing is no lack (Devlog 095)
     CHECK(says(l, "Carriers: "));
     CHECK_FALSE(says(l, "Declines"));
 
@@ -138,27 +142,17 @@ TEST_CASE("house info: a coming decline says when and why; taxes that drive peop
     if (pop.growthMaxTax + 10 <= pop.stayMaxTax) CHECK(says(h.lines(), "nobody moves in"));
 }
 
-TEST_CASE("house info: an optional good is marked as such, in the house and in the building info (Devlog 090)") {
-    namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "neuland_test_house_info";
-    fs::remove_all(dir);
-    fs::copy(kDefsDir, dir, fs::copy_options::recursive);
-    nlohmann::json j = nlohmann::json::parse(std::ifstream(dir / "population.json"), nullptr, true, true);
-    j["needs"].push_back({{"goods", {"tobacco"}}, {"residents", 2}, {"fromTier", "settler"}, {"optional", true}, {"perResidentPerMinute", 0.01}});
-    std::ofstream(dir / "population.json") << j.dump();
-    data::Defs defs;
-    REQUIRE(defs.load(dir.string()));
+TEST_CASE("house info: an optional good is marked as such, in the house and in the building info (Devlog 090, 095)") {
+    const data::Defs& defs = realDefs();
     HouseView h(defs);
     h.b().tier = 1;
     h.b().residents = 15;
     h.stock({"fish", "cloth", "smoked_fish", "bread", "felt_hat"});
-    h.b().needStock[defs.population().slots() - 1] = 2;
+    h.b().needStock[7] = 2; // tobacco
     const ui::InfoLines l = h.lines();
     CHECK(says(l, "15 of 17 residents · more are moving in"));
     CHECK(says(l, "Tobacco 2/6 · +2 residents (optional)"));
-    CHECK(says(ui::buildingDatasheetLines(defs, static_cast<u16>(defs.buildingIndex("house"))), "  optional: Tobacco +2"));
-    std::error_code ec;
-    fs::remove_all(dir, ec);
+    CHECK(says(ui::buildingDatasheetLines(defs, static_cast<u16>(defs.buildingIndex("house"))), "  optional: Alcohol +2, Tobacco +2"));
 }
 
 TEST_CASE("house building info: what each tier wants, only what is new on it (Devlog 090)") {
@@ -172,8 +166,8 @@ TEST_CASE("house building info: what each tier wants, only what is new on it (De
     CHECK(settlers->text.find("Bread +3") != std::string::npos);
     CHECK(settlers->text.find("Felt hats +2") != std::string::npos);
     CHECK(settlers->text.find("Fish +5") == std::string::npos);
-    CHECK(says(l, "  advance with Alcohol/Tobacco"));
-    CHECK(says(l, "Citizens, up to 25 residents: also Alcohol/Tobacco +10"));
+    CHECK(says(l, "  advance with Kites"));
+    CHECK(says(l, "Citizens, up to 25 residents: also Kites +10"));
     CHECK(says(l, "Carriers: 1, one more per 10 residents"));
 }
 

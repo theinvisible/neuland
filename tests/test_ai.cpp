@@ -387,8 +387,12 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.rules[17].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
     CHECK(a.rules[17].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
     CHECK(a.rules[17].minGain == 40);
-    CHECK(a.rules[19].where == sim::AiRule::Where::Colony);      // Tabak nur auf der Kolonie
-    CHECK(a.rules[19].def == real.buildingIndex("farm_tobacco"));
+    CHECK(a.rules[19].where == sim::AiRule::Where::Colony);      // sugar cane only in the colony
+    CHECK(a.rules[19].def == real.buildingIndex("farm_sugar"));
+    CHECK(a.rules[21].def == real.buildingIndex("charcoal_burner")); // Devlog 095: the distillery burns coal ...
+    CHECK(a.rules[21].where == sim::AiRule::Where::Colony);
+    CHECK(a.rules[21].with == real.buildingIndex("distillery"));     // ... so the burner comes once it stands
+    for (const sim::AiRule& r : a.rules) CHECK(r.def != real.buildingIndex("farm_tobacco")); // needs paper: not before step 3.6
     CHECK(a.upgrade.on);                                         // Devlog 065: Ausbau von Kontor und Markthaus
     CHECK(a.upgrade.maxHubLoad == 85);
     CHECK(a.upgrade.minHubJam == 0);
@@ -920,7 +924,9 @@ TEST_CASE("m20: resourceCheck setzt keinen betrieb mit effizienz 0; bauplatzqual
     CHECK(samples4 > samples1); // es wurden mehrere Kandidaten je Bauplatz bewertet
 }
 
-TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route und erreicht buerger (160er-karte, 90 min)") {
+// Devlog 095: settlers advance with kites, and the AI learns that chain only in step 3.6 of docs/plan-warenketten.md. Until then
+// the test asks for what the sea still brings: alcohol, an extra good, in the houses at home. With 3.6 it is citizens again.
+TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route und bringt alkohol heim (160er-karte, 90 min)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
@@ -933,8 +939,13 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
     std::vector<sim::Command> cmds = sim::buildSettlement(w, defs.buildingDefs(), sc);
-    u64 colonyTick = 0, routeTick = 0, citizenTick = 0;
-    u64 lateTicks = 0, lateWithCitizens = 0; // letzte 30 Minuten: wie oft stand ein bewohntes Buergerhaus auf der Heimatinsel?
+    u64 colonyTick = 0, routeTick = 0, citizenTick = 0, alcoholTick = 0;
+    u64 lateTicks = 0, lateWithAlcohol = 0; // the last 30 minutes: how often did a house on the home island have alcohol in stock?
+    usize alcoholSlot = sim::kMaxNeeds;
+    for (usize k = 0; k < defs.population().slots(); ++k)
+        if (defs.population().needs[k].goods.front() == defs.goodIndex("alcohol")) alcoholSlot = k;
+    REQUIRE(alcoholSlot < sim::kMaxNeeds);
+    auto drinks = [&](const sim::Building& b) { return b.alive && b.owner == 2 && b.island == 3 && sd.buildings[b.def].residence && b.needStock[alcoholSlot] > 0; };
     std::vector<sim::AiSeaPhase> seen;
     sim::resetSimStats();
     for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
@@ -948,12 +959,10 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
         if (!citizenTick)
             for (usize i = 1; i < w.buildings.size(); ++i)
                 if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { citizenTick = w.tick; break; }
+        if (!alcoholTick && std::any_of(w.buildings.begin() + 1, w.buildings.end(), drinks)) alcoholTick = w.tick;
         if (t >= 60 * sim::kTicksPerMinute && t % 10 == 0) { // jede Sekunde reicht
             ++lateTicks;
-            for (usize i = 1; i < w.buildings.size(); ++i) {
-                const sim::Building& b = w.buildings[i];
-                if (b.alive && b.owner == 2 && b.island == 3 && b.tier >= 2 && b.residents > 0) { ++lateWithCitizens; break; }
-            }
+            if (std::any_of(w.buildings.begin() + 1, w.buildings.end(), drinks)) ++lateWithAlcohol;
         }
     }
     // Reihenfolge der Phasen: Idle -> Loading -> Sailing -> Founding -> Unloading -> Colonizing -> Trading
@@ -962,21 +971,16 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     CHECK(seen == expected);
     CHECK(colonyTick > 0);
     CHECK(routeTick > colonyTick);
-    CHECK(citizenTick > routeTick); // die Abnahme aus PLAN.md M20: eine KI erreicht Buerger und haelt sie ueber See versorgt
+    CHECK(alcoholTick > routeTick); // the acceptance of PLAN.md M20, until step 3.6: an AI supplies its houses across the sea
+    CHECK(citizenTick == 0);        // no kites yet (step 3.6)
     CHECK(w.aiState(2).sea.island == 2); // Suedgold: die einzige Insel mit Tabak/Zucker
     CHECK(w.ships[1].owner == 2);
     CHECK(w.ships[1].route.stops[0].island == 2);
     CHECK(w.ships[1].route.stops[1].island == 3);
-    // Nicht der Lagerbestand am Stichtag — der ist gerade dann leer, wenn die Buerger gut versorgt sind und ihn
-    // wegkonsumieren (seit dem Lager-Rueckfall aus Devlog 033 laufen die Karren zuverlaessiger). Gefragt ist, ob
-    // die Route die Buerger *haelt*.
-    // Seit Devlog 059 ueber einen **Zeitraum** statt am letzten Tick: die Kolonie liefert nur wenige Einheiten Tabak
-    // und Alkohol je Fahrt, die Buergerhaeuser kommen und gehen deshalb im Takt der Schiffsankuenfte — mit der alten
-    // wie mit der neuen Abholreihenfolge der Karren (gemessen alle fuenf Minuten ab Minute 60: alt 7/8/0/3/9/6
-    // Buergerhaeuser, neu 2/2/0/1/1/0). Ein Stichtag trifft dabei zufaellig eine Luecke oder nicht; "haelt sie
-    // versorgt" heisst, dass in einem guten Teil der letzten halben Stunde Buerger auf der Heimatinsel wohnen.
-    MESSAGE("see: in " << lateWithCitizens << " von " << lateTicks << " Sekunden der letzten 30 Minuten wohnt mindestens ein Buergerhaus");
-    CHECK(lateWithCitizens * 3 >= lateTicks); // mindestens ein Drittel der Zeit
+    // Not the stock on the last tick: it is empty just when the houses are well supplied. Asked is whether the route *keeps* them
+    // supplied, over the last half hour (Devlog 059).
+    MESSAGE("sea: in " << lateWithAlcohol << " of " << lateTicks << " seconds of the last 30 minutes a house at home has alcohol");
+    CHECK(lateWithAlcohol * 3 >= lateTicks); // at least a third of the time
     CHECK(sim::homeIslandOf(w, 2) == 3); // die Kolonie (kleinere ID) ist nicht zur Heimat geworden
     CHECK(sim::simStats().ai[1].seaCommands >= 6);
     // Der Mensch hat sein Kontor B auf derselben Insel gegruendet (Demo-Zeitleiste) — zwei Parteien teilen sich Suedgold
@@ -1045,12 +1049,16 @@ TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed
     }
 }
 
-TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt buerger, jeder lauf deterministisch") {
+TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt alkohol, jeder lauf deterministisch") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
     const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
-    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 residents20 = 0; i32 citizenHouses = 0; u64 hash = 0; };
+    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 residents20 = 0; i32 citizenHouses = 0; i32 alcoholMinutes = 0; u64 hash = 0; };
+    usize alcoholSlot = sim::kMaxNeeds;
+    for (usize k = 0; k < defs.population().slots(); ++k)
+        if (defs.population().needs[k].goods.front() == defs.goodIndex("alcohol")) alcoholSlot = k;
+    REQUIRE(alcoholSlot < sim::kMaxNeeds);
     auto count = [&](const sim::World& w, i32& buildings, i32* houses = nullptr, i32* citizens = nullptr, i32* residents = nullptr) {
         for (usize i = 1; i < w.buildings.size(); ++i) {
             const sim::Building& b = w.buildings[i];
@@ -1072,6 +1080,9 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
         for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
             sim::step(w, sd, sim::kNoCommands);
             if (w.tick == 20 * sim::kTicksPerMinute) count(w, r.buildings20, &r.houses20, nullptr, &r.residents20);
+            if (w.tick % sim::kTicksPerMinute == 0) // minutes in which a house of the AI has alcohol in stock
+                r.alcoholMinutes += std::any_of(w.buildings.begin() + 1, w.buildings.end(), [&](const sim::Building& b) {
+                    return b.alive && b.owner == 2 && sd.buildings[b.def].residence && b.needStock[alcoholSlot] > 0; });
         }
         r.hash = sim::worldHash(w);
         count(w, r.buildings, nullptr, &r.citizenHouses);
@@ -1094,9 +1105,15 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     CHECK(easy.residents20 < hard.residents20);
     MESSAGE("after 20 min: houses " << easy.houses20 << "/" << normal.houses20 << "/" << hard.houses20 << ", residents " << easy.residents20
             << "/" << normal.residents20 << "/" << hard.residents20);
-    CHECK(easy.citizenHouses == 0);   // ohne See kein Alkohol/Tabak, also keine Buerger
-    CHECK(normal.citizenHouses > 0);
-    CHECK(hard.citizenHouses > 0);
+    // Devlog 095: settlers advance with kites, which the AI builds only from step 3.6 of docs/plan-warenketten.md on. Until then
+    // nobody has citizens, and what tells the levels apart is the alcohol from the colony. With 3.6 it is citizens again.
+    CHECK(easy.citizenHouses == 0);
+    CHECK(normal.citizenHouses == 0);
+    CHECK(hard.citizenHouses == 0);
+    CHECK(easy.alcoholMinutes == 0); // no sea, no alcohol
+    CHECK(normal.alcoholMinutes > 10);
+    CHECK(hard.alcoholMinutes > 10);
+    MESSAGE("minutes with alcohol in a house: " << easy.alcoholMinutes << "/" << normal.alcoholMinutes << "/" << hard.alcoholMinutes);
     CHECK(normal.hash != hard.hash);
     CHECK(run({1, 1, 1}).hash == easy.hash); // deterministisch
     // Die Achsen wirken getrennt: Wirtschaft 3 ohne Expansion ist nicht dasselbe wie schwer

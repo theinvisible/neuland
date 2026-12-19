@@ -131,8 +131,8 @@ void houseLines(InfoLines& out, const data::Defs& defs, const sim::Snapshot& sna
         case sim::NeedRole::Extra: text = fmt(tr("%s %d/%d · +%d residents (optional)"), name.c_str(), stock, pop.houseBuffer, n.residents); break;
         default: text = fmt(tr("%s %d/%d · to advance to %s"), name.c_str(), stock, pop.houseBuffer, top ? "?" : trName(pop.tiers[b.tier + 1].name)); break;
         }
-        // a missing advance good is a chance, not a lack: grey, not yellow
-        InfoLine l{std::move(text), stock > 0 ? Tone::Ok : (role == sim::NeedRole::Advance ? Tone::Dim : Tone::Warn)};
+        // a missing advance good or extra is a chance, not a lack: grey, not yellow
+        InfoLine l{std::move(text), stock > 0 ? Tone::Ok : (role == sim::NeedRole::Basic ? Tone::Warn : Tone::Dim)};
         l.good = n.goods.empty() ? -1 : n.goods.front();
         out.push_back(std::move(l));
     }
@@ -339,6 +339,24 @@ std::vector<i32> newlyExhausted(const data::Defs& defs, const sim::Snapshot& sna
     seen.resize(deposits.size());
     for (usize i = 0; i < deposits.size(); ++i) seen[i] = deposits[i].amount;
     return out;
+}
+
+std::string oldSaveNote(const data::Defs& defs, const sim::Snapshot& snap, int version) {
+    if (version >= 16) return {};
+    const sim::PopulationDef& pop = defs.population();
+    const int kite = defs.goodIndex("kite"), distillery = defs.buildingIndex("distillery"), tobacco = defs.buildingIndex("farm_tobacco");
+    i32 kiteTier = -1; // the tier that needs kites as a basic good
+    for (const sim::PopulationDef::Need& n : pop.needs)
+        if (n.advanceTier >= 0 && std::find(n.goods.begin(), n.goods.end(), kite) != n.goods.end()) kiteTier = n.advanceTier + 1;
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    for (usize h = 1; h < snap.world.buildings.size(); ++h) {
+        const sim::Building& b = snap.world.buildings[h];
+        if (!b.alive || b.owner != snap.viewPlayer || b.def >= bd.size()) continue;
+        const bool changed = static_cast<int>(b.def) == distillery || static_cast<int>(b.def) == tobacco ||
+                             (bd[b.def].residence && kiteTier >= 0 && static_cast<i32>(b.tier) >= kiteTier);
+        if (changed) return tr("New rules: citizens need kites, distilleries need coal and tobacco farms need paper");
+    }
+    return {};
 }
 
 DeclineNews newlyDeclining(const data::Defs& defs, const sim::Snapshot& snap, std::vector<u8>& seen) {

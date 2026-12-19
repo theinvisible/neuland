@@ -249,25 +249,32 @@ TEST_CASE("residents: the basic goods of a tier have to add up to its maxResiden
     fs::remove_all(dir, ec);
 }
 
-TEST_CASE("residents: citizens of an older savegame keep their tier and shrink to what their goods allow (Devlog 089)") {
+TEST_CASE("residents: citizens of an older savegame shrink to what their goods allow; without all basic goods they decline (Devlog 095)") {
     const sim::PopulationDef& pop = realDefs().population();
-    House h(pop, 2, 25);
-    h.give({"fish", "cloth", "alcohol", "bread"}); // what a house had before smoked fish and felt hats
-    for (const usize k : {0u, 1u, 2u, 3u}) h.w.buildings[h.house].needStock[k] = 6;
+    // Until Devlog 095 alcohol or tobacco made a citizen house 25. Now kites do: with every other good it stays at 15 + 2 for the
+    // alcohol and keeps its tier; a house from before smoked fish and felt hats falls back to settlers.
+    struct Case { std::initializer_list<const char*> goods; std::initializer_list<usize> slots; u8 tier; i32 residents; int walkers; };
+    const Case cases[] = {{{"fish", "cloth", "alcohol", "bread", "smoked_fish", "felt_hat"}, {0, 1, 2, 3, 4, 5}, 2, 17, 2},
+                          {{"fish", "cloth", "alcohol", "bread"}, {0, 1, 2, 3}, 1, 13, 2}};
+    for (const Case& c : cases) {
+        House h(pop, 2, 25);
+        h.give(c.goods);
+        for (const usize k : c.slots) h.w.buildings[h.house].needStock[k] = 6;
 
-    data::SaveDefs saveDefs;
-    saveDefs.buildings = h.defs;
-    saveDefs.population = &pop;
-    for (const auto& g : realDefs().goods()) saveDefs.goodIds.push_back(g.id);
-    data::SaveMeta meta;
-    const nlohmann::json doc = data::worldToJson(h.w, saveDefs, meta);
-    sim::World loaded;
-    REQUIRE(data::worldFromJson(doc, saveDefs, loaded, meta) == data::LoadError::None);
-    h.w = std::move(loaded);
-    CHECK(h.b().residents == 25);
+        data::SaveDefs saveDefs;
+        saveDefs.buildings = h.defs;
+        saveDefs.population = &pop;
+        for (const auto& g : realDefs().goods()) saveDefs.goodIds.push_back(g.id);
+        data::SaveMeta meta;
+        const nlohmann::json doc = data::worldToJson(h.w, saveDefs, meta);
+        sim::World loaded;
+        REQUIRE(data::worldFromJson(doc, saveDefs, loaded, meta) == data::LoadError::None);
+        h.w = std::move(loaded);
+        CHECK(h.b().residents == 25);
 
-    h.run(pop.declineTicks + 2000);
-    CHECK(h.b().tier == 2);
-    CHECK(h.b().residents == 21); // fish 5, cloth 3, alcohol or tobacco 10, bread 3
-    CHECK(h.walkers() == 3);
+        h.run(pop.declineTicks + 2000);
+        CHECK(h.b().tier == c.tier);
+        CHECK(h.b().residents == c.residents);
+        CHECK(h.walkers() == c.walkers);
+    }
 }

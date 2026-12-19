@@ -1,5 +1,5 @@
 {
-  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Every party starts with 20 wood (Devlog 065): three woodcutters, a fisher and three houses first. Since Devlog 089 the build steps are 'ensure' steps: totals on the island, placed as soon as they are unlocked and affordable, checked every 60 ticks. In that order: the cloth chain (open at 20 pioneers), more houses and woodcutters, the market house, smokehouse and a second fisher (50 pioneers), bread (20 settlers), alpaca farm and hatter (50 settlers). The colony follows at minute 22 with sugar cane and a distillery (50 settlers), the route brings alcohol home. The first citizen arrives after about 30 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default.",
+  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Every party starts with 20 wood (Devlog 065): three woodcutters, a fisher and three houses first. Since Devlog 089 the build steps are 'ensure' steps: totals on the island, placed as soon as they are unlocked and affordable, checked every 60 ticks. In that order: the cloth chain (open at 20 pioneers), more houses and woodcutters, the market house, smokehouse and a second fisher (50 pioneers), a stonemason, bread (20 settlers), alpaca farm and hatter (50 settlers). The colony follows at minute 22 with sugar cane, a distillery and its charcoal burner (50 settlers); the tool chain at home comes after it, earlier it took the wood the colony needs. Since Devlog 095 settlers advance with kites: at 100 settlers the colony grows safflower, the route brings it home with the alcohol, and Nordland gets a paper mill, dye works and kite maker, with a second sheep farm and smokehouse to feed them. The 20 tools of the start are just enough: weaver and bakery 2 each, the colony 9 (trading post 5, distillery 2, safflower farm 2) and the three workshops of the kite chain 2 each; the tool chain at home only adds to that. The first citizen arrives after about 35 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default.",
   "island": 1,
   "roads": true,
   "window": {
@@ -96,6 +96,19 @@
       }
     },
     {
+      "tick": 4000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "stonemason",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
       "tick": 4800,
       "build": {
         "island": 1,
@@ -145,7 +158,8 @@
       "tick": 13200,
       "load": {
         "wood": 40,
-        "tools": 8
+        "tools": 9,
+        "bricks": 8
       }
     },
     {
@@ -164,7 +178,8 @@
       "tick": 14100,
       "unload": {
         "wood": 40,
-        "tools": 8
+        "tools": 9,
+        "bricks": 8
       }
     },
     {
@@ -184,6 +199,10 @@
           {
             "id": "distillery",
             "count": 1
+          },
+          {
+            "id": "charcoal_burner",
+            "count": 1
           }
         ],
         "window": {
@@ -195,20 +214,146 @@
       }
     },
     {
+      "tick": 15000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "iron_mine",
+            "count": 1
+          },
+          {
+            "id": "charcoal_burner",
+            "count": 1
+          },
+          {
+            "id": "smelter",
+            "count": 1
+          },
+          {
+            "id": "toolsmith",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
       "tick": 16400,
       "route": {
         "stops": [
           {
             "island": 2,
             "load": {
-              "alcohol": 50
+              "alcohol": 50,
+              "safflower": 30
             }
           },
           {
             "island": 1,
             "unload": {
-              "alcohol": 50
+              "alcohol": 50,
+              "safflower": 30
             }
+          }
+        ]
+      }
+    },
+    {
+      "tick": 16800,
+      "build": {
+        "island": 2,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_safflower",
+            "count": 1
+          },
+          {
+            "id": "field_safflower",
+            "count": 12
+          }
+        ],
+        "window": {
+          "x": -12,
+          "y": -10,
+          "w": 25,
+          "h": 23
+        }
+      }
+    },
+    {
+      "tick": 16900,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "woodcutter",
+            "count": 7
+          },
+          {
+            "id": "paper_mill",
+            "count": 1
+          },
+          {
+            "id": "dye_works",
+            "count": 1
+          },
+          {
+            "id": "kite_maker",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 17000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_sheep",
+            "count": 2
+          },
+          {
+            "id": "pasture",
+            "count": 24
+          }
+        ]
+      }
+    },
+    {
+      "tick": 19000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_grain",
+            "count": 2
+          },
+          {
+            "id": "field_grain",
+            "count": 24
+          },
+          {
+            "id": "smokehouse",
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "tick": 19000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "fisher",
+            "count": 3
           }
         ]
       }

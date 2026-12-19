@@ -33,20 +33,34 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **Dye works.** Dyes cloth with safflower: one of each gives a dyed cloth every 20 seconds. Cloth comes from the cold islands,
   safflower from the warm ones, so one of them has to travel by ship. The dye works takes its cloth straight from the weaver,
   so build an extra weaver if your houses should not go short. It opens at 100 settlers.
-- **Kite maker.** Builds kites from paper and dyed cloth, one every 24 seconds, on any island. It opens at 100 settlers. Houses
-  don't use kites yet.
+- **Kite maker.** Builds kites from paper and dyed cloth, one every 24 seconds, on any island. It opens at 100 settlers.
 
 ### Changed
 
+- **Settlers advance with kites.** A full settler house needs kites to become a citizen house, and citizens need them to stay at
+  25 residents. Kites take paper, cloth and safflower, so the way to citizens leads over a warm island. Alcohol and tobacco no
+  longer let anyone advance.
+- **Alcohol and tobacco are extras.** Settlers and citizens take them if you have them: each makes room for 2 more residents, up
+  to 19 settlers or 29 citizens in a house. Nobody leaves the tier or gets a warning sign for lacking them.
+- **The distillery burns coal.** It makes 2 alcohol from 2 sugar cane and 1 coal every 48 seconds, enough for 250 residents. Build
+  a charcoal burner near it or ship coal in.
+- **The tobacco farm needs paper.** It rolls 2 tobacco from 1 paper every 60 seconds, enough for 200 residents, and has a cart of
+  its own to fetch the paper from a paper mill or the store.
+- **Older savegames.** Their distilleries wait for coal, their tobacco farms for paper, and their citizens shrink to 15 residents
+  until they get kites. The game tells you so once when you load such a game.
+- **Long messages are shown in full.** A message that does not fit into the top bar now appears below it instead of being cut
+  off.
+- **Opponents stop at settlers for now.** They still found a colony and bring alcohol home, but they do not build the kite chain
+  yet.
 - **The safflower farm costs 2 tools and 4 bricks** besides gold and wood, like every new building from here on.
 
 - **Every good counts.** Each good in a house's stock makes room for more people: fish for 5, cloth for 3 more, so a pioneer house
   is full with both. Settlers add bread, smoked fish and felt hats, up to 15. A missing good costs only its share of the residents,
-  not the whole house, and a short gap costs nobody. Pioneers advance with smoked fish, settlers still with alcohol or tobacco. A
+  not the whole house, and a short gap costs nobody. Pioneers advance with smoked fish. A
   house falls back a tier only when its goods hold fewer people than the tier below.
 - **More walkers.** A house sends one more walker for every 10 residents, so big houses keep their stocks up.
-- **Chains open with your town.** The cloth chain opens at 20 pioneers, bread at 20 settlers, alcohol at 50 settlers and tobacco at
-  100 settlers.
+- **Chains open with your town.** The cloth chain opens at 20 pioneers, bread at 20 settlers, alcohol at 50 settlers, tobacco and
+  the kite chain at 100 settlers.
 - **Opponents follow the new rules.** They build smokehouses, alpaca farms and hatters, and more woodcutters and fishers, and they
   hardly ever fall back a tier.
 - **Houses tell you what they need.** The house info shows each good with its icon, its stock and how many people it makes room

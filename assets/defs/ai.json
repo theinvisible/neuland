@@ -12,6 +12,8 @@
   "_growth": "What keeps a settlement going (Devlog 085, measured over 216 seeds and all levels). essentialPatience: rounds the AI waits for the first building of its kind (count below atLeast) before anything behind it in the list gets a turn; failsBeforeGiveUp is the same for everything else. lastResortAfter: after so many rounds without a building a road may cross own fields, and a building whose road is longer than maxCommands may take a round to itself, up to maxPackage commands. saveHouses of the rule markthaus: from this many houses on no further house is built while a market house is due and only lacks material (3 wood for a house, 10 for a market house). saveHouses of the expansion: from this many houses on the home island growth pauses until the cargo for the colony is complete.",
   "_tools": "The tool chain (Devlog 085) is only built at home and only when it is needed: belowStock tools, and aboveStock bricks so that smelter and toolsmith do not get stuck halfway. The charcoal burner comes first (forMine: only while a mine could still be built), because good forest is harder to find than the ore; the mine goes with it, smelter and toolsmith go with the mine. Until the chain stands, upgrades of trading post and market houses leave the bricks alone. When the deposit is empty, the AI tears all four down again (demolish, so not the easy one).",
 
+  "_colony": "Since Devlog 095 the distillery burns coal: the colony gets a charcoal burner once its distillery stands (with). The tobacco farm needs paper now and has no rule until the AI learns the kite chain (step 3.6 of docs/plan-warenketten.md); without a paper mill it would only stand still.",
+
   "opponents": [3],
 
   "_upgrade": "Ausbau von Kontor und Markthaus (Devlog 065), fuer alle Stufen gleich. Karren: ein eigener Hub ist ueberlastet (Auslastung >= maxHubLoad %; mit minHubJam > 0 zusaetzlich so viele wartende Betriebe im Radius wie bei der Markthaus-Regel) und die naechste Stufe hat mehr Karren — der Ausbau geht dann vor einem Entlastungs-Markthaus. minHubJam 0: ein Ausbau kostet kein Land, und der Stau zeigt sich mit den 1602-Ketten oft als 'Rohstoff fehlt' beim Verarbeiter statt als voller Puffer beim Erzeuger. Lager: eine Ware steht bei >= fillPercent % der Inselkapazitaet und die naechste Stufe hat mehr Lager. Bezahlt wird ueber reserveMoney, die Bevoelkerungsbedingung steht in buildings.json.",
@@ -59,9 +61,9 @@
     { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minRelief": 3, "reliefWeight": 40, "maxHubLoad": 85, "minHubJam": 3, "minLoadRelief": 4, "holdRounds": 0, "holdCycle": 48, "saveHouses": 6, "minEconomy": 1 },
     { "id": "house",      "atLeast": 1, "perHouses": 1, "where": "home" },
 
-    { "id": "farm_tobacco", "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
     { "id": "farm_sugar",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
     { "id": "distillery",   "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "needsInputOnIsland": true },
+    { "id": "charcoal_burner", "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "with": "distillery", "needsResourceOnIsland": true },
     { "id": "farm_grain",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
     { "id": "farm_sheep",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
     { "id": "weaver",       "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "needsInputOnIsland": true }

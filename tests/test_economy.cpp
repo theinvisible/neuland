@@ -433,18 +433,27 @@ TEST_CASE("defs: population laden — stufen, alternativen, hundertstel, wohnhau
     CHECK(p.tiers[0].id == "pioneer");
     CHECK(p.tiers[0].maxResidents == 8);
     CHECK(p.tiers[0].taxH == 200);
-    // One list for all tiers (Devlog 089): the old slots stay where they were (fish, cloth, alcohol/tobacco, bread), smoked fish
-    // and felt hats come after them
-    REQUIRE(p.needs.size() == 6);
-    const char* order[] = {"fish", "cloth", "alcohol", "bread", "smoked_fish", "felt_hat"};
-    for (usize k = 0; k < 6; ++k) CHECK(p.needs[k].goods[0] == defs.goodIndex(order[k]));
-    CHECK(p.needs[2].goods == std::vector<i32>{defs.goodIndex("alcohol"), defs.goodIndex("tobacco")});
+    // One list for all tiers (Devlog 089): the old slots stay where they were (fish, cloth, alcohol, bread), then smoked fish and
+    // felt hats, then kites and tobacco (Devlog 095)
+    REQUIRE(p.needs.size() == 8);
+    const char* order[] = {"fish", "cloth", "alcohol", "bread", "smoked_fish", "felt_hat", "kite", "tobacco"};
+    for (usize k = 0; k < 8; ++k) CHECK(p.needs[k].goods == std::vector<i32>{defs.goodIndex(order[k])}); // no alternatives any more
     CHECK(p.needs[0].rateM == 40);
     CHECK(p.needs[3].rateM == 20);
     CHECK(p.role(0, 0) == sim::NeedRole::Basic);
     CHECK(p.role(4, 0) == sim::NeedRole::Advance); // smoked fish: the advance good of the pioneers ...
     CHECK(p.role(4, 1) == sim::NeedRole::Basic);   // ... and an ordinary good of the settlers
-    CHECK(p.role(2, 1) == sim::NeedRole::Advance); // alcohol or tobacco until stage 3
+    CHECK(p.role(6, 1) == sim::NeedRole::Advance); // kites: the advance good of the settlers (Devlog 095) ...
+    CHECK(p.role(6, 2) == sim::NeedRole::Basic);   // ... and the citizens live on them
+    CHECK(p.needs[6].residents == 10);             // until stage 4 brings sorbet and mushrooms
+    CHECK(p.needs[6].rateM == 12);
+    for (const usize k : {usize{2}, usize{7}}) {   // alcohol and tobacco: extras from the settlers on
+        CHECK(p.role(k, 0) == sim::NeedRole::None);
+        CHECK(p.role(k, 1) == sim::NeedRole::Extra);
+        CHECK(p.role(k, 2) == sim::NeedRole::Extra);
+        CHECK(p.needs[k].residents == 2);
+        CHECK(p.needs[k].rateM == 10);
+    }
     CHECK(p.role(3, 0) == sim::NeedRole::None);    // no bread for pioneers
     CHECK(p.residentsPerWalker == 10);
     // The basic goods of each tier add up to its maxResidents

@@ -6,7 +6,7 @@ and trade across the sea.
 ![A town with farms, houses and a mill on the coast](docs/images/town.jpg)
 
 - **Islands** with mountain ranges, rivers, forests and coral reefs, on a map with three islands or a large one with six.
-- **Production chains** for fish, bread, cloth, tobacco, alcohol, bricks and tools. Carts fetch every good over your roads; on stone
+- **Production chains** for fish, bread, cloth, kites, tobacco, alcohol, bricks and tools. Carts fetch every good over your roads; on stone
   roads they are faster than on dirt roads.
 - **Residents** advance from pioneers to settlers to citizens, want more at each step and pay more taxes.
 - **Computer opponents** in three strengths that build and trade by the same rules as you, plus native villages to trade with.
@@ -161,8 +161,8 @@ ticks (600 ticks = 1 game minute) and prints, per island, the storage table, a s
 ticks/s and the `worldHash` (two runs must give the same hash). `--csv` writes a line
 `tick,island,capacity,money,residents,houses,working,idle,<goods...>` every `--every` ticks — for tuning
 `buildings.json`/`population.json`; `--report` prints gold, balance, residents per tier, houses and active producers
-per game minute. Scenarios: `demo.json` (complete loop with a trade route from tick 16400), `start.json` (starting
-layout without a timeline), `bis_buerger.json` (the demo without sea trade — stays at settlers).
+per game minute. Scenarios: `demo.json` (complete loop with a colony, a trade route from tick 16400 and the kite chain), `start.json` (starting
+layout without a timeline), `bis_buerger.json` (the demo without sea trade — no safflower, no kites, so it stays at settlers).
 `--sail X,Y` sends the starting ship there at tick 1 (land → nearest water); the final output shows each ship's state,
 position, heading, remaining waypoints and hold, plus "erster Buerger bei Tick N" (first citizen at tick N) and the
 storage of all settled islands. The scenario's timeline (see below) is played back tick by tick. `--list` lists all
@@ -471,18 +471,22 @@ stock, space and storage capacity, the rest is dropped). **Founding a Kontor** (
 lies within `nav.foundRadius` of an unsettled island and the Kontor's `cost` (`buildings.json`: 500 gold, 20 wood, 5
 tools) is on board ⇒ Kontor + landing stage appear and the island gets a storage of its own (empty — building material
 comes by ship). Island B (Suedgold) has the fertilities tobacco/sugar cane/safflower: `farm_tobacco`/`field_tobacco`,
-`farm_sugar`/`field_sugar`, `distillery` (sugar cane → alcohol) — settlers need alcohol **or** tobacco to advance to
-citizens. Safflower (`farm_safflower`/`field_safflower`, devlog 091) grows only on the warm islands and goes into the dye works (below).
+`farm_sugar`/`field_sugar`, `distillery`. Since devlog 095 the distillery burns coal (2 sugar cane + 1 coal → 2 alcohol, enough
+for 250 residents) and the tobacco farm rolls its tobacco in paper (1 paper → 2 tobacco, enough for 200; it is the first farm
+with an input and a cart of its own). Alcohol and tobacco are **extras**: settlers and citizens take them for 2 more residents
+each, but they count neither for advancing nor for declining. Settlers advance to citizens with **kites**. Safflower (`farm_safflower`/`field_safflower`, devlog 091) grows only on the warm islands and goes into the dye works (below).
 The paper mill (`paper_mill`, devlog 092) turns wood into paper; it must touch a river
 (`"river": true`, otherwise `NoRiver`), counts river tiles as its resource and turns towards the river by itself
 (`sim::siteRot`, like a mine towards its deposit). The dye works (`dye_works`, devlog 093) turns cloth and safflower
 into dyed cloth on any island; one of its inputs always comes by ship. The kite maker (`kite_maker`, devlog 094) builds
-kites from paper and dyed cloth, the end of that chain. Since devlog 086 every tier eats fish (a fisher brings 2 a trip, enough for 125 residents), and settlers and
+kites from paper and dyed cloth, the end of that chain; since devlog 095 kites are what lets settlers advance and what citizens
+live on (+10 residents until sorbet and mushrooms come). Since devlog 086 every tier eats fish (a fisher brings 2 a trip, enough for 125 residents), and settlers and
 citizens also want bread (grain farm, mill, bakery; one bakery feeds 250). Island C (Ostwacht) has grain/wool like Nordland and has been the home of the AI opponent in the default match
 since M14 (`assets/defs/ai.json`, field `opponents`). Since M20 the AI has a starting ship and a sea automaton: if the
 highest inhabited tier lacks a good for advancing that cannot be made on any of its own islands, it loads wood and
 tools, founds a Kontor on an island with new fertilities (Suedgold), builds there through the `where: colony` rules and
-sets up a trade route — and reaches citizens. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
+sets up a trade route. Since devlog 095 that brings it alcohol but no citizens: it learns the kite chain in the next step
+(`docs/plan-warenketten.md`, 3.6). Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build` rules know `belowStock`, `aboveStock`, `minEconomy`, `where` (home/colony), `needsInputOnIsland`, and for the tool chain
 `with` (only with an own building of that kind) and `forMine` (only while such a mine could be built), and for bread
@@ -541,8 +545,10 @@ execution (the island's landing stage; unsettled: the prospective landing stage 
 `"ensure": true` (devlog 089) the counts are totals on the island: from its tick on, the step looks every 60 ticks and
 places what is missing, as far as it is unlocked and affordable — a step at a fixed tick lost a building for good when it
 was still locked. `--demo`, `sim_headless` and the acceptance test play the same timeline; `demo.json` reaches its first
-citizen after ~30 game minutes. Every party starts with 20 wood (devlog 065), so the demo grows its settlement on island 1
-in `ensure` steps as the chains open, and founds the colony at minute 22.
+citizen after ~35 game minutes. Every party starts with 20 wood (devlog 065), so the demo grows its settlement on island 1
+in `ensure` steps as the chains open, and founds the colony at minute 22. Since devlog 095 it builds the whole kite chain: safflower
+in the colony, paper mill, dye works and kite maker at home. `demo_512.json` is the same on the 512 map, with two more market
+houses towards mountain and river.
 
 **Site window** (M18): `"window": { "x": -10, "y": -8, "w": 21, "h": 19 }` (default = the old fixed window) sets where
 `buildSettlement` looks for sites relative to the Kontor — large islands with a coastal Kontor need more, and a `build`
@@ -556,7 +562,7 @@ the sim warns (`szenario: 'markthaus' nur 0/1 gesetzt …`) instead of keeping q
 |---|---|
 | `economy { startMoney, moveInTicks, moveOutTicks, advanceTicks, declineTicks, houseBuffer, houseReorder, houseShareStep, walkerSpeed, walkerCapacity, residentsPerWalker, growthMaxTax, stayMaxTax }` | Starting money; intervals for moving in/out; ticks until advancing/declining; house stock per need; reorder threshold (0 = houseBuffer) and step plan per island (0 = off, see Logistics); speed/capacity of the residents; one more walker per `residentsPerWalker` residents (0 = always one); tax thresholds in % (moving in up to `growthMaxTax`, moving out from `stayMaxTax`+1) |
 | `tiers[] { id, name, maxResidents, taxPerResidentPerMinute }` | Tiers (pioneers → settlers → citizens; model `tier:<id>` in `models.json`), tax per resident. `maxResidents` has to be the sum of the basic goods of the tier (checked when loading) |
-| `needs[] { goods [...], residents, perResidentPerMinute, fromTier \| advanceFrom, optional }` | **One** list for all tiers (devlog 089); the index is the slot in the house stock, so new goods go to the end. A list of alternatives (alcohol **or** tobacco); how far the good in stock raises the limit of the house; consumption per resident and minute in steps of **one thousandth**; wanted from `fromTier` on, or the advance good of `advanceFrom` and an ordinary good from the next tier on; `optional` = an extra good on top of `maxResidents` that counts neither for advancing nor for declining |
+| `needs[] { goods [...], residents, perResidentPerMinute, fromTier \| advanceFrom, optional }` | **One** list for all tiers (devlog 089); the index is the slot in the house stock, so new goods go to the end. `goods` may list alternatives (no need uses that since devlog 095); how far the good in stock raises the limit of the house; consumption per resident and minute in steps of **one thousandth**; wanted from `fromTier` on, or the advance good of `advanceFrom` and an ordinary good from the next tier on; `optional` = an extra good on top of `maxResidents` that counts neither for advancing nor for declining |
 
 Houses (`residence: true` in `buildings.json`) have a **residents' cart** that fetches goods from the island's storage at
 the active Kontor/Markthaus within the radius (road required; `walkerSpeed`, `walkerCapacity`) and puts them into the
@@ -757,11 +763,11 @@ names (since devlog 029 also `river`, without a version bump), building handles 
 file shows up as "file checksum does not match" / "state hash does not match". The camera, the storage
 island shown, the speed and whether the demo timeline is running are saved as well. Saving happens at the tick boundary
 (commands of the current frame that have not been applied yet are not included). `sim_headless --save a.sav` / `--load a.sav`
-check the round trip headless (same `worldHash`). The save version is **10** (devlog 071: the surface of roads, `world.roadTypes`);
-versions 5 (M14–M17), 6 (M18), 7 (M19: roads as the RLE field `world.roads`), 8 (M20: `builtTick`, AI profile/sea automaton) and 9
-(M21: trade orders per city, routes with 2..8 stops and a wait condition; version 0.1.0 of the game) are read through the
-migration chain (`kMinReadableVersion`, `migrate5to6` → … → `migrate9to10`: road buildings become dead slots before the free list,
-`builtTick` 0, profile normal, empty orders, no wait condition, all roads of dirt); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
+check the round trip headless (same `worldHash`). The save version is **16** (devlog 095: the new needs; the data did not change, the number only tells older games apart, which
+get a message after loading. What each version added is listed in `data/save.h`);
+versions 5 (M14–M17) to 15 are read through the
+migration chain (`kMinReadableVersion`, `migrate5to6` → … → `migrate15to16`: road buildings become dead slots before the free list,
+`builtTick` 0, profile normal, empty orders, no wait condition, all roads of dirt, food becomes fish, warm islands get safflower); the `worldHash` stored there counts as not comparable and is only logged; older files are refused with
 "savegame version does not match". Since v6 the map's name and size are in the savegame
 (the slot list shows them, a v5 save is called "unbekannt", unknown), and the slot list is only re-read on opening and after
 saving.

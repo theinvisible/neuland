@@ -186,7 +186,7 @@ TEST_CASE("safflower: savegames from before v15 grow it on their warm islands, t
     const data::SaveDefs saveDefs = defs.saveDefs();
     data::SaveMeta meta;
     nlohmann::json doc = data::worldToJson(w, saveDefs, meta);
-    CHECK(doc["version"] == 15);
+    CHECK(doc["version"] == data::kSaveVersion);
     // As a v14 save wrote it: no safflower anywhere
     doc["version"] = 14;
     int stripped = 0;

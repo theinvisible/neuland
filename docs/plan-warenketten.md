@@ -32,13 +32,13 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 3.2 Papiermühle | mittel | – | bricht¹ |
 | ✅ | 3.3 Färberei | mittel | – | bricht¹ |
 | ✅ | 3.4 Drachenmacher | mittel | – | bricht¹ |
-| ⬜ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | – | bricht |
+| ✅ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | **v16** | bricht |
 | ⬜ | 3.6 KI segelt für Rohstoffe | groß | – | bricht |
 | ⬜ | 3.7 Baumenü für viele Gebäude | klein | – | gleich |
 | | **Etappe 4: Sorbet und Edelpilze** | | | |
-| ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v16** | bricht |
+| ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v17** | bricht |
 | ⬜ | 4.2 Zuckerpresse und Sorbetmacher | mittel | – | bricht¹ |
-| ⬜ | 4.3 Pilzwald in der Sim | groß | **v17** | bricht |
+| ⬜ | 4.3 Pilzwald in der Sim | groß | **v18** | bricht |
 | ⬜ | 4.4 Pilzsammler und sichtbarer Bewuchs | mittel | – | bricht¹ |
 | ⬜ | 4.5 Bedürfnisse umstellen | klein | – | bricht |
 | ⬜ | 4.6 KI für Stufe 3 | mittel | – | bricht |
@@ -55,7 +55,7 @@ Mit Empfehlung. Ohne Widerspruch baue ich nach der Empfehlung; alle Zahlen stehe
 |---|---|---|---|
 | E1 | Wann steigt ein Haus ab? | Wenn seine Grenze (ohne Zusatzwaren) lange unter dem Maximum der vorigen Stufe liegt: Siedler unter 8, Bürger unter 15 | 2.4 |
 | E2 | Steht die Räucherei an der Küste? | Nein, frei: den Fisch bringt der Karren. Küstenplätze sind knapp | 2.2 |
-| E3 | Einwohner je Zusatzware | +2 je Ware, also höchstens 19 und 29 | 3.5 |
+| E3 | Einwohner je Zusatzware | **Entschieden (2026-12-19):** +2 je Ware, also höchstens 19 und 29 | 3.5 |
 | E5 | Verkaufen Dörfer die Färberdistel? | **Entschieden:** nein, sonst ist die zweite Insel nicht nötig (Test in 3.1) | 3.1 |
 | E6 | Wie heißt die Farbpflanze? | **Entschieden (2026-12-19):** Färberdistel (engl. *Safflower*), orange-gelbe Blüten; kein Indigo | 3.1 |
 | E7 | Wo schmilzt Eis? | Im Lager ohne Eiskeller und im Schiff; auf dem Karren erst, wenn es sich im Spiel zu harmlos anfühlt | 4.1 |
@@ -488,23 +488,37 @@ mit Bürgern; gleicher Lauf mit und ohne Sim-Thread. Einzelheiten: [Devlog 089](
 
 ### 3.5 Bedürfnisse umstellen
 
-- [ ] Flugdrachen lösen den Aufstieg zum Bürger aus
-- [ ] Tabak und Alkohol einzeln und freiwillig, +2 je Ware. Sie zählen nicht für Aufstieg und Abstieg
-- [ ] Neue Rezepte: die Brennerei braucht auch Kohle, die Tabakfarm auch Papier. Mit dem neuen Verbrauch von je 0,010
-      versorgt eine Tabakfarm 200, eine Brennerei 250 Einwohner
-- [ ] Erst hier umstellen, nicht früher: bis dahin lösen Alkohol oder Tabak den Aufstieg aus, und Papier gibt es erst
-      ab 3.2
-- [ ] Die Tabakfarm ist der erste Hof mit Zutat: sie braucht einen eigenen Karren und einen Eingangspuffer
-- [ ] Beides muss auf der warmen Insel allein gehen (Wald für Kohle, Fluss für Papier) oder per Schiff
-- [ ] Alte Spielstände: stehende Brennereien und Tabakfarmen warten auf die neue Zutat, der Spieler bekommt einen Hinweis
-- [ ] Test über die Defs: wenn eine Kette frei wird, sind auch die Betriebe für alle ihre Zutaten frei
-- [ ] Zwischenstand aus 2.4 zurücknehmen
-- [ ] Übergang für Stufe 3 bis Etappe 4: Flugdrachen zählen dort +10 (statt +4), damit 25 erreichbar bleibt
-- [ ] Test: auf einer kalten Heimatinsel wird ein Siedlerhaus ohne Seefahrt mit 15 voll, steigt aber nicht auf
+Entschieden (2026-12-19): 3.5 kommt allein, die KI lernt die Drachenkette in 3.6 und bleibt bis dahin bei Siedlern. Alte
+Spielstände bekommen die Version 16 und einmal eine Meldung.
+
+- [x] Flugdrachen lösen den Aufstieg zum Bürger aus
+- [x] Tabak und Alkohol einzeln und freiwillig, +2 je Ware. Sie zählen nicht für Aufstieg und Abstieg; eine fehlende
+      Zusatzware steht in der Haus-Info grau, nicht gelb
+- [x] Neue Rezepte: die Brennerei braucht auch Kohle (2 Zuckerrohr + 1 Kohle → 2 Alkohol in 480 Ticks), die Tabakfarm auch
+      Papier (1 Papier → 2 Tabak in 600 Ticks). Mit dem neuen Verbrauch von je 0,010 versorgt eine Tabakfarm 200, eine
+      Brennerei 250 Einwohner
+- [x] Erst hier umgestellt, nicht früher: bis dahin lösten Alkohol oder Tabak den Aufstieg aus
+- [x] Die Tabakfarm ist der erste Hof mit Zutat: Karren und Eingangspuffer bekommt sie von selbst, weil sie damit ein
+      Verarbeiter ist. Kein Sim-Code war nötig
+- [x] Beides geht auf der warmen Insel allein (Wald für Kohle, Fluss für Papier) oder per Schiff (Tests)
+- [x] Alte Spielstände (v16, ohne Datenänderung): stehende Brennereien und Tabakfarmen warten auf die neue Zutat, die Tabakfarm
+      bekommt beim Laden ihren Karren, Bürger schrumpfen auf 15 bis 19. Der Spieler bekommt einmal eine Meldung
+- [x] Dabei: Die Migration schiebt das Zuckerrohr der Brennerei auf seinen neuen Eingangsplatz (Platz 0 ist jetzt Kohle). Lange
+      Meldungen stehen unter der oberen Leiste statt abgeschnitten darin
+- [x] Test über die Defs: wenn eine Kette frei wird, sind auch die Betriebe für alle ihre Zutaten frei
+- [x] Zwischenstand aus 2.4 zurückgenommen
+- [x] Übergang für Stufe 3 bis Etappe 4: Flugdrachen zählen dort +10 (statt +4), damit 25 erreichbar bleibt
+- [x] Test: auf einer kalten Heimatinsel wird ein Siedlerhaus ohne Seefahrt mit 15 voll, steigt aber nicht auf
+- [x] `demo.json` und `demo_512.json` bauen die ganze Drachenkette, erster Bürger nach 35 und 41 Minuten (vorher 30)
+- [x] KI, nur das Nötige: Köhlerei zur Brennerei in der Kolonie, keine Tabakfarm ohne Papier. Sie erreicht bis 3.6 keine
+      Bürger ([Devlog 095](devlog/095-beduerfnisse.md))
 
 ### 3.6 KI segelt für Rohstoffe
 
 Der heutige Auslöser passt weiter: Siedlerhäuser sind voll, und die Aufstiegsware fehlt.
+
+Aus 3.5 mitgenommen: Die KI hat keine Regel für die Tabakfarm mehr (sie braucht Papier). Zwei Tests in `tests/test_ai.cpp`
+prüfen seit 3.5 Alkohol statt Bürger und müssen zurück auf Bürger („see-automat“ und „profil-wirkung“).
 
 - [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Färberdistel
 - [ ] Route lädt Rohstoffe; die Kolonie baut die Farm, die Heimat verarbeitet

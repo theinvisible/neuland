@@ -34,7 +34,7 @@ enum class NeedRole : u8 {
 
 struct PopulationDef {
     struct Need {
-        std::vector<i32> goods; // alternatives (good indices): the first one in stock is fetched (citizens: alcohol or tobacco)
+        std::vector<i32> goods; // alternatives (good indices): the first one in stock is fetched (no need has more than one since Devlog 095)
         i32 rateM = 0;          // consumption in thousandths of a unit per resident and minute (steps of 0.001 in population.json)
         i32 residents = 0;      // how far the good raises the limit of the house
         i32 fromTier = 0;       // wanted from this tier on (Basic or Extra)

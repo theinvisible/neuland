@@ -1,5 +1,5 @@
 {
-  "_comment": "demo.json on the 512 map (islands_512.json): the same ensure steps (Devlog 089); the colony sails at minute 23 and needs longer for the way.",
+  "_comment": "demo.json on the 512 map (islands_512.json): the same ensure steps (Devlog 089, 095); the colony sails at minute 23 and needs longer for the way. Nordland gets two more market houses there, one towards the mountain for stonemason and mine and one towards the river for the paper mill, and the steps that need them have windows of their own. The first citizen arrives after about 40 minutes.",
   "island": 1,
   "roads": true,
   "window": {
@@ -85,14 +85,86 @@
             "count": 1
           },
           {
-            "id": "fisher",
-            "count": 2
-          },
-          {
             "id": "house",
             "count": 8
           }
         ]
+      }
+    },
+    {
+      "tick": 3600,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "fisher",
+            "count": 2
+          }
+        ],
+        "window": {
+          "x": -16,
+          "y": -18,
+          "w": 6,
+          "h": 17
+        }
+      }
+    },
+    {
+      "tick": 3900,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "markthaus",
+            "count": 2
+          }
+        ],
+        "window": {
+          "x": -6,
+          "y": -13,
+          "w": 14,
+          "h": 4
+        }
+      }
+    },
+    {
+      "tick": 3960,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "markthaus",
+            "count": 3
+          }
+        ],
+        "window": {
+          "x": -15,
+          "y": -24,
+          "w": 6,
+          "h": 3
+        }
+      }
+    },
+    {
+      "tick": 4000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "stonemason",
+            "count": 1
+          }
+        ],
+        "window": {
+          "x": -4,
+          "y": -23,
+          "w": 6,
+          "h": 7
+        }
       }
     },
     {
@@ -145,7 +217,8 @@
       "tick": 13800,
       "load": {
         "wood": 50,
-        "tools": 8
+        "tools": 9,
+        "bricks": 8
       }
     },
     {
@@ -164,7 +237,8 @@
       "tick": 15300,
       "unload": {
         "wood": 50,
-        "tools": 8
+        "tools": 9,
+        "bricks": 8
       }
     },
     {
@@ -184,6 +258,10 @@
           {
             "id": "distillery",
             "count": 1
+          },
+          {
+            "id": "charcoal_burner",
+            "count": 1
           }
         ],
         "window": {
@@ -195,22 +273,175 @@
       }
     },
     {
+      "tick": 16200,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "iron_mine",
+            "count": 1
+          },
+          {
+            "id": "charcoal_burner",
+            "count": 1
+          },
+          {
+            "id": "smelter",
+            "count": 1
+          },
+          {
+            "id": "toolsmith",
+            "count": 1
+          }
+        ],
+        "window": {
+          "x": -14,
+          "y": -26,
+          "w": 30,
+          "h": 18
+        }
+      }
+    },
+    {
       "tick": 17600,
       "route": {
         "stops": [
           {
             "island": 2,
             "load": {
-              "alcohol": 50
+              "alcohol": 50,
+              "safflower": 30
             }
           },
           {
             "island": 1,
             "unload": {
-              "alcohol": 50
+              "alcohol": 50,
+              "safflower": 30
             }
           }
         ]
+      }
+    },
+    {
+      "tick": 18000,
+      "build": {
+        "island": 2,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_safflower",
+            "count": 1
+          },
+          {
+            "id": "field_safflower",
+            "count": 12
+          }
+        ],
+        "window": {
+          "x": -12,
+          "y": -10,
+          "w": 25,
+          "h": 23
+        }
+      }
+    },
+    {
+      "tick": 18100,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "paper_mill",
+            "count": 1
+          }
+        ],
+        "window": {
+          "x": -21,
+          "y": -37,
+          "w": 8,
+          "h": 6
+        }
+      }
+    },
+    {
+      "tick": 18100,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "woodcutter",
+            "count": 7
+          },
+          {
+            "id": "dye_works",
+            "count": 1
+          },
+          {
+            "id": "kite_maker",
+            "count": 1
+          }
+        ]
+      }
+    },
+    {
+      "tick": 18200,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_sheep",
+            "count": 2
+          },
+          {
+            "id": "pasture",
+            "count": 24
+          }
+        ]
+      }
+    },
+    {
+      "tick": 20200,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_grain",
+            "count": 2
+          },
+          {
+            "id": "field_grain",
+            "count": 24
+          },
+          {
+            "id": "smokehouse",
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "tick": 20200,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "fisher",
+            "count": 3
+          }
+        ],
+        "window": {
+          "x": -16,
+          "y": -18,
+          "w": 6,
+          "h": 17
+        }
       }
     }
   ]

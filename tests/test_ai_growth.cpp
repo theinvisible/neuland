@@ -168,7 +168,7 @@ TEST_CASE("ai: rules for the tool chain — stock, partner and ore that can be r
     auto id = [&](const char* s) { return static_cast<u16>(defs.buildingIndex(s)); };
     const sim::AiRule *burner = nullptr, *mine = nullptr, *smelter = nullptr, *smith = nullptr;
     for (const sim::AiRule& r : defs.ai().rules) {
-        if (r.def == id("charcoal_burner")) burner = &r;
+        if (r.def == id("charcoal_burner") && r.where == sim::AiRule::Where::Home) burner = &r; // the colony has one for its distillery (Devlog 095)
         if (r.def == id("iron_mine")) mine = &r;
         if (r.def == id("smelter")) smelter = &r;
         if (r.def == id("toolsmith")) smith = &r;
@@ -257,7 +257,9 @@ TEST_CASE("ai: acceptance — it makes its own tools and clears the chain away o
     sim::initEconomy(w, defs.population());
     sim::setupMatch(w, sd, sim::defaultMatch(sd, true, defs.mapgen()), static_cast<u16>(defs.buildingIndex("kontor")), static_cast<u16>(defs.buildingIndex("pier")));
     const u8 home = sim::homeIslandOf(w, ai);
-    auto all = [&](bool want) { return std::all_of(std::begin(chain), std::end(chain), [&](u16 d) { return (standing(w, d, ai) > 0) == want; }); };
+    // At home only: the charcoal burner of the colony stays, it feeds the distillery (Devlog 095)
+    auto atHome = [&](u16 d) { return std::any_of(w.buildings.begin(), w.buildings.end(), [&](const sim::Building& b) { return b.alive && b.owner == ai && b.island == home && b.def == d; }); };
+    auto all = [&](bool want) { return std::all_of(std::begin(chain), std::end(chain), [&](u16 d) { return atHome(d) == want; }); };
     u64 built = 0, gone = 0;
     i32 least = 1000;
     while (w.tick < 100 * sim::kTicksPerMinute && !gone) {

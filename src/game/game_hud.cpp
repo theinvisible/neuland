@@ -490,16 +490,25 @@ void Game::hudTopBar() {
                   {fmt(tr("Speed: %s slower  %s faster"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Slower)), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Faster))),
                    ui::Tone::Dim}});
 
-    // Toast in der Mitte
+    // Toast: in the middle of the bar. One that does not fit there goes below the bar, over the view, where it can be read in
+    // full (Devlog 095: the note for older savegames is a whole sentence, and so are the warnings about a decline).
     if (realTime_ < toastUntil_ && !toast_.empty()) {
-        const f32 tw = hud_.textWidth(toast_, body);
+        const f32 tw = hud_.textWidth(toast_, body), inner = hud_.s(12);
         const f32 avail = rx - x - gap * 2;
-        if (avail > hud_.s(60)) {
-            const std::string shown = tw > avail - hud_.s(12) ? font_.ellipsize(toast_, body, avail - hud_.s(12)) : toast_;
-            const f32 w = std::min(avail, hud_.textWidth(shown, body) + hud_.s(12));
-            const Rect tr{x + gap, by, w, bh};
-            hud_.fill(tr, ui::col::toast, ui::Layer::Frame);
-            hud_.textCentered(shown, tr, body, toastWarn_ ? ui::col::textWarn : ui::col::textTitle);
+        const Rect view = hud_.layout().viewport;
+        Rect box{};
+        std::string shown = toast_;
+        if (avail > hud_.s(60) && tw <= avail - inner) {
+            box = {x + gap, by, tw + inner, bh};
+        } else if (view.w > hud_.s(60)) {
+            const f32 room = view.w - gap * 2;
+            if (tw > room - inner) shown = font_.ellipsize(toast_, body, room - inner);
+            const f32 w = std::min(room, hud_.textWidth(shown, body) + inner);
+            box = {view.x + std::round((view.w - w) * 0.5f), view.y + gap, w, bh};
+        }
+        if (box.w > 0.f) {
+            hud_.fill(box, ui::col::toast, ui::Layer::Frame);
+            hud_.textCentered(shown, box, body, toastWarn_ ? ui::col::textWarn : ui::col::textTitle);
         }
     }
 }

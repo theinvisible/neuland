@@ -1,5 +1,5 @@
 {
-  "_comment": "Like demo.json (the same ensure steps, Devlog 089), but without sea trade: shows that settlers without alcohol or tobacco from island B do not advance to citizens (design anchor: trade is a must).",
+  "_comment": "Like the home island of demo.json up to the settlers (the same ensure steps, Devlog 089), but without the sea: shows that settlers do not advance to citizens without a warm island. Since Devlog 095 they advance with kites, and those need safflower from island B (design anchor: trade is a must). Every house fills up to 15.",
   "island": 1,
   "roads": true,
   "window": {
