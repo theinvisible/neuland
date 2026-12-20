@@ -876,8 +876,10 @@ struct AiRound {
     // Bauplatz suchen — mit Qualitaet (M20): `spotSamples` gueltige Kandidaten ab zufaelligem Offset einsammeln
     // (jeder weitere ab dem Tile hinter dem letzten Treffer, wie buildSettlement) und den mit dem kuerzesten
     // Strassenweg nehmen, Tiebreak Chebyshev-Abstand zum Kontor der Insel. `spotSamples 1` ist der erste
-    // Treffer, bitgleich zu M14. `resourceCheck` verwirft Plaetze, an denen der Betrieb Effizienz 0 haette
-    // (Holzfaeller ohne Wald) — die leichte KI hat beides aus und baut dann eben Unsinn, den sie nie abreisst.
+    // Treffer, bitgleich zu M14. `resourceCheck` verwirft Plaetze, an denen der Betrieb weniger als `minEfficiency` der Regel
+    // haette. Without it (the easy AI) a site still needs some of its terrain (Devlog 099): in rene3 the easy AI had put its
+    // stonemason by its market houses, far from any mountain, and it never tears anything down. That was the case in 337 of
+    // 420 stonemasons of the easy AI over the measured runs. It still takes poor sites, just no empty ones.
     //
     // Hoefe (Devlog 041): fuer eine Def mit Feldern (`resource.buildingDefs`) greift `resourceCheck` bewusst nicht —
     // ein Hof hat ohne seine Felder immer 0. Stattdessen entscheidet mit `fieldRoom` die **freie Feldflaeche** vor
@@ -920,8 +922,9 @@ struct AiRound {
             if (first.x < 0) first = cand;
             offset = static_cast<u32>((cand.y - win.y) * win.w + (cand.x - win.x)) + 1;
             // Nur Terrain-Ressourcen (Wald, Wasser): ein Hof hat ohne seine Felder immer 0 und bekommt sie erst danach.
-            if (eco.resourceCheck && defs[def].resource.terrainMask != 0 &&
-                resourceEfficiency(s.sandbox, defs, def, cand, player) <= static_cast<u8>(std::clamp(spotMinEff - 1, 0, 100)))
+            // Without resourceCheck a forest workshop is left to forestPotential below: it may stand on a meadow it plants up.
+            if (defs[def].resource.terrainMask != 0 && (eco.resourceCheck || (defs[def].resource.terrainMask & terrainBit(Terrain::Forest)) == 0) &&
+                resourceEfficiency(s.sandbox, defs, def, cand, player) <= static_cast<u8>(eco.resourceCheck ? std::clamp(spotMinEff - 1, 0, 100) : 0))
                 continue;
             // A woodcutter that can never get half its trees is no woodcutter (Devlog 085): some of the easy AI's stood on a
             // beach, delivered nothing, and with the first wood spent the whole settlement stood still.

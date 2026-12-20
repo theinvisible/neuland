@@ -138,7 +138,7 @@ struct AiEconomyDef {
     // M20, bitgleich). Mit Partner bewertet findSpot den **Transportweg** (neue Strasse + bestehender Strassenweg zum
     // Partner) statt der Kontornaehe. Die Stufe steckt in den Radien und in spotSamples, nicht in einem Bonus.
     std::vector<i32> chainRadii;
-    bool resourceCheck = false; // keinen Betrieb mit Effizienz 0 setzen (Holzfaeller ohne Wald)
+    bool resourceCheck = false; // sites must reach the rule's minEfficiency; without it only empty sites are refused (Devlog 099)
     bool keepForest = false;    // Rodung (Devlog 027): keinen Bauplatz auf Wald im Radius eines eigenen Holzfaellers nehmen
     bool demolish = false;      // Abriss-Phase aktiv
     u32 demolishAfterTicks = 3000; // Karenz ab Bauzeit, bevor ein nutzloser Betrieb faellt

@@ -104,6 +104,40 @@ TEST_CASE("ai: a woodcutter needs trees or room to plant them, a beach is no pla
     }
 }
 
+TEST_CASE("ai: the easy AI puts no stonemason where no mountain is in reach (Devlog 099)") {
+    auto defs = makeAiDefs();
+    defs[kKontor].radius = 12;
+    sim::BuildingDef mason;
+    mason.id = "stonemason";
+    mason.footprint = {2, 2};
+    mason.terrainMask = sim::terrainBit(sim::Terrain::Grass);
+    mason.resource.terrainMask = sim::terrainBit(sim::Terrain::Mountain);
+    mason.resource.radius = 3;
+    mason.resource.tiles = 6;
+    mason.production.outputGood = gTools;
+    mason.production.outputAmount = 1;
+    mason.production.cycleTicks = 207;
+    defs.push_back(mason);
+    const u16 masonDef = static_cast<u16>(defs.size() - 1);
+    const auto pop = makeTestPop();
+    sim::AiDef ai = makeTestAi(); // no resourceCheck, one sample: like the easy AI
+    ai.rules = {{masonDef, 1, 0, 1}};
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &ai;
+    for (const bool mountain : {false, true}) {
+        INFO("mountain in reach: " << mountain);
+        sim::World w = makeAiWorld(defs, pop);
+        w.player(2).money = 100000;
+        if (mountain)
+            for (i32 y = 2; y < 6; ++y)
+                for (i32 x = 26; x < 30; ++x) w.at(x, y).terrain = sim::Terrain::Mountain;
+        run(w, sd, 400);
+        CHECK(standing(w, masonDef) == (mountain ? 1 : 0)); // it was one at 0 % without the mountain, built by the trading post
+        for (const sim::Building& b : w.buildings)
+            if (b.alive && b.def == masonDef) CHECK(b.efficiency > 0);
+    }
+}
+
 TEST_CASE("ai: houses wait while a market house is due and only lacks wood (Devlog 085)") {
     auto defs = makeAiDefs();
     defs[kKontor].radius = 6;

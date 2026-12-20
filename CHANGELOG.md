@@ -94,6 +94,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Fixed
 
+- The easy opponent no longer builds stonemasons far from any mountain. Almost every easy opponent had one standing idle next to its
+  market houses, costing upkeep and making no bricks; now its stonemasons all stand within reach of a mountain.
 - On some maps the starting trading post stood on the shore of a lake inside the island, and the ship could not sail anywhere.
   Trading posts and piers now go to the open sea first.
 - The building info said that tiles were "taken by older workshops" when a woodcutter, fisher or other workshop simply had more

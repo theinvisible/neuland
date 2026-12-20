@@ -597,7 +597,7 @@ void Game::hudBuildTab() {
         const f32 n = static_cast<f32>(groups.size());
         const f32 w = std::floor((r.w - bgap * (n - 1.f)) / n);
         for (usize g = 0; g < groups.size(); ++g) {
-            char id[32];
+            char id[40]; // "build-group#" and a full usize
             std::snprintf(id, sizeof id, "build-group#%zu", g);
             const std::vector<u8>& cats = defs_.menuGroups()[g];
             const Rect br{r.x + static_cast<f32>(g) * (w + bgap), r.y, g + 1 == groups.size() ? r.right() - (r.x + static_cast<f32>(g) * (w + bgap)) : w, bh};
