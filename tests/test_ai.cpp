@@ -361,38 +361,85 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.presetFor(sim::AiProfile{1, 2, 3}) == nullptr);
     CHECK(&a.eco(sim::AiProfile{0, 0, 0}) == &a.economy[1]);
     CHECK(&a.eco(sim::AiProfile{3, 1, 1}) == &a.economy[2]);
-    REQUIRE(a.rules.size() == 25); // Devlog 065: + stonemason, 085: + tool chain, 089: + smokehouse, alpaca farm, hatter
-    CHECK(a.rules[0].where == sim::AiRule::Where::Home);       // Kette der Heimat
-    CHECK(a.rules[2].belowGood == real.goodIndex("fish"));       // more fishers only while fish is short
-    CHECK(a.rules[2].belowAmount == 60);
-    CHECK(a.rules[5].needsInputOnIsland);                        // Muehle erst mit Getreide vor Ort
-    for (const usize k : {4u, 5u, 6u})                           // Devlog 086: the bread chain waits for the first settlers
-        CHECK(a.rules[k].fromTier == 1);
-    CHECK(a.rules[0].fromTier == -1);
-    CHECK(a.rules[9].def == real.buildingIndex("smokehouse"));   // Devlog 089: smoked fish, alpaca wool, felt hats after the weaver
-    CHECK(a.rules[10].def == real.buildingIndex("farm_alpaca"));
-    CHECK(a.rules[11].def == real.buildingIndex("hatter"));
-    CHECK(a.rules[12].def == real.buildingIndex("stonemason"));   // Devlog 065: Ziegel fuer die Ausbaustufen
-    CHECK(a.rules[12].needsResourceOnIsland);                     // ... nur, wo ein Berg in Reichweite liegt
-    CHECK(a.rules[13].forMine == real.buildingIndex("iron_mine")); // Devlog 085: the charcoal burner first, then the mine, ...
-    CHECK(a.rules[14].with == real.buildingIndex("charcoal_burner"));
-    CHECK(a.rules[15].with == real.buildingIndex("iron_mine"));    // ... smelter and toolsmith once it stands
-    CHECK(a.rules[16].with == real.buildingIndex("iron_mine"));
-    CHECK(a.rules[17].saveHouses == 6);
+    // Devlog 065: + stonemason, 085: + tool chain, 089: + smokehouse, alpaca farm, hatter, 097: + the chains across the sea,
+    // a woodcutter per paper mill and two for a colony, an earlier start of the tool chain from level 2 on; the colony's own
+    // rules for grain and wool are gone, those chains are `any` now
+    REQUIRE(a.rules.size() == 33);
+    using Where = sim::AiRule::Where;
+    auto rule = [&](const char* id, usize nth = 0) -> const sim::AiRule& { // the nth rule for this building, in the order of the list
+        const sim::AiRule* found = nullptr;
+        for (const sim::AiRule& r : a.rules)
+            if (r.def == real.buildingIndex(id) && !found && nth-- == 0) found = &r;
+        REQUIRE(found);
+        return *found;
+    };
+    auto at = [&](const char* id, usize nth = 0) { return static_cast<usize>(&rule(id, nth) - a.rules.data()); };
+    CHECK(rule("woodcutter").where == Where::Home);            // Kette der Heimat
+    CHECK(rule("woodcutter", 1).perOwnDef == real.buildingIndex("paper_mill")); // Devlog 097: a mill burns what a woodcutter fells,
+    CHECK(rule("woodcutter", 1).belowGood == real.goodIndex("wood"));          // so one more each, but only while wood is short
+    CHECK(rule("woodcutter", 2).where == Where::Colony);       // Devlog 097: a colony fells its own wood
+    CHECK(rule("fisher", 1).belowGood == real.goodIndex("fish")); // more fishers only while fish is short
+    CHECK(rule("fisher", 1).belowAmount == 60);
+    CHECK(rule("mill").needsInputOnIsland);                    // Muehle erst mit Getreide vor Ort
+    for (const char* id : {"farm_grain", "mill", "bakery"}) {  // Devlog 086: the bread chain waits for the first settlers
+        CHECK(rule(id).fromTier == 1);
+        CHECK(rule(id).where == Where::Any);                   // Devlog 097: wherever grain grows, at home or in the colony
+    }
+    CHECK(rule("woodcutter").fromTier == -1);
+    CHECK(rule("farm_sheep").where == Where::Any);
+    CHECK(rule("farm_sheep").perOwnDef == real.buildingIndex("dye_works")); // Devlog 097: a dye works takes the cloth of a sheep farm
+    CHECK(rule("weaver").perOwnDef == real.buildingIndex("dye_works"));
+    CHECK(at("smokehouse") == at("weaver") + 1);               // Devlog 089: smoked fish, alpaca wool, felt hats after the weaver
+    CHECK(at("farm_alpaca") == at("weaver") + 2);
+    CHECK(at("hatter") == at("weaver") + 3);
+    CHECK(rule("stonemason").needsResourceOnIsland);           // Devlog 065: bricks, only where a mountain is in reach
+    CHECK(rule("stonemason").minEfficiency == 50);             // Devlog 097: and not on a site with a single mountain tile
+    CHECK(rule("stonemason").atMost == 2);
+    CHECK(rule("charcoal_burner").forMine == real.buildingIndex("iron_mine")); // Devlog 085: the charcoal burner first, then the mine, ...
+    CHECK(rule("charcoal_burner").belowAmount == 10);          // ... once tools run low; the easy AI keeps this, it needs no more
+    CHECK(rule("charcoal_burner").minEconomy == 1);
+    CHECK(rule("charcoal_burner", 1).belowAmount == 17);       // Devlog 097: from level 2 on as soon as the first two workshops have theirs
+    CHECK(rule("charcoal_burner", 1).minEconomy == 2);
+    CHECK(rule("charcoal_burner", 1).forMine == real.buildingIndex("iron_mine"));
+    CHECK(rule("charcoal_burner").aboveGood == -1);            // ... and without waiting for bricks: the forest is gone by then
+    CHECK(rule("iron_mine").with == real.buildingIndex("charcoal_burner"));
+    CHECK(rule("iron_mine", 1).belowAmount == 17);
+    CHECK(rule("iron_mine", 1).minEconomy == 2);
+    CHECK(rule("smelter").with == real.buildingIndex("iron_mine")); // ... the smelter once it stands, the toolsmith after the smelter
+    CHECK(rule("smelter").aboveGood == real.goodIndex("bricks"));
+    CHECK(rule("toolsmith").with == real.buildingIndex("smelter"));
+    // Devlog 097, the kite chain: one after the other from the end, so that a second mill never comes before the first kite maker
+    CHECK(at("kite_maker") < at("dye_works"));
+    CHECK(at("dye_works") < at("paper_mill"));
+    CHECK(at("toolsmith") < at("kite_maker"));
+    for (const char* id : {"kite_maker", "dye_works", "paper_mill", "farm_safflower"}) CHECK(rule(id).forGood == real.goodIndex("kite"));
+    CHECK(rule("kite_maker").perOwnDef == real.buildingIndex("dye_works"));
+    CHECK(rule("dye_works").perOwnDef == real.buildingIndex("paper_mill"));
+    CHECK(rule("paper_mill").perOwnDef == real.buildingIndex("kite_maker"));
+    CHECK(rule("paper_mill").atLeast == 1);
+    CHECK(rule("paper_mill").belowGood == real.goodIndex("kite")); // another chain only while kites are short
+    CHECK(rule("farm_safflower").where == Where::Any);         // wherever it grows: the colony of a home with grain, the home of one without
+    CHECK(rule("farm_safflower").atLeast == 1);
+    CHECK(rule("farm_safflower", 1).perOwnDef == real.buildingIndex("paper_mill"));
+    CHECK(rule("cigar_maker").where == Where::Home);           // the tobacco comes home as a raw material (Devlog 096)
+    CHECK(rule("cigar_maker").forGood == real.goodIndex("cigars"));
+    CHECK(rule("cigar_maker").perOwn == 2);                    // with the paper two mills leave over
+    CHECK(rule("farm_tobacco").perOwnDef == real.buildingIndex("cigar_maker"));
+    const sim::AiRule& hub = rule("markthaus");
+    CHECK(hub.saveHouses == 6);
     CHECK(a.economy[0].essentialPatience == 12);
     CHECK(a.economy[0].maxPackage == 30);
     CHECK(a.expansion[1].saveHouses == 18);
-    CHECK(a.rules[17].expand);                                   // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
-    CHECK(a.rules[17].minEconomy == 1);                          // ... und zwar fuer jede Stufe, auch die leichte
-    CHECK(a.rules[17].where == sim::AiRule::Where::Any);         // Heimat und Kolonie
-    CHECK(a.rules[17].atMost == 0);                              // kein Deckel: die Insel begrenzt ueber minGain
-    CHECK(a.rules[17].minGain == 40);
-    CHECK(a.rules[19].where == sim::AiRule::Where::Colony);      // sugar cane only in the colony
-    CHECK(a.rules[19].def == real.buildingIndex("farm_sugar"));
-    CHECK(a.rules[21].def == real.buildingIndex("charcoal_burner")); // Devlog 095: the distillery burns coal ...
-    CHECK(a.rules[21].where == sim::AiRule::Where::Colony);
-    CHECK(a.rules[21].with == real.buildingIndex("distillery"));     // ... so the burner comes once it stands
-    for (const sim::AiRule& r : a.rules) CHECK(r.def != real.buildingIndex("farm_tobacco")); // no tobacco and no cigars before the AI learns the sea trade in raw materials (step 3.7)
+    CHECK(hub.expand);                                         // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
+    CHECK(hub.minEconomy == 1);                                // ... und zwar fuer jede Stufe, auch die leichte
+    CHECK(hub.where == Where::Any);                            // Heimat und Kolonie
+    CHECK(hub.atMost == 0);                                    // kein Deckel: die Insel begrenzt ueber minGain
+    CHECK(hub.minGain == 40);
+    CHECK(hub.minFree == 80);                                  // Devlog 097: and it grows before the land runs out
+    CHECK(at("markthaus") > at("farm_tobacco"));               // the chains come before market house and house
+    CHECK(rule("farm_sugar").where == Where::Colony);          // sugar cane only in the colony
+    CHECK(rule("charcoal_burner", 2).where == Where::Colony);  // Devlog 095: the distillery burns coal ...
+    CHECK(rule("charcoal_burner", 2).with == real.buildingIndex("distillery")); // ... so the burner comes once it stands
     CHECK(a.upgrade.on);                                         // Devlog 065: Ausbau von Kontor und Markthaus
     CHECK(a.upgrade.maxHubLoad == 85);
     CHECK(a.upgrade.minHubJam == 0);
@@ -924,9 +971,9 @@ TEST_CASE("m20: resourceCheck setzt keinen betrieb mit effizienz 0; bauplatzqual
     CHECK(samples4 > samples1); // es wurden mehrere Kandidaten je Bauplatz bewertet
 }
 
-// Devlog 095: settlers advance with kites, and the AI learns that chain only in step 3.7 of docs/plan-warenketten.md. Until then
-// the test asks for what the sea still brings: alcohol, an extra good, in the houses at home. With 3.7 it is citizens again.
-TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route und bringt alkohol heim (160er-karte, 90 min)") {
+// Devlog 097: settlers advance with kites (095), and since this step the AI builds that chain and fetches its safflower across
+// the sea. For two steps in between the test asked for alcohol in the houses instead; it is citizens again.
+TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, holt faerberdistel heim und kommt zu buergern (160er-karte, 90 min)") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
@@ -939,13 +986,14 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
     std::vector<sim::Command> cmds = sim::buildSettlement(w, defs.buildingDefs(), sc);
-    u64 colonyTick = 0, routeTick = 0, citizenTick = 0, alcoholTick = 0;
-    u64 lateTicks = 0, lateWithAlcohol = 0; // the last 30 minutes: how often did a house on the home island have alcohol in stock?
-    usize alcoholSlot = sim::kMaxNeeds;
+    u64 colonyTick = 0, routeTick = 0, citizenTick = 0, kiteTick = 0, safflowerTick = 0;
+    u64 lateTicks = 0, lateWithKites = 0; // the last 30 minutes: how often did a house on the home island have kites in stock?
+    usize kiteSlot = sim::kMaxNeeds;
     for (usize k = 0; k < defs.population().slots(); ++k)
-        if (defs.population().needs[k].goods.front() == defs.goodIndex("alcohol")) alcoholSlot = k;
-    REQUIRE(alcoholSlot < sim::kMaxNeeds);
-    auto drinks = [&](const sim::Building& b) { return b.alive && b.owner == 2 && b.island == 3 && sd.buildings[b.def].residence && b.needStock[alcoholSlot] > 0; };
+        if (defs.population().needs[k].goods.front() == defs.goodIndex("kite")) kiteSlot = k;
+    REQUIRE(kiteSlot < sim::kMaxNeeds);
+    const auto safflower = static_cast<usize>(defs.goodIndex("safflower"));
+    auto flies = [&](const sim::Building& b) { return b.alive && b.owner == 2 && b.island == 3 && sd.buildings[b.def].residence && b.needStock[kiteSlot] > 0; };
     std::vector<sim::AiSeaPhase> seen;
     sim::resetSimStats();
     for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
@@ -956,13 +1004,14 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
         if (seen.empty() || seen.back() != ph) seen.push_back(ph);
         if (!colonyTick && w.city(2, 2).kontor != 0) colonyTick = w.tick;
         if (!routeTick && w.ships[1].route.active) routeTick = w.tick;
+        if (!safflowerTick && w.city(3, 2).stock[safflower] > 0) safflowerTick = w.tick;
         if (!citizenTick)
             for (usize i = 1; i < w.buildings.size(); ++i)
                 if (w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].tier >= 2 && w.buildings[i].residents > 0) { citizenTick = w.tick; break; }
-        if (!alcoholTick && std::any_of(w.buildings.begin() + 1, w.buildings.end(), drinks)) alcoholTick = w.tick;
+        if (!kiteTick && std::any_of(w.buildings.begin() + 1, w.buildings.end(), flies)) kiteTick = w.tick;
         if (t >= 60 * sim::kTicksPerMinute && t % 10 == 0) { // jede Sekunde reicht
             ++lateTicks;
-            if (std::any_of(w.buildings.begin() + 1, w.buildings.end(), drinks)) ++lateWithAlcohol;
+            if (std::any_of(w.buildings.begin() + 1, w.buildings.end(), flies)) ++lateWithKites;
         }
     }
     // Reihenfolge der Phasen: Idle -> Loading -> Sailing -> Founding -> Unloading -> Colonizing -> Trading
@@ -971,31 +1020,48 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, setzt die route un
     CHECK(seen == expected);
     CHECK(colonyTick > 0);
     CHECK(routeTick > colonyTick);
-    CHECK(alcoholTick > routeTick); // the acceptance of PLAN.md M20, until step 3.7: an AI supplies its houses across the sea
-    CHECK(citizenTick == 0);        // no kites yet (step 3.7)
-    CHECK(w.aiState(2).sea.island == 2); // Suedgold: die einzige Insel mit Tabak/Zucker
+    // The acceptance since Devlog 097: an AI fetches a raw material across the sea and makes the advance good of its
+    // settlers from it. The dye works at home needs the safflower of the colony, the kite maker its dyed cloth.
+    CHECK(safflowerTick > routeTick);
+    CHECK(kiteTick > safflowerTick);
+    CHECK(citizenTick > kiteTick);
+    MESSAGE("sea: colony at minute " << colonyTick / sim::kTicksPerMinute << ", safflower at home " << safflowerTick / sim::kTicksPerMinute
+            << ", first kite in a house " << kiteTick / sim::kTicksPerMinute << ", first citizen " << citizenTick / sim::kTicksPerMinute);
+    CHECK(w.aiState(2).sea.island == 2); // Suedgold: die einzige Insel mit Faerberdistel
     CHECK(w.ships[1].owner == 2);
-    CHECK(w.ships[1].route.stops[0].island == 2);
-    CHECK(w.ships[1].route.stops[1].island == 3);
-    // Not the stock on the last tick: it is empty just when the houses are well supplied. Asked is whether the route *keeps* them
-    // supplied, over the last half hour (Devlog 059).
-    MESSAGE("sea: in " << lateWithAlcohol << " of " << lateTicks << " seconds of the last 30 minutes a house at home has alcohol");
-    CHECK(lateWithAlcohol * 3 >= lateTicks); // at least a third of the time
+    // Home is stop 0 (Devlog 097): a route that is set while the ship is under way sends it to stop 0, so the AI changes it
+    // on the way home, and what the colony lacks is on board at the next call there.
+    const sim::TradeRoute& route = w.ships[1].route;
+    CHECK(route.stops[0].island == 3);
+    CHECK(route.stops[1].island == 2);
+    auto loads = [&](const sim::RouteStop& stop, const char* good) {
+        return std::any_of(stop.goods.begin(), stop.goods.end(), [&](const sim::GoodAmount& g) { return g.first == defs.goodIndex(good) && g.second > 0; });
+    };
+    CHECK(loads(route.stops[1], "safflower"));
+    CHECK(loads(route.stops[1], "alcohol")); // an extra founds no colony, but it comes along
+    CHECK_FALSE(loads(route.stops[1], "kite"));
+    // Not the stock on the last tick: it is empty just when the houses are well supplied. Asked is whether the chain *keeps*
+    // them supplied, over the last half hour (Devlog 059).
+    MESSAGE("sea: in " << lateWithKites << " of " << lateTicks << " seconds of the last 30 minutes a house at home has kites");
+    CHECK(lateWithKites * 3 >= lateTicks * 2); // at least two thirds of the time
     CHECK(sim::homeIslandOf(w, 2) == 3); // die Kolonie (kleinere ID) ist nicht zur Heimat geworden
     CHECK(sim::simStats().ai[1].seaCommands >= 6);
     // Der Mensch hat sein Kontor B auf derselben Insel gegruendet (Demo-Zeitleiste) — zwei Parteien teilen sich Suedgold
     CHECK(w.city(2, 1).kontor != 0);
-    // Kolonie: Tabak-/Zuckerfarm und Brennerei der KI, aber keine Haeuser (where: colony)
-    int farms = 0, houses = 0;
-    for (usize i = 1; i < w.buildings.size(); ++i) {
-        const sim::Building& b = w.buildings[i];
-        if (!b.alive || b.owner != 2 || b.island != 2) continue;
-        const std::string& id = defs.buildings()[b.def].id;
-        if (id == "farm_tobacco" || id == "farm_sugar" || id == "distillery") ++farms;
-        if (id == "house") ++houses;
+    // Colony: the safflower farm, but no houses (where: colony) and no workshop of the kite chain; those stand at home
+    auto count = [&](u8 island, const char* id) {
+        int n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i)
+            n += w.buildings[i].alive && w.buildings[i].owner == 2 && w.buildings[i].island == island && defs.buildings()[w.buildings[i].def].id == id;
+        return n;
+    };
+    CHECK(count(2, "farm_safflower") >= 1);
+    CHECK(count(2, "woodcutter") >= 1);
+    CHECK(count(2, "house") == 0);
+    for (const char* id : {"paper_mill", "dye_works", "kite_maker"}) {
+        CHECK(count(3, id) >= 1);
+        CHECK(count(2, id) == 0);
     }
-    CHECK(farms >= 2);
-    CHECK(houses == 0);
 }
 
 TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed faellt nach dem timeout zurueck, leicht bleibt zu hause") {
@@ -1049,7 +1115,7 @@ TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed
     }
 }
 
-TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt alkohol, jeder lauf deterministisch") {
+TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt buerger, jeder lauf deterministisch") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
@@ -1105,15 +1171,15 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     CHECK(easy.residents20 < hard.residents20);
     MESSAGE("after 20 min: houses " << easy.houses20 << "/" << normal.houses20 << "/" << hard.houses20 << ", residents " << easy.residents20
             << "/" << normal.residents20 << "/" << hard.residents20);
-    // Devlog 095: settlers advance with kites, which the AI builds only from step 3.7 of docs/plan-warenketten.md on. Until then
-    // nobody has citizens, and what tells the levels apart is the alcohol from the colony. With 3.7 it is citizens again.
+    // Devlog 097: settlers advance with kites (095), and kites need safflower from a warm island. The easy AI does not sail,
+    // so on this island it stays with settlers; normal and hard found a colony and get citizens. Alcohol is an extra now and
+    // comes along if the colony has tools left for a distillery, which is not told apart here.
     CHECK(easy.citizenHouses == 0);
-    CHECK(normal.citizenHouses == 0);
-    CHECK(hard.citizenHouses == 0);
+    CHECK(normal.citizenHouses > 0);
+    CHECK(hard.citizenHouses > 0);
     CHECK(easy.alcoholMinutes == 0); // no sea, no alcohol
-    CHECK(normal.alcoholMinutes > 10);
-    CHECK(hard.alcoholMinutes > 10);
-    MESSAGE("minutes with alcohol in a house: " << easy.alcoholMinutes << "/" << normal.alcoholMinutes << "/" << hard.alcoholMinutes);
+    MESSAGE("houses of citizens after 90 min: " << easy.citizenHouses << "/" << normal.citizenHouses << "/" << hard.citizenHouses
+            << ", minutes with alcohol in a house: " << easy.alcoholMinutes << "/" << normal.alcoholMinutes << "/" << hard.alcoholMinutes);
     CHECK(normal.hash != hard.hash);
     CHECK(run({1, 1, 1}).hash == easy.hash); // deterministisch
     // Die Achsen wirken getrennt: Wirtschaft 3 ohne Expansion ist nicht dasselbe wie schwer
@@ -2039,6 +2105,9 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
         for (usize i = 1; i < w.buildings.size(); ++i) {
             const sim::Building& b = w.buildings[i];
             if (!b.alive || b.owner != 2 || b.island != home || !bd[b.def].production.processor()) continue;
+            // Devlog 097: not those that stand on ground kept for them, by the river or the mine and not by their producer
+            const std::string& id = defs.buildings()[b.def].id;
+            if (id == "paper_mill" || id == "dye_works" || id == "kite_maker" || id == "cigar_maker" || id == "smelter" || id == "toolsmith") continue;
             const IVec2 bfp = sim::footprintOf(bd, b);
             i32 best = -1;
             bool direct = false;
@@ -2071,7 +2140,10 @@ TEST_CASE("kette: abnahme — die schwere ki stellt ihre verarbeiter dichter an 
     // dichter (3,3 gegen 5,1 Tiles in der Demo-Partie), und mindestens zwei Drittel ihrer Verarbeiter holen direkt.
     // Devlog 086: up to four mills and bakeries, built only once there are settlers and the land is fuller. Before 20 of 28
     // fetched directly (71 %), now 22 of 34 (65 %) at the same distance (4.9 tiles); the promise is the distance below.
-    CHECK(hard.direct * 5 >= hard.processors * 3);
+    // Devlog 097: the hard AI has nine processors per game by now instead of six (a weaver more per dye works, bakeries and
+    // smokehouses earlier), the later ones find the ring around their producer taken: 27 of 54 fetch directly (50 %) at 6.4
+    // tiles, easy 31 of 66 at 7.5. At least half; the promise is still the distance below.
+    CHECK(hard.direct * 2 >= hard.processors);
     CHECK(hard.distSum * easy.processors < easy.distSum * hard.processors);
     MESSAGE("kette: leicht " << easy.direct << "/" << easy.processors << " direkt, Abstand " << easy.distSum << "/" << easy.processors
                              << "; schwer " << hard.direct << "/" << hard.processors << " direkt, Abstand " << hard.distSum << "/" << hard.processors);

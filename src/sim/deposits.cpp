@@ -115,35 +115,68 @@ PlaceError mineSite(const World& w, BuildingDefs defs, const BuildingDef& d, IVe
 }
 
 namespace {
+// Could d stand here as far as the ground goes: free and level, on this island, a tile away from every building and, with a
+// `player`, in reach of one of its hubs? Looks neither at the road nor at the cost.
+bool siteUsable(const World& w, BuildingDefs defs, const BuildingDef& d, IVec2 origin, u8 island, u8 player) {
+    const IVec2 fp = d.footprint;
+    for (i32 y = origin.y; y < origin.y + fp.y; ++y)
+        for (i32 x = origin.x; x < origin.x + fp.x; ++x) {
+            if (!w.inBounds(x, y)) return false;
+            const Tile& t = w.at(x, y);
+            if (t.island != island || t.building != 0 || t.roadOwner != 0 || !(d.terrainMask & terrainBit(t.terrain == Terrain::Forest ? Terrain::Grass : t.terrain))) return false; // a forest is felled
+        }
+    for (i32 y = origin.y - 1; y <= origin.y + fp.y; ++y) // the AI leaves a tile between two buildings (findBuildSpot)
+        for (i32 x = origin.x - 1; x <= origin.x + fp.x; ++x)
+            if (const Building* b = w.buildingAt(x, y); b && b->def < defs.size() && !defs[b->def].field) return false;
+    if (player == 0) return true;
+    // The oldest hub that covers the site has to be one of the party, as in territoryCheck: a river site in the building area
+    // of a native village is no site (Devlog 097). Whether the hub has a road is the business of the caller.
+    usize oldest = 0;
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const Building& h = w.buildings[i];
+        if (!h.alive || h.island != island || h.def >= defs.size() || !defs[h.def].hub || footprintDistance(origin, fp, h.origin, footprintOf(defs, h)) > defs[h.def].radius) continue;
+        if (oldest == 0 || h.builtTick < w.buildings[oldest].builtTick) oldest = i;
+    }
+    return oldest != 0 && w.buildings[oldest].owner == player;
+}
+
 // Calls `found` with every free site for a mine of d beside o, in a fixed order, until it returns true.
 template <class F> void eachMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player, F&& found) {
     const IVec2 fp = d.footprint;
     if (o.good != d.depositGood || o.amount <= 0 || !w.inBounds(o.tile.x, o.tile.y)) return;
     const u8 island = w.at(o.tile.x, o.tile.y).island;
-    auto usable = [&](IVec2 origin) {
-        for (i32 y = origin.y; y < origin.y + fp.y; ++y)
-            for (i32 x = origin.x; x < origin.x + fp.x; ++x) {
-                if (!w.inBounds(x, y)) return false;
-                const Tile& t = w.at(x, y);
-                if (t.island != island || t.building != 0 || t.roadOwner != 0 || !(d.terrainMask & terrainBit(t.terrain == Terrain::Forest ? Terrain::Grass : t.terrain))) return false; // a forest is felled
-            }
-        for (i32 y = origin.y - 1; y <= origin.y + fp.y; ++y) // the AI leaves a tile between two buildings (findBuildSpot)
-            for (i32 x = origin.x - 1; x <= origin.x + fp.x; ++x)
-                if (const Building* b = w.buildingAt(x, y); b && b->def < defs.size() && !defs[b->def].field) return false;
-        if (player == 0) return true;
-        for (usize i = 1; i < w.buildings.size(); ++i) {
-            const Building& h = w.buildings[i];
-            if (h.alive && h.owner == player && h.island == island && h.def < defs.size() && defs[h.def].hub &&
-                footprintDistance(origin, fp, h.origin, footprintOf(defs, h)) <= defs[h.def].radius)
-                return true;
-        }
-        return false;
-    };
     for (i32 y = o.tile.y - fp.y; y <= o.tile.y + 1; ++y)
         for (i32 x = o.tile.x - fp.x; x <= o.tile.x + 1; ++x)
-            if (mineSite(w, defs, d, {x, y}, fp) == PlaceError::None && usable({x, y}) && found(IVec2{x, y})) return;
+            if (mineSite(w, defs, d, {x, y}, fp) == PlaceError::None && siteUsable(w, defs, d, {x, y}, island, player) && found(IVec2{x, y})) return;
 }
 } // namespace
+
+void freeRiverSites(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, std::vector<IVec2>& out) {
+    out.clear();
+    if (def >= defs.size() || island == 0 || island > w.islands.size() || !defs[def].river) return;
+    const BuildingDef& d = defs[def];
+    const IVec2 fp = d.footprint;
+    const IRect box = w.islands[island - 1].bbox;
+    auto river = [&](i32 x, i32 y) { return w.inBounds(x, y) && isRiver(w.at(x, y).terrain) && w.at(x, y).island == island; };
+    struct Site {
+        i32 tiles;
+        IVec2 at;
+    };
+    static thread_local std::vector<Site> sites; // scratch only (THREADING.md R7)
+    sites.clear();
+    for (i32 y = box.y - fp.y; y < box.bottom(); ++y)
+        for (i32 x = box.x - fp.x; x < box.right(); ++x) {
+            bool beside = false; // the cheap test first: most of an island is nowhere near its river
+            for (i32 k = 0; k < fp.x && !beside; ++k) beside = river(x + k, y - 1) || river(x + k, y + fp.y);
+            for (i32 k = 0; k < fp.y && !beside; ++k) beside = river(x - 1, y + k) || river(x + fp.x, y + k);
+            if (!beside || !siteUsable(w, defs, d, {x, y}, island, player)) continue;
+            const i32 tiles = std::min(d.resource.tiles, claimableResourceTiles(w, defs, def, {x, y}, player, 0));
+            if (d.resource.active() && tiles * 2 < d.resource.tiles) continue;
+            sites.push_back({tiles, {x, y}});
+        }
+    std::stable_sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) { return a.tiles > b.tiles; });
+    for (const Site& s : sites) out.push_back(s.at);
+}
 
 IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player) {
     IVec2 at{-1, -1};

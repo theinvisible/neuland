@@ -1,5 +1,5 @@
 {
-  "_comment": "demo.json on the 512 map (islands_512.json): the same ensure steps (Devlog 089, 095); the colony sails at minute 23 and needs longer for the way. Nordland gets two more market houses there, one towards the mountain for stonemason and mine and one towards the river for the paper mill, and the steps that need them have windows of their own. The first citizen arrives after about 40 minutes.",
+  "_comment": "demo.json on the 512 map (islands_512.json): the same ensure steps (Devlog 089, 095); the colony sails at minute 23 and needs longer for the way. Nordland gets two more market houses there, one towards the mountain for stonemason and mine and one towards the river for the paper mill, and the steps that need them have windows of their own. The first citizen arrives after about 40 minutes. Since Devlog 097 the colony also grows tobacco, the route brings it home, and a cigar maker rolls it into cigars with the paper of the mill; both come after the first citizen, so that the kite chain gets its bricks and paper first, and an eighth woodcutter with them: the paper mill burns as much wood as one of them fells.",
   "island": 1,
   "roads": true,
   "window": {
@@ -311,14 +311,16 @@
             "island": 2,
             "load": {
               "alcohol": 50,
-              "safflower": 30
+              "safflower": 30,
+              "tobacco": 30
             }
           },
           {
             "island": 1,
             "unload": {
               "alcohol": 50,
-              "safflower": 30
+              "safflower": 30,
+              "tobacco": 30
             }
           }
         ]
@@ -442,6 +444,46 @@
           "w": 6,
           "h": 17
         }
+      }
+    },
+    {
+      "tick": 25800,
+      "build": {
+        "island": 2,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_tobacco",
+            "count": 1
+          },
+          {
+            "id": "field_tobacco",
+            "count": 12
+          }
+        ],
+        "window": {
+          "x": -14,
+          "y": -12,
+          "w": 29,
+          "h": 27
+        }
+      }
+    },
+    {
+      "tick": 26400,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "woodcutter",
+            "count": 8
+          },
+          {
+            "id": "cigar_maker",
+            "count": 1
+          }
+        ]
       }
     }
   ]

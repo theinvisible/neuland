@@ -198,6 +198,19 @@ void Defs::loadAi(const std::string& file) {
                 if (population_.tiers[t].id == tier) rule.fromTier = static_cast<i32>(t);
             if (rule.fromTier < 0) log::warn("ai.json: unknown tier '{}' in 'fromTier' of '{}'", tier, r.value("id", ""));
         }
+        if (r.contains("forGood") && r["forGood"].is_string()) { // Devlog 097
+            rule.forGood = goodIndex(r["forGood"].get<std::string>());
+            if (rule.forGood < 0) log::warn("ai.json: unknown good '{}' in 'forGood' of '{}'", r["forGood"].get<std::string>(), r.value("id", ""));
+        }
+        if (r.contains("perOwn") && r["perOwn"].is_object()) { // Devlog 097: { building: one more per so many }, the first entry counts
+            for (const auto& [other, per] : r["perOwn"].items()) {
+                rule.perOwnDef = buildingIndex(other);
+                rule.perOwn = std::max(1, per.is_number_integer() ? per.get<int>() : 1);
+                if (rule.perOwnDef < 0) log::warn("ai.json: unknown building '{}' in 'perOwn' of '{}'", other, r.value("id", ""));
+                break;
+            }
+        }
+        rule.minEfficiency = std::clamp(r.value("minEfficiency", 0), 0, 100); // Devlog 097
         rule.minEconomy = level3(r, "minEconomy", 1);
         const std::string where = r.value("where", "any");
         if (where == "home") rule.where = sim::AiRule::Where::Home;
@@ -207,6 +220,7 @@ void Defs::loadAi(const std::string& file) {
         rule.needsResourceOnIsland = r.value("needsResourceOnIsland", false); // Devlog 065
         rule.expand = r.value("expand", false); // Devlog 033: Baugebiet erweitern (Phase 2c)
         rule.minGain = std::max(0, r.value("minGain", rule.minGain));
+        rule.minFree = std::max(0, r.value("minFree", rule.minFree)); // Devlog 097
         rule.minRelief = std::max(0, r.value("minRelief", rule.minRelief));
         rule.reliefWeight = std::max(0, r.value("reliefWeight", rule.reliefWeight));
         rule.maxHubLoad = std::clamp(r.value("maxHubLoad", rule.maxHubLoad), 0, 100); // Devlog 059

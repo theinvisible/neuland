@@ -1,5 +1,5 @@
 {
-  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Every party starts with 20 wood (Devlog 065): three woodcutters, a fisher and three houses first. Since Devlog 089 the build steps are 'ensure' steps: totals on the island, placed as soon as they are unlocked and affordable, checked every 60 ticks. In that order: the cloth chain (open at 20 pioneers), more houses and woodcutters, the market house, smokehouse and a second fisher (50 pioneers), a stonemason, bread (20 settlers), alpaca farm and hatter (50 settlers). The colony follows at minute 22 with sugar cane, a distillery and its charcoal burner (50 settlers); the tool chain at home comes after it, earlier it took the wood the colony needs. Since Devlog 095 settlers advance with kites: at 100 settlers the colony grows safflower, the route brings it home with the alcohol, and Nordland gets a paper mill, dye works and kite maker, with a second sheep farm and smokehouse to feed them. The 20 tools of the start are just enough: weaver and bakery 2 each, the colony 9 (trading post 5, distillery 2, safflower farm 2) and the three workshops of the kite chain 2 each; the tool chain at home only adds to that. The first citizen arrives after about 35 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default.",
+  "_comment": "Demo settlement on Nordland with a colony on Suedgold. Every party starts with 20 wood (Devlog 065): three woodcutters, a fisher and three houses first. Since Devlog 089 the build steps are 'ensure' steps: totals on the island, placed as soon as they are unlocked and affordable, checked every 60 ticks. In that order: the cloth chain (open at 20 pioneers), more houses and woodcutters, the market house, smokehouse and a second fisher (50 pioneers), a stonemason, bread (20 settlers), alpaca farm and hatter (50 settlers). The colony follows at minute 22 with sugar cane, a distillery and its charcoal burner (50 settlers); the tool chain at home comes after it, earlier it took the wood the colony needs. Since Devlog 095 settlers advance with kites: at 100 settlers the colony grows safflower, the route brings it home with the alcohol, and Nordland gets a paper mill, dye works and kite maker, with a second sheep farm and smokehouse to feed them. The 20 tools of the start are just enough: weaver and bakery 2 each, the colony 9 (trading post 5, distillery 2, safflower farm 2) and the three workshops of the kite chain 2 each; the tool chain at home only adds to that. The first citizen arrives after about 35 minutes. The window is larger than the default because the roads of early stages cut up the small window; the colony keeps the default. Since Devlog 097 the colony also grows tobacco, the route brings it home, and a cigar maker rolls it into cigars with the paper of the mill; both come after the first citizen, so that the kite chain gets its bricks and paper first, and an eighth woodcutter with them: the paper mill burns as much wood as one of them fells.",
   "island": 1,
   "roads": true,
   "window": {
@@ -157,7 +157,7 @@
     {
       "tick": 13200,
       "load": {
-        "wood": 40,
+        "wood": 44,
         "tools": 9,
         "bricks": 8
       }
@@ -177,7 +177,7 @@
     {
       "tick": 14100,
       "unload": {
-        "wood": 40,
+        "wood": 44,
         "tools": 9,
         "bricks": 8
       }
@@ -246,14 +246,16 @@
             "island": 2,
             "load": {
               "alcohol": 50,
-              "safflower": 30
+              "safflower": 30,
+              "tobacco": 30
             }
           },
           {
             "island": 1,
             "unload": {
               "alcohol": 50,
-              "safflower": 30
+              "safflower": 30,
+              "tobacco": 30
             }
           }
         ]
@@ -354,6 +356,46 @@
           {
             "id": "fisher",
             "count": 3
+          }
+        ]
+      }
+    },
+    {
+      "tick": 23400,
+      "build": {
+        "island": 2,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "farm_tobacco",
+            "count": 1
+          },
+          {
+            "id": "field_tobacco",
+            "count": 12
+          }
+        ],
+        "window": {
+          "x": -14,
+          "y": -12,
+          "w": 29,
+          "h": 27
+        }
+      }
+    },
+    {
+      "tick": 24000,
+      "build": {
+        "island": 1,
+        "ensure": true,
+        "buildings": [
+          {
+            "id": "woodcutter",
+            "count": 8
+          },
+          {
+            "id": "cigar_maker",
+            "count": 1
           }
         ]
       }

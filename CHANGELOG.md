@@ -53,8 +53,14 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   residents until they get kites. The game tells you so once when you load such a game.
 - **Long messages are shown in full.** A message that does not fit into the top bar now appears below it instead of being cut
   off.
-- **Opponents stop at settlers for now.** They still found a colony and bring alcohol home, but they do not build the kite chain
-  yet.
+- **Opponents sail for raw materials.** Normal and hard opponents build the kite chain at home and fetch the safflower from a
+  colony, so they reach citizens again; they also grow tobacco overseas and roll cigars at home. Their ship now carries the
+  tools, bricks and wood the colony still lacks on its way out. An opponent that starts on a warm island gets its cloth and
+  bread from a colony where grain and wool grow. The easy opponent does not sail and never reaches citizens.
+- **Opponents use their island better.** They keep a place free for the paper mill by the river and for the workshops of their
+  chains, put up another market house before the land runs out, and no longer stop building houses while a workshop waits
+  for tools or bricks.
+- **The demo shows cigars.** Its colony grows tobacco and a cigar maker at home rolls it.
 - **The safflower farm costs 2 tools and 4 bricks** besides gold and wood, like every new building from here on.
 
 - **Every good counts.** Each good in a house's stock makes room for more people: fish for 5, cloth for 3 more, so a pioneer house

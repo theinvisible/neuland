@@ -138,7 +138,7 @@ TEST_CASE("ai: the last tools stay for the trading post of the colony, the first
         e.maxColonies = 1;
         e.cargo = {{gTools, 8}};
     }
-    auto mills = [&](i32 tools, i32 atLeast, bool toolmaker) {
+    auto mills = [&](i32 tools, i32 atLeast, int toolmaker) { // 0 = none, 1 = one that stands, 2 = one that works
         auto d2 = defs;
         if (toolmaker) d2[kWoodcutter].production.outputGood = gTools;
         sim::SimDefs sd2{d2, &pop};
@@ -150,15 +150,17 @@ TEST_CASE("ai: the last tools stay for the trading post of the colony, the first
             const sim::BuildingHandle h = sim::placeBuilding(w, d2, kWoodcutter, {18, 17}, 1, 2);
             REQUIRE(h != 0);
             w.buildings[h].efficiency = 100; // no round spent on planting trees
+            if (toolmaker > 1) w.buildings[h].status = sim::WorkStatus::Working;
         }
         w.city(1, 2).stock[gTools] = tools;
         sim::AiState st;
         return countDef(aiRound(w, sd2, st), kMill);
     };
-    CHECK(mills(10, 0, false) == 1); // 8 are left
-    CHECK(mills(9, 0, false) == 0);
-    CHECK(mills(9, 1, false) == 1); // without its first one there is no settlement to send a ship from
-    CHECK(mills(9, 0, true) == 1);  // somebody makes new ones
+    CHECK(mills(10, 0, 0) == 1); // 8 are left
+    CHECK(mills(9, 0, 0) == 0);
+    CHECK(mills(9, 1, 0) == 1); // without its first one there is no settlement to send a ship from
+    CHECK(mills(9, 0, 2) == 1); // somebody makes new ones
+    CHECK(mills(9, 0, 1) == 0); // Devlog 097: one that only stands makes none, a toolsmith without a smelter for example
 }
 
 TEST_CASE("ai: rules for the tool chain — stock, partner and ore that can be reached (Devlog 085)") {
@@ -189,13 +191,15 @@ TEST_CASE("ai: rules for the tool chain — stock, partner and ore that can be r
     CHECK(on(burner)); // it goes first ...
     CHECK_FALSE(on(mine));
     CHECK_FALSE(on(smelter));
-    stock[static_cast<usize>(tools)] = 50; // ... but only if tools run low,
+    stock[static_cast<usize>(tools)] = 50; // ... but only if tools run low
     CHECK_FALSE(on(burner));
+    stock[static_cast<usize>(tools)] = 16; // Devlog 097: which is as soon as the first weaver and bakery have theirs
+    CHECK(on(burner));
     stock[static_cast<usize>(tools)] = 4;
-    stock[static_cast<usize>(bricks)] = 0; // the bricks for the rest are there,
-    CHECK_FALSE(on(burner));
+    stock[static_cast<usize>(bricks)] = 0; // without bricks too (Devlog 097): burner and mine cost wood, and the forest does not wait
+    CHECK(on(burner));
     stock[static_cast<usize>(bricks)] = 50;
-    w.deposits[0].amount = 0; // and so is ore
+    w.deposits[0].amount = 0; // but not without ore
     CHECK_FALSE(on(burner));
     w.deposits[0].amount = 100;
     REQUIRE(sim::placeBuilding(w, bd, id("charcoal_burner"), {4, 14}, 1, 2) != 0);
@@ -204,6 +208,11 @@ TEST_CASE("ai: rules for the tool chain — stock, partner and ore that can be r
     const sim::BuildingHandle m = sim::placeBuilding(w, bd, id("iron_mine"), {15, 9}, 1, 2);
     REQUIRE(m != 0);
     CHECK(on(smelter));
+    CHECK_FALSE(on(smith)); // Devlog 097: the toolsmith after the smelter; one without it passed for a source of tools
+    stock[static_cast<usize>(bricks)] = 7; // the smelter once its bricks are there
+    CHECK_FALSE(on(smelter));
+    stock[static_cast<usize>(bricks)] = 50;
+    REQUIRE(sim::placeBuilding(w, bd, id("smelter"), {20, 14}, 1, 2) != 0);
     CHECK(on(smith));
     w.buildings[m].status = sim::WorkStatus::Exhausted;
     CHECK_FALSE(on(smelter));
@@ -275,6 +284,9 @@ TEST_CASE("ai: acceptance — it makes its own tools and clears the chain away o
                                          << ", now " << w.city(home, ai).stock[tools]);
     REQUIRE(built > 0);
     CHECK(gone > built);
-    CHECK(least > 0);
-    CHECK(w.city(home, ai).stock[tools] >= 20);
+    // Devlog 097: the twenty tools of the start are all spoken for (the first weaver and bakery, the cargo of the colony, the
+    // kite chain), so the stock may touch zero before the toolsmith delivers; before, it never fell below 14 because there was
+    // nothing to build with them. What counts is that new ones come: at the end there are tools again.
+    CHECK(least >= 0);
+    CHECK(w.city(home, ai).stock[tools] >= 10);
 }

@@ -51,6 +51,13 @@ i32 depositOf(const World& w, BuildingDefs defs, BuildingHandle h);
 // (`river`, Devlog 092) faces the river with its water wheel. `rot` for everything else, or without a deposit or river beside it.
 u8 siteRot(const World& w, const BuildingDef& d, IVec2 origin, u8 rot);
 
+// --- River sites (Devlog 097) ---------------------------------------------------------------------------------------------
+// Where a workshop that needs a river (BuildingDef::river, the paper mill) could stand on this island: on free ground with the
+// river beside it, a tile away from every building and, with a `player`, in reach of one of its hubs. Best first: the sites with
+// the most river tiles nobody has claimed yet, in map order among equals, and none with less than half of what the workshop
+// needs (as for a woodcutter and his trees). Looks neither at the road nor at the cost (the AI keeps the best one free).
+void freeRiverSites(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, std::vector<IVec2>& out);
+
 // Index into World::deposits, -1 = none there.
 i32 depositAt(const World& w, i32 x, i32 y);
 

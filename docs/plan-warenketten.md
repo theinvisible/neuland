@@ -34,7 +34,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 3.4 Drachenmacher | mittel | – | bricht¹ |
 | ✅ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | **v16** | bricht |
 | ✅ | 3.6 Zigarrenmacher: aus Tabak und Papier werden Zigarren | mittel | **v17** | bricht |
-| ⬜ | 3.7 KI segelt für Rohstoffe | groß | – | bricht |
+| ✅ | 3.7 KI segelt für Rohstoffe | groß | – | bricht |
 | ⬜ | 3.8 Baumenü für viele Gebäude | klein | – | gleich |
 | | **Etappe 4: Sorbet und Edelpilze** | | | |
 | ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v18** | bricht |
@@ -150,7 +150,8 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 3. **Alte Spielstände kennen die neuen Fruchtbarkeiten nicht.** Sie stehen je Insel im Spielstand. Ohne Migration
    (3.1) könnte dort nie eine Färberdistel wachsen. Ebenso wird „Nahrung“ in alten Ständen zu Fisch (2.1),
    und die Eisenvorkommen müssen beim Laden auf die alte Karte gesetzt werden (1.1).
-4. **Die KI verschifft keine Rohstoffe,** nur fertige Bedürfniswaren. Für die Färberdistel und den Tabak muss sie das lernen (3.7).
+4. **Die KI verschiffte keine Rohstoffe,** nur fertige Bedürfniswaren (gelöst mit 3.7). Sie leitet jetzt aus ihren Regeln ab, was
+   heimfährt: die Ware selbst oder ihren Rohstoff.
 5. **Der Schoner hat vier Laderäume.** Färberdistel, Tabak, Alkohol und Zuckerrohr oder Sirup füllen
    ihn genau. Für Baumaterial zur Kolonie bleibt dann kein Platz auf derselben Fahrt (4.6).
 6. **Ein Einwohner je Haus holt alles zu Fuß.** Bürger sind heute 33 % der Zeit unterwegs (078). Mit dem geplanten
@@ -168,7 +169,7 @@ Ein volles Bürgerhaus verbraucht damit 3,8 Waren je Minute, mit Zusatzwaren (29
 11. **„Schwer“ war schwächer als „normal“** (078). Seit 1.6 liegt es auf der kleinen Karte leicht vorn, auf der großen gleichauf. Der
     Abstand soll größer werden (2.6).
 12. **Siedler ohne Brot stiegen ab** (2.1 bis 2.4, gelöst mit 2.4). Auf warmen Inseln gibt es kein Getreide: dort waren es 264
-    statt 74 Abstiege je Lauf, seit 2.4 sind es 6. Brot hebt nur noch die Grenze; Brot verschiffen lernt die KI in 3.7.
+    statt 74 Abstiege je Lauf, seit 2.4 sind es 6. Brot hebt nur noch die Grenze; seit 3.7 backt die Kolonie für die Heimat.
 13. **Zwei Verarbeiter an einem knappen Erzeuger** (gefunden in 2.3). Wer zuerst lädt, entscheidet der Prüftakt der Karren
     (alle 10 Takte, je Karren versetzt). Weil Erzeuger in festem Takt liefern, kann das immer derselbe sein. Für die Filzhüte
     umgangen (eigene Alpakawolle). Es gilt aber weiter, wo sich Betriebe einen Erzeuger teilen, etwa mehrere Mühlen an denselben
@@ -537,24 +538,36 @@ Zigarren. Eigener Schritt vor der KI; das Dorf verkauft Zigarren; die verspielte
 
 ### 3.7 KI segelt für Rohstoffe
 
-Der heutige Auslöser passt weiter: Siedlerhäuser sind voll, und die Aufstiegsware fehlt.
-
-Aus 3.5 und 3.6 mitgenommen: Die KI hat keine Regel für die Tabakfarm und keine für den Zigarrenmacher. Zwei Tests in
-`tests/test_ai.cpp` prüfen seit 3.5 Alkohol statt Bürger und müssen zurück auf Bürger („see-automat“ und „profil-wirkung“).
-
 Entschieden (2026-12-19):
-- Die Route versorgt die Kolonie mit dem Baumaterial, das ihrem nächsten Bau fehlt. Die Gründungsladung bleibt.
-- Die KI baut so viele Drachenketten, wie die Insel trägt. Flussplätze, Werkzeug und Ziegel deckeln, keine feste Obergrenze.
-- Tabak fährt als Rohstoff heim wie die Färberdistel, der Zigarrenmacher steht daheim.
+- Die Route versorgt die Kolonie mit dem Baumaterial, das ihren fälligen Bauten fehlt. Die Gründungsladung bleibt.
+- Die KI baut so viele Drachenketten, wie die Insel trägt. Flussplätze, Werkzeug, Ziegel und Land deckeln, keine feste Obergrenze.
+- Tabak fährt als Rohstoff heim wie die Färberdistel, der Zigarrenmacher steht daheim. Die Brennerei bleibt in der Kolonie.
+- Die warme Heimat bekommt dasselbe Ziel wie die kalte. Abnahme: Bürger in mindestens 80 % der Läufe.
+- Die Demo zeigt Zigarren.
 
-- [ ] Fehlende Ware bis zum Rohstoff zurückverfolgen: Flugdrachen → gefärbtes Tuch → Färberdistel, Zigarren → Tabak
-- [ ] Route lädt Rohstoffe; die Kolonie baut die Farm, die Heimat verarbeitet
-- [ ] Die KI rechnet ihre Route jede Runde neu: heim die Importwaren, hinaus Werkzeug, Ziegel und Holz für den nächsten Bau
-- [ ] Freiwillige Waren lösen keine Kolonie aus, fahren aber mit, wenn sie da sind
-- [ ] Papiermühle: bester freier Platz am Fluss im eigenen Gebiet, freigehalten wie die Minenplätze
-- [ ] Leicht segelt nicht und handelt nicht, bleibt auf kalten Inseln also bei Siedlern. Mit 0.1 vergleichen
-- [ ] Startet die KI auf einer warmen Insel, fehlen ihr Wolle und Getreide. Verhalten messen
-- [ ] Messung gegen 2.6
+- [x] Fehlende Ware bis zum Rohstoff zurückverfolgen, aus den Regeln abgeleitet (`aiImports`): Flugdrachen → gefärbtes Tuch →
+      Färberdistel, Zigarren → Tabak; Alkohol fährt fertig; bei warmer Heimat Stoff und Brot
+- [x] Die Kette wird beim Freischalten gebaut, nicht erst mit der Kolonie (`forGood` zählt die Inseln mit, die die Partei noch
+      besiedeln kann). Sonst ist die Insel voll und das Werkzeug verbaut
+- [x] Die KI rechnet ihre Route jede Runde neu (`aiRoute`): heim die Importe, hinaus Werkzeug, Ziegel und Holz für die fälligen
+      Bauten und den nächsten Hub-Ausbau; die Heimat geht vor. Halt 0 ist die Heimat, das Schiff dreht nie um
+- [x] Freiwillige Waren lösen keine Kolonie aus, fahren aber mit, wenn sie da sind
+- [x] Freigehaltene Plätze je Gebäude: Papiermühle am Fluss, erste Betriebe der Kette bei der Mühle, Schmelzerei und Schmiede bei
+      der Mine, ein Hof mit seinen Feldern
+- [x] Regeln, die nur auf Material warten, halten weder die Heimat noch die Häuser auf; Ausbauten lassen ihr Material liegen
+- [x] Werkzeug: Vorrat für Kolonie und Kette, Werkzeugkette ab 17 statt 10 (leicht bleibt bei 10), zwei Steinmetze mit
+      brauchbarem Platz
+- [x] Markthäuser auch bei knappem Land (`minFree`) und einen Schritt auf den Bauplatz von Mine oder Mühle zu
+- [x] Leicht segelt nicht und handelt nicht, bleibt auf kalten Inseln also bei Siedlern; gegen 3.6 kaum verändert (−3 ±14
+      Einwohner nach 90 Minuten, 3 bis 4 % weniger Gold), aber nicht hashgleich wie geplant
+- [x] Warme Heimat: Getreide- und Tuchkette `where: any`, die Kolonie zählt die Häuser der Heimat. 564 und 629 Einwohner statt
+      368 und 393, Bürger in 67 % (normal) und 84 % (schwer) der Läufe. **Ziel 80 % bei normal verfehlt:** Dort fehlt meist die
+      Werkzeugkette, weil sie spät frei wird
+- [x] Messung gegen 3.6 und 2.6 (`docs/messungen/3.7-ki-rohstoffe.json`): Bürger auf kalter Heimat in 91 und 89 % der Läufe, auf
+      der großen Karte in 91 %, erster Bürger nach 46 bis 58 Minuten (2.6 mit Alkohol: 34). Normal liegt beim Gold über leicht,
+      bei den Einwohnern nur auf der großen Karte
+- [x] Demo: Tabakfarm in der Kolonie, Tabak auf der Route, Zigarrenmacher und ein achter Holzfäller daheim, alles nach dem ersten
+      Bürger ([Devlog 097](devlog/097-ki-segelt-fuer-rohstoffe.md))
 
 ### 3.8 Baumenü
 

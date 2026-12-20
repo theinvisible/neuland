@@ -611,9 +611,13 @@ TEST_CASE("fluss: die ki baut die bruecke — kontor am einen ufer, bauland nur 
     w.city(1, 2).stock[gWood] = 200;
     const i64 money0 = w.player(2).money;
     for (int i = 0; i < 600; ++i) sim::step(w, sd, sim::kNoCommands);
-    CHECK(sim::isBridgeAt(w, 10, 15));
+    // The corridor ends at (11,15); from there the bridge goes on straight or one tile to the side, both ways are as long
+    // (Devlog 097: where the first building beyond the river stands decides, and that moved with the planning of the AI).
     CHECK(sim::isBridgeAt(w, 11, 15));
-    CHECK(sim::roadOwnerAt(w, 10, 15) == 2);
+    CHECK(sim::roadOwnerAt(w, 11, 15) == 2);
+    int west = 0;
+    for (i32 y = 14; y <= 16; ++y) west += sim::isBridgeAt(w, 10, y) && sim::roadOwnerAt(w, 10, y) == 2;
+    CHECK(west == 1);
     int built = 0;
     for (usize i = 1; i < w.buildings.size(); ++i) {
         const sim::Building& b = w.buildings[i];

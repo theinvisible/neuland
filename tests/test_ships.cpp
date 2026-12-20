@@ -399,7 +399,7 @@ TEST_CASE("defs: m7 defs laden (tabak, zucker, brennerei, kontor-kosten, zeitlei
     const sim::TimelineStep* t = sc.timeline.data() + k0;
     CHECK(t[0].kind == K::Load);
     REQUIRE(t[0].goods.size() == 3);
-    CHECK(hasAmount(t[0].goods, {defs.goodIndex("wood"), 40}));
+    CHECK(hasAmount(t[0].goods, {defs.goodIndex("wood"), 44})); // Devlog 097: four more for the tobacco farm
     CHECK(hasAmount(t[0].goods, {defs.goodIndex("tools"), 9}));  // Devlog 095: trading post 5, distillery 2, safflower farm 2
     CHECK(hasAmount(t[0].goods, {defs.goodIndex("bricks"), 8})); // the safflower farm costs 4
     CHECK(t[1].kind == K::Sail);

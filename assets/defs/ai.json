@@ -10,9 +10,11 @@
   "failsBeforeGiveUp": 3,
 
   "_growth": "What keeps a settlement going (Devlog 085, measured over 216 seeds and all levels). essentialPatience: rounds the AI waits for the first building of its kind (count below atLeast) before anything behind it in the list gets a turn; failsBeforeGiveUp is the same for everything else. lastResortAfter: after so many rounds without a building a road may cross own fields, and a building whose road is longer than maxCommands may take a round to itself, up to maxPackage commands. saveHouses of the rule markthaus: from this many houses on no further house is built while a market house is due and only lacks material (3 wood for a house, 10 for a market house). saveHouses of the expansion: from this many houses on the home island growth pauses until the cargo for the colony is complete.",
-  "_tools": "The tool chain (Devlog 085) is only built at home and only when it is needed: belowStock tools, and aboveStock bricks so that smelter and toolsmith do not get stuck halfway. The charcoal burner comes first (forMine: only while a mine could still be built), because good forest is harder to find than the ore; the mine goes with it, smelter and toolsmith go with the mine. Until the chain stands, upgrades of trading post and market houses leave the bricks alone. When the deposit is empty, the AI tears all four down again (demolish, so not the easy one).",
+  "_tools": "The tool chain (Devlog 085) is only built at home and only when it is needed: belowStock tools, and aboveStock bricks so that smelter and toolsmith do not get stuck halfway. The charcoal burner comes first (forMine: only while a mine could still be built), because good forest is harder to find than the ore; the mine goes with it, smelter and toolsmith go with the mine. Until the chain stands, upgrades of trading post and market houses leave the bricks alone. When the deposit is empty, the AI tears all four down again (demolish, so not the easy one). Since Devlog 097 the chain starts as soon as the first weaver and bakery have taken their tools (belowStock 17, from economy level 2 on): every building of the kite chain costs two, and the twenty of the start are all spoken for. The easy AI does not sail and never builds that chain; it keeps the old threshold of 10, with the early start it only paid for a toolsmith it had no use for. Burner and mine no longer wait for bricks, they cost wood and the forest is gone by then; the smelter waits for its eight bricks, the toolsmith for the smelter. minEfficiency of the stonemason: no site with less than half its mountain, and a second one from twenty houses on, a kite chain costs 28 bricks. minFree of the market house: it also grows while less free grass than that is left in the own area and the list still wants a building, and one step towards ore or river the area does not reach.",
 
-  "_colony": "Since Devlog 095 the distillery burns coal: the colony gets a charcoal burner once its distillery stands (with). The tobacco farm has no rule: since Devlog 096 its leaf is rolled into cigars with paper on the home island, and the AI learns to ship raw materials only with step 3.7 of docs/plan-warenketten.md (the kite chain, then tobacco and the cigar maker).",
+  "_colony": "Since Devlog 095 the distillery burns coal: the colony gets a charcoal burner once its distillery stands (with). Since Devlog 097 a colony has a woodcutter of its own, and where a rule counts perHouses there, the houses of the home island count: the colony has none, its farms work for the town.",
+  "_kites": "Chains across the sea (Devlog 097). forGood: the rule only applies while the party can make that good, with the fertilities of its islands and a place by the river at home for the paper mill. A party that sails and may still found a colony counts the islands it could settle: it builds the chain as soon as it is unlocked, while there is land and there are tools, and fetches the safflower later; an AI that does not sail never starts. perOwn { building: n }: one more per n own buildings of that kind, counted over all islands. The kite chain is built from its end: a kite maker per dye works, a dye works per paper mill, and another mill only once the last kite maker stands and while kites are short (belowStock), so that a second mill never takes the bricks of the first kite maker. The safflower farm goes wherever safflower grows, which is the colony for a home with grain and wool: one to begin with, then one per mill. A cigar maker per two paper mills (it takes the paper two of them leave over), a tobacco farm per cigar maker. The chains of grain and wool are where: any, so a home without them (tobacco, sugar, safflower) gets its bread and cloth from the colony. A sheep farm and a weaver more per dye works, and a woodcutter more per paper mill while wood is short: that is what they use up. A rule with forGood that lacks tools or bricks does not hold the houses behind it; upgrades leave it what it costs. The first building of each kind of the chain, and smelter and toolsmith, have their ground kept free from the start (2x2, a farm 4x4 with its fields), as the mine and the mill have theirs.",
+  "_sea": "The route of a colony (Devlog 097) is worked out anew every round: home the goods the houses want and the home cannot make, down to the raw material if the rules put the workshop at home (safflower for the dye works, tobacco for the cigar maker; alcohol comes finished, the distillery stands overseas); out what the buildings due on the colony lack in tools, bricks and wood. Extras (optional needs) found no colony, they only come along.",
 
   "opponents": [3],
 
@@ -42,30 +44,38 @@
 
   "build": [
     { "id": "woodcutter", "atLeast": 2, "perHouses": 4, "atMost": 6, "where": "home" },
+    { "id": "woodcutter", "atLeast": 2, "perHouses": 4, "atMost": 6, "where": "home", "perOwn": { "paper_mill": 1 }, "belowStock": { "wood": 30 } },
+    { "id": "woodcutter", "atLeast": 2, "where": "colony", "needsResourceOnIsland": true },
     { "id": "fisher",     "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
     { "id": "fisher",     "atLeast": 2, "perHouses": 3, "atMost": 8, "where": "home", "belowStock": { "fish": 60 } },
     { "id": "house",      "atLeast": 2, "perHouses": 0, "atMost": 2, "where": "home" },
-    { "id": "farm_grain", "atLeast": 1, "perHouses": 8, "atMost": 8, "where": "home", "fromTier": "settler" },
-    { "id": "mill",       "atLeast": 1, "perHouses": 16, "atMost": 4, "where": "home", "needsInputOnIsland": true, "fromTier": "settler" },
-    { "id": "bakery",     "atLeast": 1, "perHouses": 16, "atMost": 4, "where": "home", "needsInputOnIsland": true, "fromTier": "settler" },
-    { "id": "farm_sheep", "atLeast": 1, "perHouses": 10, "atMost": 4, "where": "home" },
-    { "id": "weaver",     "atLeast": 1, "perHouses": 20, "atMost": 2, "where": "home", "needsInputOnIsland": true },
+    { "id": "farm_grain", "atLeast": 1, "perHouses": 8, "atMost": 8, "where": "any", "fromTier": "settler" },
+    { "id": "mill",       "atLeast": 1, "perHouses": 16, "atMost": 4, "where": "any", "needsInputOnIsland": true, "fromTier": "settler" },
+    { "id": "bakery",     "atLeast": 1, "perHouses": 16, "atMost": 4, "where": "any", "needsInputOnIsland": true, "fromTier": "settler" },
+    { "id": "farm_sheep", "atLeast": 1, "perHouses": 10, "atMost": 6, "where": "any", "perOwn": { "dye_works": 1 } },
+    { "id": "weaver",     "atLeast": 1, "perHouses": 20, "atMost": 3, "where": "any", "needsInputOnIsland": true, "perOwn": { "dye_works": 1 } },
     { "id": "smokehouse", "atLeast": 1, "perHouses": 10, "atMost": 5, "where": "home", "needsInputOnIsland": true },
     { "id": "farm_alpaca", "atLeast": 1, "perHouses": 20, "atMost": 3, "where": "home" },
     { "id": "hatter",     "atLeast": 1, "perHouses": 20, "atMost": 3, "where": "home", "needsInputOnIsland": true },
-    { "id": "stonemason", "atLeast": 0, "perHouses": 10, "atMost": 1, "where": "home", "needsResourceOnIsland": true },
-    { "id": "charcoal_burner", "perHouses": 1, "atMost": 1, "where": "home", "forMine": "iron_mine", "belowStock": { "tools": 10 }, "aboveStock": { "bricks": 12 } },
+    { "id": "stonemason", "atLeast": 0, "perHouses": 10, "atMost": 2, "where": "home", "needsResourceOnIsland": true, "minEfficiency": 50 },
+    { "id": "charcoal_burner", "perHouses": 1, "atMost": 1, "where": "home", "forMine": "iron_mine", "belowStock": { "tools": 10 } },
+    { "id": "charcoal_burner", "perHouses": 1, "atMost": 1, "where": "home", "forMine": "iron_mine", "belowStock": { "tools": 17 }, "minEconomy": 2 },
     { "id": "iron_mine",       "perHouses": 1, "atMost": 1, "where": "home", "with": "charcoal_burner", "belowStock": { "tools": 10 } },
-    { "id": "smelter",         "perHouses": 1, "atMost": 1, "where": "home", "with": "iron_mine" },
-    { "id": "toolsmith",       "perHouses": 1, "atMost": 1, "where": "home", "with": "iron_mine" },
-    { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minRelief": 3, "reliefWeight": 40, "maxHubLoad": 85, "minHubJam": 3, "minLoadRelief": 4, "holdRounds": 0, "holdCycle": 48, "saveHouses": 6, "minEconomy": 1 },
+    { "id": "iron_mine",       "perHouses": 1, "atMost": 1, "where": "home", "with": "charcoal_burner", "belowStock": { "tools": 17 }, "minEconomy": 2 },
+    { "id": "smelter",         "perHouses": 1, "atMost": 1, "where": "home", "with": "iron_mine", "aboveStock": { "bricks": 8 } },
+    { "id": "toolsmith",       "perHouses": 1, "atMost": 1, "where": "home", "with": "smelter" },
+    { "id": "kite_maker",     "where": "home", "forGood": "kite", "perOwn": { "dye_works": 1 } },
+    { "id": "dye_works",      "where": "home", "forGood": "kite", "perOwn": { "paper_mill": 1 } },
+    { "id": "farm_safflower", "atLeast": 1, "atMost": 1, "where": "any", "forGood": "kite" },
+    { "id": "farm_safflower", "where": "any", "forGood": "kite", "perOwn": { "paper_mill": 1 } },
+    { "id": "paper_mill",     "atLeast": 1, "where": "home", "forGood": "kite", "belowStock": { "kite": 20 }, "perOwn": { "kite_maker": 1 } },
+    { "id": "cigar_maker",    "where": "home", "forGood": "cigars", "perOwn": { "paper_mill": 2 } },
+    { "id": "farm_tobacco",   "where": "any", "forGood": "cigars", "perOwn": { "cigar_maker": 1 } },
+    { "id": "markthaus",  "atLeast": 0, "perHouses": 4, "where": "any", "expand": true, "minGain": 40, "minRelief": 3, "reliefWeight": 40, "maxHubLoad": 85, "minHubJam": 3, "minLoadRelief": 4, "holdRounds": 0, "holdCycle": 48, "saveHouses": 6, "minEconomy": 1, "minFree": 80 },
     { "id": "house",      "atLeast": 1, "perHouses": 1, "where": "home" },
 
     { "id": "farm_sugar",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
     { "id": "distillery",   "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "needsInputOnIsland": true },
-    { "id": "charcoal_burner", "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "with": "distillery", "needsResourceOnIsland": true },
-    { "id": "farm_grain",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
-    { "id": "farm_sheep",   "atLeast": 1, "perHouses": 0, "atMost": 2, "where": "colony" },
-    { "id": "weaver",       "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "needsInputOnIsland": true }
+    { "id": "charcoal_burner", "atLeast": 1, "perHouses": 0, "atMost": 1, "where": "colony", "with": "distillery", "needsResourceOnIsland": true }
   ]
 }

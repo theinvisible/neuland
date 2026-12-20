@@ -486,12 +486,17 @@ citizens also want bread (grain farm, mill, bakery; one bakery feeds 250). Islan
 since M14 (`assets/defs/ai.json`, field `opponents`). Since M20 the AI has a starting ship and a sea automaton: if the
 highest inhabited tier lacks a good for advancing that cannot be made on any of its own islands, it loads wood and
 tools, founds a Kontor on an island with new fertilities (Suedgold), builds there through the `where: colony` rules and
-sets up a trade route. Since devlog 095 that brings it alcohol but no citizens: it learns the kite chain in the next step
-(`docs/plan-warenketten.md`, 3.7), and tobacco and cigars with it. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
+sets up a trade route. Since devlog 097 it sails for raw materials: it builds the kite chain at home as soon as it is unlocked
+(a rule with `forGood` applies while the party can make that good, counting the islands it could still settle), fetches the
+safflower from the colony and tobacco for its cigar maker, and works out the route anew every round (home what the houses
+lack, down to the raw material; out the tools, bricks and wood the colony's next buildings cost). An AI on a warm island gets
+cloth and bread from a colony where grain and wool grow; the easy AI does not sail and never reaches citizens. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build` rules know `belowStock`, `aboveStock`, `minEconomy`, `where` (home/colony), `needsInputOnIsland`, and for the tool chain
 `with` (only with an own building of that kind) and `forMine` (only while such a mine could be built), and for bread
-`fromTier` (only once the party has or had residents of that tier, devlog 086). Where building areas
+`fromTier` (only once the party has or had residents of that tier, devlog 086); since devlog 097 also `forGood`, `perOwn`
+(one more per own building of another kind), `minEfficiency` (no site with less of its terrain) and for the market house
+`minFree` (expand while free land is short). Where building areas
 overlap, the area has belonged since M20 to whoever was there first (oldest hub). Forest has been **clearable** since
 devlog 027: with the tool "Clear forest" or simply by building on it (the tile becomes grass) — only in your own building area,
 free of charge. The site search of scenario and AI only takes forest when there is no room without it; normal/hard spare

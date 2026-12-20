@@ -23,6 +23,7 @@ namespace neuland::sim {
 
 // Eine Zeile der Prioritaetsliste aus assets/defs/ai.json (Grundsatz 5: Balancing ist Daten).
 // Zielzahl = atLeast + (perHouses ? Wohnhaeuser / perHouses : 0), gedeckelt auf atMost — je Insel gezaehlt.
+// On a colony the houses of the home island count (Devlog 097): it has none of its own, and its farms work for the town.
 // Die M20-Felder sind Bedingungen, ohne die die Regel uebersprungen wird; alle Defaults = altes Verhalten.
 struct AiRule {
     u16 def = 0;       // Index in den BuildingDefs (KEIN Handle)
@@ -51,6 +52,10 @@ struct AiRule {
     // Markthaeuser soll an der Insel haengen, nicht an der Schwierigkeitsstufe. Aggressiver ist eine schwere
     // KI ueber ihren Takt: sie erreicht jede Siedlungsgroesse frueher und erweitert entsprechend frueher.
     i32 minGain = 40;
+    // Expand beyond the target from the houses while less free grass than this is left in the own area of the island and the
+    // list still wants a building there (Devlog 097), 0 = off. The target counts houses; the workshops of the longer chains
+    // took the land before that many houses stood, and then there was no place left for the market house either.
+    i32 minFree = 0;
     // Wie viele gestaute eigene Betriebe ein Hub dieser Regel mindestens aus dem Transportstau holen muss
     // (sim/buildings.h: hubRelief), damit er **auch ohne Landgewinn** entsteht. 0 = aus, dann gilt allein
     // minGain wie bis Devlog 043. Der Grund fuer den zweiten Baugrund: minGain misst neu erschlossenes
@@ -87,6 +92,20 @@ struct AiRule {
                           // find than the ore. Once the partner of either kind is gone for good, the building goes too (chainDead).
     // --- Bread (Devlog 086) ---
     i32 fromTier = -1;    // only once the party has or had residents of this tier (Player::peakResidents, -1 = always)
+    // --- Chains across the sea (Devlog 097) ---
+    // Only while the party can make this good (-1 = always): its islands have the fertilities for the whole chain, and a workshop
+    // by a river in it has a place at home, one that stands or a free site a road can reach. A party that sails and may still
+    // found a colony counts the islands it could settle: it builds the chain as soon as it is unlocked and fetches the missing
+    // raw material later. An AI that does not sail never gets the safflower for kites, so it never starts. Such a rule also
+    // waits differently, see phaseGrowth: without tools or bricks it lets the houses behind it go on.
+    i32 forGood = -1;
+    // The target grows with the own buildings of this def, counted over all islands: one more per `perOwn` of them, on top of
+    // what atLeast, perHouses and atMost give. A dye works per paper mill, a safflower farm overseas for each of them.
+    i32 perOwnDef = -1;
+    i32 perOwn = 1;
+    // No site where the workshop gets less than this share of the terrain it lives on, in percent (0 = any site that gives it
+    // something). A stonemason with one mountain tile of six made a brick every two minutes, and it was the only one.
+    i32 minEfficiency = 0;
 };
 
 // Wirtschafts-Achse: was die KI je Runde darf und wie gut sie plant. Stufe 2 sind die M14-Werte.
@@ -210,7 +229,21 @@ AiState aiCommands(const World& w, const SimDefs& d, u8 player, AiState st, std:
 
 // Gilt die Regel auf dieser Insel fuer diese Partei? (M20: Lagerbedingung, Fruchtbarkeit, Heimat/Kolonie,
 // Wirtschaftsstufe, Input vor Ort.) Reine Leserei; oeffentlich, damit Tests sie einzeln pruefen koennen.
-bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof);
+// `moreFertility` (Devlog 097): fertilities of islands the party could still settle, for AiRule::forGood. The planner passes
+// those of all islands without a trading post of the party while it sails and may found another colony.
+bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof, u32 moreFertility = 0);
+
+// What the colony has to send home (Devlog 097), in the order of the needs. For every good the houses want: nothing if the
+// rules build its whole chain at home; the good itself if the rules of the colony make it there alone (alcohol; cloth and bread
+// for a home without wool and grain); otherwise the inputs of the workshop the home builds for it, down to the raw material
+// (kites -> dyed cloth -> safflower, cigars -> tobacco). A good the village of the colony sells comes along as well (`trade`).
+// "Can make" asks the rules and the fertilities, not what stands: the route is known before the first farm is built.
+void aiImports(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, bool trade, std::vector<i32>& out);
+
+// The route the AI wants for its ship between home (stop 0) and colony right now (Devlog 097): the imports home, out what the
+// buildings due on the colony still lack in material, and ashore at home whatever is in the hold and on neither list.
+// Computed from the world alone, so the AI needs no memory for it: it sets the route whenever this differs from the ship's.
+TradeRoute aiRoute(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, u16 ship);
 
 // Gegner der Default-Partie aufsetzen (M14): fuer jede Insel-ID aus `AiDef::opponents` eine KI-Partei —
 // `Player::kind = Ai`, Startgeld wie der Mensch, Kontor + Anleger, Startlager der Insel. Kein Schiff.
