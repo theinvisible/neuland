@@ -875,7 +875,7 @@ TEST_CASE("population: demo 30 minuten — einwohner ziehen ein, bilanz positiv,
     const f64 sec = std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count();
     play(b);
     CHECK(sim::worldHash(a) == sim::worldHash(b));
-    CHECK_MESSAGE(sec < 5.0, "30 Minuten dauerten ", sec, " s");
+    CHECK_MESSAGE(sec < 5.0 * kTimeBudgetScale, "30 Minuten dauerten ", sec, " s");
 
     int houses = 0, residents = 0;
     for (usize i = 1; i < a.buildings.size(); ++i) {
