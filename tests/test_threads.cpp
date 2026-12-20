@@ -171,7 +171,7 @@ TEST_CASE("m15: laden ist eine anfrage und landet an einer tick-grenze") {
     REQUIRE(defs.load(kDefsDir));
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m15.sav";
+    const std::string path = scratchFile("test_m15.sav");
 
     SimRunner r;
     r.init(&defs, 1, true, true);
@@ -273,7 +273,7 @@ TEST_CASE("m15: ein geladener stand faehrt mit seiner eigenen zeitleiste weiter,
     sim::Scenario sc;
     REQUIRE(defs.loadScenario(kDemoScenario, sc));
     REQUIRE(!sc.timeline.empty());
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_timeline.sav";
+    const std::string path = scratchFile("test_timeline.sav");
     constexpr u64 kSaveAt = 400, kAfter = 2200; // die Demo-Zeitleiste hat Schritte ab Tick 1500
 
     // Referenz ohne Unterbrechung; zugleich der Stand bei kSaveAt, einmal mit und einmal ohne Szenario gespeichert
@@ -538,7 +538,7 @@ TEST_CASE("m16: 1 / 2 / 4 / 7 planer-threads liefern denselben lauf wie inline")
     REQUIRE(kontorDef >= 0);
     const u16 kontor = static_cast<u16>(kontorDef);
     const u16 pier = pierDef >= 0 ? static_cast<u16>(pierDef) : u16{0xFFFF};
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m16.sav";
+    const std::string path = scratchFile("test_m16.sav");
 
     // R10 woertlich: derselbe Lauf mit variierender Threadzahl. Ein Thread je planender Partei — also
     // variiert die Zahl der KI-Parteien die Zahl der Threads. Die Welt kommt ueber einen Spielstand in
@@ -597,7 +597,7 @@ TEST_CASE("roads: a paving AI gives the same run inline and on planner threads")
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
     const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_paving.sav";
+    const std::string path = scratchFile("test_paving.sav");
     auto stoneTiles = [](const sim::World& w) {
         return std::count_if(w.tiles.begin(), w.tiles.end(), [](const sim::Tile& t) { return t.roadType == sim::kRoadStone; });
     };

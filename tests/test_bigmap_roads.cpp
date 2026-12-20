@@ -583,7 +583,7 @@ TEST_CASE("m18: echter v5-spielstand aus dem archiv laedt migriert, saveInfo zei
     CHECK(w.tick == 1900);
 
     // Erneut speichern schreibt die aktuelle Version mit dem uebernommenen Namen "unbekannt" — nichts wird geraten
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m18_resave.sav";
+    const std::string path = scratchFile("test_m18_resave.sav");
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     const data::SaveInfo again = data::saveInfo(path);
     CHECK(again.version == data::kSaveVersion);
@@ -621,7 +621,7 @@ TEST_CASE("m18: container-version muss zum dokument passen; kartenname aus islan
     meta.mapName = defs.mapgen().name;
     std::vector<u8> bytes = data::encodeSave(data::worldToJson(w, defs.saveDefs(), meta));
     bytes[8] = 5;
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m18_glued.sav";
+    const std::string path = scratchFile("test_m18_glued.sav");
     {
         std::ofstream f(path, std::ios::binary);
         f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -869,7 +869,7 @@ TEST_CASE("m19: echter v6-spielstand (strassen als gebaeude) wird nach v7 migrie
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m19_resave.sav";
+    const std::string path = scratchFile("test_m19_resave.sav");
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     const data::SaveInfo again = data::saveInfo(path);
     CHECK(again.version == data::kSaveVersion);

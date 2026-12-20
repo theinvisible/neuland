@@ -199,7 +199,7 @@ TEST_CASE("save: datei schreiben und lesen (binaer, kein klartext)") {
     REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1, kP1));
     REQUIRE(sim::placeStartShip(w, bdefs, sdefs, 0, 1) == 1);
     w.islands[0].city(1).stock[gWood] = 77;
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_quick.sav";
+    const std::string path = scratchFile("test_quick.sav");
     data::SaveMeta metaIn;
     metaIn.stockIsland = 1;
     metaIn.zoomLevel = 5;
@@ -303,7 +303,7 @@ TEST_CASE("save: speichern ist atomar - temp-datei, dann umbenennen") {
     const data::SaveDefs saveDefs = makeTestSaveDefs(bdefs, sdefs, nullptr);
     sim::World w = makeTwoIslands();
     REQUIRE(sim::placeStartKontor(w, bdefs, kKontor, kPier, 1, kP1));
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_atomic.sav";
+    const std::string path = scratchFile("test_atomic.sav");
     const std::string tmp = path + ".tmp";
     {
         std::ofstream stale(tmp, std::ios::binary); // Rest eines abgebrochenen Laufs: stoert nicht

@@ -816,7 +816,7 @@ TEST_CASE("m20: echter v7-spielstand (tests/fixtures/v7_demo.sav) laedt migriert
     const sim::SimDefs sd = defs.simDefs();
     for (int t = 0; t < 100; ++t) sim::step(w, sd, sim::kNoCommands);
     CHECK(w.tick == 1900);
-    const std::string path = std::string(NEULAND_SOURCE_DIR) + "/build/test_m20_resave.sav";
+    const std::string path = scratchFile("test_m20_resave.sav");
     REQUIRE(data::saveGame(path, w, defs.saveDefs(), meta));
     CHECK(data::saveInfo(path).version == data::kSaveVersion);
     sim::World w2;

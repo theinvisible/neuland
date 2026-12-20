@@ -57,12 +57,23 @@
 #include <functional>
 #include <fstream>
 #include <iterator>
+#include <filesystem>
 #include <limits>
+#include <string>
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <vector>
 
 using namespace neuland;
+
+// A file the tests may write, in <source>/build. The folder is created here: ctest runs every test file in a process of
+// its own, so no earlier test can be relied on to have made it (the .deb build tests a fresh copy of the sources).
+inline std::string scratchFile(const char* name) {
+    const std::filesystem::path dir = std::filesystem::path(NEULAND_SOURCE_DIR) / "build";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return (dir / name).string();
+}
 
 namespace {
 // Zeitbudgets (CHECK(sec < ...)) sind Regressionswaechter fuer den normalen Build. Unter einem Sanitizer
