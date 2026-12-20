@@ -71,8 +71,8 @@ under `<exe>/../share/neuland` (installed on Linux, see below), and otherwise fa
 `NEULAND_SOURCE_DIR` — on someone else's machine it finds nothing there. The `dist` target packs both together:
 
 ```
-cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.2.0-win64.zip
-cmake --build --preset linux-gcc-dist      # -> .../neuland-0.2.0-linux64.zip
+cmake --build --preset windows-msvc-dist   # -> build/windows-msvc-release/dist/neuland-0.3.0-win64.zip
+cmake --build --preset linux-gcc-dist      # -> .../neuland-0.3.0-linux64.zip
 ```
 
 The ZIP contains `neuland.exe`, `assets/`, `shaders/compiled/` and a `LIESMICH.txt` for the player (in German, template
@@ -87,7 +87,7 @@ is not part of ALL.
 
 ```
 tools\build-win.cmd setup                   # build + test release, then:
-cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/neuland-0.2.0-win64-setup.exe
+cmake --build --preset windows-msvc-setup   # -> build/windows-msvc-release/dist/neuland-0.3.0-win64-setup.exe
 ```
 
 The `setup` target (`cmake/Dist.cmake`) uses the same stage folder as the ZIP (`dist-stage`) and passes it to

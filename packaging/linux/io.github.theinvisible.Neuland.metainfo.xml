@@ -49,6 +49,13 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.3.0" date="2026-12-20">
+      <description>
+        <p>Iron mines, charcoal burners and smiths for your own tools, new goods from smoked fish and felt hats to
+        kites and cigars, houses that show what they need and warn before they fall back, stronger computer
+        opponents that sail for raw materials, and new calm orchestral music. Savegames from 0.2.0 still load.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-16">
       <description>
         <p>A new landscape with mountain ranges, coral reefs, flower meadows and ten kinds of trees, curved

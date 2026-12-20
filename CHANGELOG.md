@@ -6,6 +6,16 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+Iron, coal and your own tools, new goods from smoked fish to kites and cigars, houses that tell you what they need,
+stronger computer opponents and new orchestral music.
+
+**Your savegames from 0.2.0 still load.** The needs of the houses have changed, though: distilleries wait for coal, tobacco
+needs a cigar maker, and citizens shrink to 15 residents until they get kites. The game tells you so once when you load such
+a game. Food in your stores, on carts and ships turns into fish; islands get their iron ore and, on the warm ones, safflower.
+Version 0.2.0 cannot open savegames from this version.
+
 ### Added
 
 - **Iron ore in the mountains.** Every island has one or two small deposits at the foot of its mountain range: rusty rock with lumps of
@@ -52,8 +62,6 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   a charcoal burner near it or ship coal in.
 - **Tobacco is a raw material.** Houses want cigars instead of tobacco. The tobacco farm grows the leaf as before; what a house
   already had in stock counts as cigars.
-- **Older savegames.** Their distilleries wait for coal, their tobacco needs a cigar maker, and their citizens shrink to 15
-  residents until they get kites. The game tells you so once when you load such a game.
 - **Long messages are shown in full.** A message that does not fit into the top bar now appears below it instead of being cut
   off.
 - **Opponents sail for raw materials.** Normal and hard opponents build the kite chain at home and fetch the safflower from a
@@ -71,7 +79,6 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   clear forest, rotate, demolish and cancel now stay at the bottom of the tab, in view however long the list gets.
 - **The minimap gives way in a low window.** It takes at most a quarter of the window height, so the tabs above it keep their
   room at 720 pixels and large text.
-
 - **Every good counts.** Each good in a house's stock makes room for more people: fish for 5, cloth for 3 more, so a pioneer house
   is full with both. Settlers add bread, smoked fish and felt hats, up to 15. A missing good costs only its share of the residents,
   not the whole house, and a short gap costs nobody. Pioneers advance with smoked fish. A
@@ -87,7 +94,6 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **A warning before a house falls back.** When a house is halfway to falling back a tier you get a message with the island and the
   missing goods, and the house info counts down the seconds and says why. The warning sign over a house now only shows while it
   loses people, not just because it is not full yet.
-
 - **Stronger computer opponents.** They grow faster and get much larger on every level, reach their first settlers about six minutes
   earlier and almost never get stuck in the early game any more. *Hard* is no longer weaker than *normal*.
 - **Opponents make their own tools.** On *normal* and *hard* they dig for iron when their tools run low, and clear the mine and its
