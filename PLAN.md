@@ -358,7 +358,9 @@ Linux-ASan offen (keine Box), keine UV-Verschiebung im Wasser-Shader (Nähte). 7
 die vier Titel und die Fanfare, Stable Audio 3 `small-sfx` für Schleifen und One-Shots —, reproduzierbar über
 `tools/gen-audio/clips.json` (Prompt + fester Seed je Clip).
 Die erste Fassung kam aus AudioCraft Plus; wegen dessen CC-BY-NC-Gewichten wurde im August 2026 alles neu
-erzeugt (siehe `docs/devlog/023-audio-neuerzeugung.md`). **Keine neue Dependency:** SDL3 bringt das
+erzeugt (siehe `docs/devlog/023-audio-neuerzeugung.md`). Seit Devlog 100 (Dezember 2026) kommen alle Klänge aus dem
+gamesound-MCP: sechs orchestrale Titel und die Fanfare aus ACE-Music-V1-Flash, Schleifen und Effekte aus
+Stable Audio 3 Medium. **Keine neue Dependency:** SDL3 bringt das
 Audio-Subsystem mit, `stb_vorbis` liegt im bereits gefetchten `stb`-Target. **Kein eigener Mixer** — jede Stimme
 ist ein `SDL_AudioStream` an einem Logical Device, SDL mischt, resampled und regelt den Pegel; nachgefüllt wird
 einmal pro Frame aus dem Main-Thread (kein Callback, kein Thread, kein Lock).
@@ -394,7 +396,7 @@ Datei, läuft das Spiel stumm weiter — Ton ist nie eine Startbedingung.
 
 - `assets/defs/audio.json`: Playlist, Ambiente-Layer mit Quelle/Kurve/Radius, Lautstärken (Regel 4: kein Balancing in C++)
 - `src/audio/{soundscape,sound,device,audio}.*` + `vorbis_impl.c`, `src/platform/settings.*`
-- `tools/gen-audio/{clips.json,gen.py,post.py}` — erstes Python im Repo, nur stdlib + ffmpeg
+- `tools/gen-audio/{clips.json,post.py}` — erstes Python im Repo, nur stdlib + ffmpeg (`gen.py` für Pinokio entfiel mit Devlog 100)
 - **Abnahme:** Über dem Meer rauschen Wellen, über der Stadt gemurmelt es, ein arbeitender Holzfäller ist zu hören
   und verstummt, wenn ihm der Wald fehlt. 80/80 Tests (8 neu).
 

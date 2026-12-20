@@ -190,7 +190,7 @@ the carts by state; the header shows gold, taxes/upkeep per minute and the popul
 | `art/models`, `tools/blender` | Blender sources of the meshes; building blocks and export script |
 | `assets/audio` | Music, ambient loops, one-shots (OGG) |
 | `src/platform/settings.*` | Player settings (`settings.json` in the pref path), settings window |
-| `tools/gen-audio` | Generates `assets/audio` with ACE-Step and Stable Audio 3 (Pinokio) |
+| `tools/gen-audio` | Prompts and seeds of every sound (`clips.json`) and the post-processing into `assets/audio` |
 | `shaders` | HLSL + compiled SPIR-V/DXIL blobs: `mesh`/`model`/`water3d` for the 3D scene (shared: `scene.hlsli`, `shadow.hlsli`), `depth` for the shadow map, `fullscreen`/`mask`/`outline` for the selection outline, `sprite` for the HUD |
 | `packaging`, `debian`, `installer` | Linux packages (.deb, Flatpak), Windows setup |
 | `tests` | doctest sim tests |
@@ -391,29 +391,24 @@ into `sim_tests` and checked headless. It only reads the sim — the `worldHash`
 
 #### Generating the assets (`tools/gen-audio`)
 
-The sounds are generated locally under Pinokio with **two** apps — the field `backend` in `clips.json` chooses per clip:
+The sounds are generated locally through the **gamesound** MCP server (devlog 100), which drives two models — the field
+`backend` in `clips.json` chooses per clip:
 
-| `backend` | App | Model | Used for |
+| `backend` | MCP tool | Model | Used for |
 |---|---|---|---|
-| `acestep` | ACE-Step UI | ACE-Step 1.5 turbo | the 4 tracks and the advancement fanfare |
-| `sa3` | Stable Audio 3 | `small-sfx` | the 15 ambient loops and the 3 feedback sounds |
+| `acemusic` | `generate_music` | ACE-Music-V1-Flash | the 6 orchestral tracks and the advancement fanfare |
+| `sa3m` | `generate_sfx` | Stable Audio 3 Medium | the 15 ambient loops and the 3 feedback sounds |
 
-The two scripts only need the Python standard library plus `ffmpeg` with `libvorbis`; on Windows both come with Pinokio
-(`H:\pinokio\bin\miniforge\python.exe`, `H:\pinokio\bin\miniforge\Library\bin\ffmpeg.exe`).
+Each clip is generated with the values from `clips.json` (prompt, duration, seed; for music also `bpm`, `key` and
+`exact_prompt`), in WAV, into `tools/gen-audio/raw/`. Usually there are several takes (two seeds per track, three
+variations per sound); the one that is kept is saved as `raw/<id>.wav` and its seed goes into `clips.json`. Then
+`post.py` builds the game files; it only needs the Python standard library plus `ffmpeg` with `libvorbis`:
 
 ```
-# Start in Pinokio: ACE-Step UI  or  Stable Audio 3 -> "Start Small SFX"
-python tools\gen-audio\gen.py --backend acestep  # -> tools/gen-audio/raw/*.wav
-python tools\gen-audio\gen.py --backend sa3
-python tools\gen-audio\post.py --force           # -> assets/audio/**/*.ogg
-
-python tools\gen-audio\gen.py --only wrk_mill --seed 4711 --force   # re-roll a single clip
-python tools\gen-audio\post.py --only wrk_mill --force
+python3 tools/gen-audio/post.py --force             # raw/<id>.wav -> assets/audio/**/*.ogg
+python3 tools/gen-audio/post.py --only wrk_mill --force
+python3 tools/gen-audio/post.py --clips other.json  # e.g. every take into a preview folder, to listen before choosing
 ```
-
-Stable Audio always listens on `127.0.0.1:7860`; Pinokio assigns ACE-Step's API port dynamically, and `gen.py` finds it
-by probing `/v1/models` (`--acestep-url` overrides that). The argument list for Stable Audio is not hard-wired but built
-from `/gradio_api/info` and overridden by parameter name — plus the hidden `gr.State` inputs that only `/config` knows.
 
 `tools/gen-audio/clips.json` describes every clip (prompt, duration, fixed seed, backend, sample rate, channels,
 crossfade, OGG quality) — that makes the whole soundtrack reproducible. `raw/` is gitignored, only the finished OGGs are
@@ -424,7 +419,8 @@ not cosmetic: with transient mono material libvorbis overshoots the input level 
 loops and one-shots go through `stb_vorbis_decode_filename()`, that is through int16 — anything above full scale would be
 clipped hard there.
 
-**Licences.** ACE-Step 1.5 is under the MIT licence, without conditions. Stable Audio 3 Small SFX is under the
+**Licences.** ACE-Music-V1-Flash: code under Apache 2.0, weights under the ACE Music v1 Flash Community License,
+which allows commercial use of the generated music. Stable Audio 3 Medium is under the
 [Stability AI Community License](https://stability.ai/community-license-agreement): the outputs belong to whoever
 generates them, commercial use is free up to USD 1 million of annual revenue, and distribution requires a notice —
 **Powered by Stability AI**. Details in [`assets/audio/LICENSE-audio.md`](assets/audio/LICENSE-audio.md).

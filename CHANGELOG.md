@@ -40,6 +40,9 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Changed
 
+- **New music and sounds.** The playlist is now six calm orchestral pieces of about three and a half minutes each, with
+  strings, woodwinds, harp and a touch of lute and harpsichord. Sea, coast, forest, meadow, town and harbour sound new, so do
+  all workshops, ships and the sounds for building, demolishing, errors and advancement (now a short horn fanfare).
 - **Settlers advance with kites.** A full settler house needs kites to become a citizen house, and citizens need them to stay at
   25 residents. Kites take paper, cloth and safflower, so the way to citizens leads over a warm island. Alcohol and tobacco no
   longer let anyone advance.

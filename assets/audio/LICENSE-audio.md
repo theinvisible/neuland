@@ -1,47 +1,49 @@
-# Herkunft und Lizenz der Klang-Assets
+# Origin and licence of the sound assets
 
-Alle Dateien unter `assets/audio/` sind lokal mit offenen Modellen erzeugt worden. Die Prompts,
-Seeds und Parameter liegen vollständig in [`tools/gen-audio/clips.json`](../../tools/gen-audio/clips.json),
-die Kette selbst in `tools/gen-audio/gen.py` und `post.py`.
+Every file under `assets/audio/` was generated locally with open-weight models, through the gamesound MCP server
+(devlog 100). Prompts, seeds and parameters are listed in full in
+[`tools/gen-audio/clips.json`](../../tools/gen-audio/clips.json); `tools/gen-audio/post.py` turns the raw takes into
+the game files.
 
-## ACE-Step 1.5 — MIT
+## ACE-Music-V1-Flash — ACE Music v1 Flash Community License
 
-| Dateien | |
+| Files | |
 |---|---|
-| `music/kammer.ogg`, `music/pastorale.ogg`, `music/ballade.ogg`, `music/adagio.ogg` | Playlist |
-| `sfx/levelup.ogg` | Aufstiegs-Fanfare |
+| `music/morgen.ogg`, `music/pastorale.ogg`, `music/seefahrt.ogg`, `music/adagio.ogg`, `music/menuett.ogg`, `music/abend.ogg` | Playlist |
+| `sfx/levelup.ogg` | Advancement fanfare |
 
-Modell: [`ACE-Step/Ace-Step1.5`](https://huggingface.co/ACE-Step/Ace-Step1.5), Gewichte und Code unter
-der **MIT-Lizenz**. Keine Auflagen für die kommerzielle Nutzung der erzeugten Musik.
+Model: [`ACE-Music/ACE-Music-V1-Flash`](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash). The code is under the
+Apache 2.0 licence, the weights under the **ACE Music v1 Flash Community License**. It allows commercial use of the
+generated music; offering the model itself as a music generation service to others needs a separate licence.
 
-## Stable Audio 3 Small SFX — Stability AI Community License
+## Stable Audio 3 Medium — Stability AI Community License
 
-| Dateien | |
+| Files | |
 |---|---|
-| `amb/*.ogg` (15 Schleifen) | Terrain-Betten und Gebäude-Punktquellen |
-| `sfx/build.ogg`, `sfx/demolish.ogg`, `sfx/error.ogg` | Rückmeldungs-Klänge |
+| `amb/*.ogg` (15 loops) | Terrain beds and building point sources |
+| `sfx/build.ogg`, `sfx/demolish.ogg`, `sfx/error.ogg` | Feedback sounds |
 
-Modell: [`stabilityai/stable-audio-3-small-sfx`](https://huggingface.co/stabilityai/stable-audio-3-small-sfx)
-(lokal über den Spiegel `cocktailpeanut/stable-audio-3-small-sfx` geladen), Gewichte unter der
-[**Stability AI Community License**](https://stability.ai/community-license-agreement).
+Model: [`stabilityai/stable-audio-3-medium`](https://huggingface.co/stabilityai/stable-audio-3-medium), weights under
+the [**Stability AI Community License**](https://stability.ai/community-license-agreement).
 
-Was das konkret heißt:
+What that means in practice:
 
-- **Die Ausgaben gehören dem Erzeuger.** Die erzeugten Klänge dürfen kommerziell verwendet und
-  weitergegeben werden.
-- **Kommerziell frei bis 1 Mio. USD Jahresumsatz.** Darüber verlangt Stability eine
-  Enterprise-Lizenz.
-- **Attributionspflicht beim Vertrieb.** Deshalb steht der Hinweis unten in dieser Datei und im
+- **The outputs belong to whoever generates them.** The generated sounds may be used commercially and distributed.
+- **Commercial use is free up to USD 1 million of annual revenue.** Above that, Stability requires an Enterprise
+  licence.
+- **Attribution is required when distributing.** That is why the notice below is in this file and in the
   [README](../../README.md).
 
 > **Powered by Stability AI**
 >
-> Teile der Klang-Assets dieses Projekts wurden mit Stable Audio 3 Small SFX erzeugt, lizenziert
-> unter der Stability AI Community License, Copyright © Stability AI Ltd.
+> Parts of the sound assets of this project were generated with Stable Audio 3 Medium, licensed under the
+> Stability AI Community License, Copyright © Stability AI Ltd.
 
-## Nicht mehr verwendet: AudioCraft
+## No longer used
 
-Bis August 2026 stammten alle Klänge aus AudioCraft Plus (MusicGen `large`, AudioGen `medium`).
-Deren Gewichte stehen unter **CC-BY-NC 4.0** und schließen die kommerzielle Nutzung aus — deshalb
-die Neuerzeugung. Im Arbeitsbaum liegt davon nichts mehr; in der **Git-Historie** stehen die alten
-Dateien weiterhin (siehe `docs/devlog/023-audio-neuerzeugung.md`).
+- **ACE-Step 1.5 (MIT) and Stable Audio 3 Small SFX** (Stability AI Community License) produced the sounds from
+  August to December 2026 (devlog 023): four chamber-music tracks, the loops and the feedback sounds.
+- **AudioCraft Plus** (MusicGen `large`, AudioGen `medium`) produced the first version until August 2026. Its weights
+  are under **CC-BY-NC 4.0**, which excludes commercial use — hence the first regeneration.
+
+Nothing of either is left in the working tree; the old files remain in the **git history**.

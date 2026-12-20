@@ -24,10 +24,12 @@
   },
   "music": {
     "tracks": [
-      "music/kammer.ogg",
+      "music/morgen.ogg",
       "music/pastorale.ogg",
-      "music/ballade.ogg",
-      "music/adagio.ogg"
+      "music/seefahrt.ogg",
+      "music/adagio.ogg",
+      "music/menuett.ogg",
+      "music/abend.ogg"
     ],
     "crossfadeSeconds": 6.0,
     "gapMinSeconds": 25.0,
