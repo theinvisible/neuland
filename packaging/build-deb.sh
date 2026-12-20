@@ -87,7 +87,7 @@ if [[ "$TESTS" == ON ]]; then
     log "baue und starte sim_tests"
     cmake --build "$BUILD" --target sim_tests >/dev/null || die "Build von sim_tests fehlgeschlagen"
     # Ausgabe nach stderr: stdout gehoert dem Paketpfad in der letzten Zeile.
-    ctest --test-dir "$BUILD" --output-on-failure >&2 || die "sim_tests fehlgeschlagen"
+    ctest --test-dir "$BUILD" --output-on-failure -j "$(nproc)" >&2 || die "sim_tests fehlgeschlagen"
 fi
 
 # ---------------------------------------------------------------- Stage

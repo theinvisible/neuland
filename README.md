@@ -52,6 +52,11 @@ cmake --preset linux-gcc-debug && cmake --build --preset linux-gcc-debug && ctes
 
 The binaries end up in `build/<preset>/bin/`.
 
+`ctest` runs `sim_tests` once per test file (`sim_tests.test_ai`, `sim_tests.test_roads` …), four at a time; single
+cases that take as long as a whole file have an entry of their own (`sim_tests.slow1`, list `NEULAND_SLOW_TESTS` in
+`CMakeLists.txt`). `ctest --preset linux-gcc-debug -R 'test_ai$'` runs one file; `sim_tests` on its own still runs
+everything in one process.
+
 Sanitizers (Linux, devlog 047): `linux-gcc-asan` (ASan+UBSan, the whole game), `linux-clang-asan` (the same with
 clang), `linux-gcc-tsan` (ThreadSanitizer, `sim_tests` + `sim_headless`) and `linux-gcc-tsan-game` (the game under
 TSan — this runs **only** on the Mesa driver, `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json`; the NVIDIA

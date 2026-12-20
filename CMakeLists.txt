@@ -217,11 +217,16 @@ if(NEULAND_BUILD_TESTS)
     # platform/keymap.cpp ist SDL-*funktions*frei (nur SDL_keycode.h, ein Enum-Header) und kommt darum wie
     # sim_host/sim_runner direkt mit: die Tabelle Aktion->Taste soll headless pruefbar sein (M22).
     # Test-Dateien je Thema (Review 2026-09, vorher eine Datei mit 12k Zeilen); Helfer in tests/test_common.h.
-    add_executable(sim_tests tests/test_main.cpp tests/test_basics.cpp tests/test_buildings.cpp tests/test_economy.cpp
-                             tests/test_ships.cpp tests/test_save.cpp tests/test_hud_audio.cpp tests/test_players.cpp
-                             tests/test_ai.cpp tests/test_threads.cpp tests/test_bigmap_roads.cpp tests/test_terrain.cpp
-                             tests/test_trade.cpp tests/test_rotation_anim.cpp tests/test_render3d.cpp tests/test_models3d.cpp tests/test_light3d.cpp tests/test_mesh_asset.cpp
-                             tests/test_i18n.cpp tests/test_roads.cpp tests/test_deposits.cpp tests/test_unlock.cpp tests/test_mine.cpp tests/test_ai_growth.cpp tests/test_fish_bread.cpp tests/test_smokehouse.cpp tests/test_felt_hats.cpp tests/test_resident_rule.cpp tests/test_house_info.cpp tests/test_safflower.cpp tests/test_paper_mill.cpp tests/test_dye_works.cpp tests/test_kite_maker.cpp tests/test_needs.cpp tests/test_cigar_maker.cpp tests/test_ai_sea.cpp tests/test_build_menu.cpp
+    set(NEULAND_TEST_FILES tests/test_basics.cpp tests/test_buildings.cpp tests/test_economy.cpp tests/test_ships.cpp
+        tests/test_save.cpp tests/test_hud_audio.cpp tests/test_players.cpp tests/test_ai.cpp tests/test_threads.cpp
+        tests/test_bigmap_roads.cpp tests/test_terrain.cpp tests/test_trade.cpp tests/test_rotation_anim.cpp
+        tests/test_render3d.cpp tests/test_models3d.cpp tests/test_light3d.cpp tests/test_mesh_asset.cpp
+        tests/test_i18n.cpp tests/test_roads.cpp tests/test_deposits.cpp tests/test_unlock.cpp tests/test_mine.cpp
+        tests/test_ai_growth.cpp tests/test_fish_bread.cpp tests/test_smokehouse.cpp tests/test_felt_hats.cpp
+        tests/test_resident_rule.cpp tests/test_house_info.cpp tests/test_safflower.cpp tests/test_paper_mill.cpp
+        tests/test_dye_works.cpp tests/test_kite_maker.cpp tests/test_needs.cpp tests/test_cigar_maker.cpp
+        tests/test_ai_sea.cpp tests/test_build_menu.cpp)
+    add_executable(sim_tests tests/test_main.cpp ${NEULAND_TEST_FILES}
                              src/game/terrain3d.cpp src/game/workers.cpp src/game/units.cpp src/game/build_mode.cpp src/gfx/model_mesh.cpp src/gfx/texture_gen.cpp
                              src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp)
@@ -231,8 +236,28 @@ if(NEULAND_BUILD_TESTS)
     if(MSVC)
         target_compile_options(sim_tests PRIVATE /bigobj) # >65k Sektionen seit den Rodungs-Tests (C1128 im Release)
     endif()
-    add_test(NAME sim_tests COMMAND sim_tests)
-    # Barrieren- und Thread-Tests koennen haengen statt scheitern. Normal ~1,5 min (Debug), unter TSan ~9 min
-    # (Devlog 047) — 30 min ist ein Haenger, kein langsamer Lauf.
-    set_tests_properties(sim_tests PROPERTIES TIMEOUT 1800)
+    # One ctest entry per test file, so ctest can run them side by side (the test presets use 4 jobs). Under
+    # ThreadSanitizer the whole suite in one process had grown to 30 min (0.3.0). doctest picks the cases by the
+    # file they are in; a file name ends the pattern, so test_ai.cpp does not take test_ai_sea.cpp along.
+    # Single cases that alone outweigh a whole file get an entry of their own (NEULAND_SLOW_TESTS, doctest name
+    # patterns without commas) and are left out of their file's entry: every case runs exactly once. A renamed
+    # case falls back into its file's entry, nothing is lost.
+    set(NEULAND_SLOW_TESTS "m20: profil-wirkung*")
+    list(JOIN NEULAND_SLOW_TESTS "," slow_pattern)
+    set(test_names)
+    foreach(test_file IN LISTS NEULAND_TEST_FILES)
+        get_filename_component(test_stem "${test_file}" NAME_WE)
+        add_test(NAME "sim_tests.${test_stem}"
+                 COMMAND sim_tests "--source-file=*${test_stem}.cpp" "--test-case-exclude=${slow_pattern}")
+        list(APPEND test_names "sim_tests.${test_stem}")
+    endforeach()
+    set(slow_index 0)
+    foreach(slow IN LISTS NEULAND_SLOW_TESTS)
+        math(EXPR slow_index "${slow_index} + 1")
+        add_test(NAME "sim_tests.slow${slow_index}" COMMAND sim_tests "--test-case=${slow}")
+        list(APPEND test_names "sim_tests.slow${slow_index}")
+    endforeach()
+    # Barrier and thread tests can hang instead of failing. Under TSan the slowest entry takes a few minutes;
+    # 30 min is a hang, not a slow run.
+    set_tests_properties(${test_names} PROPERTIES TIMEOUT 1800)
 endif()

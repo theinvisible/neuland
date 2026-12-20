@@ -93,12 +93,12 @@
     { "name": "linux-gcc-dist",       "configurePreset": "linux-gcc-release", "targets": ["dist"] }
   ],
   "testPresets": [
-    { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug", "output": { "outputOnFailure": true } },
-    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release", "output": { "outputOnFailure": true } },
-    { "name": "windows-msvc-asan",  "configurePreset": "windows-msvc-asan",  "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-debug",    "configurePreset": "linux-gcc-debug",    "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-release",  "configurePreset": "linux-gcc-release",  "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-asan",     "configurePreset": "linux-gcc-asan",     "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-tsan",     "configurePreset": "linux-gcc-tsan",     "output": { "outputOnFailure": true } }
+    { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "windows-msvc-asan",  "configurePreset": "windows-msvc-asan",  "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "linux-gcc-debug",    "configurePreset": "linux-gcc-debug",    "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "linux-gcc-release",  "configurePreset": "linux-gcc-release",  "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "linux-gcc-asan",     "configurePreset": "linux-gcc-asan",     "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "linux-gcc-tsan",     "configurePreset": "linux-gcc-tsan",     "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } }
   ]
 }
