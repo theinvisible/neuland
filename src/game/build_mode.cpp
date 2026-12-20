@@ -99,7 +99,13 @@ void BuildMode::leftUp(IVec2 tile, IVec2 building, const sim::Snapshot& snap, si
             if (tile.x >= 0) { if (paint_) addPaintTile(tile); else updateDragLine(tile); }
             for (const IVec2 t : dragTiles_) out.push_back(sim::PlaceBuilding{def_, t, rot_});
         } else if (tile.x >= 0) {
+            // A farm that fits is followed by its field (Devlog 098): fields are not in the menu, the next drag lays them out.
+            // A red spot keeps the farm selected.
+            const bool fits = sim::canPlace(snap.world, defs, def_, tile, snap.viewPlayer, snap.hubActive, false, nullptr, rot_) ==
+                              sim::PlaceError::None;
             out.push_back(sim::PlaceBuilding{def_, tile, rot_}); // the sim validates again (start of the tick)
+            if (fits)
+                if (const i32 field = fieldOf(defs, def_); field >= 0) select(static_cast<u16>(field));
         }
         break;
     case Mode::Demolish: {
@@ -210,13 +216,22 @@ void BuildMode::describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd,
     out.push_back({Kind::Footprint, tone(ok), hover_});
 }
 
-std::vector<u16> BuildMode::menuOrder(const data::Defs& defs) {
-    std::vector<u16> order;
+i32 BuildMode::fieldOf(sim::BuildingDefs defs, u16 farm) {
+    for (usize i = 0; i < defs.size(); ++i)
+        if (defs[i].field && defs[i].fieldFor == static_cast<i32>(farm)) return static_cast<i32>(i);
+    return -1;
+}
+
+std::vector<std::vector<u16>> BuildMode::menuGroups(const data::Defs& defs) {
+    std::vector<std::vector<u16>> groups;
     const auto& b = defs.buildings();
-    for (usize c = 0; c < defs.categories().size(); ++c)
-        for (usize i = 0; i < b.size(); ++i)
-            if (b[i].buildable && b[i].category == c) order.push_back(static_cast<u16>(i));
-    return order;
+    for (const std::vector<u8>& cats : defs.menuGroups()) {
+        std::vector<u16>& g = groups.emplace_back();
+        for (const u8 c : cats)
+            for (usize i = 0; i < b.size(); ++i)
+                if (b[i].buildable && !b[i].field && b[i].category == c) g.push_back(static_cast<u16>(i));
+    }
+    return groups;
 }
 
 } // namespace neuland

@@ -77,8 +77,11 @@ public:
     };
     void describeGhost(const sim::Snapshot& snap, const sim::SimDefs& sd, u8 player, std::vector<GhostItem>& out) const;
 
-    // Reihenfolge der baubaren Defs im Menue (Kategorie, dann Def-Index) — fuer Hotkeys 1..9.
-    static std::vector<u16> menuOrder(const data::Defs& defs);
+    // The build menu (Devlog 098): per group of Defs::menuGroups() the buildable defs without fields, by category, then by def
+    // index. Keys 1..9 pick from the open group.
+    static std::vector<std::vector<u16>> menuGroups(const data::Defs& defs);
+    // The field laid out for a farm (BuildingDef::fieldFor), -1 = none.
+    static i32 fieldOf(sim::BuildingDefs defs, u16 farm);
 
 private:
     void updateDragLine(IVec2 to);

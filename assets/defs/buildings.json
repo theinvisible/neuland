@@ -1,5 +1,6 @@
 {
   "categories": ["infrastructure", "housing", "raw materials", "processing"],
+  "menu": [["infrastructure", "housing"], ["raw materials"], ["processing"]],
   "logistics": { "cartSpeed": 2.0, "cartCapacity": 4, "outputBuffer": 4, "inputBuffer": 4, "fetchRadius": 10, "retryTicks": 10 },
   "buildings": [
     { "id": "kontor", "name": "Trading post", "category": "infrastructure", "footprint": [3, 3], 

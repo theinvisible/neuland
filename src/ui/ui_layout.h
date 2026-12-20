@@ -29,8 +29,8 @@ struct HudLayout {
 
 inline f32 lp(f32 logical, f32 uiScale) { return std::round(logical * uiScale); }
 
-// Seitenleiste rechts ueber die volle Hoehe, Top-Bar links davon, Viewport = Rest (freier Blick auf die Welt).
-// Unten in der Seitenleiste die Minimap; der Tab-Inhalt liegt zwischen Tab-Leiste und Minimap.
+// Sidebar on the right over the full height, top bar left of it, viewport = the rest (free view of the world).
+// The minimap sits at the bottom of the sidebar; the tab content lies between the tab bar and the minimap.
 inline HudLayout computeLayout(u32 fbW, u32 fbH, f32 uiScale, const HudMetrics& m = {}) {
     HudLayout l;
     l.uiScale = uiScale;
@@ -40,7 +40,9 @@ inline HudLayout computeLayout(u32 fbW, u32 fbH, f32 uiScale, const HudMetrics& 
     l.topBar = {0.f, 0.f, W - sw, th};
     l.tabBar = {l.sidebar.x + pad, pad, sw - 2 * pad, tabH};
     const f32 cy = pad + tabH + pad;
-    const f32 mmH = m.minimapH > 0.f ? std::min(lp(m.minimapH, uiScale), std::max(0.f, H - cy - 2 * pad)) : 0.f;
+    // The minimap takes at most a quarter of the window height: in a low window the tabs above it need the room (Devlog 098)
+    const f32 mmWant = std::min(lp(m.minimapH, uiScale), std::floor(H / 4.f));
+    const f32 mmH = m.minimapH > 0.f ? std::min(mmWant, std::max(0.f, H - cy - 2 * pad)) : 0.f;
     l.minimap = {l.sidebar.x + pad, H - pad - mmH, sw - 2 * pad, mmH};
     // Kompass-Leiste ueber der Minimap; ohne Minimap gibt es auch keine Leiste (Rose ohne Karte waere verloren)
     const f32 cpH = mmH > 0.f && m.compassH > 0.f ? std::min(lp(m.compassH, uiScale), std::max(0.f, l.minimap.y - pad - cy - pad)) : 0.f;

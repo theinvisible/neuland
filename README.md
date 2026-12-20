@@ -663,7 +663,7 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 | `Q` / `E` | Turn the view smoothly by 90° left/right around the point below the viewport centre (display only — sim, `worldHash` and savegame format stay the same) |
 | Right mouse button + drag | Move the camera — the ground point you grabbed stays under the mouse |
 | Middle mouse button + drag (or `Ctrl` + right) | **Rotate and tilt** the camera freely (tilt 22°–85°) |
-| Build menu (tab "Build", grid) / `1`–`9` | Choose a building, the ghost follows the mouse (green = buildable, red = not); tooltip = data sheet; buttons "Plant forest" (grass → forest within a woodcutter's radius), "Clear forest" (forest → grass in your own building area, free of charge; building on forest clears it by itself), "Demolish", "Cancel" |
+| Build menu (tab "Build", grid) / `1`–`9` | Three groups on top (Infrastructure with housing, Raw materials, Processing); `1`–`9` choose from the open group (devlog 098). Choose a building, the ghost follows the mouse (green = buildable, red = not); tooltip = data sheet. Fields and pastures are not in the grid: a farm placed on a good spot is followed by its field (drag = several), later the farm's *Info* tab offers it. The buttons below the grid stay in view: "Plant forest" (grass → forest within a woodcutter's radius), "Clear forest" (forest → grass in your own building area, free of charge; building on forest clears it by itself), rotate, "Demolish", "Cancel" |
 | Left mouse button | In build mode: place the building (roads: drag = L-shaped line; fields/pastures/planting/clearing: drag = all tiles passed over); otherwise: select a ship or building → tab "Info" + radius display (a click on a road/free ground clears the selection). What is hit is the model itself, not its box; the selection has a white ring around its silhouette (devlog 055) |
 | `,` / `.` | In build mode: turn the **building** left/right (devlog 035) — four steps, shown by the ghost at once; buildings that are not square (shipyard 3×2) cover a different area when turned. Roads and fields have no direction and do not turn. |
 | `X` | Demolition mode (click on a building; Kontor/landing stage are indestructible) |
@@ -710,8 +710,9 @@ thread of its own. Together the two switches narrow down any doubt about determi
 
 **HUD** (M8, a sprite UI of our own, no ImGui): a bar at the top with gold (±gold/min), residents in total and per tier,
 game clock, pause/speed buttons, save/load and a message line (toast, 3 s). On the right the side bar with four tabs:
-**Build** (grid per category with hotkey badges 1–9, tooltip data sheet, actions, mode line and placement feedback
-for the tile under the mouse; for woodcutter, fisher and stonemason the efficiency is also shown on a sign above the
+**Build** (three group buttons, the grid of the open group with hotkey badges 1–9 and tooltip data sheet in a scroll area of
+its own, below it always in view the actions and one status line: placement feedback for the tile under the mouse, otherwise
+the mode, devlog 098; for woodcutter, fisher and stonemason the efficiency is also shown on a sign above the
 ghost, devlog 067), **Storage** (island choice once two islands are settled, capacity, producers active/waiting,
 icon/stock/fill bar per good), **City** (island choice as in the storage tab, preselected is the island below the
 camera; gold and a total line across all islands, below that for the chosen city residents, taxes per minute, and per tier
@@ -722,7 +723,8 @@ with orders and "Build Schooner"; ship with state, hold slots, the table "Transf
 Kontor's landing stage with +10/+50 (storage → ship) and −10/all (ship → storage), the block "Unsettled island"
 with a material list and "Found trading post" → ghost on the coast, buttons stop / to the
 landing stage / close; without a selection, the island under the mouse). A selection switches to "Info", clearing it
-switches back; the hotkeys 1–9/X switch to "Build". The contents of every tab scroll with the mouse wheel. The camera
+switches back; the hotkeys 1–9/X switch to "Build". The contents of every tab scroll with the mouse wheel. In a low window the
+minimap takes at most a quarter of the height. The camera
 centres (Tab/N/start) on the middle of the free viewport to the left of the bar. Behind `F1` there is a single ImGui debug
 panel (FPS/frame time, render/atlas/font statistics, tick/speed, `worldHash`, camera, tile/island/building under the mouse,
 placement text). Since M15 it also shows the state of the sim thread (own thread or `--sync-sim`, how far the sim clock

@@ -66,6 +66,8 @@ public:
     sim::BuildingDefs buildingDefs() const { return buildings_; }
     int buildingIndex(std::string_view id) const;
     const std::vector<std::string>& categories() const { return categories_; }
+    // Groups of the build menu (Devlog 098): each a list of category indices; one group per category without "menu".
+    const std::vector<std::vector<u8>>& menuGroups() const { return menuGroups_; }
 
     // Bevoelkerung (population.json): Stufen, Beduerfnisse, Wirtschaftswerte. simDefs() buendelt alles fuer sim::step.
     const sim::PopulationDef& population() const { return population_; }
@@ -127,6 +129,7 @@ private:
     sim::MapGenConfig mapgen_;
     std::vector<sim::BuildingDef> buildings_;
     std::vector<std::string> categories_;
+    std::vector<std::vector<u8>> menuGroups_;
     sim::PopulationDef population_;
     std::vector<sim::ShipDef> ships_;
     sim::NavDef nav_;

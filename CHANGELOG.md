@@ -62,6 +62,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   for tools or bricks.
 - **The demo shows cigars.** Its colony grows tobacco and a cigar maker at home rolls it.
 - **The safflower farm costs 2 tools and 4 bricks** besides gold and wood, like every new building from here on.
+- **A tidier build menu.** Three buttons on top of the *Build* tab show one group at a time: infrastructure with housing, raw
+  materials, processing. Keys `1`–`9` pick from the group that is open. Fields and pastures left the grid: when you place a farm,
+  its field is selected next, so you can drag them out right away; the farm's *Info* tab still offers them later. Plant forest,
+  clear forest, rotate, demolish and cancel now stay at the bottom of the tab, in view however long the list gets.
+- **The minimap gives way in a low window.** It takes at most a quarter of the window height, so the tabs above it keep their
+  room at 720 pixels and large text.
 
 - **Every good counts.** Each good in a house's stock makes room for more people: fish for 5, cloth for 3 more, so a pioneer house
   is full with both. Settlers add bread, smoked fish and felt hats, up to 15. A missing good costs only its share of the residents,

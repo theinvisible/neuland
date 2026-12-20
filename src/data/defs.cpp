@@ -666,6 +666,30 @@ bool Defs::loadBuildings(const std::string& file) {
     pendingShipyards_.clear();
     pendingUpgradeTiers_.clear();
     for (const json& c : j.value("categories", json::array())) categories_.push_back(c.get<std::string>());
+    // Build menu groups (Devlog 098): "menu" lists groups of categories; a category in no group gets one of its own
+    menuGroups_.clear();
+    std::vector<bool> grouped(categories_.size(), false);
+    for (const json& g : j.value("menu", json::array())) {
+        std::vector<u8> group;
+        for (const json& c : g.is_array() ? g : json::array()) {
+            const std::string name = c.is_string() ? c.get<std::string>() : std::string();
+            const auto it = std::find(categories_.begin(), categories_.end(), name);
+            if (it == categories_.end()) {
+                log::warn("defs: unknown category '{}' in \"menu\" of {}", name, file);
+                continue;
+            }
+            const usize ci = static_cast<usize>(it - categories_.begin());
+            if (grouped[ci]) {
+                log::warn("defs: category '{}' stands in two groups of \"menu\" in {}", name, file);
+                continue;
+            }
+            grouped[ci] = true;
+            group.push_back(static_cast<u8>(ci));
+        }
+        if (!group.empty()) menuGroups_.push_back(std::move(group));
+    }
+    for (usize c = 0; c < categories_.size(); ++c)
+        if (!grouped[c]) menuGroups_.push_back({static_cast<u8>(c)});
 
     // Logistik-Defaults (Pull-Modell): werden in jede Def kopiert, damit die Sim keine zweite Def-Quelle braucht
     struct { i32 speed = 20, capacity = 2, outBuf = 4, inBuf = 4, fetch = 10, retry = 10; } lg;

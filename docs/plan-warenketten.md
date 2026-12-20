@@ -35,7 +35,7 @@ Status: ⬜ offen · 🔶 in Arbeit · ✅ fertig. Aufwand: klein / mittel / gro
 | ✅ | 3.5 Bedürfnisse umstellen, Tabak und Alkohol freiwillig | mittel | **v16** | bricht |
 | ✅ | 3.6 Zigarrenmacher: aus Tabak und Papier werden Zigarren | mittel | **v17** | bricht |
 | ✅ | 3.7 KI segelt für Rohstoffe | groß | – | bricht |
-| ⬜ | 3.8 Baumenü für viele Gebäude | klein | – | gleich |
+| ✅ | 3.8 Baumenü für viele Gebäude | klein | – | gleich |
 | | **Etappe 4: Sorbet und Edelpilze** | | | |
 | ⬜ | 4.1 Eiswerk, Eiskeller, schmelzendes Eis | groß | **v18** | bricht |
 | ⬜ | 4.2 Zuckerpresse und Sorbetmacher | mittel | – | bricht¹ |
@@ -571,8 +571,13 @@ Entschieden (2026-12-19):
 
 ### 3.8 Baumenü
 
-- [ ] Nach Etappe 3 hat das Menü zwölf Einträge mehr, nach Etappe 4 siebzehn. Bei kleinem Fenster und großer Schrift ansehen
-- [ ] Vorschlag, falls zu voll: nach Wohnstufe gruppieren statt nach Rohstoff und Verarbeitung
+- [x] Angesehen bei 1600×1000 und bei 1280×720 mit 150 % Schrift: Bei 1600×1000 lagen Verarbeitung, Drehen und Abriss unter der
+      Kante, bei 720 px sah man fünf Gebäude
+- [x] Statt nach Wohnstufe (13 Pioniere gegen 21 Siedler) drei Unterreiter: Infrastruktur mit Wohnen, Rohstoffe, Verarbeitung
+      (`"menu"` in `buildings.json`). Die Tasten 1–9 wählen in der offenen Gruppe
+- [x] Felder und Weiden sind nicht mehr im Raster: Nach einem Hof ist sein Feld gewählt, später bietet es die Info des Hofs an
+- [x] Aktionen fest unten, nur das Raster scrollt; die Minimap nimmt höchstens ein Viertel der Fensterhöhe
+      ([Devlog 098](devlog/098-baumenue.md))
 
 ---
 

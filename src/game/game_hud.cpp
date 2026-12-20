@@ -278,7 +278,7 @@ void Game::hudHelp() {
         {fmt(tr("Mouse wheel / %s / %s  zoom · %s / %s  rotate view"), keys(keymap::Action::ZoomIn).c_str(), keys(keymap::Action::ZoomOut).c_str(),
              keys(keymap::Action::RotateLeft).c_str(), keys(keymap::Action::RotateRight).c_str()),
          ui::Tone::Normal},
-        {fmt(tr("%s–%s  choose building · %s  demolish · Esc  cancel/deselect"),
+        {fmt(tr("%s–%s  building of the open group · %s  demolish · Esc  cancel/deselect"),
              keys(keymap::Action::Build1).c_str(), keys(keymap::Action::Build9).c_str(),
              keys(keymap::Action::Demolish).c_str()),
          ui::Tone::Normal},
@@ -523,14 +523,18 @@ void Game::hudSidebar() {
         tab_ = static_cast<Tab>(after);
         if (tab_ != Tab::Info) tabBeforeInfo_ = tab_;
     }
-    hud_.beginScroll("sidebar", L.content);
-    switch (tab_) {
-    case Tab::Build: hudBuildTab(); break;
-    case Tab::Stock: hudStockTab(); break;
-    case Tab::City: hudCityTab(); break;
-    case Tab::Info: hudInfoTab(); break;
+    if (tab_ == Tab::Build) {
+        hudBuildTab(); // its own layout: group buttons on top, the grid scrolls, the actions stay at the bottom (Devlog 098)
+    } else {
+        hud_.beginScroll("sidebar", L.content);
+        switch (tab_) {
+        case Tab::Stock: hudStockTab(); break;
+        case Tab::City: hudCityTab(); break;
+        case Tab::Info: hudInfoTab(); break;
+        case Tab::Build: break;
+        }
+        hud_.endScroll();
     }
-    hud_.endScroll();
     hudCompass();
     hudMinimap();
 }
@@ -572,71 +576,142 @@ void Game::hudCompass() {
     hud_.tooltip({{tr("Rotate view right") + keyHint(keymap::Action::RotateRight), ui::Tone::Normal}});
 }
 
+// Build tab (Devlog 098): one row of group buttons, the grid of the open group in its own scroll area, and below it, always
+// in view, the actions and one status line. Fields are not in the grid: placing a farm selects its field.
 void Game::hudBuildTab() {
-    const std::vector<u16> order = BuildMode::menuOrder(defs_);
+    const std::vector<std::vector<u16>> groups = BuildMode::menuGroups(defs_);
     const auto& b = defs_.buildings();
-    const Rect content = hud_.content();
-    const f32 cell = hud_.s(hud_.metrics().gridCell), gap = hud_.s(hud_.metrics().gridGap);
-    const int cols = std::max(1, static_cast<int>(std::floor((content.w + gap) / (cell + gap))));
-    int hotkey = 1, cat = -1, cellIdx = 0;
-    Rect gridArea{};
-    auto finishGrid = [&]() {
-        if (cellIdx > 0) hud_.setCursorY(gridArea.y + static_cast<f32>(ui::gridRows(cellIdx, cols)) * (cell + gap));
-        cellIdx = 0;
-    };
-    for (const u16 def : order) {
-        if (b[def].category != cat) {
-            finishGrid();
-            cat = b[def].category;
-            std::string title = cat < static_cast<int>(defs_.categories().size()) ? defs_.categories()[static_cast<usize>(cat)] : "?";
-            if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A'); // Kategorie-IDs sind klein
-            hud_.header(trName(title));
-            hud_.spacing(2);
-            gridArea = {content.x, hud_.cursorY(), content.w, 0.f};
-        }
-        const Rect r = ui::gridCellRect(gridArea, cellIdx, cols, cell, cell, gap);
-        const bool selected = buildMode_.mode() == BuildMode::Mode::Place && buildMode_.selectedDef() == def;
-        char id[32];
-        std::snprintf(id, sizeof id, "build#%u", def);
-        // Die Kachel zeigt das Modell selbst (Vorschaubild aus dem Icon-Atlas, Devlog 054).
-        const ui::LockInfo lock = ui::lockInfo(defs_, snap(), def); // greyed out until there are enough residents (Devlog 081)
-        if (hud_.gridCell(id, r, buildingIcon(def), hotkey <= 9 ? hotkey : 0, selected, !lock, lock ? fmt("%d/%d", lock.have, lock.need) : std::string())) selectBuild(def);
-        ui::InfoLines sheet = ui::buildingDatasheetLines(defs_, def);
-        if (lock && !sheet.empty()) sheet.insert(sheet.begin() + 1, {lock.text, ui::Tone::Warn});
-        hud_.tooltip(sheet);
-        ++hotkey;
-        ++cellIdx;
-    }
-    finishGrid();
-    hud_.spacing(8);
-    // Aktionen
+    const Rect area = hud_.layout().content;
     const f32 bh = hud_.s(hud_.metrics().buttonH), bgap = hud_.s(4);
-    const f32 half = std::floor((content.w - bgap) * 0.5f);
+    auto categoryName = [&](usize cat) {
+        std::string title = cat < defs_.categories().size() ? defs_.categories()[cat] : "?";
+        if (!title.empty() && title[0] >= 'a' && title[0] <= 'z') title[0] = static_cast<char>(title[0] - 'a' + 'A'); // category ids are lower case
+        return std::string(trName(title));
+    };
+    buildGroup_ = groups.empty() ? 0 : std::clamp(buildGroup_, 0, static_cast<int>(groups.size()) - 1);
+
+    // Group buttons
+    hud_.beginContent(area);
+    if (groups.size() > 1) {
+        const Rect r = hud_.row(hud_.metrics().buttonH);
+        const f32 n = static_cast<f32>(groups.size());
+        const f32 w = std::floor((r.w - bgap * (n - 1.f)) / n);
+        for (usize g = 0; g < groups.size(); ++g) {
+            char id[32];
+            std::snprintf(id, sizeof id, "build-group#%zu", g);
+            const std::vector<u8>& cats = defs_.menuGroups()[g];
+            const Rect br{r.x + static_cast<f32>(g) * (w + bgap), r.y, g + 1 == groups.size() ? r.right() - (r.x + static_cast<f32>(g) * (w + bgap)) : w, bh};
+            if (hud_.button(id, categoryName(cats.empty() ? 0 : cats[0]), br, true, static_cast<int>(g) == buildGroup_)) buildGroup_ = static_cast<int>(g);
+            ui::InfoLines tip;
+            for (const u8 c : cats) tip.push_back({categoryName(c), ui::Tone::Normal});
+            tip.push_back({fmt(tr("%s–%s choose a building of this group"), keymap::keyLabel(settings_.keys.at(0, keymap::Action::Build1)).c_str(),
+                               keymap::keyLabel(settings_.keys.at(0, keymap::Action::Build9)).c_str()),
+                           ui::Tone::Dim});
+            hud_.tooltip(tip);
+        }
+        hud_.spacing(6);
+    }
+    const f32 gridTop = hud_.cursorY();
+
+    // The fixed block at the bottom: two rows of buttons and one status line
+    const f32 statusH = hud_.s(hud_.metrics().rowH);
+    const f32 bottomH = hud_.s(6) + bh * 2.f + bgap + hud_.s(4) + statusH;
+    const f32 bottomY = std::max(gridTop, area.bottom() - bottomH);
+
+    // Grid of the open group
+    hud_.beginScroll("build-grid", {area.x, gridTop, area.w, std::max(0.f, bottomY - gridTop)});
+    if (!groups.empty()) {
+        const Rect content = hud_.content();
+        const f32 cell = hud_.s(hud_.metrics().gridCell), gap = hud_.s(hud_.metrics().gridGap);
+        const int cols = std::max(1, static_cast<int>(std::floor((content.w + gap) / (cell + gap))));
+        const bool headers = defs_.menuGroups()[static_cast<usize>(buildGroup_)].size() > 1;
+        int hotkey = 1, cat = -1, cellIdx = 0;
+        Rect gridArea{content.x, hud_.cursorY(), content.w, 0.f};
+        auto finishGrid = [&]() {
+            if (cellIdx > 0) hud_.setCursorY(gridArea.y + static_cast<f32>(ui::gridRows(cellIdx, cols)) * (cell + gap));
+            cellIdx = 0;
+        };
+        for (const u16 def : groups[static_cast<usize>(buildGroup_)]) {
+            if (b[def].category != cat) {
+                finishGrid();
+                cat = b[def].category;
+                if (headers) {
+                    hud_.header(categoryName(static_cast<usize>(cat)));
+                    hud_.spacing(2);
+                }
+                gridArea = {content.x, hud_.cursorY(), content.w, 0.f};
+            }
+            const Rect r = ui::gridCellRect(gridArea, cellIdx, cols, cell, cell, gap);
+            const bool selected = buildMode_.mode() == BuildMode::Mode::Place &&
+                                  (buildMode_.selectedDef() == def || BuildMode::fieldOf(defs_.buildingDefs(), def) == buildMode_.selectedDef());
+            char id[32];
+            std::snprintf(id, sizeof id, "build#%u", def);
+            // The cell shows the model itself (preview from the icon atlas, Devlog 054)
+            const ui::LockInfo lock = ui::lockInfo(defs_, snap(), def); // greyed out until there are enough residents (Devlog 081)
+            if (hud_.gridCell(id, r, buildingIcon(def), hotkey <= 9 ? hotkey : 0, selected, !lock, lock ? fmt("%d/%d", lock.have, lock.need) : std::string())) selectBuild(def);
+            ui::InfoLines sheet = ui::buildingDatasheetLines(defs_, def);
+            if (lock && !sheet.empty()) sheet.insert(sheet.begin() + 1, {lock.text, ui::Tone::Warn});
+            if (const i32 field = BuildMode::fieldOf(defs_.buildingDefs(), def); field >= 0)
+                sheet.push_back({fmt(tr("Then lay out: %s (drag = several tiles)"), trName(b[static_cast<usize>(field)].name)), ui::Tone::Dim});
+            hud_.tooltip(sheet);
+            ++hotkey;
+            ++cellIdx;
+        }
+        finishGrid();
+        hud_.spacing(2);
+    }
+    hud_.endScroll();
+
+    // Actions
+    hud_.beginContent({area.x, bottomY, area.w, area.bottom() - bottomY});
+    hud_.spacing(6);
+    const f32 half = std::floor((area.w - bgap) * 0.5f);
     Rect r = hud_.row(hud_.metrics().buttonH);
     if (hud_.button("act-plant", tr("Plant forest"), {r.x, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Plant)) buildMode_.plantMode();
     hud_.tooltip({{tr("Grass → forest within range of a woodcutter or charcoal burner (drag = several tiles)"), ui::Tone::Dim}});
-    if (hud_.button("act-clear", tr("Clear forest"), {r.x + half + bgap, r.y, half, bh}, true, buildMode_.mode() == BuildMode::Mode::Clear)) buildMode_.clearMode();
+    if (hud_.button("act-clear", tr("Clear forest"), {r.x + half + bgap, r.y, area.w - half - bgap, bh}, true, buildMode_.mode() == BuildMode::Mode::Clear)) buildMode_.clearMode();
     hud_.tooltip({{tr("Forest → grass in your own building area (drag = several tiles). Free of charge."), ui::Tone::Dim},
                   {tr("Building on forest clears it anyway — this tool is for land you do not build on yet."), ui::Tone::Dim}});
     hud_.spacing(4);
-    // Gebaeude drehen (M23.5): nur aktiv, wenn das gewaehlte Def mehr als eine Ansicht hat (buildRotSteps)
+    // Rotate (M23.5): only when the selected def has more than one view (buildRotSteps)
     r = hud_.row(hud_.metrics().buttonH);
     const bool canRot = (buildMode_.mode() == BuildMode::Mode::Place || buildMode_.mode() == BuildMode::Mode::Found) &&
                         buildRotSteps(buildMode_.selectedDef()) > 1;
-    if (hud_.button("act-rot-l", tr("Rotate (,)"), {r.x, r.y, half, bh}, canRot, false)) rotateBuild(-1);
-    hud_.tooltip({{tr("Rotate building counterclockwise"), ui::Tone::Dim}});
-    if (hud_.button("act-rot-r", tr("Rotate (.)"), {r.x + half + bgap, r.y, half, bh}, canRot, false)) rotateBuild(+1);
-    hud_.tooltip({{tr("Rotate building clockwise"), ui::Tone::Dim}});
-    hud_.spacing(4);
-    r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("act-demolish", tr("Demolish (X)"), {r.x, r.y, content.w, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
+    auto keyOf = [&](keymap::Action a) { return keymap::keyLabel(settings_.keys.at(0, a)); };
+    const f32 wide = std::floor((area.w - bh * 2.f - bgap * 3.f) * 0.5f);
+    f32 x = r.x;
+    if (hud_.iconButton("act-rot-l", hudSprites_.iconRotateLeft, {x, r.y, bh, bh}, canRot)) rotateBuild(-1);
+    hud_.tooltip({{fmt(tr("Rotate building counterclockwise (%s)"), keyOf(keymap::Action::BuildRotateLeft).c_str()), ui::Tone::Normal}});
+    x += bh + bgap;
+    if (hud_.iconButton("act-rot-r", hudSprites_.iconRotateRight, {x, r.y, bh, bh}, canRot)) rotateBuild(+1);
+    hud_.tooltip({{fmt(tr("Rotate building clockwise (%s)"), keyOf(keymap::Action::BuildRotateRight).c_str()), ui::Tone::Normal}});
+    x += bh + bgap;
+    if (hud_.button("act-demolish", tr("Demolish (X)"), {x, r.y, wide, bh}, true, buildMode_.mode() == BuildMode::Mode::Demolish))
         buildMode_.demolishMode();
+    hud_.tooltip({{tr("Demolish a building or your own road"), ui::Tone::Dim}});
+    x += wide + bgap;
+    if (hud_.button("act-cancel", tr("Cancel (Esc)"), {x, r.y, area.right() - x, bh}, buildMode_.active(), false)) buildMode_.cancel();
+    hud_.tooltip({{tr("RMB/Esc cancel · , / . rotate · build radius only"), ui::Tone::Dim}});
     hud_.spacing(4);
-    r = hud_.row(hud_.metrics().buttonH);
-    if (hud_.button("act-cancel", tr("Cancel (Esc)"), {r.x, r.y, content.w, bh}, buildMode_.active(), false)) buildMode_.cancel();
-    hud_.spacing(6);
+
+    // Status: what the spot under the mouse says, otherwise the mode
+    ui::InfoLine l;
+    if (buildMode_.active() && stickyTile_.x >= 0 && !mouseOnUi()) {
+        const IVec2 h = hoveredTile();
+        switch (buildMode_.mode()) {
+        case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_, buildMode_.rot()); break;
+        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, snap(), h, localPlayer_); break;
+        case BuildMode::Mode::Clear: l = ui::clearLine(defs_, snap(), h, localPlayer_); break;
+        case BuildMode::Mode::Found: l = ui::foundLine(defs_, snap(), buildMode_.foundShip(), h); break;
+        default: break;
+        }
+    }
+    if (!l.text.empty()) {
+        hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
+        return;
+    }
     switch (buildMode_.mode()) {
-    case BuildMode::Mode::None: hud_.labelRow(tr("Mode: –"), ui::col::textDim); break;
+    case BuildMode::Mode::None: hud_.labelRow(tr("LMB place · drag: road, fields, forest, clearing"), ui::col::textDim); break;
     case BuildMode::Mode::Place: {
         std::string line = fmt(tr("Mode: place %s"), buildMode_.selectedDef() < b.size() ? trName(b[buildMode_.selectedDef()].name) : "?");
         if (buildRotSteps(buildMode_.selectedDef()) > 1) line += fmt(tr(" · facing: %s"), tr(kFacingName[buildMode_.rot() & 3]));
@@ -648,20 +723,6 @@ void Game::hudBuildTab() {
     case BuildMode::Mode::Clear: hud_.labelRow(tr("Mode: clear forest")); break;
     case BuildMode::Mode::Found: hud_.labelRow(fmt(tr("Mode: found trading post (ship %u)"), buildMode_.foundShip())); break;
     }
-    if (buildMode_.active() && stickyTile_.x >= 0 && !mouseOnUi()) {
-        const IVec2 h = hoveredTile();
-        ui::InfoLine l;
-        switch (buildMode_.mode()) {
-        case BuildMode::Mode::Place: l = ui::placeLine(defs_, snap(), buildMode_.selectedDef(), h, localPlayer_, buildMode_.rot()); break;
-        case BuildMode::Mode::Plant: l = ui::plantLine(defs_, snap(), h, localPlayer_); break;
-        case BuildMode::Mode::Clear: l = ui::clearLine(defs_, snap(), h, localPlayer_); break;
-        case BuildMode::Mode::Found: l = ui::foundLine(defs_, snap(), buildMode_.foundShip(), h); break;
-        default: break;
-        }
-        if (!l.text.empty()) hud_.labelRow(l.text, l.tone == ui::Tone::Ok ? ui::col::textOk : (l.tone == ui::Tone::Warn ? ui::col::textWarn : ui::col::textDim));
-    }
-    hud_.labelRow(tr("LMB place · drag: road, fields, forest, clearing"), ui::col::textDim, hud_.smallPx());
-    hud_.labelRow(tr("RMB/Esc cancel · , / . rotate · build radius only"), ui::col::textDim, hud_.smallPx());
 }
 
 void Game::hudStockTab() {

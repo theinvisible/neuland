@@ -185,6 +185,7 @@ bool Game::init(App& app) {
             opts_.placeTile = {-1, -1};
         }
     }
+    buildGroup_ = std::max(0, opts_.buildGroup); // --build-group N; hudBuildTab clamps it to the groups there are
     if (opts_.cam3dTargetGiven) s3_.cam.target = opts_.cam3dTarget; // --cam3d ...,x,z: nach allem, was die Kamera sonst hinstellt
     sim_.start(); // ab hier tickt die Sim auf ihrem eigenen Thread, mit eigener Uhr
     return true;

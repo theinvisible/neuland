@@ -122,10 +122,11 @@ void Game::event(const SDL_Event& e) {
         case keymap::Action::Build1: case keymap::Action::Build2: case keymap::Action::Build3:
         case keymap::Action::Build4: case keymap::Action::Build5: case keymap::Action::Build6:
         case keymap::Action::Build7: case keymap::Action::Build8: case keymap::Action::Build9: {
-            // menuOrder wird nur hier gebraucht — vorher baute sie jeder Tastendruck neu auf
-            const std::vector<u16> order = BuildMode::menuOrder(defs_);
+            // Keys 1..9 pick from the open group of the build menu (Devlog 098)
+            const std::vector<std::vector<u16>> groups = BuildMode::menuGroups(defs_);
             const usize idx = static_cast<usize>(act) - static_cast<usize>(keymap::Action::Build1);
-            if (idx < order.size()) { selectBuild(order[idx]); tab_ = Tab::Build; }
+            const usize g = static_cast<usize>(std::max(0, buildGroup_));
+            if (g < groups.size() && idx < groups[g].size()) { selectBuild(groups[g][idx]); tab_ = Tab::Build; }
             break;
         }
         default: break; // Kameratasten werden gehalten abgefragt (Game::frame), nicht als Flanke

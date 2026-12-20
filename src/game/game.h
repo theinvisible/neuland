@@ -69,6 +69,7 @@ struct GameOptions {
     Vec2 cam3dTarget{};
     IVec2 selectTile{-1, -1};                                   // --select x,y: Gebaeude auf diesem Tile beim Start auswaehlen (Sichtpruefung ohne Maus)
     IVec2 demolishTile{-1, -1};                                 // --demolish-at x,y: Abriss-Modus mit der Maus ueber diesem Tile (dito)
+    int buildGroup = 0;                                         // --build-group N: open group of the build menu at start (Devlog 098)
     std::string placeDef;                                       // --place-at id,x,y: Baumodus fuer diese Def, Maus ueber dem Tile (Devlog 067)
     IVec2 placeTile{-1, -1};
     bool modelSheet = false;                                    // --model-sheet: alle Modelle im Raster statt der Welt (Devlog 053)
@@ -418,6 +419,7 @@ private:
     ui::HudSprites hudSprites_;
     Tab tab_ = Tab::Build;
     Tab tabBeforeInfo_ = Tab::Build;
+    int buildGroup_ = 0; // open group of the build menu (Devlog 098), not saved
     u8 stickyIsland_ = 0;      // zuletzt gehoverte Insel (Info-Tab flackert nicht beim Wechsel auf die Leiste)
     IVec2 stickyTile_{-1, -1};
     std::vector<u8> unlockedSeen_; // which buildings were available last frame (Devlog 081), empty = world is new

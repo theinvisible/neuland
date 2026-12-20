@@ -744,7 +744,7 @@ TEST_CASE("hud: textmodell aus den echten defs") {
     sim::Snapshot snap;
     sim::publish(w, defs.simDefs(), kP1, scratch, snap);
 
-    // Datenblatt: jede baubare Def hat Titel = Name und eine Kostenzeile; Reihenfolge wie menuOrder-Kategorien
+    // Data sheet: every buildable def has title = name and a cost line
     for (usize i = 0; i < defs.buildings().size(); ++i) {
         const ui::InfoLines l = ui::buildingDatasheetLines(defs, static_cast<u16>(i));
         REQUIRE(l.size() >= 3);
