@@ -150,6 +150,9 @@ struct AiEconomyDef {
 // Expansions-Achse: ob und wie die KI zur See geht.
 struct AiExpansionDef {
     bool sea = false;
+    // Below this many houses on the home island the party plays as if it did not sail (Devlog 109): what is kept for the voyage
+    // and for the chains behind it costs a slow party a quarter of its residents in the first hour. 0 = from the start.
+    i32 seaHouses = 0;
     u8 maxColonies = 0;
     i32 triggerHouses = 2;               // so viele volle Haeuser der hoechsten Stufe, deren Aufstiegsware fehlt
     i32 saveHouses = 0;                  // from this many houses on the home island growth pauses until the cargo is complete, 0 = never (Devlog 085)

@@ -651,7 +651,7 @@ bool blockedIsland(u64 failedMask, u8 island) { return island <= 63 && (failedMa
 // Fertilities a sailing party could still add with a colony, see SiteCache::moreFertility.
 // An island in `failedMask` does not count while the block lasts (Devlog 102): without a colony no safflower, and a party that
 // stays at home kept ground, bricks and tools for a kite chain it could not build.
-u32 fertilityOverseas(const World& w, const AiExpansionDef& exp, u8 player, u64 failedMask) {
+u32 fertilityOverseas(const World& w, const AiExpansionDef& exp, u8 player, u64 failedMask, bool sails) {
     u32 mask = 0;
     usize own = 0;
     for (const Island& isl : w.islands) {
@@ -659,7 +659,7 @@ u32 fertilityOverseas(const World& w, const AiExpansionDef& exp, u8 player, u64 
         else if (!blockedIsland(failedMask, isl.id)) mask |= isl.fertilityMask;
     }
     // Only until the first colony stands (Devlog 108): nobody plans chains for a second one, which may never come
-    return exp.sea && own == 1 && exp.maxColonies > 0 ? mask : 0;
+    return sails && own == 1 && exp.maxColonies > 0 ? mask : 0;
 }
 
 bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof, u32 moreFertility) {
@@ -679,7 +679,8 @@ void aiImports(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, 
 TradeRoute aiRoute(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, u16 ship) {
     if (!d.ai || !validPlayer(player) || home == 0 || colony == 0 || colony > w.islands.size() || ship == 0 || ship > w.ships.size()) return {};
     SiteCache sites;
-    sites.moreFertility = fertilityOverseas(w, d.ai->exp(w.aiState(player).profile), player, w.aiState(player).sea.failedMask);
+    const AiExpansionDef& exp = d.ai->exp(w.aiState(player).profile);
+    sites.moreFertility = fertilityOverseas(w, exp, player, w.aiState(player).sea.failedMask, exp.sea);
     std::vector<i32> ownCount, imports;
     countOwn(w, d.buildings, player, 0, ownCount);
     return wantedRoute(w, d, player, home, colony, w.ships[ship - 1], w.aiState(player).profile, housesOn(w, d.buildings, player, home), ownCount, sites,
@@ -744,6 +745,7 @@ struct AiRound {
     bool crossFields = false; // this search may lead the road across own fields, see placeInTerritory (Devlog 085)
     bool mustWait = false;    // place(): there is a spot, only money, material or the budget of this round is missing
     u32 fieldsLeft = 0;       // Feldbudget der Runde: gesetzt in Phase 2, auch Phase 3 zehrt davon (Devlog 041)
+    bool sails = false;       // the party goes to sea, and keeps ground and tools for it (AiExpansionDef::seaHouses)
     i32 homeHouses = 0;       // houses on the home island: a colony has none, its rules count these (Devlog 097)
     std::array<i32, kMaxGoods> reserve{}, cargoReserve{}; // what the home island keeps for the colony and the chains, see keptForLater
     bool reserveKnown = false;
@@ -1162,7 +1164,7 @@ struct AiRound {
     // stand yet, from the start and long before the colony makes it possible. With 20 tools to begin with, three bakeries and
     // two weavers left two for a kite chain that takes six, and the mine that makes new ones may be an hour away.
     bool keptForLater(const BuildingDef::Cost& cost, u8 island, bool forChain) {
-        if (!exp.sea || island != home) return false;
+        if (!sails || island != home) return false;
         if (!reserveKnown) {
             reserveKnown = true;
             cargoReserve.fill(0);
@@ -1219,7 +1221,7 @@ struct AiRound {
                 for (const Deposit& o : w.deposits)
                     if (o.good == bd.depositGood && o.amount > 0 && w.inBounds(o.tile.x, o.tile.y) && w.at(o.tile.x, o.tile.y).island == island)
                         freeMineSites(w, defs, bd, o, 0, s.wantList);
-            } else if (exp.sea && s.sites.rivers(w, defs, r.def, island, player).empty()) {
+            } else if (sails && s.sites.rivers(w, defs, r.def, island, player).empty()) {
                 freeRiverSites(w, defs, r.def, island, 0, s.wantList); // best first, wherever on the island
                 if (s.wantList.size() > SiteCache::kMaxSites) s.wantList.resize(SiteCache::kMaxSites);
             }
@@ -1662,13 +1664,13 @@ struct AiRound {
         }
     }
 
-    // --- 2b. Zur See (M20, nur mit exp.sea): Zustandsautomat in AiState::sea -----------------------------------
+    // --- 2b. Zur See (M20, nur mit sails): Zustandsautomat in AiState::sea -----------------------------------
     // Laeuft vor der Versorgung, damit er am Command-Budget nicht verhungert (je Runde hoechstens eine Handvoll
     // Befehle). Uebergaenge werden am Weltzustand der naechsten Runde geprueft, es gibt keinen Rueckkanal.
     // Auslöser: ein Aufstiegsbedarf der hoechsten bewohnten Stufe ist auf keiner eigenen Insel herstellbar und nicht
     // vorraetig — auf der Getreideinsel fehlt Alkohol/Tabak, auf der Tabakinsel fehlt Stoff.
     void phaseSea() {
-        if (!exp.sea || d.ships.empty() || !d.population) return;
+        if (!sails || d.ships.empty() || !d.population) return;
         colonyReasons();
         voyage();
         shipNeed();
@@ -1834,7 +1836,7 @@ struct AiRound {
     void failIsland(u8 island) {
         if (island >= 1 && island <= 63) st.sea.failedMask |= (u64{1} << island);
         st.sea.since = w.tick; // the block lapses phaseTimeoutTicks from now
-        s.sites.moreFertility = fertilityOverseas(w, exp, player, st.sea.failedMask); // the rest of this round knows as well
+        s.sites.moreFertility = fertilityOverseas(w, exp, player, st.sea.failedMask, sails); // the rest of this round knows as well
     }
     // Back to the own pier after a failed voyage (Devlog 101). Idle only plans with the ship at home, and nobody
     // sent it there: it lay off the foreign coast for the rest of the game, with the cargo on board.
@@ -2108,7 +2110,7 @@ struct AiRound {
     }
 
     void phaseShipyard() {
-        if (!exp.sea || d.ships.empty() || !d.population || !shipNeeded || shipFree || emitted >= eco.maxCommands) return;
+        if (!sails || d.ships.empty() || !d.population || !shipNeeded || shipFree || emitted >= eco.maxCommands) return;
         const i32 yard = yardDef();
         const BuildingDef& yd = defs[static_cast<usize>(yard)];
         if (yardAt != 0) {
@@ -2636,7 +2638,7 @@ struct AiRound {
         s.millSites.clear();
         for (const AiRule& r : ai.rules) {
             const BuildingDef& bd = defs[r.def];
-            if (!bd.river || !exp.sea || r.expand) continue;
+            if (!bd.river || !sails || r.expand) continue;
             for (const u8 island : s.islands) {
                 if (r.where == (island == home ? AiRule::Where::Colony : AiRule::Where::Home)) continue;
                 if (std::any_of(s.millSites.begin(), s.millSites.end(), [&](const AiScratch::ChainSite& c) { return c.def == r.def && c.island == island; })) continue;
@@ -2666,7 +2668,7 @@ struct AiRound {
     void keepYardSite() {
         const i32 yard = yardDef();
         const Building* kontor = w.building(w.city(home, player).kontor);
-        if (!exp.sea || exp.shipBacklog <= 0 || yard < 0 || s.islands.size() < 2 || !kontor) return;
+        if (!sails || exp.shipBacklog <= 0 || yard < 0 || s.islands.size() < 2 || !kontor) return;
         for (usize i = 1; i < w.buildings.size(); ++i)
             if (w.buildings[i].alive && w.buildings[i].owner == player && w.buildings[i].def == static_cast<u16>(yard)) return; // it stands
         for (const GoodAmount& m : defs[static_cast<usize>(yard)].cost.materials)
@@ -2713,7 +2715,7 @@ struct AiRound {
             if ((r.forGood < 0 && r.with < 0) || r.expand || r.where == AiRule::Where::Colony || r.def >= defs.size()) continue;
             const BuildingDef& bd = defs[r.def];
             if (bd.river || bd.depositGood >= 0 || bd.resource.terrainMask != 0 || static_cast<u8>(AiDef::level(prof.economy) + 1) < r.minEconomy || !fertile(bd, homeMask)) continue;
-            if (r.forGood >= 0 && !exp.sea) continue;
+            if (r.forGood >= 0 && !sails) continue;
             if (std::any_of(s.chainSites.begin(), s.chainSites.end(), [&](const AiScratch::ChainSite& c) { return c.def == r.def; })) continue; // one at a time
             // The first of its kind from the start, long before it is unlocked; a further one (the second kite chain) once
             // its rule asks for it
@@ -2753,9 +2755,10 @@ struct AiRound {
     void prepare() {
         s.sites.entries.clear();
         s.hubRefsIsland = 0;
-        s.sites.moreFertility = fertilityOverseas(w, exp, player, st.sea.failedMask);
-        countOwn(w, defs, player, 0, s.ownCount);
         homeHouses = housesOn(w, defs, player, home);
+        sails = exp.sea && (homeHouses >= exp.seaHouses || s.islands.size() > 1 || underWay());
+        s.sites.moreFertility = fertilityOverseas(w, exp, player, st.sea.failedMask, sails);
+        countOwn(w, defs, player, 0, s.ownCount);
         houseCost = houseGoods(defs);
         for (usize i = 0; i < w.ships.size() && voyager == 0; ++i)
             if (w.ships[i].owner == player && !w.ships[i].route.active) voyager = static_cast<u16>(i + 1);

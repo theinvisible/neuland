@@ -504,7 +504,7 @@ sets up a trade route. Since devlog 097 it sails for raw materials: it builds th
 (a rule with `forGood` applies while the party can make that good, counting the islands it could still settle), fetches the
 safflower from the colony and tobacco for its cigar maker, and works out the route anew every round (home what the houses
 lack, down to the raw material; out the tools, bricks and wood the colony's next buildings cost). An AI on a warm island gets
-cloth and bread from a colony where grain and wool grow; the easy AI does not sail and never reaches citizens. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
+cloth and bread from a colony where grain and wool grow; the easy AI does so later (from `seaHouses` houses on, devlog 109) and founds only one. Its **profile** (economy/expansion/combat, levels 1..3) comes from the main
 menu or `--opponent N:preset`; the numbers per level are in `ai.json` (`economy[]`, `expansion[]`, `presets`);
 `build` rules know `belowStock`, `aboveStock`, `minEconomy`, `where` (home/colony), `needsInputOnIsland`, and for the tool chain
 `with` (only with an own building of that kind) and `forMine` (only while such a mine could be built), and for bread

@@ -944,12 +944,20 @@ TEST_CASE("ai sea: a jam in the colony builds a shipyard, and nothing less does 
         REQUIRE(sim::spawnShip(f.w, f.sd.ships, 0, {42, 20}, 0, 2) != 0);
         CHECK(countDef(f.round(), f.yard) == 0);
     }
-    { // Easy never builds one, nor does an AI whose defs turn it off
+    { // Easy waits for a larger pile (Devlog 109)
+        for (const i32 pile : {60, 160}) {
+            Fleet f;
+            f.jam();
+            f.at(2, f.cloth) = f.at(2, f.bread) = pile;
+            f.w.ships[f.ship - 1].route.next = 0; // on its way home: it takes none of the pile now
+            CHECK(countDef(f.round(), f.yard) == 1);
+            f.w.aiState(2).profile = {1, 1, 1};
+            CHECK(countDef(f.round(), f.yard) == (pile >= 100 ? 1 : 0));
+        }
+    }
+    { // An AI whose defs turn it off never builds one
         Fleet f;
         f.jam();
-        f.w.aiState(2).profile = {1, 1, 1};
-        CHECK(countDef(f.round(), f.yard) == 0);
-        f.w.aiState(2).profile = {2, 2, 2};
         sim::AiDef ai = seaDefs().ai();
         ai.expansion[1].shipBacklog = 0;
         sim::SimDefs off = f.sd;
@@ -1108,4 +1116,63 @@ TEST_CASE("ai sea: a failed second voyage brings the ship home and leaves the fi
         if (const auto* m = std::get_if<sim::MoveShip>(&c)) { CHECK(m->ship == no); home = true; }
     CHECK(home);
     CHECK(f.w.ships[f.ship - 1].route.active);
+}
+
+TEST_CASE("ai sea: the easy AI founds one colony, once its town has grown (Devlog 109)") {
+    // Eight full houses at home. Whether it goes to sea depends on the number of houses, then on how many of them are full.
+    enum class Case { Sails, SmallTown, NotFull };
+    for (const Case c : {Case::Sails, Case::SmallTown, Case::NotFull}) {
+        CAPTURE(static_cast<int>(c));
+        Archipelago a;
+        const u16 house = seaDef("house");
+        for (const IVec2 at : {IVec2{14, 6}, IVec2{17, 6}, IVec2{11, 6}, IVec2{11, 9}, IVec2{14, 18}, IVec2{17, 18}}) {
+            const sim::BuildingHandle h = sim::placeBuilding(a.w, a.bd, house, at, 1, 2);
+            REQUIRE(h != 0);
+            a.w.buildings[h].tier = 1;
+            a.w.buildings[h].residents = 100;
+        }
+        if (c == Case::NotFull) a.w.buildings.back().residents = 0;
+        sim::AiDef ai = seaDefs().ai();
+        REQUIRE(ai.expansion[0].triggerHouses == 8);
+        ai.expansion[0].seaHouses = c == Case::SmallTown ? 9 : 8;
+        sim::SimDefs sd = a.sd;
+        sd.ai = &ai;
+        sim::AiState st;
+        st.profile = {1, 1, 1};
+        aiRound(a.w, sd, st);
+        CHECK((st.sea.phase == sim::AiSeaPhase::Loading) == (c == Case::Sails));
+    }
+    // Never a second colony, where the normal AI wants one: the case Wanted of the test above
+    for (const u8 level : {u8{1}, u8{2}}) {
+        Fleet f;
+        f.w.aiState(2).profile = {level, level, level};
+        sim::Ship free = f.w.ships[f.ship - 1];
+        free.route = {};
+        f.w.ships.push_back(free);
+        for (const i32 g : {f.wood, f.tools, seaGood("bricks")}) f.at(2, g) = 100;
+        f.at(1, f.wood) = f.at(1, f.tools) = 90;
+        f.w.tick = u64{seaDefs().ai().economy[1].thinkTicks} * 8 * 100;
+        sim::AiState st;
+        f.round(f.sd, &st);
+        CHECK((st.sea.phase == sim::AiSeaPhase::Loading) == (level == 2));
+    }
+}
+
+TEST_CASE("ai sea: acceptance — the easy AI leaves a home without grain and wool and comes to settlers (default map, Devlog 109)") {
+    const sim::SimDefs sd = seaDefs().simDefs();
+    sim::World w;
+    sim::generateWorld(w, seaDefs().mapgen());
+    sim::initEconomy(w, seaDefs().population());
+    sim::MatchSetup m = sim::defaultMatch(sd, true, seaDefs().mapgen());
+    REQUIRE(m.opponents.size() == 1);
+    m.opponents[0] = {2, {1, 1, 1}}; // Suedgold: tobacco, sugar cane, safflower
+    REQUIRE(sim::setupMatch(w, sd, m, seaDef("kontor"), seaDef("pier")) == 1);
+    u64 settlers = 0;
+    for (u64 t = 0; t < 90 * sim::kTicksPerMinute && !settlers; ++t) {
+        sim::step(w, sd, sim::kNoCommands);
+        if (t % 10 == 0 && std::any_of(w.buildings.begin() + 1, w.buildings.end(), [](const sim::Building& b) { return b.alive && b.owner == 2 && b.tier >= 1 && b.residents > 0; })) settlers = w.tick;
+    }
+    MESSAGE("easy, warm home: colony on island " << int{w.aiState(2).sea.island} << ", first settler at minute " << settlers / sim::kTicksPerMinute);
+    CHECK(settlers > 0);
+    CHECK(w.ships[1].route.active);
 }

@@ -341,7 +341,11 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[0].fieldTarget == 60);      // ... zu wenige Felder je Hof ...      // ... zu wenige Felder je Hof ...
     CHECK(a.economy[0].spotSamples == 1);       // ... erster statt bester Bauplatz ...
     CHECK_FALSE(a.economy[0].demolish);         // ... kein Abriss ...
-    CHECK_FALSE(a.expansion[0].sea);            // ... keine See
+    CHECK(a.expansion[0].sea);                  // ... to sea late, one colony, no trade with villages (Devlog 109)
+    CHECK(a.expansion[0].seaHouses == 32);
+    CHECK(a.expansion[0].maxColonies == 1);
+    CHECK_FALSE(a.expansion[0].trade);
+    CHECK(a.expansion[1].seaHouses == 0);
     CHECK(a.economy[0].maxPlaceTries == 400);   // nicht ueberschrieben: Grundwert
     CHECK(a.economy[2].thinkTicks == 60);
     CHECK(a.economy[2].maxCommands == 18);
@@ -1086,7 +1090,7 @@ TEST_CASE("m20: see-automat — die ki gruendet eine kolonie, holt faerberdistel
     }
 }
 
-TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed faellt nach dem timeout zurueck, leicht bleibt zu hause") {
+TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed faellt nach dem timeout zurueck, ohne sea bleibt die partei zu hause") {
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
@@ -1124,8 +1128,12 @@ TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed
         CHECK(w.aiState(2).sea.phase != sim::AiSeaPhase::Failed);
         CHECK(w.aiState(2).sea.failedMask == 0);
     }
-    // (c) Leichte KI (expansion 1): geht nie zur See
+    // (c) An AI whose expansion level does not sail never goes to sea. Until Devlog 109 that was the easy one.
     {
+        sim::AiDef ai = defs.ai();
+        ai.expansion[0].sea = false;
+        sim::SimDefs noSea = sd;
+        noSea.ai = &ai;
         sim::World w;
         sim::generateWorld(w, defs.mapgen());
         sim::initEconomy(w, defs.population());
@@ -1133,7 +1141,7 @@ TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed
         m.opponents[0].profile = {1, 1, 1};
         REQUIRE(sim::setupMatch(w, sd, m, kontor, pier) == 1);
         sim::resetSimStats();
-        for (u64 t = 0; t < 60 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        for (u64 t = 0; t < 60 * sim::kTicksPerMinute; ++t) sim::step(w, noSea, sim::kNoCommands);
         CHECK(w.aiState(2).sea.phase == sim::AiSeaPhase::Idle);
         CHECK(sim::simStats().ai[1].seaCommands == 0);
         CHECK(w.city(2, 2).kontor == 0);
@@ -1145,7 +1153,7 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     REQUIRE(defs.load(kDefsDir));
     const sim::SimDefs sd = defs.simDefs();
     const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
-    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 residents20 = 0; i32 citizenHouses = 0; i32 alcoholMinutes = 0; u64 hash = 0; };
+    struct Result { i32 buildings = 0; i32 buildings20 = 0; i32 houses20 = 0; i32 residents20 = 0; i32 citizenHouses = 0; i32 alcoholMinutes = 0; i32 firstCitizen = 999; u64 hash = 0; };
     usize alcoholSlot = sim::kMaxNeeds;
     for (usize k = 0; k < defs.population().slots(); ++k)
         if (defs.population().needs[k].goods.front() == defs.goodIndex("alcohol")) alcoholSlot = k;
@@ -1171,6 +1179,9 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
         for (u64 t = 0; t < 90 * sim::kTicksPerMinute; ++t) {
             sim::step(w, sd, sim::kNoCommands);
             if (w.tick == 20 * sim::kTicksPerMinute) count(w, r.buildings20, &r.houses20, nullptr, &r.residents20);
+            if (w.tick % sim::kTicksPerMinute == 0 && r.firstCitizen == 999 &&
+                std::any_of(w.buildings.begin() + 1, w.buildings.end(), [](const sim::Building& b) { return b.alive && b.owner == 2 && b.tier >= 2 && b.residents > 0; }))
+                r.firstCitizen = static_cast<i32>(w.tick / sim::kTicksPerMinute);
             if (w.tick % sim::kTicksPerMinute == 0) // minutes in which a house of the AI has alcohol in stock
                 r.alcoholMinutes += std::any_of(w.buildings.begin() + 1, w.buildings.end(), [&](const sim::Building& b) {
                     return b.alive && b.owner == 2 && sd.buildings[b.def].residence && b.needStock[alcoholSlot] > 0; });
@@ -1196,14 +1207,15 @@ TEST_CASE("m20: profil-wirkung — leicht baut langsamer auf, nur die see bringt
     CHECK(easy.residents20 < hard.residents20);
     MESSAGE("after 20 min: houses " << easy.houses20 << "/" << normal.houses20 << "/" << hard.houses20 << ", residents " << easy.residents20
             << "/" << normal.residents20 << "/" << hard.residents20);
-    // Devlog 097: settlers advance with kites (095), and kites need safflower from a warm island. The easy AI does not sail,
-    // so on this island it stays with settlers; normal and hard found a colony and get citizens. Alcohol is an extra now and
+    // Devlog 097: settlers advance with kites (095), and kites need safflower from a warm island. The easy AI sails
+    // late (Devlog 109) and gets its first citizen long after the others. How many houses of citizens stand after 90 minutes varies too much
+    // on a single map: over 96 seeds it has a third of theirs or less. Normal and hard found a colony and get citizens. Alcohol is an extra now and
     // comes along if the colony has tools left for a distillery, which is not told apart here.
-    CHECK(easy.citizenHouses == 0);
+    CHECK(easy.firstCitizen > normal.firstCitizen + 10);
+    CHECK(easy.firstCitizen > hard.firstCitizen + 10);
     CHECK(normal.citizenHouses > 0);
     CHECK(hard.citizenHouses > 0);
-    CHECK(easy.alcoholMinutes == 0); // no sea, no alcohol
-    MESSAGE("houses of citizens after 90 min: " << easy.citizenHouses << "/" << normal.citizenHouses << "/" << hard.citizenHouses
+    MESSAGE("first citizen after " << easy.firstCitizen << "/" << normal.firstCitizen << "/" << hard.firstCitizen << " min, houses of citizens after 90 min: " << easy.citizenHouses << "/" << normal.citizenHouses << "/" << hard.citizenHouses
             << ", minutes with alcohol in a house: " << easy.alcoholMinutes << "/" << normal.alcoholMinutes << "/" << hard.alcoholMinutes);
     CHECK(normal.hash != hard.hash);
     CHECK(run({1, 1, 1}).hash == easy.hash); // deterministisch
