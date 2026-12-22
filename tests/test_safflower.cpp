@@ -91,8 +91,8 @@ TEST_CASE("safflower: farm and field locked below 100 settlers (Devlog 091)") {
     }
 }
 
-TEST_CASE("safflower: grows exactly on the warm islands of both maps, and the player's ship reaches each of them (Devlog 091)") {
-    for (const char* map : {"islands.json", "islands_512.json"}) {
+TEST_CASE("safflower: grows exactly on the warm islands of all maps, and the player's ship reaches each of them (Devlog 091)") {
+    for (const char* map : kMapFiles) {
         data::Defs defs;
         REQUIRE(defs.load(kDefsDir));
         REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/" + map));
@@ -261,8 +261,8 @@ TEST_CASE("start: a trading post goes to the open sea, a lake inside the island 
     CHECK(pier.x >= 0);
 }
 
-TEST_CASE("start: on both maps every party's ship starts on the open sea (Devlog 091)") {
-    for (const char* map : {"islands.json", "islands_512.json"}) {
+TEST_CASE("start: on all maps every party's ship starts on the open sea (Devlog 091)") {
+    for (const char* map : kMapFiles) {
         data::Defs defs;
         REQUIRE(defs.load(kDefsDir));
         REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/" + map));

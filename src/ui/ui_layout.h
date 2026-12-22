@@ -53,6 +53,15 @@ inline HudLayout computeLayout(u32 fbW, u32 fbH, f32 uiScale, const HudMetrics& 
     return l;
 }
 
+// New game: the role an island gets with the next click. 0..presets-1 = AI preset, presets = native village, presets+1 = free.
+// What does not fit into the match any more is left out (sim::maxOpponents, Devlog 106).
+inline usize nextRole(usize role, usize presets, bool aiFits, bool villageFits) {
+    usize next = role > presets ? 0 : role + 1;
+    if (next < presets && !aiFits) next = presets;
+    if (next == presets && !villageFits) next = presets + 1;
+    return next;
+}
+
 // Minimap: quadratische Karte (Tile x -> rechts, y -> unten) zentriert im Rahmen, `inset` px Rand.
 inline Rect minimapMapRect(Rect frame, f32 inset) {
     const f32 side = std::max(0.f, std::min(frame.w, frame.h) - 2 * inset);

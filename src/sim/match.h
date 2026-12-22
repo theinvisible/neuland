@@ -49,6 +49,10 @@ std::vector<VillageSetup> villagesFromMap(const MapGenConfig& map);
 // verkauften Waren. Rueckgabe: Partei-Slot, 0 wenn nichts gesetzt wurde (Insel hat schon ein Dorf, kein Platz, kein Slot).
 u8 setupVillage(World& w, const SimDefs& d, u8 island, u16 villageDef);
 
+// How many opponents fit into a match beside the human player: all villages together take one party (Devlog 106). A large map has
+// more islands than that; setupMatch leaves out what does not fit, the menu does not offer it in the first place.
+constexpr usize maxOpponents(bool villages) { return kMaxPlayers - 1 - (villages ? 1 : 0); }
+
 // Nach generateWorld + initEconomy: erst die Doerfer (M21, Insel aufsteigend — so weichen die Kontore ihrem Baugebiet
 // aus und die Doerfer sind die aeltesten Hubs), dann Kontor + Anleger + Startpaket + Startschiff (Schiff Nr. 1) des Menschen, dann je
 // Gegner — Insel-ID aufsteigend — Partei (erster freier Slot), Profil, Startpaket, Kontor + Anleger, Schiff.

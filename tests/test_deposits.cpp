@@ -34,7 +34,7 @@ bool mineFits(const sim::World& w, sim::BuildingDefs defs, IVec2 tile) {
 } // namespace
 
 TEST_CASE("deposits: every island of every map has ore at its mountain, and a mine fits beside it once the villages stand (Devlog 080)") {
-    for (const char* map : {"islands.json", "islands_512.json"}) {
+    for (const char* map : kMapFiles) {
         data::Defs defs;
         REQUIRE(defs.load(kDefsDir));
         REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/" + map));

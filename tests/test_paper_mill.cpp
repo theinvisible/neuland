@@ -197,9 +197,9 @@ TEST_CASE("paper mill: datasheet, ghost and panel speak of river tiles and of th
     CHECK(says(ui::buildingInfoLines(defs, two.snapshot(), two.w.buildings[b], b), "Efficiency: 100 %  (4/4 tiles within radius 2) · 2 taken by older workshops"));
 }
 
-TEST_CASE("paper mill: on both maps every island has a place for it at full efficiency (Devlog 092)") {
+TEST_CASE("paper mill: on all maps every island has a place for it at full efficiency (Devlog 092)") {
     const u16 mill = millDef();
-    for (const char* map : {"islands.json", "islands_512.json"}) {
+    for (const char* map : kMapFiles) {
         data::Defs defs;
         REQUIRE(defs.load(kDefsDir));
         REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/" + map));

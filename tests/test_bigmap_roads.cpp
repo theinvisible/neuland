@@ -144,6 +144,100 @@ TEST_CASE("m18: 512er-karte laedt, demo_512 steht vollstaendig und erreicht den 
     CHECK(sec < 40.0 * kTimeBudgetScale);
 }
 
+// --- Devlog 106: the 768 map ---------------------------------------------------------------------------------------
+
+TEST_CASE("map 768: ten islands, listed in the menu, and kMapFiles names every shipped map (Devlog 106)") {
+    data::Defs::MapInfo info;
+    REQUIRE(data::Defs::peekMap(kIslands768, info));
+    CHECK(info.name == "Wide Sea");
+    CHECK(info.size == IVec2{768, 768});
+    CHECK(info.islands == 10);
+
+    std::vector<std::string> shipped;
+    for (const auto& e : std::filesystem::directory_iterator(kDefsDir))
+        if (const std::string f = e.path().filename().string(); f.starts_with("islands")) shipped.push_back(f);
+    std::sort(shipped.begin(), shipped.end());
+    CHECK(shipped == std::vector<std::string>(std::begin(kMapFiles), std::end(kMapFiles)));
+}
+
+TEST_CASE("map 768: a ship finds the way between any two islands within the node limit (Devlog 106)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    REQUIRE(defs.loadIslands(kIslands768));
+    const sim::BuildingDefs bd = defs.buildingDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor"));
+    sim::MapGenConfig cfg = defs.mapgen();
+    sim::resetSimStats();
+    for (const u64 seed : {cfg.seed, u64{1023}, u64{1037}}) { // the last two needed the most nodes of 41 seeds
+        INFO("seed " << seed);
+        cfg.seed = seed;
+        sim::World w;
+        sim::generateWorld(w, cfg);
+        std::vector<IVec2> piers;
+        for (const sim::Island& isl : w.islands) {
+            IVec2 origin{}, pier{};
+            REQUIRE(sim::hubSpot(w, bd, kontor, isl.id, 1, origin, pier));
+            piers.push_back(sim::nearestWater(w, pier, 4));
+        }
+        sim::NavScratch scratch;
+        std::vector<IVec2> path;
+        for (usize a = 0; a < piers.size(); ++a)
+            for (usize b = 0; b < piers.size(); ++b) {
+                if (a == b) continue;
+                CAPTURE(a);
+                CAPTURE(b);
+                CHECK(sim::findWaterPath(w, defs.nav(), piers[a], piers[b], scratch, path));
+            }
+    }
+    MESSAGE("map 768: at most " << sim::simStats().navMaxNodes << " nodes");
+}
+
+TEST_CASE("map 768: a full match with six opponents, bit-identical twice; one more does not fit (Devlog 106)") {
+    static_assert(sim::maxOpponents(true) == 6);
+    static_assert(sim::maxOpponents(false) == 7);
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    REQUIRE(defs.loadIslands(kIslands768));
+    const sim::SimDefs sd = defs.simDefs();
+    const u16 kontor = static_cast<u16>(defs.buildingIndex("kontor")), pier = static_cast<u16>(defs.buildingIndex("pier"));
+    auto start = [&](sim::World& w, bool villages, std::vector<u8> islands) {
+        sim::generateWorld(w, defs.mapgen());
+        sim::initEconomy(w, defs.population());
+        sim::MatchSetup m = sim::defaultMatch(sd, true, defs.mapgen());
+        CHECK(m.villages.size() == 2);
+        if (!villages) m.villages.clear();
+        m.opponents.clear();
+        for (const u8 i : islands) m.opponents.push_back({i, defs.ai().preset("normal")->profile});
+        return sim::setupMatch(w, sd, m, kontor, pier);
+    };
+    sim::World a, b, crowded, noVillages;
+    CHECK(start(crowded, true, {3, 5, 6, 7, 8, 9, 10}) == static_cast<int>(sim::maxOpponents(true)));
+    CHECK(start(noVillages, false, {3, 4, 5, 6, 7, 8, 9, 10}) == static_cast<int>(sim::maxOpponents(false)));
+
+    REQUIRE(start(a, true, {3, 5, 6, 7, 8, 9}) == 6);
+    REQUIRE(start(b, true, {3, 5, 6, 7, 8, 9}) == 6);
+    for (int t = 0; t < 5 * static_cast<int>(sim::kTicksPerMinute); ++t) {
+        sim::step(a, sd, std::span<const sim::Command>{});
+        sim::step(b, sd, std::span<const sim::Command>{});
+    }
+    CHECK(sim::worldHash(a) == sim::worldHash(b));
+    for (u8 p = 2; p <= 7; ++p) {
+        CAPTURE(int(p));
+        CHECK(a.player(p).kind == sim::PlayerKind::Ai);
+        CHECK(std::any_of(a.buildings.begin(), a.buildings.end(), [&](const sim::Building& x) { return x.alive && x.owner == p && x.def == defs.buildingIndex("house"); }));
+    }
+}
+
+TEST_CASE("map 768: the role button of the menu offers only what fits into the match (Devlog 106)") {
+    // three presets: 0 1 2 = AI, 3 = natives, 4 = free
+    for (usize r = 0; r < 5; ++r) CHECK(ui::nextRole(r, 3, true, true) == (r + 1) % 5);
+    CHECK(ui::nextRole(4, 3, false, true) == 3);  // six opponents and a village: free -> natives -> free
+    CHECK(ui::nextRole(3, 3, false, true) == 4);
+    CHECK(ui::nextRole(4, 3, false, false) == 4); // seven opponents: a free island stays free
+    CHECK(ui::nextRole(2, 3, true, false) == 4);  // no village available
+    CHECK(ui::nextRole(4, 0, true, true) == 0);   // no AI loaded: natives are 0 there
+}
+
 // --- 18.2 Minimap-Downsampling (ui/minimap_image.h) -----------------------------------------------------------------
 
 TEST_CASE("m18: minimap — blockgroesse nach kartengroesse, block 1 bitgleich zur direktabtastung, farben wie vor m18") {
@@ -476,7 +570,7 @@ TEST_CASE("m18: wasser-a* — knotengrenze macht aus der vollsuche 'kein weg', s
     // Defaults aus ships.json und die Zusage "160er-Karte erreicht die Grenze nie"
     data::Defs defs;
     REQUIRE(defs.load(kDefsDir));
-    CHECK(defs.nav().maxNodes == 120000);
+    CHECK(defs.nav().maxNodes == 200000); // Devlog 106: 120000 was too little for the 768 map
     CHECK(defs.nav().waterSearchRadius == 48);
     sim::resetSimStats();
     const HeadlessRun r = playHeadless(defs, defs.mapgen(), kDemoScenario, true, 30 * sim::kTicksPerMinute, 0);

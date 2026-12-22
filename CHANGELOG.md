@@ -6,6 +6,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+### Added
+
+- **A new, larger map: Wide Sea.** Ten islands on 768×768 tiles, slightly larger than those of "Neuland": six in the north for grain and
+  sheep, four warm ones in the south, two of them with a native village. You find it under "New game".
+  Up to six computer opponents fit into a match, seven without native villages; the other islands start empty.
+
 ### Changed
 
 - **Fields and pastures grow together.** Fields of the same kind side by side are now one field with rows running through, and pastures

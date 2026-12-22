@@ -106,7 +106,12 @@ std::set<std::string> requiredKeys() {
         c[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(c[0])));
         keys.insert(c);
     }
-    keys.insert(defs.mapgen().name);
+    for (const auto& e : fs::directory_iterator(std::string(NEULAND_SOURCE_DIR) + "/assets/defs"))
+        if (e.path().filename().string().starts_with("islands")) { // every map of the menu
+            data::Defs::MapInfo map;
+            REQUIRE(data::Defs::peekMap(e.path().string(), map));
+            keys.insert(map.name);
+        }
 
     auto names = [&](auto nameOf) {
         for (int i = 0; i < 64; ++i)

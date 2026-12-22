@@ -30,6 +30,7 @@ SETUPS = (
     ("160 x2", "islands.json", (2, 3), 0.5),  # the second one founds its colony on the home island of the first
     ("512 x5", "islands_512.json", (2, 3, 4, 5, 6), 0.125),
     ("512 x3", "islands_512.json", (2, 3, 5), 0.125),  # two islands stay empty: does everybody find one of their own (Devlog 103)?
+    ("768 x6", "islands_768.json", (2, 3, 5, 6, 8, 9), 0.125),  # as many opponents as fit, four islands stay empty (Devlog 106)
 )
 ROW = re.compile(r"^ *(\d+) +(\d+) +(-?\d+) +([+-][\d.]+) +(\d+) +(\d+) +(\d+) +(\d+) +(\d+)/(\d+)")
 DECLINES = re.compile(r"Partei (\d+): (\d+) Abstiege")
@@ -112,7 +113,7 @@ def measure(args):
                 tasks += [(args.bin, setup, map_name, islands, p, seed, tmp, args.defs) for p in PROFILES]
         with cf.ThreadPoolExecutor(args.jobs) as pool:
             jobs = {}  # the longest first, or the last few runs would keep a single core busy for minutes
-            for i in sorted(range(len(tasks)), key=lambda i: (-len(tasks[i][3]), "512" not in tasks[i][1])):
+            for i in sorted(range(len(tasks)), key=lambda i: (-len(tasks[i][3]), tasks[i][1][:3] not in ("512", "768"))):
                 jobs[i] = pool.submit(run, tasks[i])
             runs = [r for i in range(len(tasks)) for r in jobs[i].result()]
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()

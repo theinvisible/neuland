@@ -15,8 +15,8 @@ namespace neuland::sim {
 struct NavDef {
     i32 coastPenalty = 3; // Kostenfaktor fuer Wasser-Tiles mit Land-Nachbar (>= 1)
     i32 foundRadius = 4;  // Kontor gruenden: max. Chebyshev-Abstand Schiffs-Tile -> Kontor-Footprint (sim/ship.h)
-    // Spitzen einhegen (M18.5): eine erfolglose Suche durchkaemmt sonst den ganzen Ozean (512^2 ~250 k Tiles in
-    // *einem* Tick). Nach maxNodes geschlossenen Knoten gilt "kein Weg" (Ship::noPath, Toast "Kein Seeweg");
+    // Spitzen einhegen (M18.5): eine erfolglose Suche durchkaemmt sonst den ganzen Ozean (512^2 ~250 k Tiles, 768^2
+    // ~540 k, in *einem* Tick). Nach maxNodes geschlossenen Knoten gilt "kein Weg" (Ship::noPath, Toast "Kein Seeweg");
     // nearestWater sucht hoechstens waterSearchRadius Ringe. Defaults so hoch, dass keine Karte sie je erreicht —
     // die echten Werte stehen in ships.json ("nav"). Sim-Verhalten, also hash-relevant, sobald die Grenze greift.
     i32 maxNodes = 4'000'000;

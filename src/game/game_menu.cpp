@@ -190,7 +190,7 @@ void Game::hudMainMenu() {
 // die drei Achsen der fokussierten KI. Genau eine Insel ist "Spieler".
 void Game::hudNewGamePanel() {
     const f32 pad = hud_.s(12);
-    const f32 w = std::min(fbSize_.x - hud_.s(40), hud_.s(680));
+    const f32 w = std::min(fbSize_.x - hud_.s(40), hud_.s(700));
     const f32 h = std::min(fbSize_.y - hud_.s(40), hud_.s(460));
     if (w <= hud_.s(300) || h <= hud_.s(200)) return;
     const Rect box{std::round((fbSize_.x - w) * 0.5f), std::round((fbSize_.y - h) * 0.5f), w, h};
@@ -203,7 +203,7 @@ void Game::hudNewGamePanel() {
     hud_.text(tr("New game"), r.x, r.y, hud_.titlePx(), ui::col::textTitle);
     const f32 top = hud_.cursorY() + hud_.s(6);
     const f32 bottom = box.bottom() - pad - btnH - hud_.s(8);
-    const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(190), hud_.s(12));
+    const ui::Panes p = ui::splitPanes({box.x + pad, top, w - 2 * pad, std::max(0.f, bottom - top)}, hud_.s(210), hud_.s(12));
 
     // Links: Karten
     hud_.inset(p.left);
@@ -228,6 +228,14 @@ void Game::hudNewGamePanel() {
         const std::vector<sim::AiDef::Preset>* presets = defs_.hasAi() ? &defs_.ai().presets : nullptr;
         const f32 bw = hud_.s(70), rw = hud_.s(104), gap = hud_.s(4);
         const Rect content = hud_.content();
+        // Eight parties at most (Devlog 106): on a large map there are more islands than opponents that fit
+        usize ais = 0, dorfCount = 0;
+        for (usize i = 0; i < draft_.role.size(); ++i) {
+            if (static_cast<u8>(i + 1) == draft_.humanIsland) continue;
+            const bool v = i < draft_.village.size() && draft_.village[i] != 0;
+            dorfCount += v;
+            ais += !v && draft_.role[i].economy != 0;
+        }
         const f32 rowsH = std::max(0.f, content.bottom() - hud_.cursorY() - hud_.s(60));
         hud_.beginScroll("ng-islands", {content.x, hud_.cursorY(), content.w, rowsH});
         for (usize i = 0; i < m.islandList.size() && i < draft_.role.size(); ++i) {
@@ -264,20 +272,23 @@ void Game::hudNewGamePanel() {
                 label = pr ? fmt(tr("AI %s"), trName(pr->name)) : std::string(tr("AI (custom)"));
             }
             const usize nPresets = presets ? presets->size() : 0;
+            const bool isAi = !human && !dorf && draft_.role[i].economy != 0;
+            const bool aiFits = isAi || ais < sim::maxOpponents(dorfCount > (dorf ? 1u : 0u));
+            const bool dorfFits = dorfAvailable && ais - (isAi ? 1u : 0u) <= sim::maxOpponents(true);
             if (hud_.button(id2, human ? "–" : label, {rr.right() - rw, by, rw, hud_.s(24)}, !human && (nPresets > 0 || dorfAvailable), !human && (dorf || draft_.role[i].economy != 0))) {
-                // Zyklus-Index: 0..nPresets-1 = KI-Preset, nPresets = Eingeborene (falls verfuegbar), danach frei
-                usize next = 0;
-                if (dorf) next = nPresets + 1;
-                else if (draft_.role[i].economy != 0) {
-                    next = nPresets;
+                usize cur = nPresets + 1; // free, see ui::nextRole
+                if (dorf) cur = nPresets;
+                else if (isAi) {
+                    cur = nPresets - 1; // axes of its own count as the last preset
                     for (usize k = 0; k < nPresets; ++k)
-                        if ((*presets)[k].profile == draft_.role[i]) { next = k + 1; break; }
+                        if ((*presets)[k].profile == draft_.role[i]) { cur = k; break; }
                 }
-                if (next == nPresets && !dorfAvailable) next = nPresets + 1;
+                const usize next = ui::nextRole(cur, nPresets, aiFits, dorfFits);
                 draft_.role[i] = next < nPresets ? (*presets)[next].profile : sim::AiProfile{0, 0, 0};
                 if (i < draft_.village.size()) draft_.village[i] = next == nPresets ? 1 : 0;
                 draft_.focusIsland = draft_.role[i].economy != 0 ? id : u8{0};
             }
+            if (!human && !dorf && !aiFits) hud_.tooltip({{fmt(tr("At most %d opponents fit into a match, one less with native villages"), static_cast<int>(sim::maxOpponents(false))), ui::Tone::Dim}});
             if (dorf) hud_.tooltip({{tr("Native village: buys and sells goods to parties with a trading post and a road connection"), ui::Tone::Dim}});
             if (!human && draft_.role[i].economy != 0 && hud_.lastHovered()) draft_.focusIsland = id;
             hud_.spacing(2);

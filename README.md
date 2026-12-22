@@ -159,6 +159,7 @@ candidate scans of the logistics), the most expensive single tick, the peak work
 `--fill-roads` turns every free land tile of the starting island into a road of your own (a stress map for the road
 passes; the behaviour changes on purpose, so compare before/after with the same switch). `--map` loads a different
 island definition (other defs unchanged), `--map-size` only overrides the map size (island centres are relative).
+The 768² map has no demo scenario; run it with `--map assets/defs/islands_768.json --no-scenario --opponent N…`.
 Measure the 512² map with `--map assets/defs/islands_512.json --scenario assets/scenarios/demo_512.json`.
 
 It loads defs + map, places the starting Kontor + starting ship and the scenario (a list of commands), simulates N
@@ -471,7 +472,7 @@ house that extends its reach. Both are *hubs*.
 | Field | Meaning |
 |---|---|
 | `nav { coastPenalty }` | Cost factor for water tiles next to land/the map edge in path finding (3 = ships keep to open water, narrow channels remain navigable) |
-| `nav { maxNodes, waterSearchRadius }` | M18: node limit per A\* search (then "kein Seeweg", no sea route, instead of a full search across the ocean; 160² needs at most ~1,500, 512² ~7,300) and rings of the search for the nearest water tile around a target on land |
+| `nav { maxNodes, waterSearchRadius }` | M18: node limit per A\* search (then "kein Seeweg", no sea route, instead of a full search across the ocean; 160² needs at most ~1,500, 512² ~7,300, 768² up to ~136,000 between two islands) and rings of the search for the nearest water tile around a target on land |
 | `ships[] { id, name, speed, turnTicks, holdSlots, slotCapacity }` | Ship type (model `ship:<id>` in `models.json`): speed in tiles/s, ticks per 45° turning step, hold (from M7) |
 
 The starting ship (first type) lies at the Kontor's landing stage (`Docked`). `MoveShip` plans a waypoint path with A\*
@@ -533,7 +534,7 @@ road across the river places bridges on the river tiles (`buildings.json` `bridg
 and AI only bridges when there is no way without a river. Kontore keep away from river mouths within 5 tiles.
 
 **Trade & prices (M21):** On Suedgold there is a **native village** (`assets/defs/trade.json`, profile `village_south`;
-on the 512 map also the hill village on Westkap). It belongs to a neutral party and sells and buys fixed goods (limit,
+on the 512 and 768 maps also the hill village on Westkap). It belongs to a neutral party and sells and buys fixed goods (limit,
 replenishment/consumption per minute) at **static prices** (`goods.json` `price`, buying `sellPercent` 50 %). Trade runs
 **over land only**: a Kontor of your own on the village's island (coexistence is allowed, the village area only blocks
 its own building area) and a road of your own up to one of the village's four road arms. In the village panel you set an
@@ -662,7 +663,9 @@ and on the right the role per island — "Player" (exactly one), "free" or "AI
 Easy/Normal/Hard" (click to change), with the three axes of the focused AI below. The menu is open at start-up (the world
 of the standard map is paused behind it), and Esc in the game opens it again (continue/new game/load/options/quit);
 `--demo`, `--load`, `--map`, `--skip`, `--human-island` and `--opponent` skip it. `settings.json` remembers the last setup
-(`newGame`). Today: `islands.json` ("Small Sea", 160², 3 islands, standard) and `islands_512.json` ("Neuland", 512², 6 islands).
+(`newGame`). Today: `islands.json` ("Small Sea", 160², 3 islands, standard), `islands_512.json` ("Neuland", 512², 6 islands) and
+`islands_768.json` ("Wide Sea", 768², 10 islands, devlog 106). A match has room for eight parties: you, all native villages together as
+one, and up to six opponents (seven without villages); the menu offers no more than that, the other islands start empty.
 
 ## Keys & arguments
 

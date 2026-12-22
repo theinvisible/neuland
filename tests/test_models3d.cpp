@@ -642,19 +642,20 @@ TEST_CASE("terrain3d: palms on the beach make room for roads and buildings, and 
     CHECK(snow() > 0);
 }
 
-TEST_CASE("defs: the southern islands of both maps are the warm ones, and the minimap shows them so (Devlog 104)") {
-    for (const char* map : {"/islands.json", "/islands_512.json"}) {
+TEST_CASE("defs: the southern islands of all maps are the warm ones, and the minimap shows them so (Devlog 104)") {
+    for (const char* map : kMapFiles) {
         CAPTURE(map);
         data::Defs defs;
         REQUIRE(defs.load(kDefsDir));
-        REQUIRE(defs.loadIslands(kDefsDir + map));
+        REQUIRE(defs.loadIslands(kDefsDir + "/" + map));
         usize warm = 0;
         for (const sim::IslandGenDef& i : defs.mapgen().islands) {
             CAPTURE(i.name);
             CHECK(((i.fertilityMask & defs.warmGoods()) != 0) == (i.center.y > 0.6f));
             warm += (i.fertilityMask & defs.warmGoods()) != 0;
         }
-        CHECK(warm == (defs.mapgen().islands.size() == 3 ? 1 : 3));
+        const usize islands = defs.mapgen().islands.size();
+        CHECK(warm == (islands == 3 ? 1u : islands == 6 ? 3u : 4u));
     }
     const sim::World w = makeSouthernWorld();
     for (const i32 block : {1, 4}) {

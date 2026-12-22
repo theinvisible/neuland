@@ -355,7 +355,7 @@ TEST_CASE("fluss: mapgen — insel ohne berg bekommt an der quelle ein kleines m
 
 // Devlog 076: one range per island instead of scattered patches. Checked over many seeds: the shape comes from noise.
 TEST_CASE("mapgen: every island carries one connected mountain range with room for mines at its foot (Devlog 076)") {
-    for (const char* map : {"islands.json", "islands_512.json"}) {
+    for (const char* map : kMapFiles) {
         data::Defs defs;
         REQUIRE(defs.load(kDefsDir));
         REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/" + map));

@@ -1,0 +1,21 @@
+{
+  "_comment": "Large map 768x768 (Devlog 106): ten islands, slightly larger than on the 512 map, so that a colony finds an island of its own even with many opponents. Centers relative (0..1), radii in tiles. At most eight parties fit into a match (sim/match.h: maxOpponents), so some islands always start empty. The warm islands are the southern ones, as on the other maps (Devlog 104).",
+  "name": "Wide Sea",
+  "seed": 20261222,
+  "map": { "width": 768, "height": 768 },
+  "forestThreshold": 0.54,
+  "mountains": { "length": 1.2, "width": 0.12, "aside": 0.42 },
+  "deposits": [{ "good": "iron_ore", "amount": 100, "count": 1, "countLarge": 2, "largeFrom": 1850 }],
+  "islands": [
+    { "name": "Nordland", "center": [0.27, 0.24], "radius": 48, "fertility": ["grain", "wool"] },
+    { "name": "Suedgold", "center": [0.66, 0.62], "radius": 42, "fertility": ["tobacco", "sugar", "safflower"], "village": "village_south" },
+    { "name": "Ostwacht", "center": [0.80, 0.20], "radius": 42, "fertility": ["grain", "wool"] },
+    { "name": "Westkap",  "center": [0.16, 0.80], "radius": 40, "fertility": ["tobacco", "sugar", "safflower"], "village": "village_north" },
+    { "name": "Mittland", "center": [0.47, 0.43], "radius": 44, "fertility": ["grain", "wool"] },
+    { "name": "Suedriff", "center": [0.40, 0.85], "radius": 38, "fertility": ["tobacco", "sugar", "safflower"] },
+    { "name": "Nordkap",  "center": [0.53, 0.13], "radius": 36, "fertility": ["grain", "wool"] },
+    { "name": "Ostholm",  "center": [0.86, 0.44], "radius": 38, "fertility": ["grain", "wool"] },
+    { "name": "Grauwall", "center": [0.13, 0.52], "radius": 38, "fertility": ["grain", "wool"] },
+    { "name": "Palmsund", "center": [0.82, 0.84], "radius": 44, "fertility": ["tobacco", "sugar", "safflower"] }
+  ]
+}

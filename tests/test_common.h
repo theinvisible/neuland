@@ -91,6 +91,8 @@ constexpr f64 kTimeBudgetScale = NEULAND_TEST_TIME_SCALE;
 constexpr f64 kTimeBudgetScale = NEULAND_TEST_TIME_SCALE;
 #endif
 const std::string kDefsDir = std::string(NEULAND_SOURCE_DIR) + "/assets/defs";
+// Every map the game ships, for tests of what has to hold on each of them. test_bigmap_roads.cpp compares it with the folder.
+constexpr const char* kMapFiles[] = {"islands.json", "islands_512.json", "islands_768.json"};
 
 // M12: fast alle Tests spielen Partei 1. Diese beiden Helfer halten die alte Aufrufform; Tests, die Besitz
 // oder Territorium pruefen, rufen sim::canPlace / sim::placeBuilding direkt mit der gewuenschten Partei auf.
@@ -584,6 +586,7 @@ sim::World makeMultiAiWorld(sim::BuildingDefs defs, const sim::PopulationDef& po
 
 namespace {
 const std::string kIslands512 = std::string(NEULAND_SOURCE_DIR) + "/assets/defs/islands_512.json";
+const std::string kIslands768 = std::string(NEULAND_SOURCE_DIR) + "/assets/defs/islands_768.json";
 const std::string kDemo512 = std::string(NEULAND_SOURCE_DIR) + "/assets/scenarios/demo_512.json";
 
 std::string hex16(u64 h) {
