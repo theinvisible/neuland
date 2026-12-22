@@ -460,6 +460,16 @@ int main(int argc, char** argv) {
                     std::printf("  Ketten: %d Verarbeiter, %d mit direktem Weg zum Produzenten, mittlerer Abstand %.1f, %d ohne Produzenten auf der Insel\n",
                                 processors, direct, processors > orphans ? static_cast<f64>(distSum) / static_cast<f64>(processors - orphans) : 0.0, orphans);
             }
+            // Colonies (Devlog 101): one without a single building beside trading post and pier is a founding gone wrong
+            for (const sim::Island& isl : world.islands) {
+                if (!isl.city(p).kontor || isl.id == sim::homeIslandOf(world, p)) continue;
+                int n = 0;
+                for (usize i = 1; i < world.buildings.size(); ++i) {
+                    const sim::Building& b = world.buildings[i];
+                    n += b.alive && b.owner == p && b.island == isl.id && b.def < bd.size() && !bd[b.def].pier && !bd[b.def].field && !bd[b.def].hub;
+                }
+                std::printf("  Kolonie Insel %u: %d Gebaeude\n", isl.id, n);
+            }
             if (aiTiming && aiRounds[p - 1] > 0)
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
                             static_cast<unsigned long long>(aiRounds[p - 1]));

@@ -87,9 +87,9 @@ struct AiSea {
     AiSeaPhase phase = AiSeaPhase::Idle;
     u8 island = 0;          // Zielinsel (Island::id)
     IVec2 origin{-1, -1};   // gecachter Kontorplatz fuer FoundKontor (Tile, kein Handle — R8)
-    u64 since = 0;          // World::tick des Phasenbeginns (Timeout)
+    u64 since = 0;          // World::tick when the phase began (timeout); while Idle: when an island was last blocked (Devlog 101)
     u8 tries = 0;           // Anlaeufe auf diese Insel
-    u64 failedMask = 0;     // Bit = Insel-ID, die als unerreichbar/ohne Platz gilt (Inseln bis 63)
+    u64 failedMask = 0;     // bit = id of an island out of reach or without a site (islands up to 63); lapses after phaseTimeoutTicks
 };
 
 struct AiState {

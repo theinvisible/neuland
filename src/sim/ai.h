@@ -157,6 +157,10 @@ struct AiExpansionDef {
     i32 routeAmount = 50;                // je Ware laden/entladen auf der Handelsroute
     u32 phaseTimeoutTicks = 6000;
     u8 maxTries = 2;
+    // Free ground of its own a trading post overseas must open (Devlog 101), 0 = any site. Whoever has the older hub keeps the
+    // ground: a colony founded in the area of another party had none, not one building ever stood there, and with
+    // maxColonies 1 there was no second try.
+    i32 minColonyLand = 0;
     bool trade = false;      // M21: beim Eingeborenendorf kaufen (Anschlussstrasse bauen, SetTrade setzen) statt nur Kolonie
     i32 tradeTarget = 50;    // Kaufauftrag: Lager bis dahin fuellen
 };

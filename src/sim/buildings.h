@@ -313,9 +313,11 @@ i32 pierDefIndex(BuildingDefs defs);
 // Bester Kontor-Platz einer Insel fuer `player` (Kuestenpflicht wie die Def, Fallback ohne; naechst zur
 // BBox-Mitte) und das Wasser-Tile des Anlegers daneben (pier = (-1,-1), wenn keiner passt). Ohne die Welt
 // zu aendern — fuer placeStartKontor und die Szenario-Zeitleiste. false, wenn kein Platz.
-bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier);
+// `minLand` > 0 (Devlog 101, the colonies of the AI): only a site on the coast with room for a pier whose building area gives the
+// party at least that much free ground of its own (hubGain). The area of an older hub stays with that hub.
+bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier, i32 minLand = 0);
 // Dasselbe fuer eine beliebige Hub-Def (M21: Eingeborenendorf ohne Kuestenpflicht) — kontorSpot ruft es mit der Kontor-Def.
-bool hubSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IVec2& origin, IVec2& pier);
+bool hubSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IVec2& origin, IVec2& pier, i32 minLand = 0);
 
 // Anleger auf ein Wasser-Tile 4-adjazent zum Footprint setzen (erstes passendes). Handle, 0 wenn kein Platz.
 BuildingHandle placePierNextTo(World& w, BuildingDefs defs, IVec2 origin, IVec2 fp, u8 island, u16 pierDef, u8 owner);

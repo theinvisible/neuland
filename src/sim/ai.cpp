@@ -1608,11 +1608,22 @@ struct AiRound {
                 };
                 auto failIsland = [&](u8 island) {
                     if (island >= 1 && island <= 63) sea.failedMask |= (u64{1} << island);
+                    sea.since = w.tick; // the block lapses phaseTimeoutTicks from now
+                };
+                // Back to the own pier after a failed voyage (Devlog 101). Idle only plans with the ship at home, and nobody
+                // sent it there: it lay off the foreign coast for the rest of the game, with the cargo on board.
+                auto sendHome = [&](bool retry) {
+                    if (ship.state == ShipState::Moving || dockedIsland(w, defs, ship) == home || (ship.noPath && !retry)) return;
+                    if (const BuildingHandle pier = islandPier(w, defs, home, player)) emitSea(MoveShip{shipNo, w.buildings[pier].origin});
                 };
                 const bool timedOut = w.tick - sea.since > exp.phaseTimeoutTicks;
                 const usize colonies = s.islands.size() - 1;
                 switch (sea.phase) {
                 case AiSeaPhase::Idle: {
+                    // A block lapses here as it does in Failed (Devlog 101): loading and sailing give up straight to Idle, and
+                    // an island without a site or a way at that moment was struck off for good.
+                    if (timedOut) sea.failedMask = 0;
+                    sendHome(timedOut);
                     if (colonies >= exp.maxColonies || s.goods.empty() || fullHouses < exp.triggerHouses) break;
                     if (kontorDef < 0 || ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home) break;
                     if (w.player(player).money < defs[static_cast<usize>(kontorDef)].cost.money + eco.reserveMoney) break;
@@ -1646,6 +1657,11 @@ struct AiRound {
                         }
                     }
                     if (best == 0) break;
+                    // Is there a site at all? Asked before the cargo goes on board, the next island gets its turn next round.
+                    if (IVec2 origin, pier; !kontorSpot(w, defs, best, player, origin, pier, exp.minColonyLand)) {
+                        failIsland(best);
+                        break;
+                    }
                     sea.island = best;
                     sea.origin = {-1, -1};
                     sea.tries = 0;
@@ -1658,7 +1674,7 @@ struct AiRound {
                     if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home || timedOut) { sea.phase = AiSeaPhase::Idle; break; }
                     if (holdHas(ship, exp.cargo)) {
                         IVec2 origin, pier;
-                        if (!kontorSpot(w, defs, sea.island, player, origin, pier)) {
+                        if (!kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) {
                             failIsland(sea.island);
                             sea.phase = AiSeaPhase::Idle; // Ladung bleibt an Bord und zaehlt beim naechsten Versuch
                             break;
@@ -1700,7 +1716,7 @@ struct AiRound {
                     }
                     if (++sea.tries > exp.maxTries || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
                     IVec2 origin, pier;
-                    if (!kontorSpot(w, defs, sea.island, player, origin, pier)) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
+                    if (!kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
                     sea.origin = origin;
                     if (footprintDistance(posTile(ship.pos), {1, 1}, origin, kontorFp) <= d.navDef().foundRadius) emitSea(FoundKontor{shipNo, origin});
                     else { sea.phase = AiSeaPhase::Sailing; emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin}); }
@@ -1740,6 +1756,7 @@ struct AiRound {
                     break;
                 }
                 case AiSeaPhase::Failed:
+                    sendHome(false);
                     if (timedOut) { sea.phase = AiSeaPhase::Idle; sea.failedMask = 0; }
                     break;
                 }

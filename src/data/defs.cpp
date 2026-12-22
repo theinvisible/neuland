@@ -297,6 +297,7 @@ void Defs::loadAi(const std::string& file) {
         e.tradeTarget = std::max(1, o.value("tradeTarget", e.tradeTarget));
         e.phaseTimeoutTicks = static_cast<u32>(std::max(1, o.value("phaseTimeoutTicks", static_cast<int>(e.phaseTimeoutTicks))));
         e.maxTries = static_cast<u8>(std::clamp(o.value("maxTries", static_cast<int>(e.maxTries)), 1, 16));
+        e.minColonyLand = std::max(0, o.value("minColonyLand", e.minColonyLand)); // Devlog 101
     }
     // combat: Platzhalter (M20 ohne Wirkung) — der Block wird akzeptiert, aber nichts gelesen.
 

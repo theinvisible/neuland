@@ -430,6 +430,8 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
     CHECK(a.economy[0].essentialPatience == 12);
     CHECK(a.economy[0].maxPackage == 30);
     CHECK(a.expansion[1].saveHouses == 18);
+    CHECK(a.expansion[1].minColonyLand > 0); // Devlog 101: normal and hard sail, neither for a colony without ground
+    CHECK(a.expansion[2].minColonyLand == a.expansion[1].minColonyLand);
     CHECK(hub.expand);                                         // Markthaus: Erweiterungsregel (Phase 2c), Devlog 033
     CHECK(hub.minEconomy == 1);                                // ... und zwar fuer jede Stufe, auch die leichte
     CHECK(hub.where == Where::Any);                            // Heimat und Kolonie
@@ -1076,7 +1078,10 @@ TEST_CASE("m20: see-automat — gesperrte inseln werden nicht angefahren, failed
         sim::initEconomy(w, defs.population());
         REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, true), kontor, pier) == 1);
         w.aiState(2).sea.failedMask = u64{1} << 2;
-        for (u64 t = 0; t < 60 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+        for (u64 t = 0; t < 60 * sim::kTicksPerMinute; ++t) {
+            w.aiState(2).sea.since = w.tick; // blocked just now: a block lapses after a while (Devlog 101, test_ai_sea.cpp)
+            sim::step(w, sd, sim::kNoCommands);
+        }
         CHECK(w.aiState(2).sea.phase == sim::AiSeaPhase::Idle);
         CHECK(w.city(2, 2).kontor == 0);
         CHECK(w.ships[1].state == sim::ShipState::Docked);

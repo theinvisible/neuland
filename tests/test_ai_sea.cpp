@@ -458,3 +458,126 @@ TEST_CASE("ai sea: acceptance — a home without grain and wool gets bread and c
     CHECK(amountAt(route.stops[1], "cloth") > 0);
     CHECK(amountAt(route.stops[1], "bread") > 0);
 }
+
+TEST_CASE("ai sea: a site for a colony needs ground of its own, the area of an older hub stays with that hub (Devlog 101)") {
+    SeaWorld s;
+    IVec2 origin, pier;
+    REQUIRE(sim::kontorSpot(s.w, s.bd, 2, 2, origin, pier, 200)); // the island is empty: room for everybody
+    // Party 1 settles in the east part of island 2. Its area (radius 12) reaches x 48..74, which leaves a strip of two columns in
+    // the west and three in the east, wide enough for a trading post and nothing else.
+    REQUIRE(sim::placeBuilding(s.w, s.bd, seaDef("kontor"), {60, 12}, 2, 1) != 0);
+    REQUIRE(sim::kontorSpot(s.w, s.bd, 2, 2, origin, pier));
+    CHECK(origin.x == 75);
+    const u16 kontor = seaDef("kontor");
+    sim::RoadScratch rs;
+    sim::roadReach(s.w, s.bd, rs);
+    const i32 land = sim::hubGain(s.w, s.bd, kontor, origin, 2, rs.hubActive);
+    CHECK(land < 80);
+    CHECK_FALSE(sim::kontorSpot(s.w, s.bd, 2, 2, origin, pier, 80));
+    CHECK(sim::kontorSpot(s.w, s.bd, 2, 2, origin, pier, land)); // exactly what there is will do
+}
+
+TEST_CASE("ai sea: after a failed voyage the ship goes home, and a blocked island gets another chance (Devlog 101)") {
+    const sim::SimDefs sd = seaDefs().simDefs();
+    const u64 timeout = seaDefs().ai().expansion[1].phaseTimeoutTicks;
+    SeaWorld s;
+    REQUIRE(sim::placeStartKontor(s.w, s.bd, seaDef("kontor"), seaDef("pier"), 2, 3)); // somebody else overseas, with a pier of their own
+    const sim::BuildingHandle pier = sim::placePierNextTo(s.w, s.bd, {2, 12}, {1, 1}, 1, seaDef("pier"), 2);
+    REQUIRE(pier != 0);
+    const u16 ship = sim::spawnShip(s.w, sd.ships, 0, {42, 14}, 0, 2); // off the foreign coast, at anchor
+    REQUIRE(ship != 0);
+    auto sentHome = [&](const std::vector<sim::Command>& cmds) {
+        int n = 0;
+        for (const sim::Command& c : cmds)
+            if (const auto* m = std::get_if<sim::MoveShip>(&c); m && m->ship == ship && m->target == s.w.buildings[pier].origin) ++n;
+        return n;
+    };
+    s.w.tick = 100000;
+    for (const sim::AiSeaPhase phase : {sim::AiSeaPhase::Failed, sim::AiSeaPhase::Idle}) {
+        sim::AiState st;
+        st.sea.phase = phase;
+        st.sea.island = 2;
+        st.sea.since = s.w.tick;
+        st.sea.failedMask = u64{1} << 2;
+        CHECK(sentHome(aiRound(s.w, sd, st)) == 1);
+        CHECK(st.sea.failedMask != 0); // blocked just now
+        s.w.tick += timeout + 1;       // ... and free again later, whichever way the AI gave up
+        aiRound(s.w, sd, st);
+        CHECK(st.sea.failedMask == 0);
+        CHECK(st.sea.phase == sim::AiSeaPhase::Idle);
+    }
+    // Under way it is left alone, and at its pier it stays
+    sim::NavScratch nav;
+    sim::orderMove(s.w, s.bd, sd.ships, sd.navDef(), ship, s.w.buildings[pier].origin, nav);
+    REQUIRE(s.w.ships[ship - 1].state == sim::ShipState::Moving);
+    sim::AiState st;
+    CHECK(sentHome(aiRound(s.w, sd, st)) == 0);
+    for (int t = 0; t < 1000 && s.w.ships[ship - 1].state == sim::ShipState::Moving; ++t) sim::updateShips(s.w, s.bd, sd.ships);
+    REQUIRE(sim::dockedIsland(s.w, s.bd, s.w.ships[ship - 1]) == 1);
+    st = {};
+    CHECK(sentHome(aiRound(s.w, sd, st)) == 0);
+}
+
+TEST_CASE("ai sea: the coast is taken while the ship is on its way — it comes home and founds the colony later (default map, Devlog 101)") {
+    const data::Defs& defs = seaDefs();
+    const sim::SimDefs sd = defs.simDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    REQUIRE(sim::setupMatch(w, sd, sim::defaultMatch(sd, true), seaDef("kontor"), seaDef("pier")) == 1);
+    const sim::AiSea& sea = w.aiState(2).sea;
+    const sim::Ship& ship = w.ships[1];
+    auto until = [&](u64 minutes, auto&& done) {
+        for (u64 t = 0; t < minutes * sim::kTicksPerMinute && !done(); ++t) sim::step(w, sd, sim::kNoCommands);
+        return done();
+    };
+    REQUIRE(until(60, [&] { return sea.phase == sim::AiSeaPhase::Sailing; }));
+    std::vector<IVec2> taken; // roads of party 1 all over the island: a stand-in for parties that were faster
+    for (i32 y = 0; y < w.size.y; ++y)
+        for (i32 x = 0; x < w.size.x; ++x)
+            if (w.at(x, y).island == 2 && w.at(x, y).building == 0 && w.at(x, y).roadOwner == 0 && sim::placeRoad(w, {x, y}, 1)) taken.push_back({x, y});
+    REQUIRE(until(5, [&] { return sea.phase == sim::AiSeaPhase::Failed; }));
+    CHECK(sim::dockedIsland(w, sd.buildings, ship) != 3);
+    CHECK(until(5, [&] { return sim::dockedIsland(w, sd.buildings, ship) == 3; }));
+    CHECK(sim::holdTotal(ship, seaGood("tools")) == 8); // the cargo came back with it
+    for (const IVec2 t : taken) sim::removeRoad(w, t);
+    CHECK(until(20, [&] { return w.city(2, 2).kontor != 0; }));
+}
+
+TEST_CASE("ai sea: two parties share the warm island, and the colony of the second one has ground to build on (seed 1015, Devlog 101)") {
+    // Until Devlog 100 the second party founded its colony in the south of Suedgold, all of it in the area of the first: not one
+    // free tile was its own, nothing was ever built there, and its kites waited for the safflower for the rest of the game.
+    const data::Defs& defs = seaDefs();
+    const sim::SimDefs sd = defs.simDefs();
+    sim::MapGenConfig map = defs.mapgen();
+    map.seed = 1015;
+    sim::World w;
+    sim::generateWorld(w, map);
+    sim::initEconomy(w, defs.population());
+    sim::MatchSetup m = sim::defaultMatch(sd, true, map);
+    REQUIRE(m.opponents.size() == 1);
+    m.opponents = {{2, m.opponents[0].profile}, {3, m.opponents[0].profile}};
+    REQUIRE(sim::setupMatch(w, sd, m, seaDef("kontor"), seaDef("pier")) == 2);
+    for (u64 t = 0; t < 60 * sim::kTicksPerMinute && w.city(2, 3).kontor == 0; ++t) sim::step(w, sd, sim::kNoCommands);
+    const sim::Building* k = w.building(w.city(2, 3).kontor);
+    REQUIRE(k);
+    sim::RoadScratch rs;
+    sim::roadReach(w, sd.buildings, rs);
+    const i32 radius = sd.buildings[k->def].radius;
+    int own = 0;
+    for (i32 y = std::max(0, k->origin.y - radius); y < std::min(w.size.y, k->origin.y + 3 + radius); ++y)
+        for (i32 x = std::max(0, k->origin.x - radius); x < std::min(w.size.x, k->origin.x + 3 + radius); ++x) {
+            const sim::Tile& t = w.at(x, y);
+            const bool ground = t.terrain == sim::Terrain::Grass || t.terrain == sim::Terrain::Beach || t.terrain == sim::Terrain::Forest;
+            own += ground && t.island == 2 && t.building == 0 && t.roadOwner == 0 &&
+                   sim::territoryCheck(w, sd.buildings, 2, 3, {x, y}, {1, 1}, rs.hubActive) == sim::Territory::Ok;
+        }
+    CHECK(own >= 100); // minColonyLand less the ground the trading post itself stands on
+    for (u64 t = 0; t < 15 * sim::kTicksPerMinute; ++t) sim::step(w, sd, sim::kNoCommands);
+    int working = 0; // not the safflower farm: it opens at 100 settlers, much later on this map
+    for (usize i = 1; i < w.buildings.size(); ++i) {
+        const sim::Building& b = w.buildings[i];
+        working += b.alive && b.owner == 3 && b.island == 2 && sd.buildings[b.def].production.active();
+    }
+    CHECK(working >= 3);
+}

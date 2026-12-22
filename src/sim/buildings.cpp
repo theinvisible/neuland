@@ -564,11 +564,11 @@ i32 pierDefIndex(BuildingDefs defs) {
     return -1;
 }
 
-bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier) {
+bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier, i32 minLand) {
     origin = pier = {-1, -1};
     const i32 kontorDef = kontorDefIndex(defs);
     if (kontorDef < 0) return false;
-    return hubSpot(w, defs, static_cast<u16>(kontorDef), island, player, origin, pier);
+    return hubSpot(w, defs, static_cast<u16>(kontorDef), island, player, origin, pier, minLand);
 }
 
 // Fluss im Umkreis kRiverKeepOut um den Footprint (nur Tiles dieser Insel) — Devlog 029, siehe hubSpot.
@@ -590,7 +590,7 @@ bool oreNear(const World& w, const BuildingDef& d, IVec2 origin, u8 island) {
     });
 }
 
-bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 player, IVec2& origin, IVec2& pier) {
+bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 player, IVec2& origin, IVec2& pier, i32 minLand) {
     origin = pier = {-1, -1};
     if (kontorDef >= defs.size() || island == 0 || island > w.islands.size()) return false;
     const Island& isl = w.islands[island - 1];
@@ -612,9 +612,19 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
     // A coast on a lake or a closed lagoon counts only when there is no other (Devlog 091): a ship there goes nowhere. Only
     // for hubs that need a coast; villages do not, and they stay where they were.
     const std::span<const u8> sea = d.coast ? openSea(w) : std::span<const u8>{};
+    const i32 pierDef = pierDefIndex(defs);
+    auto pierAt = [&](IVec2 at) {
+        return pierDef >= 0 ? pierSpot(w, defs, at, d.footprint, island, static_cast<u16>(pierDef), player, rs.hubActive, sea) : IVec2{-1, -1};
+    };
+    // What a colony needs on top (minLand > 0): a pier beside it and ground of its own. Asked last, and only of a site that would
+    // win, because it costs the most to count.
+    auto fitsColony = [&](IVec2 at) {
+        return minLand <= 0 || ((pierDef < 0 || pierAt(at).x >= 0) && hubGain(w, defs, kontorDef, at, island, rs.hubActive) >= minLand);
+    };
     IVec2 best{-1, -1};
     for (int pass = 0; pass < 2 && best.x < 0; ++pass) {
         if (pass == 1) {
+            if (minLand > 0) return false; // a colony nobody can sail to is none
             log::warn("kontorSpot: kein Kuestenplatz auf '{}', Fallback ohne Kueste", isl.name);
             d.coast = false;
         }
@@ -632,7 +642,7 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
                 const i64 dist = cx * cx + cy * cy;
                 const int k = (footprintHasTerrain(w, {x, y}, d.footprint, Terrain::Forest) ? 1 : 0) + (riverNear(w, {x, y}, d.footprint, island) ? 2 : 0) +
                               (oreNear(w, d, {x, y}, island) ? 4 : 0) + (d.coast && !touchesSea(w, sea, {x, y}, d.footprint) ? 8 : 0);
-                if (dist < bestDist[k]) {
+                if (dist < bestDist[k] && fitsColony({x, y})) {
                     bestDist[k] = dist;
                     bestAt[k] = {x, y};
                 }
@@ -642,8 +652,7 @@ bool hubSpot(const World& w, BuildingDefs defs, u16 kontorDef, u8 island, u8 pla
     }
     if (best.x < 0) return false;
     origin = best;
-    const i32 pierDef = pierDefIndex(defs);
-    if (pierDef >= 0) pier = pierSpot(w, defs, best, d.footprint, island, static_cast<u16>(pierDef), player, rs.hubActive, sea);
+    pier = pierAt(best);
     return true;
 }
 

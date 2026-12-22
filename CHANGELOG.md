@@ -6,6 +6,14 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+### Fixed
+
+- **Computer opponents no longer found colonies they cannot use.** When several opponents settled the same warm island, the later ones
+  sometimes put their trading post inside the area of somebody else. Not one building ever stood there, and their citizens waited for
+  kites for the rest of the game. They now look for a coast with enough free land of their own, or for another island.
+- **Computer opponents bring their ship home after a failed voyage.** It used to stay off the foreign coast for good, with its cargo on
+  board. Now it returns and tries again after a while, and an island that was full or out of reach once gets another chance.
+
 ## [0.3.0] - 2026-12-20
 
 Iron, coal and your own tools, new goods from smoked fish to kites and cigars, houses that tell you what they need,
