@@ -23,7 +23,7 @@ public:
 
     bool init(SDL_GPUDevice* dev);
     void shutdown();
-    void rebuild(const sim::World& w, sim::BuildingDefs bd);
+    void rebuild(const sim::World& w, sim::BuildingDefs bd, u32 warmGoods); // warmGoods: ui::minimapClasses
     const gfx::SpriteRegion& region() const { return region_; }
     IVec2 size() const { return size_; }
     i32 block() const { return img_.block; }

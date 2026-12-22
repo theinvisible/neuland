@@ -6,6 +6,7 @@
 #include "data/model_defs.h"
 #include "game/terrain3d.h"
 #include "gfx/model_mesh.h"
+#include "ui/minimap_image.h"
 
 #include <algorithm>
 #include <cmath>
@@ -259,7 +260,8 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
     }
     // Trees (Devlog 075): ten kinds, baked into the terrain by the ten thousand. They must stand on their own foot and leave room
     // for their neighbours (two or three per tile).
-    for (const char* key : {"tree", "tree#2", "tree#3", "tree#4", "tree:leaf", "tree:leaf#2", "tree:leaf#3", "tree:leaf#4", "tree:rare", "tree:rare#2"}) {
+    for (const char* key : {"tree", "tree#2", "tree#3", "tree#4", "tree:leaf", "tree:leaf#2", "tree:leaf#3", "tree:leaf#4", "tree:rare", "tree:rare#2",
+                            "tree:palm", "tree:palm#2", "tree:palm#3", "tree:beachpalm", "tree:dry", "tree:dry#2", "tree:dry#3", "tree:dryrare"}) { // warm islands (Devlog 104)
         CAPTURE(key);
         const data::ModelDef* def = md.find(key);
         REQUIRE(def != nullptr);
@@ -277,7 +279,7 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
         CHECK(top < 1.4f);
         CHECK(bottom < 0.f);
         CHECK(bottom > -0.03f);
-        CHECK(reach < 0.45f);
+        CHECK(reach < (std::string(key) == "tree:beachpalm" ? 0.60f : 0.45f)); // that one leans out over the beach, where nothing stands beside it
     }
     // Along the roads (Devlog 072): baked into the terrain by the thousand, so every triangle counts. They stand around the origin.
     for (const char* id : {"roadside:tuft", "roadside:stone", "roadside:kerb"})
@@ -302,7 +304,8 @@ TEST_CASE("models: assets/defs/models.json deckt alle Gebaeude, Ausbaustufen, Wo
     // On meadows, beaches and mountains and in the forest (Devlog 073, 074), baked in the same way; there are fewer of them, so they may cost a little more.
     for (const char* key : {"meadow:flower", "meadow:flower#2", "meadow:flower#3", "meadow:bush", "meadow:bush#2", "meadow:mushroom", "meadow:mushroom#2",
                             "forest:fern", "forest:fern#2", "forest:log", "forest:log#2", "forest:log#3", "beach:shell", "beach:shell#2", "beach:shell#3",
-                            "beach:drift", "beach:drift#2", "beach:grass", "beach:grass#2", "beach:grass#3", "mountain:crag", "mountain:crag#2", "mountain:crag#3"}) {
+                            "beach:drift", "beach:drift#2", "beach:grass", "beach:grass#2", "beach:grass#3", "mountain:crag", "mountain:crag#2", "mountain:crag#3",
+                            "dry:tuft", "dry:tuft#2", "dry:tuft#3", "dry:bush", "dry:bush#2", "dry:bush#3", "dry:bush#4", "dry:crag", "dry:crag#2", "dry:crag#3"}) {
         CAPTURE(key);
         const data::ModelDef* def = md.find(key);
         REQUIRE(def != nullptr);
@@ -449,6 +452,227 @@ TEST_CASE("terrain3d: kinds of trees stand in groups and not inside each other (
     CHECK(n[2] > 0);
     CHECK(n[2] * 30 < trees.size());
     CHECK(same * 10 > trees.size() * 6); // mixed at random about half of all neighbours would be alike
+}
+
+TEST_CASE("models: lawns are recognised by their texture, layer 1, and nothing else wears it (Devlog 104)") {
+    // model.vert.hlsl recolours this layer on warm islands
+    std::ifstream f(kDefsDir + "/models.json", std::ios::binary);
+    REQUIRE(f.good());
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    data::ModelDefs md;
+    std::vector<std::string> warn;
+    REQUIRE(data::parseModels(text, md, warn, data::meshLoaderFromDir(kDefsDir + "/../models")));
+    CHECK(md.layerOf("terrain:grass") == 1);
+    for (const char* id : {"tier:pioneer", "tier:settler", "tier:citizen", "woodcutter", "mill", "weaver"}) {
+        CAPTURE(id);
+        const data::ModelDef* def = md.find(id);
+        REQUIRE(def != nullptr);
+        gfx::MeshBuilder mb;
+        gfx::buildStatic(*def, mb);
+        usize lawn = 0;
+        for (const gfx::MeshVertex& v : mb.verts) {
+            if ((v.mat & 0xFFu) != 1 || (v.mat >> 24) != gfx::kMatAuto) continue;
+            ++lawn;
+            CHECK(((v.color >> 8) & 0xFF) > (v.color & 0xFF)); // green
+        }
+        CHECK(lawn > 0);
+    }
+}
+
+TEST_CASE("models: the palm a woodcutter fells moves in time with the fir (Devlog 104)") {
+    std::ifstream f(kDefsDir + "/models.json", std::ios::binary);
+    REQUIRE(f.good());
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    data::ModelDefs md;
+    std::vector<std::string> warn;
+    REQUIRE(data::parseModels(text, md, warn, data::meshLoaderFromDir(kDefsDir + "/../models")));
+    const data::ModelDef *fir = md.find("workspot:woodcutter"), *palm = md.find("workspot:woodcutter:warm");
+    REQUIRE(fir != nullptr);
+    REQUIRE(palm != nullptr);
+    REQUIRE(palm->clips.size() == fir->clips.size());
+    REQUIRE(palm->clips.size() == 1);
+    CHECK(palm->clips[0].drive == fir->clips[0].drive);
+    CHECK(palm->clips[0].cycles == fir->clips[0].cycles);
+}
+
+namespace {
+
+// An island 32x32 big with sea around it: beach along the shore, then grass on the left and forest on the right half.
+sim::World makeSouthernWorld() {
+    sim::World w;
+    w.size = {64, 64};
+    w.tiles.assign(64 * 64, {});
+    for (i32 y = 16; y < 48; ++y)
+        for (i32 x = 16; x < 48; ++x) {
+            sim::Tile& t = w.at(x, y);
+            t.island = 1;
+            const i32 shore = std::min({x - 16, y - 16, 47 - x, 47 - y});
+            t.terrain = shore < 2 ? sim::Terrain::Beach : x < 28 ? sim::Terrain::Grass : sim::Terrain::Forest;
+        }
+    sim::Island isl;
+    isl.id = 1;
+    isl.name = "South";
+    isl.bbox = {16, 16, 32, 32};
+    isl.fertilityMask = 1u << 8;
+    w.islands.push_back(isl);
+    return w;
+}
+
+// Plants of one kind each: a thin cone that shows where it stands, its texture layer what it is.
+struct ClimatePlants {
+    static std::vector<gfx::MeshBuilder> plant(u32 layer) {
+        gfx::MeshBuilder m;
+        m.setMaterial(gfx::matLayer(layer));
+        m.cone({0, 0, 0}, 0.01f, 0.f, 0.5f, 4, gfx::rgb3(40, 100, 50));
+        return {m};
+    }
+    enum : u32 { Conifer = 11, Leaf, Palm, BeachPalm, Dry, Shrub, Bush };
+    std::vector<gfx::MeshBuilder> conifer = plant(Conifer), leaf = plant(Leaf), palm = plant(Palm), beachPalm = plant(BeachPalm), dry = plant(Dry), shrub = plant(Shrub), bush = plant(Bush);
+    terrain3d::ChunkLook warm, look;
+    ClimatePlants() {
+        look.leafTrees = leaf;
+        look.bushes = bush;
+        warm.leafTrees = dry;
+        warm.palms = palm;
+        warm.beachPalms = beachPalm;
+        warm.bushes = shrub;
+        look.warm = &warm;
+        look.warmGoods = 1u << 8;
+    }
+    ClimatePlants(const ClimatePlants&) = delete;
+    // All four chunks of the world above
+    gfx::MeshBuilder build(const sim::World& w, const terrain3d::ChunkLook& with) const {
+        gfx::MeshBuilder mb;
+        for (i32 cy = 0; cy < 2; ++cy)
+            for (i32 cx = 0; cx < 2; ++cx) terrain3d::buildChunk(w, cx, cy, mb, conifer, with);
+        return mb;
+    }
+    std::vector<Vec2> where(const gfx::MeshBuilder& mb, u32 kind) const { // one entry per plant: the mean of its vertices
+        const usize per = palm[0].verts.size();
+        std::vector<Vec2> out;
+        for (usize i = 0; i < mb.verts.size();) {
+            if ((mb.verts[i].mat >> 24) != gfx::kMatBox || (mb.verts[i].mat & 0xFFu) < Conifer) {
+                ++i;
+                continue;
+            }
+            Vec2 at{0.f, 0.f};
+            for (usize k = 0; k < per; ++k) at.x += mb.verts[i + k].x / static_cast<f32>(per), at.y += mb.verts[i + k].z / static_cast<f32>(per);
+            if ((mb.verts[i].mat & 0xFFu) == kind) out.push_back(at);
+            i += per;
+        }
+        return out;
+    }
+};
+
+bool sameMesh(const gfx::MeshBuilder& a, const gfx::MeshBuilder& b) {
+    return a.indices == b.indices && std::equal(a.verts.begin(), a.verts.end(), b.verts.begin(), b.verts.end(), [](const gfx::MeshVertex& p, const gfx::MeshVertex& q) {
+               return p.x == q.x && p.y == q.y && p.z == q.z && p.color == q.color && p.mat == q.mat;
+           });
+}
+
+} // namespace
+
+TEST_CASE("terrain3d: a warm island has palms by the sea and dry trees inland, a temperate one stays as it was (Devlog 104)") {
+    sim::World w = makeSouthernWorld();
+    const ClimatePlants p;
+    using P = ClimatePlants;
+    const gfx::MeshBuilder warm = p.build(w, p.look);
+    CHECK(p.where(warm, P::Conifer).empty());
+    CHECK(p.where(warm, P::Leaf).empty());
+    CHECK(p.where(warm, P::Bush).empty());
+    CHECK(p.where(warm, P::Shrub).size() > 5);
+    CHECK(sameMesh(warm, p.build(w, p.look))); // the same place looks the same after every rebuild
+
+    // Share of palms in the forest near the sea and in the middle of the island
+    usize palms[2] = {}, all[2] = {};
+    for (const u32 kind : {P::Palm, P::Dry})
+        for (const Vec2 at : p.where(warm, kind)) {
+            const f32 shore = std::min({at.x - 16.f, at.y - 16.f, 48.f - at.x, 48.f - at.y});
+            if (shore > 5.f && shore < 9.f) continue;
+            const usize inland = shore >= 9.f ? 1 : 0;
+            ++all[inland];
+            palms[inland] += kind == P::Palm;
+        }
+    REQUIRE(all[0] > 100);
+    REQUIRE(all[1] > 100);
+    CHECK(palms[0] * 10 > all[0] * 7);
+    CHECK(palms[1] * 10 < all[1] * 5);
+    CHECK(palms[1] > 0); // a few everywhere
+
+    // A temperate island is the same mesh whether there is a southern set or not
+    w.islands[0].fertilityMask = 1u << 4;
+    terrain3d::ChunkLook without = p.look;
+    without.warm = nullptr;
+    const gfx::MeshBuilder north = p.build(w, p.look);
+    CHECK(sameMesh(north, p.build(w, without)));
+    CHECK(p.where(north, P::Palm).empty());
+    CHECK(p.where(north, P::BeachPalm).empty());
+    CHECK(p.where(north, P::Conifer).size() > 100);
+}
+
+TEST_CASE("terrain3d: palms on the beach make room for roads and buildings, and there is no snow in the south (Devlog 104)") {
+    sim::World w = makeSouthernWorld();
+    const ClimatePlants p;
+    using P = ClimatePlants;
+    auto beachPalms = [&] { return p.where(p.build(w, p.look), P::BeachPalm); };
+    auto tileOf = [](Vec2 at) { return IVec2{static_cast<i32>(std::floor(at.x)), static_cast<i32>(std::floor(at.y))}; };
+    auto has = [&](const std::vector<Vec2>& v, IVec2 t) { return std::any_of(v.begin(), v.end(), [&](Vec2 at) { return tileOf(at) == t; }); };
+    const std::vector<Vec2> before = beachPalms();
+    REQUIRE(before.size() > 5);
+    for (const Vec2 at : before) CHECK(w.at(tileOf(at).x, tileOf(at).y).terrain == sim::Terrain::Beach);
+    const IVec2 a = tileOf(before.front()), b = tileOf(before.back());
+    REQUIRE(a != b);
+    w.at(a.x, a.y).roadOwner = 1;
+    w.buildings.assign(2, sim::Building{});
+    w.at(b.x, b.y).building = 1;
+    const std::vector<Vec2> after = beachPalms();
+    CHECK(!has(after, a));
+    CHECK(!has(after, b));
+
+    // A mountain high enough for snow: white in the north, bare sandstone in the south
+    w = makeSouthernWorld();
+    for (i32 y = 21; y < 43; ++y)
+        for (i32 x = 21; x < 43; ++x) w.at(x, y).terrain = sim::Terrain::Mountain;
+    auto snow = [&] {
+        const gfx::MeshBuilder mb = p.build(w, p.look);
+        return std::count_if(mb.verts.begin(), mb.verts.end(), [](const gfx::MeshVertex& v) { return v.color == gfx::rgb3(220, 225, 234); });
+    };
+    CHECK(snow() == 0);
+    w.islands[0].fertilityMask = 0;
+    CHECK(snow() > 0);
+}
+
+TEST_CASE("defs: the southern islands of both maps are the warm ones, and the minimap shows them so (Devlog 104)") {
+    for (const char* map : {"/islands.json", "/islands_512.json"}) {
+        CAPTURE(map);
+        data::Defs defs;
+        REQUIRE(defs.load(kDefsDir));
+        REQUIRE(defs.loadIslands(kDefsDir + map));
+        usize warm = 0;
+        for (const sim::IslandGenDef& i : defs.mapgen().islands) {
+            CAPTURE(i.name);
+            CHECK(((i.fertilityMask & defs.warmGoods()) != 0) == (i.center.y > 0.6f));
+            warm += (i.fertilityMask & defs.warmGoods()) != 0;
+        }
+        CHECK(warm == (defs.mapgen().islands.size() == 3 ? 1 : 3));
+    }
+    const sim::World w = makeSouthernWorld();
+    for (const i32 block : {1, 4}) {
+        CAPTURE(block);
+        ui::MinimapImage plain, warm;
+        ui::minimapClasses(w, {}, block, plain);
+        ui::minimapClasses(w, {}, block, warm, 1u << 8);
+        CHECK(plain.warm.empty());
+        CHECK(plain.cls == warm.cls); // the climate only colours
+        std::vector<u8> a, b;
+        ui::minimapPaint(plain, a);
+        ui::minimapPaint(warm, b);
+        REQUIRE(a.size() == b.size());
+        for (usize i = 0; i < plain.cls.size(); ++i) {
+            const bool land = plain.cls[i] >= ui::MinimapClass::Beach;
+            CHECK((std::equal(a.begin() + static_cast<i64>(i * 4), a.begin() + static_cast<i64>(i * 4 + 4), b.begin() + static_cast<i64>(i * 4))) == !land);
+        }
+    }
 }
 
 TEST_CASE("terrain3d: Baumvarianten werden in den Chunk gebacken, deterministisch und im Rahmen") {

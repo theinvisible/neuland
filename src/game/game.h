@@ -149,6 +149,7 @@ private:
             f32 stride = 0.f; // Tiles je Umlauf des distance-Clips (Schritt, Ruderschlag), 0 = keiner
         };
         std::vector<u32> workerModel, workspotModel;
+        std::vector<u32> workspotWarm; // "workspot:<id>:warm" on a warm island (Devlog 104), without one the same as workspotModel
         std::vector<WorkerLook> workerLook;
         std::vector<IVec2> workerTiles; // Arbeitsspeicher fuer workerTrip
         std::vector<gfx::MeshBuilder> trees;       // Baumvarianten, werden in die Chunks gebacken
@@ -158,6 +159,8 @@ private:
         std::vector<gfx::MeshBuilder> leafTrees, rareTrees;
         std::vector<gfx::MeshBuilder> tufts, roadStones, kerbs, flowers, bushes, mushrooms, ferns, logs, shells, driftwood, duneGrass, crags, ore,
             corals, weed, seagrass, clams, urchins, reefRocks;
+        std::vector<gfx::MeshBuilder> palms, beachPalms, dryTrees, dryRareTrees, dryTufts, dryBushes, dryCrags; // warm islands (Devlog 104)
+        terrain3d::ChunkLook warmLook;             // what grows there; roadLook.warm points at it
         u32 texLayers = 0;                         // Texturschichten auf der GPU (F1-Anzeige)
         // Schatten (Devlog 056): die Sonne zeichnet vor dem Szene-Pass eine Tiefenkarte des sichtbaren Ausschnitts.
         // Hinein gehen auch Chunks und Gebaeude knapp ausserhalb des Bildes, deren Schatten hineinfaellt.
@@ -218,6 +221,7 @@ private:
     void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);
     // Die Instanzen eines Gebaeudes bzw. Schiffs in ihrer *aktuellen* Stellung (Rotoren, Schaukeln) — die eine
     // Quelle fuer Zeichnen, Kontur und Treffertest: was man sieht, ist, was man trifft.
+    bool warmIsland3d(IVec2 tile) const; // does the tile belong to a warm island (Devlog 104)?
     void buildingInstances3d(const sim::Building& b, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const;
     void shipInstances3d(const sim::Ship& ship, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const;
     // Naechster Schnitt des Strahls mit den Dreiecken dieser Instanzen.

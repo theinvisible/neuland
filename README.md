@@ -228,7 +228,8 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
 - **Colours:** `#rrggbb`, a name from `palette`, or `party` / `party_dark` (party colour).
 - **Rotors** turn a part of the mesh around an axis: `work` follows the production progress (mill), `distance` the
   distance travelled (cart wheels), `time` runs freely. No state — pause and speed come out right by themselves.
-- **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`, `tree:leaf`, `tree:rare`; variants as
+- **Keys:** def ID of the building, `tier:<tier>`, `ship:<id>`, `unit:cart`, `unit:walker`, `tree`, `tree:leaf`, `tree:rare`
+  (on warm islands `tree:palm`, `tree:beachpalm`, `tree:dry`, `tree:dryrare`); variants as
   `<id>#2`, `<id>#3`, … Roads are terrain; their models `road` and `road_stone` are only the pictures in the build menu.
 - **Materials** ([devlog 056](docs/devlog/056-licht-schatten-texturen.md)): `materials` describes textures as numbers —
   `pattern` (`noise`, `bricks`, `shingles`, `planks`, `cobble`, `rows`, `gravel`, `meadow`, `sand`, `rock`), `size` (tiles per repetition), `count` (cells),
@@ -285,6 +286,13 @@ lets the water swallow red first, so the shallows are clear and turquoise.
 mushrooms in the forest; shells, driftwood and dune grass on the beach; crags on the mountains (`meadow:*`, `forest:*`,
 `beach:*`, `mountain:*`, `roadside:tuft`, `roadside:stone` in `models.json`). Their place comes from a hash
 of the tile, they are baked into the chunk and only stand where nothing is built. Sunny and lush patches many tiles wide tint the grass and hide that its texture repeats.
+
+**Warm islands look southern** ([devlog 104](docs/devlog/104-suedliche-inseln.md)): an island is warm if it has a fertility marked
+`"warm": true` in `goods.json` (tobacco, sugar cane, safflower). Its ground is parched except along rivers, palms (`tree:palm`) stand
+towards the sea and `tree:dry` inland, `tree:beachpalm` leans over the beach as mere scenery, the mountains are sandstone without snow, and
+small things come from `dry:*`. `workspot:<id>:warm` replaces `workspot:<id>` there, and lawns in the yards of buildings (material
+`terrain:grass`) turn dry. All of this is presentation: the sim knows
+no climate, and savegames need none.
 
 **Every island has one mountain range** ([devlog 076](docs/devlog/076-gebirgsketten.md)): a winding ridge with spurs, set
 to one side so that a large plain remains. `"mountains"` in `islands*.json` sets `length`, `width` (mean half width) and

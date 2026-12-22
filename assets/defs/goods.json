@@ -1,5 +1,5 @@
 {
-  "_comment": "price (M21): price per unit when buying from a native village; selling yields price * trade.json sellPercent / 100. 0 = not tradeable. New goods go at the end.",
+  "_comment": "price (M21): price per unit when buying from a native village; selling yields price * trade.json sellPercent / 100. 0 = not tradeable. New goods go at the end. warm (Devlog 104): islands with this fertility look southern (palms, parched ground); looks only.",
   "goods": [
     { "id": "wood",    "name": "Wood",      "price": 8 },
     { "id": "tools",   "name": "Tools",  "price": 40 },
@@ -9,8 +9,8 @@
     { "id": "flour",   "name": "Flour",      "price": 10 },
     { "id": "wool",    "name": "Wool",     "fertility": true, "price": 12 },
     { "id": "cloth",   "name": "Cloth",     "price": 30 },
-    { "id": "tobacco", "name": "Tobacco",     "fertility": true, "price": 15 },
-    { "id": "sugar",   "name": "Sugar cane","fertility": true, "price": 15 },
+    { "id": "tobacco", "name": "Tobacco",     "fertility": true, "warm": true, "price": 15 },
+    { "id": "sugar",   "name": "Sugar cane","fertility": true, "warm": true, "price": 15 },
     { "id": "alcohol", "name": "Alcohol",   "price": 45 },
     { "id": "iron_ore", "name": "Iron ore", "price": 18 },
     { "id": "coal", "name": "Coal", "price": 12 },
@@ -19,7 +19,7 @@
     { "id": "smoked_fish", "name": "Smoked fish", "price": 24 },
     { "id": "alpaca_wool", "name": "Alpaca wool", "price": 14 },
     { "id": "felt_hat", "name": "Felt hats", "price": 30 },
-    { "id": "safflower", "name": "Safflower", "fertility": true, "price": 18 },
+    { "id": "safflower", "name": "Safflower", "fertility": true, "warm": true, "price": 18 },
     { "id": "paper", "name": "Paper", "price": 22 },
     { "id": "dyed_cloth", "name": "Dyed cloth", "price": 55 },
     { "id": "kite", "name": "Kites", "price": 100 },

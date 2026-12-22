@@ -26,6 +26,7 @@ struct GoodDef {
     std::string id;    // stabiler Bezeichner, z.B. "grain"
     std::string name;  // English display name, e.g. "Grain" (translated in the HUD, core/i18n.h)
     bool fertility = false; // kann eine Insel-Fruchtbarkeit sein
+    bool warm = false;      // grows on warm islands only: gives an island with this fertility its southern look (Devlog 104)
     i32 price = 0;          // M21: Kaufpreis beim Dorf je Einheit, 0 = nicht handelbar
 };
 
@@ -35,6 +36,8 @@ public:
     bool load(const std::string& defsDir);
 
     const std::vector<GoodDef>& goods() const { return goods_; }
+    // Bit = index of a good marked "warm": an island is warm if its fertilityMask holds one of them. For the looks only (Devlog 104).
+    u32 warmGoods() const;
     int goodIndex(std::string_view id) const;
     const GoodDef* good(std::string_view id) const;
     // Anzeigename einer Ware per Index ("?" wenn ungueltig)

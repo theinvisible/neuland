@@ -15,9 +15,9 @@ void Minimap::shutdown() {
     size_ = {};
 }
 
-void Minimap::rebuild(const sim::World& w, sim::BuildingDefs bd) {
+void Minimap::rebuild(const sim::World& w, sim::BuildingDefs bd, u32 warmGoods) {
     if (w.size.x <= 0 || w.size.y <= 0 || !dev_) return;
-    ui::minimapClasses(w, bd, ui::minimapBlock(w.size, static_cast<i32>(kTex)), img_);
+    ui::minimapClasses(w, bd, ui::minimapBlock(w.size, static_cast<i32>(kTex)), img_, warmGoods);
     const auto bw = static_cast<u32>(img_.size.x), bh = static_cast<u32>(img_.size.y);
     if (size_ != w.size || bmp_.width != bw || bmp_.height != bh || bmp_.pixels.empty()) {
         // Groessenwechsel (Spielstand einer anderen Karte, Kartenwahl): der Shelf-Packer kennt keine Freigabe, eine

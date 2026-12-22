@@ -439,6 +439,7 @@ bool Defs::loadGoods(const std::string& file) {
         def.id = g.value("id", "");
         def.name = g.value("name", def.id);
         def.fertility = g.value("fertility", false);
+        def.warm = g.value("warm", false);
         def.price = std::max(0, g.value("price", 0)); // M21
         if (def.id.empty()) {
             log::warn("defs: good ohne id in {}", file);
@@ -1038,6 +1039,13 @@ const GoodDef* Defs::good(std::string_view id) const {
 const char* Defs::goodName(i32 index) const {
     if (index < 0 || static_cast<usize>(index) >= goods_.size()) return "?";
     return goods_[static_cast<usize>(index)].name.c_str();
+}
+
+u32 Defs::warmGoods() const {
+    u32 mask = 0;
+    for (usize g = 0; g < goods_.size() && g < sim::kMaxGoods; ++g)
+        if (goods_[g].warm) mask |= 1u << g;
+    return mask;
 }
 
 std::string Defs::fertilityNames(u32 mask) const {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace neuland::terrain3d {
 
@@ -86,6 +87,10 @@ constexpr u32 kRutColor = gfx::rgb3(124, 94, 60);
 constexpr f32 kBridgeHalf = 0.26f;
 constexpr u32 kSunnyGrass = gfx::rgb3(142, 172, 74), kLushGrass = gfx::rgb3(82, 144, 70);
 constexpr u32 kLitter = gfx::rgb3(112, 96, 58); // forest floor without moss
+// The warm islands (Devlog 104): straw where it is dry, a last olive green in the hollows, and patches of bare, reddish earth
+constexpr u32 kStraw = gfx::rgb3(206, 180, 104), kDryOlive = gfx::rgb3(162, 160, 82), kBareEarth = gfx::rgb3(188, 140, 96);
+constexpr u32 kDryLitter = gfx::rgb3(174, 142, 90), kDryMoss = gfx::rgb3(134, 128, 70); // forest floor there
+constexpr u32 kSandstoneLow = gfx::rgb3(168, 132, 96), kSandstoneHigh = gfx::rgb3(208, 178, 136);
 constexpr u32 kSnowColor = gfx::rgb3(220, 225, 234);
 constexpr u32 kRust = gfx::rgb3(156, 84, 52), kRustDark = gfx::rgb3(104, 72, 58); // veins of ore, and the stone between them
 constexpr u32 kRockLow = gfx::rgb3(132, 120, 104), kRockHigh = gfx::rgb3(152, 149, 146); // earthy at the foot, pale at the top
@@ -103,19 +108,112 @@ f32 wobble(f32 x, f32 z, f32 freq, u32 salt) {
     return bilerp(hash01(i, j, salt), hash01(i + 1, j, salt), hash01(i, j + 1, salt), hash01(i + 1, j + 1, salt), ease(u - fu), ease(v - fv)) * 2.f - 1.f;
 }
 
-u32 baseColor(const sim::World& w, i32 x, i32 y) {
-    const Terrain t = terrainAt(w, x, y);
+f32 smooth01(f32 t) {
+    t = std::clamp(t, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+// The climate around the tiles of one chunk (Devlog 104), worked out once per build: which tiles belong to a warm island, how far
+// the sea is and how dry the ground. Rivers and coasts never move during a game, so chunkHash need not cover those distances;
+// neither does the fertility of an island, which decides over its climate (a new world drops all chunks, Game::resetChunks3d).
+class Climate {
+public:
+    static constexpr i32 kReach = 8; // farther than this from sea or river (tiles) makes no difference
+
+    Climate(const sim::World& w, i32 cx, i32 cy, u32 warmGoods) : world(w), x0(cx * kChunk - kRim), y0(cy * kChunk - kRim) {
+        if (warmGoods == 0) return;
+        u64 warmIslands = 0; // bit = Island::id
+        for (const sim::Island& isl : w.islands)
+            if (isl.id < 64 && (isl.fertilityMask & warmGoods) != 0) warmIslands |= 1ull << isl.id;
+        auto isWarm = [&](i32 x, i32 y) { return w.inBounds(x, y) && ((warmIslands >> std::min<u8>(w.at(x, y).island, 63)) & 1u) != 0 && w.at(x, y).island != 0; };
+        for (i32 y = y0; y < y0 + kSide && !any_; ++y)
+            for (i32 x = x0; x < x0 + kSide && !any_; ++x) any_ = isWarm(x, y);
+        if (!any_) return;
+        // Distances on a grid that is wider by kReach on every side
+        constexpr i32 kWide = kSide + 2 * kReach;
+        std::vector<f32> toSea(static_cast<usize>(kWide * kWide)), toRiver(toSea.size());
+        for (i32 j = 0; j < kWide; ++j)
+            for (i32 i = 0; i < kWide; ++i) {
+                const Terrain t = terrainAt(w, x0 - kReach + i, y0 - kReach + j);
+                const usize at = static_cast<usize>(j * kWide + i);
+                toSea[at] = sim::isWater(t) ? 0.f : static_cast<f32>(kReach);
+                toRiver[at] = sim::isRiver(t) ? 0.f : static_cast<f32>(kReach);
+            }
+        distances(toSea, kWide);
+        distances(toRiver, kWide);
+        cells_.resize(static_cast<usize>(kSide * kSide));
+        for (i32 j = 0; j < kSide; ++j)
+            for (i32 i = 0; i < kSide; ++i) {
+                const usize from = static_cast<usize>((j + kReach) * kWide + i + kReach);
+                Cell& c = cells_[static_cast<usize>(j * kSide + i)];
+                const i32 x = x0 + i, y = y0 + j;
+                c.sea = toSea[from];
+                if (!isWarm(x, y)) continue;
+                c.warm = true;
+                const f32 fx = static_cast<f32>(x), fy = static_cast<f32>(y);
+                c.dry = 0.25f + 0.75f * smooth01((toRiver[from] - 0.6f + 0.9f * wobble(fx, fy, 0.6f, 150)) / 3.f);
+                c.earth = c.dry * smooth01((wobble(fx, fy, 0.23f, 151) + 0.55f * wobble(fx, fy, 0.61f, 152) - 0.12f) * 1.7f);
+            }
+    }
+
+    const sim::World& world;
+    bool any() const { return any_; }
+    bool warm(i32 x, i32 y) const { return at(x, y).warm; }
+    f32 dry(i32 x, i32 y) const { return at(x, y).dry; }     // 0 = temperate; on a warm island from 0.25 at a river up to 1
+    f32 earth(i32 x, i32 y) const { return at(x, y).earth; } // share of bare earth
+    f32 sea(i32 x, i32 y) const { return at(x, y).sea; }     // distance to the sea in tiles, at most kReach
+
+private:
+    static constexpr i32 kRim = 2, kSide = kChunk + 2 * kRim; // the look of a tile reaches into its neighbours
+    struct Cell {
+        f32 dry = 0.f, earth = 0.f, sea = 0.f;
+        bool warm = false;
+    };
+    const Cell& at(i32 x, i32 y) const {
+        static constexpr Cell kTemperate{};
+        const i32 i = x - x0, j = y - y0;
+        return !any_ || i < 0 || j < 0 || i >= kSide || j >= kSide ? kTemperate : cells_[static_cast<usize>(j * kSide + i)];
+    }
+    // Two passes over the grid: every cell takes the shortest way over its neighbours.
+    static void distances(std::vector<f32>& d, i32 n) {
+        auto pass = [&](i32 i, i32 j, i32 s) {
+            f32& v = d[static_cast<usize>(j * n + i)];
+            auto via = [&](i32 di, i32 dj, f32 cost) {
+                const i32 a = i + di * s, b = j + dj * s;
+                if (a >= 0 && b >= 0 && a < n && b < n) v = std::min(v, d[static_cast<usize>(b * n + a)] + cost);
+            };
+            via(-1, 0, 1.f), via(0, -1, 1.f), via(-1, -1, 1.4142f), via(1, -1, 1.4142f);
+        };
+        for (i32 j = 0; j < n; ++j)
+            for (i32 i = 0; i < n; ++i) pass(i, j, 1);
+        for (i32 j = n - 1; j >= 0; --j)
+            for (i32 i = n - 1; i >= 0; --i) pass(i, j, -1);
+    }
+    i32 x0, y0;
+    bool any_ = false;
+    std::vector<Cell> cells_;
+};
+
+u32 baseColor(const Climate& cl, i32 x, i32 y) {
+    const Terrain t = terrainAt(cl.world, x, y);
     const u32 c = kBase[static_cast<usize>(t)];
+    const f32 fx = static_cast<f32>(x), fy = static_cast<f32>(y), dry = cl.dry(x, y);
     // A little brightness noise per tile breaks up the surfaces; the ground under water stays calm.
     // Grass also has sunny and lush patches many tiles wide (Devlog 073): they hide that its texture repeats.
     if (t == Terrain::Grass || t == Terrain::Mountain) {
-        const f32 patch = wobble(static_cast<f32>(x), static_cast<f32>(y), 0.19f, 100) + 0.5f * wobble(static_cast<f32>(x), static_cast<f32>(y), 0.43f, 101);
-        const u32 tinted = patch > 0.f ? gfx::mixRgb(c, kSunnyGrass, std::min(0.42f * patch, 0.5f)) : gfx::mixRgb(c, kLushGrass, std::min(-0.50f * patch, 0.6f));
+        const f32 patch = wobble(fx, fy, 0.19f, 100) + 0.5f * wobble(fx, fy, 0.43f, 101);
+        u32 tinted = patch > 0.f ? gfx::mixRgb(c, kSunnyGrass, std::min(0.42f * patch, 0.5f)) : gfx::mixRgb(c, kLushGrass, std::min(-0.50f * patch, 0.6f));
+        if (dry > 0.f) { // the same patches: straw where it was sunny, olive where it was lush
+            const u32 parched = gfx::mixRgb(gfx::mixRgb(kDryOlive, kStraw, std::clamp(0.62f + 0.75f * patch, 0.f, 1.f)), kBareEarth, 0.85f * cl.earth(x, y));
+            tinted = gfx::mixRgb(tinted, parched, dry);
+        }
         return gfx::scaleRgb(tinted, 0.96f + 0.08f * hash01(x, y, 1));
     }
     if (t == Terrain::Forest) { // moss and bare, brown litter by turns
-        const f32 litter = 0.5f + 0.5f * wobble(static_cast<f32>(x), static_cast<f32>(y), 0.55f, 105);
-        return gfx::scaleRgb(gfx::mixRgb(c, kLitter, 0.15f + 0.55f * litter), 0.94f + 0.12f * hash01(x, y, 1));
+        const f32 litter = 0.5f + 0.5f * wobble(fx, fy, 0.55f, 105);
+        u32 floor = gfx::mixRgb(c, kLitter, 0.15f + 0.55f * litter);
+        if (dry > 0.f) floor = gfx::mixRgb(floor, gfx::mixRgb(kDryMoss, kDryLitter, 0.25f + 0.75f * litter), dry);
+        return gfx::scaleRgb(floor, 0.94f + 0.12f * hash01(x, y, 1));
     }
     return c;
 }
@@ -128,6 +226,14 @@ int splatLayer(Terrain t) {
     case Terrain::Forest: return 3;
     default: return 1; // beach, river bed, sea floor
     }
+}
+// Adds a tile to the weights of the four layers. Bare earth (Devlog 104) wears the crumbs of the forest floor instead of blades of
+// grass; sand would draw wind ripples on it.
+void addLayers(const Climate& cl, i32 x, i32 y, f32 weight, f32 (&layer)[4]) {
+    const int own = splatLayer(terrainAt(cl.world, x, y));
+    const f32 crumbs = own == 0 ? 0.8f * cl.earth(x, y) : 0.f;
+    layer[own] += weight * (1.f - crumbs);
+    layer[3] += weight * crumbs;
 }
 
 // The four tiles between whose middles the point lies, and its position in between.
@@ -259,24 +365,30 @@ struct Look {
     u32 color;
     u32 mat;
 };
-Look lookAt(const sim::World& w, f32 px, f32 pz) {
+u32 byteOf(f32 v) { return static_cast<u32>(std::clamp(v + 0.5f, 0.f, 255.f)); }
+u32 splatOf(const f32 (&layer)[4]) { return gfx::matSplat(byteOf(layer[1] * 255.f), byteOf(layer[2] * 255.f), byteOf(layer[3] * 255.f)); }
+Look lookAt(const Climate& cl, f32 px, f32 pz) {
     const Cell c = cellAt(px, pz);
     const f32 wt[4] = {(1.f - c.fx) * (1.f - c.fz), c.fx * (1.f - c.fz), (1.f - c.fx) * c.fz, c.fx * c.fz};
     f32 r = 0.f, g = 0.f, b = 0.f, layer[4] = {0.f, 0.f, 0.f, 0.f};
     for (int k = 0; k < 4; ++k) {
         if (wt[k] <= 0.f) continue;
         const i32 x = c.x0 + (k & 1), y = c.y0 + (k >> 1);
-        const u32 col = baseColor(w, x, y);
+        const u32 col = baseColor(cl, x, y);
         r += wt[k] * static_cast<f32>(col & 0xFF);
         g += wt[k] * static_cast<f32>((col >> 8) & 0xFF);
         b += wt[k] * static_cast<f32>((col >> 16) & 0xFF);
-        layer[splatLayer(terrainAt(w, x, y))] += wt[k];
+        addLayers(cl, x, y, wt[k], layer);
     }
-    auto byte = [](f32 v) { return static_cast<u32>(std::clamp(v + 0.5f, 0.f, 255.f)); };
-    return {gfx::rgb3(static_cast<u8>(byte(r)), static_cast<u8>(byte(g)), static_cast<u8>(byte(b))),
-            gfx::matSplat(byte(layer[1] * 255.f), byte(layer[2] * 255.f), byte(layer[3] * 255.f))};
+    return {gfx::rgb3(static_cast<u8>(byteOf(r)), static_cast<u8>(byteOf(g)), static_cast<u8>(byteOf(b))), splatOf(layer)};
 }
-Look nodeLook(const sim::World& w, i32 gi, i32 gj) { return lookAt(w, static_cast<f32>(gi) * kInvN, static_cast<f32>(gj) * kInvN); }
+// The middle of a tile
+Look tileLook(const Climate& cl, i32 x, i32 y) {
+    f32 layer[4] = {0.f, 0.f, 0.f, 0.f};
+    addLayers(cl, x, y, 1.f, layer);
+    return {baseColor(cl, x, y), splatOf(layer)};
+}
+Look nodeLook(const Climate& cl, i32 gi, i32 gj) { return lookAt(cl, static_cast<f32>(gi) * kInvN, static_cast<f32>(gj) * kInvN); }
 
 // The two triangles of a cell of the fine grid, in the order of the corners 00, 10, 11, 01 (index 0..3).
 struct CellTris {
@@ -291,7 +403,9 @@ constexpr CellTris cellTris(f32 h00, f32 h10, f32 h11, f32 h01) {
 // in question. Everything along an edge depends on its two end points alone, so neighbouring tiles cut it at the same point.
 bool raised(const TileSurface& s) { return std::any_of(std::begin(s.grid), std::end(s.grid), [](f32 h) { return h > 0.f; }); }
 
-void addMountain(const sim::World& w, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+void addMountain(const Climate& cl, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+    const sim::World& w = cl.world;
+    const bool warm = cl.warm(tx, ty); // sandstone, and never any snow (Devlog 104)
     enum Cover : u32 { Meadow, Rock, Snow };
     struct Point {
         gfx::Vec3 p;
@@ -310,7 +424,7 @@ void addMountain(const sim::World& w, i32 tx, i32 ty, const TileSurface& s, gfx:
     auto point = [&](i32 i, i32 j) {
         const f32 x = static_cast<f32>(tx * kN + i) * kInvN, z = static_cast<f32>(ty * kN + j) * kInvN, h = s.grid[j * kRow + i];
         const f32 bare = 1.2f * oreAt(w, x, z).near * std::clamp(h * 10.f, 0.f, 1.f); // not on the level ground in front: that is meadow next door
-        return Point{{x, h, z}, away(h - rockLine(x, z) + bare), away(h - snowLine(x, z)), j * kRow + i};
+        return Point{{x, h, z}, away(h - rockLine(x, z) + bare), warm ? -1.f : away(h - snowLine(x, z)), j * kRow + i};
     };
     auto vertex = [&](const Point& q, Cover cover) {
         u32 fresh = 0;
@@ -318,13 +432,13 @@ void addMountain(const sim::World& w, i32 tx, i32 ty, const TileSurface& s, gfx:
         if (q.node >= 0 && id != ~0u) return id;
         u32 color;
         if (cover == Meadow) {
-            const Look l = lookAt(w, q.p.x, q.p.z);
+            const Look l = lookAt(cl, q.p.x, q.p.z);
             color = l.color;
             out.mat = l.mat;
         } else if (cover == Rock) {
             // Bands of darker and lighter stone, tilted a little
             const f32 band = wobble(q.p.y * 2.6f + 0.25f * q.p.x, 0.17f * q.p.z, 1.f, 137);
-            color = gfx::scaleRgb(gfx::mixRgb(kRockLow, kRockHigh, std::clamp(q.p.y * 0.45f, 0.f, 1.f)), 1.f + 0.10f * band);
+            color = gfx::scaleRgb(gfx::mixRgb(warm ? kSandstoneLow : kRockLow, warm ? kSandstoneHigh : kRockHigh, std::clamp(q.p.y * 0.45f, 0.f, 1.f)), 1.f + 0.10f * band);
             if (const Ore ore = oreAt(w, q.p.x, q.p.z); ore.near > 0.f) {
                 const f32 vein = 1.f - std::abs(wobble(q.p.x + 0.4f * q.p.z, q.p.z - 0.5f * q.p.x, 1.5f, 142)); // 1 along winding lines
                 color = gfx::mixRgb(color, kRustDark, 0.55f * ore.near);
@@ -520,20 +634,18 @@ private:
 // colour: the fine grid interpolates the field, a plain tile its fan of four corners and the middle.
 class GroundLook {
 public:
-    GroundLook(const sim::World& world, const TileSurface& surface, i32 tx, i32 ty) : w(world), s(surface), fx(static_cast<f32>(tx)), fz(static_cast<f32>(ty)) {
+    GroundLook(const Climate& climate, const TileSurface& surface, i32 tx, i32 ty) : cl(climate), s(surface), fx(static_cast<f32>(tx)), fz(static_cast<f32>(ty)) {
         if (s.fine) return;
-        corner[0] = nodeLook(w, tx * kN, ty * kN);
-        corner[1] = nodeLook(w, (tx + 1) * kN, ty * kN);
-        corner[2] = nodeLook(w, (tx + 1) * kN, (ty + 1) * kN);
-        corner[3] = nodeLook(w, tx * kN, (ty + 1) * kN);
-        int own[4] = {0, 0, 0, 0};
-        own[splatLayer(terrainAt(w, tx, ty))] = 255;
-        center = {baseColor(w, tx, ty), gfx::matSplat(static_cast<u32>(own[1]), static_cast<u32>(own[2]), static_cast<u32>(own[3]))};
+        corner[0] = nodeLook(cl, tx * kN, ty * kN);
+        corner[1] = nodeLook(cl, (tx + 1) * kN, ty * kN);
+        corner[2] = nodeLook(cl, (tx + 1) * kN, (ty + 1) * kN);
+        corner[3] = nodeLook(cl, tx * kN, (ty + 1) * kN);
+        center = tileLook(cl, tx, ty);
     }
     Look at(f32 lx, f32 lz) const {
         lx = std::clamp(lx, 0.f, 1.f);
         lz = std::clamp(lz, 0.f, 1.f);
-        if (s.fine) return lookAt(w, fx + lx, fz + lz);
+        if (s.fine) return lookAt(cl, fx + lx, fz + lz);
         auto bytes = [&](u32 Look::* m) {
             u32 out = 0;
             for (int shift = 0; shift < 24; shift += 8) {
@@ -547,7 +659,7 @@ public:
     }
 
 private:
-    const sim::World& w;
+    const Climate& cl;
     const TileSurface& s;
     f32 fx, fz;
     Look corner[4]{};
@@ -570,8 +682,8 @@ void bake(gfx::MeshBuilder& out, const gfx::MeshBuilder& model, gfx::Vec3 foot, 
 
 // Small things on a tile (Devlog 073/074): tufts and drifts of flowers on grass, ferns, logs and mushrooms in the forest, shells,
 // driftwood and dune grass on the beach, crags on the mountains. Only where nothing is built: they would grow through floors
-// and fields.
-void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
+// and fields. `dry` (Climate): on a warm island there are fewer flowers, but more shrubs and stones; `look` holds the plants it has.
+void addNature(const ChunkLook& look, Terrain terrain, f32 dry, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out) {
     const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
     u32 salt = 110;
     auto roll = [&] { return hash01(tx, ty, salt++); };
@@ -598,7 +710,7 @@ void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const Til
         // Flowers grow in drifts, and neighbouring ones are of the same kind.
         const f32 drift = wobble(fx, fz, 0.37f, 103);
         salt = 150;
-        if (roll() < (drift > 0.15f ? 0.30f + drift : 0.02f)) {
+        if (roll() < (drift > 0.15f ? 0.30f + drift : 0.02f) * (1.f - 0.75f * dry)) {
             const f32 kind = std::clamp(0.5f + 0.9f * wobble(fx, fz, 0.13f, 104), 0.f, 0.999f);
             const int n = 1 + static_cast<int>(roll() * 2.2f);
             for (int k = 0; k < n; ++k) {
@@ -606,8 +718,8 @@ void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const Til
                 put(look.flowers, kind, scale, 1.12f);
             }
         }
-        maybe(180, 0.035f, look.bushes, 0.8f, 1.4f, 1.1f);
-        maybe(190, 0.035f, look.stones, 0.8f, 1.9f);
+        maybe(180, 0.035f + 0.085f * dry, look.bushes, 0.8f, 1.4f, 1.1f);
+        maybe(190, 0.035f + 0.045f * dry, look.stones, 0.8f, 1.9f);
         break;
     }
     case Terrain::Forest:
@@ -616,6 +728,7 @@ void addNature(const ChunkLook& look, Terrain terrain, i32 tx, i32 ty, const Til
         maybe(150, 0.09f, look.mushrooms, 0.9f, 1.4f);
         maybe(160, 0.08f, look.logs, 0.8f, 1.1f);
         maybe(170, 0.03f, look.stones, 1.f, 2.2f);
+        maybe(180, 0.16f * dry, look.bushes, 0.8f, 1.3f, 1.1f);
         break;
     case Terrain::Beach:
         // Dune grass grows in the dry sand, the sea leaves the rest along its edge.
@@ -803,9 +916,10 @@ private:
 // Carriageway and rim of one road tile (not a bridge): a grid of kRoadCells x kRoadCells cells, cut along the lines 0 and 1
 // of the field. Where a building follows, one more row reaches into its footprint. A dirt road is cut further along its
 // centre line: into the two ruts, which are real dents, and the overgrown strip between them.
-void addRoad(const sim::World& w, sim::BuildingDefs defs, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out, const ChunkLook& chunk) {
+void addRoad(const Climate& cl, sim::BuildingDefs defs, i32 tx, i32 ty, const TileSurface& s, gfx::MeshBuilder& out, const ChunkLook& chunk) {
+    const sim::World& w = cl.world;
     const RoadShape shape(w, defs, tx, ty);
-    const GroundLook ground(w, s, tx, ty);
+    const GroundLook ground(cl, s, tx, ty);
     const usize type = std::min<usize>(w.at(tx, ty).roadType, sim::kRoadTypes - 1);
     const RoadLook& look = kRoadLook[type];
     const u32 layer = chunk.road[type];
@@ -1126,9 +1240,10 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
     const i32 x1 = std::min(x0 + kChunk, w.size.x), y1 = std::min(y0 + kChunk, w.size.y);
     if (x0 >= x1 || y0 >= y1 || x0 < 0 || y0 < 0) return;
 
+    const Climate climate(w, cx, cy, tex.warm ? tex.warmGoods : 0u);
     // A node of the fine grid as a vertex.
     auto node = [&](i32 gi, i32 gj, f32 h) {
-        const Look l = nodeLook(w, gi, gj);
+        const Look l = nodeLook(climate, gi, gj);
         out.mat = l.mat;
         return out.v({static_cast<f32>(gi) * kInvN, h, static_cast<f32>(gj) * kInvN}, l.color);
     };
@@ -1140,9 +1255,11 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             const TileSurface s = tileSurface(w, tx, ty);
             const f32 fx = static_cast<f32>(tx), fz = static_cast<f32>(ty);
             const i32 gx = tx * kN, gy = ty * kN;
+            const bool warm = climate.warm(tx, ty);
+            const ChunkLook& look = warm ? *tex.warm : tex; // what grows here
 
             if (s.fine && raised(s)) {
-                addMountain(w, tx, ty, s, out);
+                addMountain(climate, tx, ty, s, out);
             } else if (s.fine) {
                 // Grid of kFine x kFine cells; each is split along the flatter diagonal.
                 const u32 first = static_cast<u32>(out.verts.size());
@@ -1162,11 +1279,9 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
             } else if (kindOf(t) != Kind::Deep) { // deep sea without a coast nearby: covered by the ground plane, no mesh
                 // Fan around the middle. Where the neighbour has the fine mesh, the common edge gets its nodes — otherwise one
                 // long edge would meet three short ones (T-junction) and gaps would flash when rasterising.
-                u32 mid = baseColor(w, tx, ty);
-                int own[4] = {0, 0, 0, 0};
-                own[splatLayer(t)] = 255;
-                out.mat = gfx::matSplat(static_cast<u32>(own[1]), static_cast<u32>(own[2]), static_cast<u32>(own[3]));
-                const u32 center = out.v({fx + 0.5f, s.center, fz + 0.5f}, mid);
+                const Look mid = tileLook(climate, tx, ty);
+                out.mat = mid.mat;
+                const u32 center = out.v({fx + 0.5f, s.center, fz + 0.5f}, mid.color);
                 auto face = [&](u32 a, u32 b) { out.tri(a, b, center); };
                 // Corners (0,0), (1,0), (1,1), (0,1) as nodes; edges in this order: z = 0, x = 1, z = 1, x = 0.
                 constexpr struct {
@@ -1215,15 +1330,36 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     // place: the same forest looks the same on every rebuild.
                     const f32 chance = hash01(tx, ty, salt + 4), px = foot.x, pz = foot.z;
                     std::span<const gfx::MeshBuilder> kind = trees;
-                    if (!tex.rareTrees.empty() && hash01(tx, ty, salt + 6) < 0.014f) kind = tex.rareTrees;
-                    else if (!tex.leafTrees.empty() && wobble(px, pz, 0.14f, 120) + 0.7f * (hash01(tx, ty, salt + 7) - 0.5f) > 0.f) kind = tex.leafTrees;
+                    if (!look.rareTrees.empty() && hash01(tx, ty, salt + 6) < 0.014f) kind = look.rareTrees;
+                    else if (warm) { // palms towards the sea, umbrella pines, olives and cypresses inland (Devlog 104)
+                        const f32 palms = std::clamp(1.45f - 0.16f * climate.sea(tx, ty), 0.17f, 0.95f);
+                        const bool palm = 0.5f + 0.42f * wobble(px, pz, 0.16f, 122) + 0.5f * (hash01(tx, ty, salt + 7) - 0.5f) < palms;
+                        kind = (palm && !look.palms.empty()) || look.leafTrees.empty() ? look.palms : look.leafTrees;
+                        if (kind.empty()) kind = trees;
+                    } else if (!look.leafTrees.empty() && wobble(px, pz, 0.14f, 120) + 0.7f * (hash01(tx, ty, salt + 7) - 0.5f) > 0.f) kind = tex.leafTrees;
                     const f32 group = std::clamp(0.5f + 0.75f * wobble(px, pz, 0.27f, 121) + 0.7f * (chance - 0.5f), 0.f, 0.999f);
-                    const gfx::MeshBuilder& tree = kind[static_cast<usize>((kind.data() == trees.data() || kind.data() == tex.leafTrees.data() ? group : chance) * static_cast<f32>(kind.size())) % kind.size()];
+                    const gfx::MeshBuilder& tree = kind[static_cast<usize>((kind.data() != look.rareTrees.data() ? group : chance) * static_cast<f32>(kind.size())) % kind.size()];
                     bake(out, tree, foot, hash01(tx, ty, salt + 5) * (2.f * gfx::kPi), 0.8f + 0.45f * r, shade);
                 }
             }
 
-            // Conifers climb the lower slopes in loose groups and get smaller on the way up (Devlog 076).
+            // Lone palms on the beach (Devlog 104), in loose groups, leaning out over the water. They are scenery like the trees on the slopes:
+            // no forest for a woodcutter, and gone as soon as something is built there or right beside it.
+            if (warm && t == Terrain::Beach && !look.beachPalms.empty() && hash01(tx, ty, 160) < 0.10f + 0.20f * wobble(fx, fz, 0.30f, 161)) {
+                bool free = tile.roadOwner == 0 && tile.building == 0;
+                for (const IVec2 d : kDir4)
+                    if (w.inBounds(tx + d.x, ty + d.y)) free = free && !(sim::isLand(w.at(tx + d.x, ty + d.y).terrain) && w.at(tx + d.x, ty + d.y).building != 0);
+                const f32 lx = 0.3f + 0.4f * hash01(tx, ty, 162), lz = 0.3f + 0.4f * hash01(tx, ty, 163), y = heightAt(s, lx, lz);
+                if (free && y > kWaterY + 0.05f) {
+                    const f32 dx = climate.sea(tx - 1, ty) - climate.sea(tx + 1, ty), dz = climate.sea(tx, ty - 1) - climate.sea(tx, ty + 1); // towards the sea
+                    const f32 ang = std::atan2(dz, dx) + 1.4f * (hash01(tx, ty, 164) - 0.5f);
+                    const usize kind = static_cast<usize>(hash01(tx, ty, 165) * static_cast<f32>(look.beachPalms.size())) % look.beachPalms.size();
+                    bake(out, look.beachPalms[kind], {fx + lx, y - 0.02f, fz + lz}, ang, 0.8f + 0.4f * hash01(tx, ty, 166), 0.9f + 0.25f * hash01(tx, ty, 167));
+                }
+            }
+
+            // Conifers climb the lower slopes in loose groups and get smaller on the way up (Devlog 076). On a warm island shrubs do, with
+            // a dry tree here and there (Devlog 104).
             // Not in front of the ore: it has to be seen (Devlog 080).
             const i32 deposit = t == Terrain::Mountain ? sim::depositAt(w, tx, ty) : -1;
             if (t == Terrain::Mountain && deposit < 0 && tile.building == 0 && !trees.empty())
@@ -1231,19 +1367,21 @@ void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std:
                     const u32 salt = 140u + k * 8u;
                     const f32 lx = 0.1f + 0.8f * hash01(tx, ty, salt), lz = 0.1f + 0.8f * hash01(tx, ty, salt + 1), y = heightAt(s, lx, lz);
                     if (y > 1.35f || oreAt(w, fx + lx, fz + lz).near > 0.f || hash01(tx, ty, salt + 2) > 0.40f + 0.55f * wobble(fx + lx, fz + lz, 0.33f, 138)) continue;
-                    const usize kind = static_cast<usize>(hash01(tx, ty, salt + 3) * static_cast<f32>(trees.size())) % trees.size();
-                    bake(out, trees[kind], {fx + lx, y - 0.05f, fz + lz}, hash01(tx, ty, salt + 4) * (2.f * gfx::kPi), 0.85f - 0.28f * y + 0.2f * hash01(tx, ty, salt + 5),
+                    const std::span<const gfx::MeshBuilder> pool = !warm ? trees : k == 0 ? look.leafTrees : look.bushes;
+                    if (pool.empty()) continue;
+                    const usize kind = static_cast<usize>(hash01(tx, ty, salt + 3) * static_cast<f32>(pool.size())) % pool.size();
+                    bake(out, pool[kind], {fx + lx, y - 0.05f, fz + lz}, hash01(tx, ty, salt + 4) * (2.f * gfx::kPi), 0.85f - 0.28f * y + 0.2f * hash01(tx, ty, salt + 5),
                          0.85f + 0.3f * hash01(tx, ty, salt + 6));
                 }
 
-            if (deposit >= 0) addOre(tex, w.deposits[static_cast<usize>(deposit)], s, out);
-            else if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(tex, t, tx, ty, s, out);
+            if (deposit >= 0) addOre(look, w.deposits[static_cast<usize>(deposit)], s, out);
+            else if (sim::isLand(t) && tile.roadOwner == 0 && tile.building == 0) addNature(look, t, climate.dry(tx, ty), tx, ty, s, out);
 
             if (t == Terrain::Water || t == Terrain::River) addReef(tex, t, tx, ty, s, out);
 
             if (tile.roadOwner != 0) {
                 if (sim::isRiver(t)) addBridge(w, defs, tx, ty, out, tex);
-                else addRoad(w, defs, tx, ty, s, out, tex);
+                else addRoad(climate, defs, tx, ty, s, out, look);
             }
         }
 }

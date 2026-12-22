@@ -2,6 +2,9 @@
 # example over the Blender MCP:
 #   exec(open("tools/blender/build_workspot_woodcutter.py").read(), {"__name__": "build"})
 #
+# KIND (or NEULAND_KIND): fir (default) or palm (devlog 104, warm islands, workspot_woodcutter_palm.blend). Stump, cut and timing are the
+# same for both, so the blows of the woodcutter fit either of them.
+#
 # A fir like the one of build_tree.py (tiers of treekit.py), but with a higher crown: the woodcutter (worker:woodcutter) stands
 # 1.5 m in front of it at -x and looks towards +x, his axe hits the trunk about 0.7 m above the ground. The tree stands
 # around the origin; stump and chips stay, the rest tips over a hinge on the +x side of the cut.
@@ -20,15 +23,21 @@ import random
 import bpy
 
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
+KIND = str(globals().get("KIND", os.environ.get("NEULAND_KIND", "fir")))
+if KIND not in ("fir", "palm"):
+    raise ValueError("KIND must be fir or palm, not '%s'" % KIND)
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 exec(open(ROOT + "/tools/blender/treekit.py").read(), kit)
-star_tier, roots = kit["star_tier"], kit["roots"]
+star_tier, roots, stem, palm_crown = kit["star_tier"], kit["roots"], kit["stem"], kit["palm_crown"]
 Part, material, empty, animate = kit["Part"], kit["material"], kit["empty"], kit["animate"]
 
-bpy.context.scene.name = "workspot_woodcutter"
+NAME = "workspot_woodcutter" + ("_palm" if KIND == "palm" else "")
+bpy.context.scene.name = NAME
 col = kit["fresh_collection"]("modell")
 COLORS = {"stamm": "#5e4632", "hirnholz": "#d8ac70", "laub_dunkel": "#24583a", "laub": "#2f6b3c", "laub_hell": "#3f8246", "spaene": "#f2d498"}
+if KIND == "palm":
+    COLORS.update({"stamm": "#9a8468", "hirnholz": "#dcc08c", "laub_dunkel": "#4c7a34", "laub": "#6a9a3e", "laub_hell": "#8cb850"})
 for name, hexc in COLORS.items():
     material(name, hexc)
 
@@ -48,7 +57,7 @@ def trunk(p, z0, z1, ra, rb, mat0, mat1, n=6):
     p.loft(rings, ["stamm"] * n, cap0=mat0, cap1=mat1)
 
 
-root = empty("workspot_woodcutter", (0, 0, 0), col)
+root = empty(NAME, (0, 0, 0), col)
 
 # Stump (stays), end grain on top
 p = Part()
@@ -56,12 +65,18 @@ trunk(p, 0.0, CUT, R0, R1, "stamm", "hirnholz")
 roots(p, rng, R0, 0.5, 3, "stamm")
 p.finish("stumpf", (0, 0, 0), col, root)
 
-# Tree above the cut: trunk (end grain below) and four tiers, the lowest one from 1.35 m
+# Tree above the cut. Fir: trunk (end grain below) and four tiers, the lowest one from 1.35 m
 p = Part()
-trunk(p, CUT, 1.9, R1 * 0.98, 0.15, "hirnholz", "stamm")
-for k, (z0, z1, rad, tips) in enumerate(((1.6, 2.85, 1.2, 9), (2.25, 3.5, 1.0, 8), (2.95, 4.15, 0.78, 7), (3.6, 5.1, 0.5, 6))):
-    star_tier(p, rng, z0, z1, rad, tips, ("laub", "laub_dunkel") if k < 2 else ("laub_hell", "laub"), droop=0.26 - 0.04 * k,
-              lean=(rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05)), phase=rng.uniform(0, 6.28))
+if KIND == "palm":
+    trunk(p, CUT, 1.6, R1 * 0.98, 0.15, "hirnholz", "stamm", 5)
+    line = [(0, 0, 1.6), (0.10, 0.03, 2.9), (0.08, 0.0, 4.3)]
+    stem(p, line, [0.15, 0.125, 0.10], 5, "stamm")
+    palm_crown(p, rng, line[-1], [(6, 1.7, 0.22, 1.0, 0.30), (5, 1.5, 0.70, 0.10, 0.27)], ("laub_dunkel", "laub", "laub_hell"))
+else:
+    trunk(p, CUT, 1.9, R1 * 0.98, 0.15, "hirnholz", "stamm")
+    for k, (z0, z1, rad, tips) in enumerate(((1.6, 2.85, 1.2, 9), (2.25, 3.5, 1.0, 8), (2.95, 4.15, 0.78, 7), (3.6, 5.1, 0.5, 6))):
+        star_tier(p, rng, z0, z1, rad, tips, ("laub", "laub_dunkel") if k < 2 else ("laub_hell", "laub"), droop=0.26 - 0.04 * k,
+                  lean=(rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05)), phase=rng.uniform(0, 6.28))
 # Angle when lying: so far that the lowest tip just digs into the ground (0.15 m)
 best = 90
 for deg in range(60, 91):

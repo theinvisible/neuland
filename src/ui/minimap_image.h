@@ -26,18 +26,21 @@ struct MinimapImage {
     IVec2 size{};                   // Bildpunkte
     i32 block = 1;                  // Tiles je Bildpunkt und Achse
     std::vector<MinimapClass> cls;  // size.x * size.y, zeilenweise
+    std::vector<u8> warm;           // same layout: 1 = land of a warm island (Devlog 104); empty = none
 };
 
 struct MinimapRgb { u8 r, g, b; };
 // Farbe einer Klasse (die Werte aus game/minimap.cpp vor M18).
-MinimapRgb minimapColor(MinimapClass c);
+// `warm`: beach, grass, forest and mountains in the parched colours of the warm islands (Devlog 104).
+MinimapRgb minimapColor(MinimapClass c, bool warm = false);
 
 // Tiles je Bildpunkt, damit die Karte in texSize x texSize passt: ceil(max(size) / texSize), mindestens 1.
 i32 minimapBlock(IVec2 worldSize, i32 texSize = 256);
 // Klasse eines einzelnen Tiles (Stufe 1 fuer bebaute Tiles, sonst Terrain).
 MinimapClass minimapTileClass(const sim::World& w, sim::BuildingDefs bd, i32 x, i32 y);
 // Bild aus der Welt: `out.cls` wird wiederverwendet (assign), keine Neuanlage je Aufruf.
-void minimapClasses(const sim::World& w, sim::BuildingDefs bd, i32 block, MinimapImage& out);
+// `warmGoods` (data::Defs::warmGoods): islands with one of these fertilities are warm. It does not influence the classes.
+void minimapClasses(const sim::World& w, sim::BuildingDefs bd, i32 block, MinimapImage& out, u32 warmGoods = 0);
 // RGBA8 (deckend, Alpha 255), Zeilen ohne Padding; `rgba` wird auf size.x * size.y * 4 gebracht.
 void minimapPaint(const MinimapImage& img, std::vector<u8>& rgba);
 

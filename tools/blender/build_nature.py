@@ -12,6 +12,9 @@
 #   log     1..3  fallen trunk, the same with moss, stump                                                <= 44 triangles
 #   crag    1..3  a jagged rock, 1 to 1.7 m high; its foot goes deep, it stands on slopes                <= 24 triangles
 #   ore     1..3  iron ore in the mountain (devlog 080): two outcrops with rusty veins, a heap of broken ore  <= 60 triangles
+#   agave   1     rosette of thick, pointed leaves, ~0.7 m high (devlog 104, warm islands)               <= 44 triangles
+#   cactus  1     prickly pear: a stack of flat pads with red fruit, ~1.2 m                               <= 44 triangles
+#   scrub   1..2  dry shrub: twigs with narrow leaves; a low, half withered cushion                          <= 44 triangles
 # The random numbers depend only on kind and variant.
 import math
 import os
@@ -22,8 +25,8 @@ import bpy
 ROOT = os.environ.get("NEULAND_ROOT", "/home/rene/DEV/neuland")
 KIND = str(globals().get("KIND", os.environ.get("NEULAND_KIND", "crag")))
 VARIANT = int(globals().get("VARIANT", os.environ.get("NEULAND_VARIANT", 1)))
-if KIND not in ("shell", "drift", "fern", "log", "crag", "ore"):
-    raise ValueError("KIND must be shell, drift, fern, log, crag or ore, not '%s'" % KIND)
+if KIND not in ("shell", "drift", "fern", "log", "crag", "ore", "agave", "cactus", "scrub"):
+    raise ValueError("KIND must be shell, drift, fern, log, crag, ore, agave, cactus or scrub, not '%s'" % KIND)
 kit = {}
 exec(open(ROOT + "/tools/blender/modelkit.py").read(), kit)
 Part, material, empty = kit["Part"], kit["material"], kit["empty"]
@@ -33,7 +36,9 @@ col = kit["fresh_collection"]("modell")
 for name, hexc in {"schale": ("#f2d8c4", "#e0743c", "#e8c9a0")[VARIANT - 1], "schale_dunkel": ("#d8a08c", "#c85a2c", "#b98a5c")[VARIANT - 1],
                    "treibholz": "#b8ab96", "treibholz_hell": "#d0c5b2", "farn": "#4f8a34", "farn_hell": "#76ac48",
                    "rinde": "#5e4632", "holz": "#c9a670", "moos": "#6b9440", "fels": "#8a847c", "fels_hell": "#a8a298",
-                   "erz": "#a8481f", "erz_hell": "#d9793a", "erz_dunkel": "#5a3a34"}.items():
+                   "erz": "#a8481f", "erz_hell": "#d9793a", "erz_dunkel": "#5a3a34",
+                   "agave": "#7c9a80", "agave_hell": "#a2b894", "kaktus": "#6c9048", "kaktus_hell": "#8cac5c", "frucht": "#c8443c",
+                   "zweig": "#8a7050", "duerr": "#8c8c4c", "duerr_hell": "#b4ac64"}.items():
     material(name, hexc)
 
 rng = random.Random("%s%d" % (KIND, VARIANT))
@@ -152,6 +157,68 @@ elif KIND == "ore":
     else:  # broken pieces
         for k, (x, y) in enumerate(((0.0, 0.0), (0.46, 0.18), (0.10, -0.46))):
             lump(x, y, rng.uniform(0.26, 0.34), rng.uniform(0.32, 0.5), 4, (("erz", "erz_dunkel", "erz_hell"), ("erz_hell", "erz", "erz"), ("erz_dunkel", "erz", "erz_hell"))[k], 0.1, -0.2)
+elif KIND == "agave":
+    for t, (n, l, h, w) in enumerate(((7, 0.62, 0.30, 0.10), (5, 0.42, 0.66, 0.085))):
+        for k in range(n):
+            a = 2 * math.pi * (k + 0.5 * t + rng.uniform(-0.12, 0.12)) / n
+            d, g = (math.cos(a), math.sin(a)), l * rng.uniform(0.9, 1.1)
+            mid, z = 0.45 * g, h * 0.52
+            left, right = (d[0] * mid - d[1] * w, d[1] * mid + d[0] * w, z + 0.05), (d[0] * mid + d[1] * w, d[1] * mid - d[0] * w, z + 0.05)
+            foot, keel, tip = (d[0] * 0.05, d[1] * 0.05, 0.0), (d[0] * mid, d[1] * mid, z - 0.02), (d[0] * g, d[1] * g, h * rng.uniform(0.9, 1.1))
+            # A trough: two halves from the foot to the tip, folded along the keel. The upper leaves have one face each half less.
+            if t == 0:
+                face([foot, keel, tip, left], "agave_hell")
+                face([foot, right, tip, keel], "agave")
+            else:
+                face([foot, left, tip], "agave_hell")
+                face([foot, tip, right], "agave")
+elif KIND == "cactus":
+    def pad(c, a, tilt, r, h, back=True):
+        """A flat, oval pad standing on c, turned by a, leaning by tilt: 5 triangles in front, 5 behind. Returns points on its upper edge."""
+        d, up = (math.cos(a), math.sin(a), 0.0), (-math.sin(a) * math.sin(tilt), math.cos(a) * math.sin(tilt), math.cos(tilt))
+        out = (up[1] * d[2] - up[2] * d[1], up[2] * d[0] - up[0] * d[2], up[0] * d[1] - up[1] * d[0])
+        roll = 0.35 * math.copysign(1, tilt)  # the pads fan out in their own plane
+
+        def at(u, v, t):
+            u, v = u * math.cos(roll) + v * math.sin(roll), v * math.cos(roll) - u * math.sin(roll)
+            return tuple(c[i] + d[i] * u + up[i] * v + out[i] * t for i in range(3))
+        rim = [at(0, 0, 0), at(0.85 * r, 0.32 * h, 0), at(0.8 * r, 0.8 * h, 0), at(0, h, 0), at(-0.8 * r, 0.8 * h, 0), at(-0.85 * r, 0.32 * h, 0)]
+        for s in ((1, -1) if back else (1,)):
+            vs = [bm.verts.new(p) for p in rim]
+            m = bm.verts.new(at(0, 0.55 * h, 0.08 * s))
+            for k in range(6):
+                bm.faces.new((vs[k], vs[(k + 1) % 6], m)).material_index = body._mi("kaktus_hell" if (k < 3) == (s > 0) else "kaktus")
+        return rim[2], rim[3], rim[4]
+    e = pad((0, 0, -0.05), 0.3, 0.12, 0.30, 0.58)
+    f = pad(e[0], 0.8, 0.45, 0.22, 0.44)
+    g = pad(e[2], -0.2, -0.5, 0.23, 0.48)
+    for p in (f[1], f[2], g[0], g[1]):  # fruit on the edges of the upper pads
+        r = 0.045
+        face([(p[0] - r, p[1], p[2] - 0.03), (p[0] + r, p[1], p[2] - 0.03), (p[0] + 0.6 * r, p[1], p[2] + 0.07), (p[0] - 0.6 * r, p[1], p[2] + 0.07)], "frucht")
+elif KIND == "scrub":
+    if VARIANT == 1:
+        for k in range(8):
+            a = 2 * math.pi * (k + rng.uniform(-0.25, 0.25)) / 8
+            l, h, w = rng.uniform(0.25, 0.48), rng.uniform(0.42, 0.75), 0.03
+            c, s = math.cos(a), math.sin(a)
+            face([(-w * s, w * c, 0), (w * s, -w * c, 0), (l * c, l * s, h)], "zweig")
+            for q in range(3):  # narrow leaves along the twig, pointing up and to both sides
+                t = 0.45 + 0.25 * q
+                b = a + (0.9 if q % 2 else -0.9)
+                m, g = (l * c * t, l * s * t, h * t), rng.uniform(0.14, 0.20)
+                face([(m[0] + 0.05 * s, m[1] - 0.05 * c, m[2]), (m[0] - 0.05 * s, m[1] + 0.05 * c, m[2] + 0.03), (m[0] + g * math.cos(b), m[1] + g * math.sin(b), m[2] + 0.17)],
+                     "duerr_hell" if q % 2 else "duerr")
+    else:
+        # Low cushion of stiff, half withered shoots: ridges that run out from the middle, long and short ones in turn
+        for k in range(11):
+            a = 2 * math.pi * (k + rng.uniform(-0.2, 0.2)) / 11
+            c, s, l, h = math.cos(a), math.sin(a), rng.uniform(0.40, 0.52) if k % 2 else rng.uniform(0.22, 0.32), rng.uniform(0.24, 0.34) if k % 2 else rng.uniform(0.44, 0.56)
+            w, mid = 0.11, (0.55 * l * c, 0.55 * l * s, 0.62 * h)
+            left, right = (0.45 * l * c - w * s, 0.45 * l * s + w * c, 0.30 * h), (0.45 * l * c + w * s, 0.45 * l * s - w * c, 0.30 * h)
+            face([(0, 0, 0.02), mid, left], "duerr")
+            face([(0, 0, 0.02), right, mid], "duerr_hell")
+            face([left, mid, (l * c, l * s, h)], "duerr_hell")
+            face([mid, right, (l * c, l * s, h)], "duerr")
 else:
     n = (5, 6, 5)[VARIANT - 1]
     r, h = (0.62, 0.8, 0.5)[VARIANT - 1], (1.7, 1.15, 1.35)[VARIANT - 1]

@@ -37,7 +37,7 @@ struct SceneParams {
 // Eine Instanz eines Modells (model.vert.hlsl): 3x4-Matrix zeilenweise wie gfx::Affine, Toenung und Parteifarbe.
 struct ModelInstance {
     f32 m[12];
-    u32 tint;  // rgb = Zielfarbe, a = Staerke der Mischung (0 = unveraendert)
+    u32 tint;  // rgb = Zielfarbe, a = Staerke der Mischung (0 = unveraendert, but rgb != 0 then recolours the lawns, model.vert.hlsl)
     u32 party; // rgb = Parteifarbe, a = Deckkraft (255 = deckend; darunter nur in der halbtransparenten Liste sinnvoll)
 };
 static_assert(sizeof(ModelInstance) == 56);

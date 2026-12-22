@@ -1,4 +1,4 @@
-# Parts of trees (devlog 075), shared by build_tree.py and build_workspot_woodcutter.py. Loaded with exec() like modelkit.py; needs
+# Parts of trees (devlog 075, palms 104), shared by build_tree.py and build_workspot_woodcutter.py. Loaded with exec() like modelkit.py; needs
 # a Part of it and a random.Random. Metres, z up.
 #
 # The game draws faces from both sides and derives the light from their slope. So tiers and crowns need no inner side, and
@@ -69,3 +69,33 @@ def roots(part, rng, r, length, count, mat):
         for side in (-1, 1):
             foot = (c * r - side * s * w, s * r + side * c * w, -0.03)
             part.bm.faces.new([part.bm.verts.new(p) for p in (top, tip, foot)]).material_index = part._mi(mat)
+
+
+def frond(part, c, a, length, rise, drop, width, mats):
+    """A palm frond from the top of the trunk at c towards the angle a: it climbs by `rise`, arches over and ends `drop` below c.
+    Across it is a roof of two halves, mats = (one half, other half). 8 triangles."""
+    bm = part.bm
+    d, side = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+
+    def at(along, across, z):
+        return bm.verts.new((c[0] + d[0] * along * length + side[0] * across, c[1] + d[1] * along * length + side[1] * across, c[2] + z))
+
+    base, tip = at(0.0, 0.0, 0.0), at(1.0, 0.0, -drop)
+    rows = []
+    for along, w, z in ((0.36, 0.85, rise), (0.74, 1.0, rise * 0.75 - drop * 0.32)):
+        rows.append((at(along, width * w, z - 0.55 * width * w), at(along, 0.0, z), at(along + 0.02, -width * w, z - 0.55 * width * w)))
+    for k in (0, 1):
+        mat = part._mi(mats[k])
+        for f in ((base, rows[0][k], rows[0][k + 1]), (rows[0][k], rows[1][k], rows[1][k + 1], rows[0][k + 1]), (rows[1][k], tip, rows[1][k + 1])):
+            bm.faces.new(f).material_index = mat
+
+
+def palm_crown(part, rng, c, tiers, mats):
+    """Tiers of fronds around c, tiers = [(count, length, rise, drop, width)] from the drooping ones at the bottom to the upright ones in
+    the middle; mats = (dark, middle, light)."""
+    phase = rng.uniform(0, 1)
+    for t, (count, length, rise, drop, width) in enumerate(tiers):
+        pair = (mats[1], mats[0]) if t == 0 else (mats[2], mats[1])
+        for k in range(count):
+            a = TAU * (k + phase + 0.5 * t + rng.uniform(-0.14, 0.14)) / count
+            frond(part, c, a, length * rng.uniform(0.9, 1.08), rise * rng.uniform(0.85, 1.15), drop * rng.uniform(0.8, 1.2), width, pair)

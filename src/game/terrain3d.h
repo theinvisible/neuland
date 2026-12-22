@@ -47,6 +47,9 @@ constexpr f32 kBridgeY = 0.05f;       // deck of a bridge
 // depth). A dark colour of its own for the deep sea would draw a second edge through the transition.
 constexpr u32 kSeaFloorColor = gfx::rgb3(204, 194, 148);
 
+// Lawns in the yards of buildings on a warm island (Devlog 104): the mean colour of the parched grass around them.
+constexpr u32 kDryLawn = gfx::rgb3(194, 174, 98);
+
 // The surface of a tile as it is drawn — the one source for the mesh (buildChunk), the driving height (groundHeight) and the
 // mouse ray (rayHit).
 struct TileSurface {
@@ -101,6 +104,12 @@ struct ChunkLook {
     // In the shallow water along the coast (devlog 077); weed, seagrass: they sway in the current
     std::span<const gfx::MeshBuilder> corals{}, weed{}, seagrass{}, clams{}, urchins{}, reefRocks{};
     std::span<const gfx::MeshBuilder> ore{}; // at a deposit (devlog 080): fewer the more is dug out, none once it is empty
+    // Warm islands (devlog 104): those with a fertility out of `warmGoods` (data::Defs::warmGoods). Their ground is parched, there is no
+    // snow, and they take everything else from the set `warm` points at: its leafTrees are the trees inland, `palms` stand towards
+    // the sea, `beachPalms` lean over the beach along +x. nullptr = all islands look alike.
+    u32 warmGoods = 0;
+    const ChunkLook* warm = nullptr;
+    std::span<const gfx::MeshBuilder> palms{}, beachPalms{};
 };
 void buildChunk(const sim::World& w, i32 cx, i32 cy, gfx::MeshBuilder& out, std::span<const gfx::MeshBuilder> trees = {}, ChunkLook tex = {},
                 sim::BuildingDefs defs = {});

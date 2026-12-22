@@ -163,6 +163,7 @@ void Game::buildModels3d() {
     // Arbeiter (Devlog 067): nur wer ein Modell hat, bekommt einen — kein Ersatzquader fuer die anderen.
     S.workerModel.assign(defs_.buildings().size(), gfx::kNoPart);
     S.workspotModel.assign(defs_.buildings().size(), gfx::kNoPart);
+    S.workspotWarm.assign(defs_.buildings().size(), gfx::kNoPart);
     S.workerLook.assign(defs_.buildings().size(), {});
     for (usize i = 0; i < defs_.buildings().size(); ++i) {
         const std::string& id = defs_.buildings()[i].id;
@@ -179,6 +180,8 @@ void Game::buildModels3d() {
                 }
         }
         if (md.find("workspot:" + id)) S.workspotModel[i] = modelFor("workspot:" + id, {}, 1.f, 1.f, "Arbeitsplatz");
+        const std::string warm = "workspot:" + id + ":warm";
+        S.workspotWarm[i] = md.find(warm) ? modelFor(warm, {}, 1.f, 1.f, "Arbeitsplatz") : S.workspotModel[i];
     }
     S.tierModel.clear();
     for (const sim::PopulationDef::Tier& t : defs_.population().tiers) S.tierModel.push_back(modelFor("tier:" + t.id, {}, 2.f, 2.f, "Wohnstufe"));
@@ -220,6 +223,13 @@ void Game::buildModels3d() {
     baked("reef:clam", S.clams);
     baked("reef:urchin", S.urchins);
     baked("reef:rock", S.reefRocks);
+    baked("tree:palm", S.palms); // warm islands (Devlog 104)
+    baked("tree:beachpalm", S.beachPalms);
+    baked("tree:dry", S.dryTrees);
+    baked("tree:dryrare", S.dryRareTrees);
+    baked("dry:tuft", S.dryTufts);
+    baked("dry:bush", S.dryBushes);
+    baked("dry:crag", S.dryCrags);
 
     S.modelMesh = S.mesh.createMesh(S.modelSet.mesh);
     // Materialien und Licht kommen aus derselben Datei und werden mit den Modellen neu geladen.
@@ -228,6 +238,17 @@ void Game::buildModels3d() {
     S.texLayers = atlas.layers;
     S.roadLook = {{md.layerOf("terrain:dirt"), md.layerOf("terrain:cobble")}, md.layerOf("terrain:bridge"), S.leafTrees, S.rareTrees, S.tufts, S.roadStones, S.kerbs, S.flowers, S.bushes, S.mushrooms,
                   S.ferns, S.logs, S.shells, S.driftwood, S.duneGrass, S.crags, S.corals, S.weed, S.seagrass, S.clams, S.urchins, S.reefRocks, S.ore};
+    S.warmLook = S.roadLook;
+    S.warmLook.leafTrees = S.dryTrees;
+    S.warmLook.rareTrees = S.dryRareTrees;
+    S.warmLook.palms = S.palms;
+    S.warmLook.beachPalms = S.beachPalms;
+    S.warmLook.tufts = S.dryTufts;
+    S.warmLook.bushes = S.dryBushes;
+    S.warmLook.crags = S.dryCrags;
+    S.warmLook.ferns = S.warmLook.mushrooms = {}; // too dry for them
+    S.roadLook.warmGoods = defs_.warmGoods();
+    S.roadLook.warm = &S.warmLook;
     S.params.sunDir = {md.light.sunDir[0], md.light.sunDir[1], md.light.sunDir[2]};
     S.params.sunColor = {md.light.sun[0], md.light.sun[1], md.light.sun[2]};
     S.params.skyColor = {md.light.sky[0], md.light.sky[1], md.light.sky[2]};
@@ -356,6 +377,12 @@ void Game::updateCamera3d(f64 dt, Vec2 panDir, f32 speedPx) {
 }
 
 // --- Treffertest ------------------------------------------------------------------------------------------------
+bool Game::warmIsland3d(IVec2 tile) const {
+    const sim::World& w = world();
+    const u8 island = w.inBounds(tile.x, tile.y) ? w.at(tile.x, tile.y).island : u8{0};
+    return island != 0 && island <= w.islands.size() && (w.islands[island - 1].fertilityMask & s3_.roadLook.warmGoods) != 0;
+}
+
 // Gebaeude: eine Instanz seines Modells, gedreht wie sein Footprint; Rotoren stehen, wo ihr Antrieb sie hinstellt.
 void Game::buildingInstances3d(const sim::Building& b, usize index, u32 tint, std::vector<Scene3D::Inst>& out) const {
     const sim::BuildingDefs bd = defs_.buildingDefs();
@@ -363,6 +390,7 @@ void Game::buildingInstances3d(const sim::Building& b, usize index, u32 tint, st
     const sim::BuildingDef& d = bd[b.def];
     const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
     const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
+    if ((tint >> 24) == 0 && warmIsland3d(b.origin)) tint = terrain3d::kDryLawn & 0x00FFFFFFu; // no tint, only the colour of its lawn
     emitModel3d(out, modelOf3d(b.def, b.tier, b.level), m, tint, partyRgb(b.owner), [&](const gfx::AnimSource& r) {
         return buildingPhase(r.drive, r.cycles, r.period, b, d, index, tickAlpha_, realTime_); // Antriebe: game/anim.h
     });
@@ -751,7 +779,7 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     for (usize i = 1; i < w.buildings.size() && !S.workerModel.empty(); ++i) {
         const sim::Building& b = w.buildings[i];
         if (!b.alive || b.def >= bd.size() || b.def >= S.workerModel.size() || b.status != sim::WorkStatus::Working) continue;
-        const u32 worker = S.workerModel[b.def], spotModel = S.workspotModel[b.def];
+        const u32 worker = S.workerModel[b.def], spotModel = (warmIsland3d(b.origin) ? S.workspotWarm : S.workspotModel)[b.def];
         if (worker == gfx::kNoPart && spotModel == gfx::kNoPart) continue;
         const sim::BuildingDef& d = bd[b.def];
         const IVec2 fp = sim::footprintOf(bd, b);

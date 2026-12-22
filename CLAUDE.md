@@ -47,6 +47,10 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    `mountain:*` aus `build_meadow.py`/`build_nature.py` (≤ 44). Alles wird ins Gelände gebacken, nur auf unbebauten Kacheln.
    Unter Wasser (Devlog 077) wachsen `reef:*`-Modelle aus `build_reef.py` (≤ 62 Dreiecke, `addReef`), nie bis an die
    Oberfläche; was sich in der Strömung wiegt, trägt seine Höhe im Material (`gfx::matSway`, gebogen in `mesh.vert`).
+   Warme Inseln (Devlog 104): Fruchtbarkeit mit `"warm"` in `goods.json` (`Defs::warmGoods`), reine Darstellung. Klima je Chunk aus
+   `Climate`, Pflanzen aus dem zweiten Satz `ChunkLook::warm` (`tree:palm`, `tree:beachpalm`, `tree:dry`, `tree:dryrare`, `dry:*`,
+   `workspot:<id>:warm`). Rasen in Gebäudemodellen braucht das Material `terrain:grass`, sonst bleibt er im Süden grün
+   (`model.vert.hlsl`, `ModelInstance::tint` mit Stärke 0). Kalte Inseln müssen dabei bitgleich bleiben (Test).
    Berge (Devlog 076): eine Kette je Insel aus `sim/mapgen.cpp` (`MountainRange`, `"mountains"` in `islands*.json`), Höhe,
    Fels- und Schneelinie in `terrain3d.cpp` (`mountainRelief`). Wer Größe oder Lage ändert, misst die KI über viele Seeds.
    Eisenvorkommen (Devlog 080): `World::deposits`, gesetzt von `sim/deposits.cpp` nach `"deposits"` in `islands*.json`;

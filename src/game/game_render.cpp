@@ -158,7 +158,7 @@ void Game::prepare(gfx::Frame& f) {
 
     // Minimap-Basisbild alle 2 s neu (Terrain aendert sich durch Wald pflanzen/roden und Bauen auf Wald, Gebaeude kommen dazu)
     if (realTime_ >= minimapNext_) {
-        minimap_.rebuild(world(), defs_.buildingDefs());
+        minimap_.rebuild(world(), defs_.buildingDefs(), defs_.warmGoods());
         minimapNext_ = realTime_ + 2.0;
     }
 

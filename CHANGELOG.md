@@ -8,6 +8,10 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Changed
 
+- **The southern islands look southern.** Islands where tobacco, sugar cane and safflower grow have parched, straw-coloured ground with
+  patches of bare earth, palms along the coast, umbrella pines, olive trees and cypresses inland, agaves and prickly pears, and
+  sandstone mountains without snow. The yards of the houses are just as dry. Woodcutters fell palms there, and the minimap shows these islands in drier colours. Existing
+  savegames get the new look as well; nothing about the rules has changed.
 - **Computer opponents spread out over the islands.** For a colony they now look for an island nobody lives on, instead of all heading
   for the same one. If somebody else gets there first, their ship sails on to the next. Only when no suitable island is empty do they
   share, and then the one with the fewest settlements, which can also be yours.
