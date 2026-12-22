@@ -29,7 +29,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The tag and CMakeLists.txt have to agree. Nothing rewrites the file during the release: what it says is
       # what every package (neuland --version) and every build of this commit reports.
@@ -73,10 +73,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/msvc-env
 
       # Before configure: cmake/Dist.cmake looks for ISCC with find_program and only then adds the target setup.
       - name: Inno Setup
@@ -104,7 +102,7 @@ jobs:
           ls -l "$exe"
           echo "exe=$exe" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: neuland-windows
           path: ${{ steps.package.outputs.exe }}
@@ -121,7 +119,7 @@ jobs:
       - name: Git (for checkout)
         run: apt-get update && apt-get install -y git
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build dependencies
         run: |
@@ -155,7 +153,7 @@ jobs:
           test -f /usr/share/neuland/assets/defs/buildings.json
           test -f /usr/share/neuland/shaders/compiled/mesh.vert.spv
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: neuland-deb
           path: ${{ steps.package.outputs.deb }}
@@ -171,7 +169,7 @@ jobs:
       MANIFEST: packaging/flatpak/io.github.theinvisible.Neuland.yml
       BUNDLE: Neuland-${{ needs.prepare.outputs.version }}-x86_64.flatpak
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Flatpak and flatpak-builder
         run: |
@@ -199,7 +197,7 @@ jobs:
           flatpak-builder --run build-flatpak "$MANIFEST" test -f /app/share/neuland/shaders/compiled/mesh.vert.spv
           flatpak install --user -y --noninteractive "$BUNDLE"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: neuland-flatpak
           path: ${{ env.BUNDLE }}
@@ -211,10 +209,10 @@ jobs:
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Everything this run built: a new package only has to be named neuland-* to end up in the release.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: neuland-*
           merge-multiple: true
@@ -266,7 +264,7 @@ jobs:
           } > release-body.md
           cat release-body.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           name: Neuland ${{ needs.prepare.outputs.version }}
           files: packages/*
