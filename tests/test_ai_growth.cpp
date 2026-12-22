@@ -172,6 +172,9 @@ TEST_CASE("ai: the last tools stay for the trading post of the colony, the first
         e.maxColonies = 1;
         e.cargo = {{gTools, 8}};
     }
+    u32 overseas = 3; // fertility of the other island: one more than at home
+    u64 blocked = 0;
+    i32 onBoard = 0;
     auto mills = [&](i32 tools, i32 atLeast, int toolmaker) { // 0 = none, 1 = one that stands, 2 = one that works
         auto d2 = defs;
         if (toolmaker) d2[kWoodcutter].production.outputGood = gTools;
@@ -187,7 +190,16 @@ TEST_CASE("ai: the last tools stay for the trading post of the colony, the first
             if (toolmaker > 1) w.buildings[h].status = sim::WorkStatus::Working;
         }
         w.city(1, 2).stock[gTools] = tools;
+        w.islands[0].fertilityMask = 1;
+        w.islands[1].fertilityMask = overseas;
+        if (onBoard > 0) {
+            sim::Ship ship;
+            ship.owner = 2;
+            ship.hold[0] = {gTools, onBoard};
+            w.ships.push_back(ship);
+        }
         sim::AiState st;
+        st.sea.failedMask = blocked;
         return countDef(aiRound(w, sd2, st), kMill);
     };
     CHECK(mills(10, 0, 0) == 1); // 8 are left
@@ -195,6 +207,19 @@ TEST_CASE("ai: the last tools stay for the trading post of the colony, the first
     CHECK(mills(9, 1, 0) == 1); // without its first one there is no settlement to send a ship from
     CHECK(mills(9, 0, 2) == 1); // somebody makes new ones
     CHECK(mills(9, 0, 1) == 0); // Devlog 097: one that only stands makes none, a toolsmith without a smelter for example
+    // Devlog 102: what is on board already is not kept a second time ...
+    onBoard = 8;
+    CHECK(mills(2, 0, 0) == 1);
+    onBoard = 5;
+    CHECK(mills(5, 0, 0) == 1);
+    CHECK(mills(4, 0, 0) == 0);
+    onBoard = 0;
+    // ... and nothing is kept for a voyage that leads nowhere
+    blocked = u64{1} << 2;
+    CHECK(mills(2, 0, 0) == 1);
+    blocked = 0;
+    overseas = 1;
+    CHECK(mills(2, 0, 0) == 1);
 }
 
 TEST_CASE("ai: rules for the tool chain — stock, partner and ore that can be reached (Devlog 085)") {
@@ -320,7 +345,13 @@ TEST_CASE("ai: acceptance — it makes its own tools and clears the chain away o
     CHECK(gone > built);
     // Devlog 097: the twenty tools of the start are all spoken for (the first weaver and bakery, the cargo of the colony, the
     // kite chain), so the stock may touch zero before the toolsmith delivers; before, it never fell below 14 because there was
-    // nothing to build with them. What counts is that new ones come: at the end there are tools again.
+    // nothing to build with them. What counts is that new ones come. Devlog 102: counted with those in the buildings that stand,
+    // not in the stock alone. The chain is done ten minutes earlier now, and by then a second kite chain has taken the tools.
     CHECK(least >= 0);
-    CHECK(w.city(home, ai).stock[tools] >= 10);
+    i32 owned = w.city(home, ai).stock[tools];
+    for (const sim::Building& b : w.buildings)
+        if (b.alive && b.owner == ai)
+            for (const sim::GoodAmount& m : sd.buildings[b.def].cost.materials)
+                if (m.first == static_cast<i32>(tools)) owned += m.second;
+    CHECK(owned >= 40); // twice what the party began with
 }

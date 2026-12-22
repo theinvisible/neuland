@@ -581,3 +581,126 @@ TEST_CASE("ai sea: two parties share the warm island, and the colony of the seco
     }
     CHECK(working >= 3);
 }
+
+namespace {
+// A ship of party 2 at its pier on island 1
+u16 shipAtHome(SeaWorld& s, const sim::SimDefs& sd) {
+    const sim::BuildingHandle pier = sim::placePierNextTo(s.w, s.bd, {2, 12}, {1, 1}, 1, seaDef("pier"), 2);
+    REQUIRE(pier != 0);
+    const u16 ship = sim::spawnShip(s.w, sd.ships, 0, {42, 14}, 0, 2);
+    REQUIRE(ship != 0);
+    sim::NavScratch nav;
+    sim::orderMove(s.w, s.bd, sd.ships, sd.navDef(), ship, s.w.buildings[pier].origin, nav);
+    for (int t = 0; t < 1000 && s.w.ships[ship - 1].state == sim::ShipState::Moving; ++t) sim::updateShips(s.w, s.bd, sd.ships);
+    REQUIRE(sim::dockedIsland(s.w, s.bd, s.w.ships[ship - 1]) == 1);
+    return ship;
+}
+} // namespace
+
+TEST_CASE("ai sea: what goes on board is not spent a second time in the same round (Devlog 102)") {
+    sim::AiDef ai = seaDefs().ai();
+    const u16 house = seaDef("house");
+    sim::AiRule houseRule{house, 1, 1, 0};
+    houseRule.where = sim::AiRule::Where::Home;
+    ai.rules = {houseRule};
+    sim::SimDefs sd = seaDefs().simDefs();
+    sd.ai = &ai;
+    for (const i32 left : {2, 10}) { // a house takes 3 wood
+        SeaWorld s;
+        const u16 ship = shipAtHome(s, sd);
+        s.stock(1, "wood") = 50 + left;
+        s.stock(1, "tools") = 8;
+        sim::AiState st;
+        st.sea.phase = sim::AiSeaPhase::Loading;
+        st.sea.island = 2;
+        const std::vector<sim::Command> cmds = aiRound(s.w, sd, st);
+        CHECK(std::any_of(cmds.begin(), cmds.end(), [](const sim::Command& c) { return std::holds_alternative<sim::Transfer>(c); }));
+        CHECK(countDef(cmds, house) == (left >= 3 ? 1 : 0));
+        s.w.player(2).kind = sim::PlayerKind::Human; // carry out exactly these commands
+        std::vector<sim::PlayerCommand> all;
+        for (const sim::Command& c : cmds) all.push_back({2, c});
+        sim::step(s.w, sd, all);
+        CHECK(standingOn(s.w, 1, house) == (left >= 3 ? 1 : 0));
+        CHECK(sim::holdTotal(s.w.ships[ship - 1], seaGood("wood")) == 50);
+    }
+}
+
+TEST_CASE("ai sea: houses wait for the cargo of a colony, but not for a voyage that leads nowhere (Devlog 102)") {
+    sim::AiDef ai = seaDefs().ai();
+    const u16 house = seaDef("house");
+    sim::AiRule houseRule{house, 1, 1, 0};
+    houseRule.where = sim::AiRule::Where::Home;
+    ai.rules = {houseRule};
+    ai.expansion[1].saveHouses = ai.expansion[1].triggerHouses = 1;
+    ai.expansion[1].trade = false;
+    sim::SimDefs sd = seaDefs().simDefs();
+    sd.ai = &ai;
+    enum class Overseas { Open, Barren, Blocked, Taken };
+    for (const Overseas o : {Overseas::Open, Overseas::Barren, Overseas::Blocked, Overseas::Taken}) {
+        SeaWorld s;
+        shipAtHome(s, sd);
+        const sim::BuildingHandle h = sim::placeBuilding(s.w, s.bd, house, {14, 9}, 1, 2);
+        REQUIRE(h != 0);
+        s.w.buildings[h].tier = 1; // settlers want what grows overseas
+        s.w.buildings[h].residents = 100;
+        s.stock(1, "wood") = 10; // not enough for the cargo, enough for a house
+        sim::AiState st;
+        if (o == Overseas::Barren) s.w.islands[1].fertilityMask = s.w.islands[0].fertilityMask;
+        if (o == Overseas::Blocked) st.sea.failedMask = u64{1} << 2;
+        if (o == Overseas::Taken) // the whole island belongs to somebody else: no site
+            for (const i32 x : {52, 70}) REQUIRE(sim::placeBuilding(s.w, s.bd, seaDef("kontor"), {x, 12}, 2, x == 52 ? u8{1} : u8{3}) != 0);
+        CAPTURE(static_cast<int>(o));
+        const std::vector<sim::Command> cmds = aiRound(s.w, sd, st);
+        CHECK(countDef(cmds, house) == (o == Overseas::Open ? 0 : 1));
+        CHECK(st.sea.phase == sim::AiSeaPhase::Idle);
+        CHECK((st.sea.failedMask != 0) == (o == Overseas::Blocked || o == Overseas::Taken));
+    }
+}
+
+TEST_CASE("ai sea: ground for the kite chain is kept where the AI may build, off the wood of its own woodcutters (Devlog 102)") {
+    SeaWorld s;
+    s.river();
+    const sim::SimDefs sd = seaDefs().simDefs();
+    const u16 cutter = seaDef("woodcutter");
+    std::vector<sim::AiKept> kept;
+    sim::aiKeptGround(s.w, sd, 2, kept);
+    auto chain = [&](const sim::AiKept& k) { return k.forDef == seaDef("dye_works") || k.forDef == seaDef("kite_maker"); };
+    REQUIRE(std::count_if(kept.begin(), kept.end(), chain) == 2);
+    // A wood over all of that ground, and a woodcutter it feeds
+    IVec2 at{-1, -1};
+    for (const sim::AiKept& k : kept)
+        if (chain(k)) at = {k.area.x, k.area.y};
+    for (i32 y = at.y - 3; y <= at.y + 4; ++y)
+        for (i32 x = at.x - 3; x <= at.x + 4; ++x)
+            if (s.w.inBounds(x, y) && s.w.at(x, y).terrain == sim::Terrain::Grass && s.w.at(x, y).building == 0) s.w.at(x, y).terrain = sim::Terrain::Forest;
+    sim::BuildingHandle h = 0;
+    for (i32 r = 1; r <= 3 && h == 0; ++r)
+        for (i32 dy = -r; dy <= r && h == 0; ++dy)
+            for (i32 dx = -r; dx <= r && h == 0; ++dx)
+                if (sim::footprintDistance({at.x + dx, at.y + dy}, {2, 2}, at, {2, 2}) >= 1) h = sim::placeBuilding(s.w, s.bd, cutter, {at.x + dx, at.y + dy}, 1, 2);
+    REQUIRE(h != 0);
+    REQUIRE(sim::footprintOnOwnForest(s.w, s.bd, at, {2, 2}, 1, 2));
+    sim::aiKeptGround(s.w, sd, 2, kept);
+    int found = 0;
+    for (const sim::AiKept& k : kept) {
+        if (!chain(k)) continue;
+        ++found;
+        CHECK_FALSE(sim::footprintOnOwnForest(s.w, s.bd, {k.area.x, k.area.y}, {k.area.w, k.area.h}, 1, 2));
+    }
+    CHECK(found == 2);
+    // And the AI does not plant it up: the woodcutter wants more trees than it has, none of them goes onto kept ground
+    for (i32 y = 0; y < s.w.size.y; ++y)
+        for (i32 x = 0; x < s.w.size.x; ++x)
+            if (s.w.at(x, y).terrain == sim::Terrain::Forest) s.w.at(x, y).terrain = sim::Terrain::Grass;
+    s.w.buildings[h].efficiency = 0;
+    sim::aiKeptGround(s.w, sd, 2, kept);
+    REQUIRE(!kept.empty());
+    sim::AiState st;
+    int planted = 0;
+    for (const sim::Command& c : aiRound(s.w, sd, st))
+        if (const auto* p = std::get_if<sim::PlantForest>(&c)) {
+            ++planted;
+            for (const sim::AiKept& k : kept) CHECK_FALSE((p->tile.x >= k.area.x && p->tile.x < k.area.right() && p->tile.y >= k.area.y && p->tile.y < k.area.bottom()));
+        }
+    CHECK(planted > 0);
+}

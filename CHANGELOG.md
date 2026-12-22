@@ -13,6 +13,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   kites for the rest of the game. They now look for a coast with enough free land of their own, or for another island.
 - **Computer opponents bring their ship home after a failed voyage.** It used to stay off the foreign coast for good, with its cargo on
   board. Now it returns and tries again after a while, and an island that was full or out of reach once gets another chance.
+- **Computer opponents no longer save up for a colony they cannot found.** One that finds no free land overseas puts its wood and tools
+  into the town at home instead of holding them back. Nor does it plan houses with wood that is just going on board its ship.
 
 ## [0.3.0] - 2026-12-20
 

@@ -249,6 +249,14 @@ void aiImports(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, 
 // Computed from the world alone, so the AI needs no memory for it: it sets the route whenever this differs from the ship's.
 TradeRoute aiRoute(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, u16 ship);
 
+// The ground a party keeps free right now, for its mines, its mill and the first workshops of a chain (Devlog 085, 097), and the
+// def it is kept for (LayoutScratch::kKeepForNobody for a mine). Worked out from the world in every round; here for the tests.
+struct AiKept {
+    IRect area{};
+    u16 forDef = 0;
+};
+void aiKeptGround(const World& w, const SimDefs& d, u8 player, std::vector<AiKept>& out);
+
 // Gegner der Default-Partie aufsetzen (M14): fuer jede Insel-ID aus `AiDef::opponents` eine KI-Partei —
 // `Player::kind = Ai`, Startgeld wie der Mensch, Kontor + Anleger, Startlager der Insel. Kein Schiff.
 // Seit M20 ist das ein Sonderfall von `setupMatch` (sim/match.h), dort steht die ganze Startsequenz.

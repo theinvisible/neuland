@@ -915,6 +915,26 @@ TEST_CASE("m20: abriss-cooldown — was gerade abgerissen wurde, baut die ki ein
     CHECK(housesIn(cooling) >= 1);
 }
 
+TEST_CASE("ai: a field without its farm goes, and the lock on the workshop torn down before it stays (Devlog 102)") {
+    const auto defs = makeAiDefs();
+    const auto pop = makeTestPop();
+    sim::AiDef aiDef = makeBehaviourAi(true, true, 1);
+    aiDef.rules = {{kHouse, 1, 1, 6}};
+    sim::SimDefs sd{defs, &pop};
+    sd.ai = &aiDef;
+    sim::World w = makeAiWorld(defs, pop);
+    w.tick = 1000;
+    REQUIRE(sim::placeBuilding(w, defs, kField, {28, 8}, 1, 2) != 0);
+    sim::AiState st;
+    st.lastDemolishTick = 900;
+    st.lastDemolishDef = kHouse;
+    const std::vector<sim::Command> cmds = aiRound(w, sd, st);
+    CHECK(std::any_of(cmds.begin(), cmds.end(), [](const sim::Command& c) { return std::holds_alternative<sim::Demolish>(c); }));
+    CHECK(countDef(cmds, kHouse) == 0); // still locked, in the same round and after it
+    CHECK(st.lastDemolishDef == kHouse);
+    CHECK(st.lastDemolishTick == 900);
+}
+
 TEST_CASE("m20: resourceCheck setzt keinen betrieb mit effizienz 0; bauplatzqualitaet ist deterministisch und wirkt") {
     // Seit Devlog 033 ist das Suchfenster das Baugebiet des Hubs. Mit dem gestutzten Radius 3 aus
     // makeSmallRadiusDefs waere es 9x9 — zu klein, als dass 1 und 4 Kandidaten je verschieden waehlen koennten.
