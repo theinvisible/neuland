@@ -1068,6 +1068,47 @@ struct AiRound {
         return false;
     }
 
+    // An island as the place for a colony, and what counts for it in this order (Devlog 103): how many of the missing goods
+    // (s.goods) it brings, how few other parties live there, new fertilities and a village that sells, the way from home.
+    struct ColonyTarget {
+        u8 island = 0; // 0 = none
+        i32 covered = 0, parties = 0;
+        int score = 0;
+        i64 dist = 0;
+        bool operator>(const ColonyTarget& o) const {
+            if (covered != o.covered) return covered > o.covered;
+            if (parties != o.parties) return parties < o.parties;
+            if (score != o.score) return score > o.score;
+            return dist < o.dist;
+        }
+    };
+    ColonyTarget colonyTarget(const Island& isl, u32 ownMask) const {
+        ColonyTarget t;
+        bool sells = false;
+        for (const i32 g : s.goods) {
+            const bool village = exp.trade && villageSelling(w, defs, isl.id, g); // M21: buying instead of growing
+            sells = sells || village;
+            t.covered += village || producibleWith(defs, ownMask | isl.fertilityMask, g) ? 1 : 0;
+        }
+        // Trading posts anybody can see, nobody's plans: World::ai of the others stays unread. The person counts like an AI.
+        for (u8 p = 1; p <= kMaxPlayers; ++p)
+            t.parties += p != player && w.player(p).economic() && isl.city(p).kontor != 0 ? 1 : 0;
+        t.score = std::popcount(isl.fertilityMask & ~ownMask) + (sells ? 100 : 0);
+        t.dist = bboxDist2(isl.bbox, w.islands[home - 1].bbox);
+        if (t.covered > 0) t.island = isl.id;
+        return t;
+    }
+    // The best island without an own trading post that is not blocked, the smallest id among equals. Until Devlog 102 nobody
+    // asked who lived there: two AIs took the same island with a third one empty, in 49 of 60 games on the large map.
+    ColonyTarget pickColony(u32 ownMask) const {
+        ColonyTarget best;
+        for (const Island& isl : w.islands) {
+            if (isl.id == 0 || isl.city(player).kontor != 0 || blockedIsland(st.sea.failedMask, isl.id)) continue;
+            if (const ColonyTarget t = colonyTarget(isl, ownMask); t.island != 0 && (best.island == 0 || t > best)) best = t;
+        }
+        return best;
+    }
+
     // What the ship of the party has on board of a good, with what this round loads
     i32 loaded(i32 good) const {
         for (const Ship& ship : s.sandbox.ships)
@@ -1653,6 +1694,28 @@ struct AiRound {
                     emitSea(Transfer{shipNo, good, amount});
                     if (const u8 at = dockedIsland(w, defs, ship)) transferAtDock(s.sandbox, defs, d.ships[ship.def], s.sandbox.ships[shipNo - 1], at, good, amount);
                 };
+                // Somebody else was faster (Devlog 103): with the cargo on board, on to an island that is as good and has fewer
+                // parties. Really fewer, or two ships would chase each other round the map. Two that set out for the same
+                // island at the same time part here, the one that founds first keeps it.
+                auto turnAside = [&](IVec2& origin, IVec2& pier) {
+                    const ColonyTarget now = colonyTarget(w.islands[sea.island - 1], ownMask);
+                    if (now.parties == 0) return false;
+                    const ColonyTarget other = pickColony(ownMask);
+                    if (other.island == 0 || other.island == sea.island || other.covered < now.covered || other.parties >= now.parties) return false;
+                    if (!kontorSpot(w, defs, other.island, player, origin, pier, exp.minColonyLand)) {
+                        failIsland(other.island); // no room there: blocked, and the old target stands
+                        return false;
+                    }
+                    sea.island = other.island;
+                    sea.tries = 0;
+                    return true;
+                };
+                auto sailTo = [&](IVec2 origin, IVec2 pier) {
+                    sea.origin = origin;
+                    sea.since = w.tick;
+                    sea.phase = AiSeaPhase::Sailing;
+                    emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin});
+                };
                 const bool timedOut = w.tick - sea.since > exp.phaseTimeoutTicks;
                 const usize colonies = s.islands.size() - 1;
                 switch (sea.phase) {
@@ -1669,29 +1732,7 @@ struct AiRound {
                         if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods) ||
                             w.city(home, player).stock[static_cast<usize>(g.first)] + holdTotal(ship, g.first) < g.second)
                             cargoOk = false;
-                    // Zielinsel: ohne eigenes Kontor, nicht als gescheitert markiert, macht die fehlenden Waren herstellbar;
-                    // bevorzugt die mit den meisten neuen Fruchtbarkeiten, dann die naechste, dann die kleinste ID.
-                    u8 best = 0;
-                    int bestScore = 0;
-                    i64 bestDist = 0;
-                    const IRect& homeBox = w.islands[home - 1].bbox;
-                    for (const Island& isl : w.islands) {
-                        if (isl.city(player).kontor != 0 || isl.id == 0) continue;
-                        if (blockedIsland(sea.failedMask, isl.id)) continue;
-                        bool helps = false, sells = false;
-                        for (const i32 g : s.goods) {
-                            if (producibleWith(defs, ownMask | isl.fertilityMask, g)) helps = true;
-                            if (exp.trade && villageSelling(w, defs, isl.id, g)) helps = sells = true; // M21: kaufen statt anbauen
-                        }
-                        if (!helps) continue;
-                        const int score = std::popcount(isl.fertilityMask & ~ownMask) + (sells ? 100 : 0);
-                        const i64 dist = bboxDist2(isl.bbox, homeBox);
-                        if (best == 0 || score > bestScore || (score == bestScore && dist < bestDist)) {
-                            best = isl.id;
-                            bestScore = score;
-                            bestDist = dist;
-                        }
-                    }
+                    const u8 best = pickColony(ownMask).island;
                     if (best == 0) break;
                     // Is there a site at all? Asked before the cargo is saved up (Devlog 102), the next island gets its turn next round.
                     // While it is saved up only in every eighth round: the search looks at the whole island, and asking every time
@@ -1715,15 +1756,12 @@ struct AiRound {
                     if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home || timedOut) { sea.phase = AiSeaPhase::Idle; break; }
                     if (holdHas(ship, exp.cargo)) {
                         IVec2 origin, pier;
-                        if (!kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) {
+                        if (!turnAside(origin, pier) && !kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) {
                             failIsland(sea.island);
                             sea.phase = AiSeaPhase::Idle; // Ladung bleibt an Bord und zaehlt beim naechsten Versuch
                             break;
                         }
-                        sea.origin = origin;
-                        sea.since = w.tick;
-                        sea.phase = AiSeaPhase::Sailing;
-                        emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin});
+                        sailTo(origin, pier);
                         break;
                     }
                     for (const GoodAmount& g : exp.cargo) {
@@ -1735,6 +1773,7 @@ struct AiRound {
                 }
                 case AiSeaPhase::Sailing: {
                     if (ship.noPath || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Idle; break; }
+                    if (IVec2 origin, pier; turnAside(origin, pier)) { sailTo(origin, pier); break; }
                     if (ship.state == ShipState::Moving) break;
                     if (footprintDistance(posTile(ship.pos), {1, 1}, sea.origin, kontorFp) <= d.navDef().foundRadius) {
                         sea.since = w.tick;
@@ -1757,6 +1796,7 @@ struct AiRound {
                     }
                     if (++sea.tries > exp.maxTries || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
                     IVec2 origin, pier;
+                    if (turnAside(origin, pier)) { sailTo(origin, pier); break; }
                     if (!kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
                     sea.origin = origin;
                     if (footprintDistance(posTile(ship.pos), {1, 1}, origin, kontorFp) <= d.navDef().foundRadius) emitSea(FoundKontor{shipNo, origin});

@@ -4,7 +4,7 @@
     tools/measure-ai.py --out docs/messungen/<name>.json          # measure
     tools/measure-ai.py --compare old.json new.json               # difference, paired by seed
 
-Runs sim_headless without a scenario, party 1 does nothing: on the first three setups one AI settles alone, on the "x2" and "x5"
+Runs sim_headless without a scenario, party 1 does nothing: on the first three setups one AI settles alone, on the "x2", "x3" and "x5"
 ones several share the map and its few warm islands (Devlog 101); there every party counts as a run of its own. Everything except the tick times is
 deterministic, so two runs of the same build give the same file. Needs a release build (--bin for another one).
 """
@@ -29,11 +29,12 @@ SETUPS = (
     ("512", "islands_512.json", (3,), 0.25),
     ("160 x2", "islands.json", (2, 3), 0.5),  # the second one founds its colony on the home island of the first
     ("512 x5", "islands_512.json", (2, 3, 4, 5, 6), 0.125),
+    ("512 x3", "islands_512.json", (2, 3, 5), 0.125),  # two islands stay empty: does everybody find one of their own (Devlog 103)?
 )
 ROW = re.compile(r"^ *(\d+) +(\d+) +(-?\d+) +([+-][\d.]+) +(\d+) +(\d+) +(\d+) +(\d+) +(\d+)/(\d+)")
 DECLINES = re.compile(r"Partei (\d+): (\d+) Abstiege")
 PARTY = re.compile(r"== Partei (\d+) ")
-COLONY = re.compile(r"Kolonie Insel \d+: (\d+) Gebaeude")
+COLONY = re.compile(r"Kolonie Insel (\d+): (\d+) Gebaeude(?:, (\d+) andere)?")
 WALK = re.compile(r"Wege (\w+) +Einwohner zu ([\d.]+) % unterwegs, hoechstens ([\d.]+) %, (\d+) von (\d+)")
 
 
@@ -45,7 +46,7 @@ def run(task):
     # declines: houses that fell back a tier in the whole run (Devlog 086; older measurements do not have it)
     # colony: buildings overseas beside trading post, pier, market houses and fields, None without a colony (Devlog 101)
     runs = {p: {"setup": setup, "profile": profile, "seed": seed, "party": p, "firstSettler": None, "firstCitizen": None, "at": {},
-                "walk": {}, "declines": 0, "colony": None} for p in range(2, 2 + len(islands))}
+                "walk": {}, "declines": 0, "colony": None, "colonyAt": None, "sharedWith": None} for p in range(2, 2 + len(islands))}
     cur = None  # party of the final table the line belongs to
     for line in out.splitlines():
         if m := ROW.match(line):
@@ -66,7 +67,8 @@ def run(task):
         elif m := PARTY.search(line):
             cur = runs.get(int(m[1]))
         elif cur and (m := COLONY.search(line)):
-            cur["colony"] = int(m[1])
+            cur["colony"], cur["colonyAt"] = int(m[2]), int(m[1])
+            cur["sharedWith"] = int(m[3]) if m[3] else None  # other parties on that island; older binaries do not say
         elif cur and (m := WALK.search(line)):
             cur["walk"][m[1]] = {"mean": float(m[2]), "max": float(m[3]), "over80": int(m[4]), "houses": int(m[5])}
         elif line.startswith("worldHash"):
@@ -146,7 +148,8 @@ def colonies(rs):
     if not all("colony" in r for r in rs):
         return "–"
     v = [r["colony"] for r in rs if r["colony"] is not None]
-    return f"{len(v)}/{len(rs)}, {sum(n == 0 for n in v)} empty"
+    shared = [r["sharedWith"] for r in rs if r.get("sharedWith") is not None]
+    return f"{len(v)}/{len(rs)}, {sum(n == 0 for n in v)} empty" + (f", {sum(n > 0 for n in shared)} shared" if shared else "")
 
 
 def pair_key(r):

@@ -704,3 +704,184 @@ TEST_CASE("ai sea: ground for the kite chain is kept where the AI may build, off
         }
     CHECK(planted > 0);
 }
+
+namespace {
+// Four islands: home (1) in the northwest, B (2) next to it, C (3) south of B, D (4) far in the east. The settlers of party 2
+// miss kites, and safflower grows on all three of the others. Parties 1 and 3 are there to be faster.
+struct Archipelago {
+    sim::World w = makeFlatWorld(150, 64, sim::Terrain::Water);
+    sim::BuildingDefs bd = seaDefs().buildingDefs();
+    const sim::SimDefs sd = seaDefs().simDefs();
+    u16 ship = 0;
+    explicit Archipelago(u32 homeGrows = grows({"grain", "wool"})) {
+        const IRect box[4] = {{2, 3, 36, 24}, {46, 3, 32, 24}, {46, 36, 32, 24}, {110, 3, 32, 24}};
+        w.islands.resize(4);
+        for (u8 k = 0; k < 4; ++k) {
+            landBlock(w, box[k], static_cast<u8>(k + 1));
+            w.islands[k].id = static_cast<u8>(k + 1);
+            w.islands[k].name = std::string(1, static_cast<char>('A' + k));
+            w.islands[k].bbox = box[k];
+            w.islands[k].fertilityMask = k == 0 ? homeGrows : grows({"tobacco", "sugar", "safflower"});
+        }
+        sim::initEconomy(w, seaDefs().population());
+        w.player(1).kind = sim::PlayerKind::Human;
+        w.player(2).kind = w.player(3).kind = sim::PlayerKind::Ai;
+        w.player(2).money = 100000;
+        w.player(2).peakResidents.fill(1000);
+        w.aiState(3).nextThink = ~u64{0}; // party 3 only stands there
+        REQUIRE(sim::placeBuilding(w, bd, seaDef("kontor"), {10, 12}, 1, 2) != 0);
+        const sim::BuildingHandle h = sim::placeBuilding(w, bd, seaDef("house"), {14, 9}, 1, 2);
+        REQUIRE(h != 0);
+        w.buildings[h].tier = 1;
+        w.buildings[h].residents = 100;
+        const sim::BuildingHandle h2 = sim::placeBuilding(w, bd, seaDef("house"), {17, 9}, 1, 2); // the normal AI wants two full houses
+        REQUIRE(h2 != 0);
+        w.buildings[h2].tier = 1;
+        w.buildings[h2].residents = 100;
+        const sim::BuildingHandle pier = sim::placePierNextTo(w, bd, {2, 12}, {1, 1}, 1, seaDef("pier"), 2);
+        REQUIRE(pier != 0);
+        ship = sim::spawnShip(w, sd.ships, 0, {42, 14}, 0, 2);
+        REQUIRE(ship != 0);
+        sim::NavScratch nav;
+        sim::orderMove(w, bd, sd.ships, sd.navDef(), ship, w.buildings[pier].origin, nav);
+        for (int t = 0; t < 1000 && w.ships[ship - 1].state == sim::ShipState::Moving; ++t) sim::updateShips(w, bd, sd.ships);
+        REQUIRE(sim::dockedIsland(w, bd, w.ships[ship - 1]) == 1);
+        w.city(1, 2).stock[static_cast<usize>(seaGood("wood"))] = 90;
+        w.city(1, 2).stock[static_cast<usize>(seaGood("tools"))] = 20;
+    }
+    // A trading post in the west of the island, which leaves enough ground in the east for one more
+    void settle(u8 island, u8 player) {
+        const IRect& b = w.islands[island - 1].bbox;
+        REQUIRE(sim::placeBuilding(w, bd, seaDef("kontor"), {b.x + (player == 1 ? 1 : 5), b.y + (player == 1 ? 3 : 16)}, island, player) != 0);
+    }
+    void loadCargo() {
+        for (const sim::GoodAmount& g : seaDefs().ai().expansion[1].cargo) sim::loadHold(w.ships[ship - 1], sd.ships[0], g.first, g.second);
+        REQUIRE(sim::holdHas(w.ships[ship - 1], seaDefs().ai().expansion[1].cargo));
+    }
+    // Where does the AI want to go?
+    u8 target(u64 blocked = 0) {
+        sim::AiState st;
+        st.sea.failedMask = blocked;
+        aiRound(w, sd, st);
+        CHECK(st.sea.phase == sim::AiSeaPhase::Loading);
+        return st.sea.island;
+    }
+};
+
+const sim::MoveShip* moveIn(const std::vector<sim::Command>& cmds) {
+    for (const sim::Command& c : cmds)
+        if (const auto* m = std::get_if<sim::MoveShip>(&c)) return m;
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("ai sea: a colony goes to an empty island first, and to the one with the fewest parties if there is none (Devlog 103)") {
+    SUBCASE("nobody anywhere: the nearest") {
+        Archipelago a;
+        CHECK(a.target() == 2);
+    }
+    SUBCASE("the near one is taken, by the person or by another AI") {
+        for (const u8 who : {u8{1}, u8{3}}) {
+            Archipelago a;
+            a.settle(2, who);
+            CHECK(a.target() == 3);
+            a.settle(3, who == 1 ? 3 : 1);
+            CHECK(a.target() == 4);                 // far away, but empty
+            CHECK(a.target(u64{1} << 4) == 2);      // blocked: then with one other, the nearer of the two
+        }
+    }
+    SUBCASE("none is empty: the one with the fewest") {
+        Archipelago a;
+        a.settle(2, 1);
+        a.settle(2, 3);
+        a.settle(3, 1);
+        a.settle(4, 1);
+        a.settle(4, 3);
+        CHECK(a.target() == 3);
+    }
+    SUBCASE("natives are no party") {
+        Archipelago a;
+        a.w.player(8).kind = sim::PlayerKind::Neutral;
+        REQUIRE(sim::placeBuilding(a.w, a.bd, seaDef("village_north"), {60, 8}, 2, 8) != 0);
+        CHECK(a.target() == 2);
+    }
+    SUBCASE("an empty island that helps less is no better") {
+        Archipelago a(0); // nothing grows at home: bread, cloth and kites are missing
+        a.w.islands[1].fertilityMask = grows({"grain", "wool", "safflower"});
+        a.w.islands[2].fertilityMask = a.w.islands[3].fertilityMask = grows({"grain"});
+        a.settle(2, 1);
+        CHECK(a.target() == 2);
+    }
+}
+
+TEST_CASE("ai sea: a ship turns aside to an empty island when somebody else was faster (Devlog 103)") {
+    for (const sim::AiSeaPhase phase : {sim::AiSeaPhase::Loading, sim::AiSeaPhase::Sailing, sim::AiSeaPhase::Founding}) {
+        CAPTURE(static_cast<int>(phase));
+        Archipelago a;
+        a.loadCargo();
+        sim::AiState st;
+        st.sea.phase = phase;
+        st.sea.island = 2;
+        st.sea.origin = {60, 12};
+        if (phase != sim::AiSeaPhase::Loading) {
+            sim::NavScratch nav;
+            sim::orderMove(a.w, a.bd, a.sd.ships, a.sd.navDef(), a.ship, {44, 14}, nav);
+            REQUIRE(a.w.ships[a.ship - 1].state == sim::ShipState::Moving);
+            sim::AiState quiet = st;
+            if (phase == sim::AiSeaPhase::Sailing) {
+                CHECK(moveIn(aiRound(a.w, a.sd, quiet)) == nullptr); // the island is still empty: straight on
+                CHECK(quiet.sea.island == 2);
+            }
+        }
+        a.settle(2, 3);
+        const std::vector<sim::Command> cmds = aiRound(a.w, a.sd, st);
+        CHECK(st.sea.island == 3);
+        CHECK(st.sea.phase == sim::AiSeaPhase::Sailing);
+        const sim::MoveShip* move = moveIn(cmds);
+        REQUIRE(move);
+        CHECK(move->target.y >= 34); // towards C
+        // It gets there and stays with it
+        a.w.aiState(2) = st;
+        std::vector<sim::PlayerCommand> all;
+        for (const sim::Command& c : cmds) all.push_back({2, c});
+        sim::step(a.w, a.sd, all);
+        for (int t = 0; t < 3000 && a.w.city(3, 2).kontor == 0; ++t) sim::step(a.w, a.sd, sim::kNoCommands);
+        CHECK(a.w.city(3, 2).kontor != 0);
+        CHECK(a.w.city(2, 2).kontor == 0);
+    }
+    // Everywhere else it is as full: no reason to turn round
+    Archipelago a;
+    a.loadCargo();
+    for (const u8 island : {u8{2}, u8{3}, u8{4}}) a.settle(island, 3);
+    sim::AiState st;
+    st.sea.phase = sim::AiSeaPhase::Loading;
+    st.sea.island = 2;
+    CHECK(moveIn(aiRound(a.w, a.sd, st)));
+    CHECK(st.sea.island == 2);
+    CHECK(st.sea.failedMask == 0);
+}
+
+TEST_CASE("ai sea: two AIs from cold islands get a warm one each (large map, Devlog 103)") {
+    data::Defs defs;
+    REQUIRE(defs.load(kDefsDir));
+    REQUIRE(defs.loadIslands(std::string(kDefsDir) + "/islands_512.json"));
+    const sim::SimDefs sd = defs.simDefs();
+    sim::World w;
+    sim::generateWorld(w, defs.mapgen());
+    sim::initEconomy(w, defs.population());
+    sim::MatchSetup m = sim::defaultMatch(sd, true, defs.mapgen());
+    REQUIRE(m.opponents.size() == 1);
+    m.opponents = {{3, m.opponents[0].profile}, {5, m.opponents[0].profile}};
+    REQUIRE(sim::setupMatch(w, sd, m, seaDef("kontor"), seaDef("pier")) == 2);
+    auto colonyOf = [&](u8 player, u8 home) {
+        for (const sim::Island& isl : w.islands)
+            if (isl.id != home && isl.city(player).kontor != 0) return isl.id;
+        return u8{0};
+    };
+    for (u64 t = 0; t < 60 * sim::kTicksPerMinute && (colonyOf(2, 3) == 0 || colonyOf(3, 5) == 0); ++t) sim::step(w, sd, sim::kNoCommands);
+    const u8 first = colonyOf(2, 3), second = colonyOf(3, 5);
+    MESSAGE("sea: colonies on islands " << int{first} << " and " << int{second} << " after " << w.tick / sim::kTicksPerMinute << " min");
+    CHECK(first != 0);
+    CHECK(second != 0);
+    CHECK(first != second);
+}

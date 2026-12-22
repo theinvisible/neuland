@@ -468,7 +468,9 @@ int main(int argc, char** argv) {
                     const sim::Building& b = world.buildings[i];
                     n += b.alive && b.owner == p && b.island == isl.id && b.def < bd.size() && !bd[b.def].pier && !bd[b.def].field && !bd[b.def].hub;
                 }
-                std::printf("  Kolonie Insel %u: %d Gebaeude\n", isl.id, n);
+                int others = 0; // parties it shares the island with (Devlog 103)
+                for (u8 q = 1; q <= sim::kMaxPlayers; ++q) others += q != p && world.player(q).economic() && isl.city(q).kontor != 0;
+                std::printf("  Kolonie Insel %u: %d Gebaeude, %d andere Parteien\n", isl.id, n, others);
             }
             if (aiTiming && aiRounds[p - 1] > 0)
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),

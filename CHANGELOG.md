@@ -6,6 +6,12 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ## [Unreleased]
 
+### Changed
+
+- **Computer opponents spread out over the islands.** For a colony they now look for an island nobody lives on, instead of all heading
+  for the same one. If somebody else gets there first, their ship sails on to the next. Only when no suitable island is empty do they
+  share, and then the one with the fewest settlements, which can also be yours.
+
 ### Fixed
 
 - **Computer opponents no longer found colonies they cannot use.** When several opponents settled the same warm island, the later ones
