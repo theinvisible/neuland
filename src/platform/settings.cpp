@@ -71,6 +71,7 @@ void read(const json& j, Settings& s) {
         p.height = std::clamp(d.value("height", p.height), 480, 16384);
         p.fullscreen = d.value("fullscreen", p.fullscreen);
         p.vsync = d.value("vsync", p.vsync);
+        p.fpsLimit = std::clamp(d.value("fpsLimit", p.fpsLimit), kFpsLimitMin, 1000); // the display sets the real maximum
         p.preferLowPowerGpu = d.value("preferLowPowerGpu", p.preferLowPowerGpu);
         // Nur bekannte Treibernamen uebernehmen: ein Tippfehler in der Datei wuerde SDL_Init sonst hart
         // scheitern lassen ("<name> not available") und das Spiel unstartbar machen.
@@ -136,6 +137,7 @@ void save(const Settings& s) {
                       {"height", s.display.height},
                       {"fullscreen", s.display.fullscreen},
                       {"vsync", s.display.vsync},
+                      {"fpsLimit", s.display.fpsLimit},
                       {"preferLowPowerGpu", s.display.preferLowPowerGpu},
                       {"videoDriver", s.display.videoDriver}}},
                     {"graphics", {{"shadowSize", s.graphics.shadowSize}, {"msaa", s.graphics.msaa}, {"textures", s.graphics.textures}}},

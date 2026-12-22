@@ -37,10 +37,10 @@ void Game::hudSettingsPanel() {
     const Rect area = screen_ == Screen::Game ? L.viewport : Rect{0.f, 0.f, fbSize_.x, fbSize_.y};
     const f32 pad = hud_.s(12);
     const f32 w = std::min(area.w - hud_.s(40), hud_.s(620));
-    // 520: die Gruppe "Anzeige" ist seit GPU- und (unter Linux) Videotreiber-Wahl die laengste.
-    // Aufloesung und Treiber stecken je in einem Dropdown, sonst waeren es acht Zeilen allein dafuer.
-    // Ein Scrollbereich geht dort nicht — seine Schere wuerde die aufgeklappten Listen abschneiden.
-    const f32 h = std::min(area.h - hud_.s(40), hud_.s(520));
+    // 560: "Display" is the longest group, with the frame rate limit, the GPU and (on Linux) the video driver. Window size
+    // and driver are dropdowns, as lists they would take eight rows. A scroll area does not work there: it would clip the
+    // open lists.
+    const f32 h = std::min(area.h - hud_.s(40), hud_.s(560));
     if (w <= hud_.s(200) || h <= hud_.s(160)) return; // Fenster zu klein zum Anzeigen
     const Rect box{std::round(area.x + (area.w - w) * 0.5f), std::round(area.y + (area.h - h) * 0.5f), w, h};
     hud_.beginOverlay();
@@ -238,6 +238,23 @@ void Game::hudSettingsDisplay() {
         if (d.vsync != app_->gpu().vsync())
             hud_.labelRow(tr("VSync takes effect after a restart (Direct3D 12 allows no new swapchain while running)"),
                           ui::col::textWarn, small);
+    }
+    if (!d.vsync && opts_.noVsyncGiven) {
+        hud_.labelRow(tr("(--novsync is set: no frame rate limit)"), ui::col::textWarn, small);
+    } else if (!d.vsync) { // frame rate limit (devlog 107); same columns as in hudSettingsGeneral
+        const Rect r = hud_.row(30);
+        const u32 body = hud_.bodyPx();
+        const f32 ty = r.y + std::round((r.h - hud_.lineHeight(body)) * 0.5f);
+        hud_.text(tr("Frame rate limit"), r.x, ty, body, ui::col::text);
+        const f32 sx = r.x + hud_.s(120), sw = std::max(hud_.s(40), r.w - hud_.s(120) - hud_.s(90));
+        const int hz = app_->refreshHz();
+        int fps = settings::effectiveFpsLimit(d.fpsLimit, hz);
+        // Stored on release only: a value above the refresh rate of this display survives until the player picks another.
+        if (hud_.sliderInt("set-fps", {sx, r.y, sw, r.h}, fps, settings::kFpsLimitMin, settings::fpsLimitMax(hz), 1)) {
+            d.fpsLimit = fps;
+            changed = true;
+        }
+        hud_.text(fmt(tr("%d fps"), fps), sx + sw + hud_.s(10), ty, small, ui::col::textDim);
     }
     hud_.spacing(6);
 

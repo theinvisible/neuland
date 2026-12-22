@@ -11,6 +11,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 - **A new, larger map: Wide Sea.** Ten islands on 768×768 tiles, slightly larger than those of "Neuland": six in the north for grain and
   sheep, four warm ones in the south, two of them with a native village. You find it under "New game".
   Up to six computer opponents fit into a match, seven without native villages; the other islands start empty.
+- **Frame rate limit.** With VSync off, a slider under Settings → Display limits the frame rate, from 30 fps up to the refresh rate of
+  your display. It starts at 60 fps, so the graphics card no longer runs at full load for frames nobody sees.
 
 ### Changed
 

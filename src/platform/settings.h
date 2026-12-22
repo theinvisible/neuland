@@ -71,10 +71,19 @@ struct VideoDriverOption {
 inline constexpr VideoDriverOption kVideoDrivers[] = {{"", "Automatic"}, {"wayland", "Wayland"}, {"x11", "X11 (XWayland)"}};
 inline constexpr int kVideoDriverCount = static_cast<int>(std::size(kVideoDrivers));
 
+// Frame rate limit while VSync is off (devlog 107). The upper end is the refresh rate of the display the window is on.
+inline constexpr int kFpsLimitMin = 30, kFpsLimitDefault = 60;
+
+// Highest limit on a display with this refresh rate; 0 = the system does not report one.
+inline int fpsLimitMax(int refreshHz) { return refreshHz <= 0 ? kFpsLimitDefault : std::max(refreshHz, kFpsLimitMin); }
+// The limit that applies there. The stored value stays as it is, so a faster display gets it back.
+inline int effectiveFpsLimit(int stored, int refreshHz) { return std::clamp(stored, kFpsLimitMin, fpsLimitMax(refreshHz)); }
+
 struct Display {
     int width = 1600, height = 900;
     bool fullscreen = false;
     bool vsync = true;
+    int fpsLimit = kFpsLimitDefault; // only while VSync is off; see effectiveFpsLimit
     // Hybrid-Grafik (Notebook mit iGPU + dedizierter GPU): die integrierte GPU bevorzugen. Eine
     // Start-Einstellung — das GPU-Geraet entsteht einmal beim Start (gfx/gpu_device.cpp).
     bool preferLowPowerGpu = false;

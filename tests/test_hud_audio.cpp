@@ -1,5 +1,6 @@
 // Sim-Tests: test_hud_audio (aufgeteilt aus sim_tests.cpp, Review 2026-09). Helfer: test_common.h.
 #include "test_common.h"
+#include "platform/frame_limiter.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // M8: HUD-Helfer (SDL-frei): UTF-8, Layout-Mathe, Textmodell
@@ -702,6 +703,44 @@ TEST_CASE("settings: grafik-stufen runden und klemmen") {
     CHECK(shadowSizeAt(shadowIndex(def.shadowSize)) == def.shadowSize);
     CHECK(msaaAt(msaaIndex(def.msaa)) == def.msaa);
     CHECK(def.textures);
+}
+
+TEST_CASE("settings: the frame rate limit stays between 30 fps and the refresh rate") {
+    using namespace neuland::settings;
+    CHECK(Display{}.fpsLimit == 60);
+    CHECK(effectiveFpsLimit(60, 165) == 60);
+    CHECK(effectiveFpsLimit(165, 165) == 165);
+    CHECK(effectiveFpsLimit(165, 60) == 60); // moved to a slower display
+    CHECK(effectiveFpsLimit(5, 165) == 30);
+    CHECK(effectiveFpsLimit(144, 0) == 60);  // refresh rate unknown
+    CHECK(effectiveFpsLimit(60, 24) == 30);  // slower than the minimum: still a valid range
+}
+
+TEST_CASE("frame limiter: keeps the average, makes up for nothing after a hitch") {
+    constexpr u64 kMs = 1'000'000, kPeriod = 1'000'000'000ull / 60;
+    FrameLimiter limiter;
+    u64 now = 5'000 * kMs;
+    CHECK(limiter.waitNs(now, 60) == 0); // the first frame starts at once
+    const u64 start = now;
+    // Work of 2 to 12 ms per frame, and every wait ends 0.3 ms late: the beat still holds
+    for (u64 i = 0; i < 600; ++i) {
+        now += (2 + i % 11) * kMs;
+        now += limiter.waitNs(now, 60) + 300'000;
+    }
+    CHECK(now - start >= 600 * kPeriod);
+    CHECK(now - start < 600 * kPeriod + kMs);
+
+    now += 500 * kMs; // hitch: the next frame starts at once, the one after it is a full period later
+    CHECK(limiter.waitNs(now, 60) == 0);
+    CHECK(limiter.waitNs(now, 60) == kPeriod);
+
+    // A new limit applies from the next frame on, also from a slow one to a fast one
+    CHECK(limiter.waitNs(now, 30) == 0);
+    CHECK(limiter.waitNs(now, 120) == 0);
+    CHECK(limiter.waitNs(now, 120) == 1'000'000'000ull / 120);
+
+    for (int i = 0; i < 5; ++i) CHECK(limiter.waitNs(now, 0) == 0); // off
+    CHECK(limiter.waitNs(now, 60) == 0); // back on: no debt from before
 }
 
 TEST_CASE("settings: autosave-stufen runden und klemmen") {

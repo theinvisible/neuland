@@ -267,6 +267,9 @@ void Game::frame(f64 dt) {
             settingsDirty_ = true;
         }
     }
+    // Frame rate limit (devlog 107): only while the device really runs without VSync. On D3D12 the check box can already
+    // say something else, there it takes effect after a restart.
+    app_->setFpsLimit(app_->gpu().vsync() || opts_.noVsyncGiven ? 0 : settings::effectiveFpsLimit(settings_.display.fpsLimit, app_->refreshHz()));
     if (opts_.gfxCycle && realTime_ >= gfxCycleNext_) {
         // --gfx-cycle: alle zwei Sekunden die naechste Kombination, ueber denselben Weg wie ein Klick im Fenster.
         // Geschrieben wird in die Startschalter dieses Laufs, nicht in die Einstellungen — settings.json bleibt, wie sie ist.

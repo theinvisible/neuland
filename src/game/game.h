@@ -63,6 +63,7 @@ struct GameOptions {
     int texturesOverride = -1;                                  // 0/1: Texturen fuer diesen Lauf erzwingen (--gfx-cycle), -1 = Einstellung
     std::string lang;      // --lang: language code or "pseudo", overrides settings.json for this run (devlog 069)
     std::string openSettings;                                   // --settings <gruppe>: Einstellungen-Fenster beim Start offen (Sichtpruefung ohne Maus)
+    bool noVsyncGiven = false;                                  // --novsync: this run also ignores the frame rate limit (devlog 107)
     bool gfxCycle = false;                                      // --gfx-cycle: alle 2 s die naechste Grafik-Kombination anwenden (dito)
     bool cam3dGiven = false;                                    // --cam3d yaw,pitch,dist: Startansicht (Grad, Grad, Tiles)
     f32 cam3dYaw = 0.f, cam3dPitch = 38.f, cam3dDist = 42.f;

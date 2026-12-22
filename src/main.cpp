@@ -161,6 +161,7 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(a, "--novsync") == 0) {
             cfg.vsync = false;
             vsyncGiven = true;
+            opts.noVsyncGiven = true; // measuring runs: no frame rate limit either (devlog 107)
         } else if (std::strcmp(a, "--lowpower") == 0) {
             cfg.preferLowPowerGpu = true; // Hybrid-Grafik: auf der iGPU rendern (A/B-Referenz zur dedizierten GPU)
             gpuGiven = true;

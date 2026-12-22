@@ -687,7 +687,7 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 | `Tab` / `N` | Select the next ship **of your own** and centre the camera on it / camera to the Kontor of the next settled island. You can click and inspect other parties' ships (pennant in party colour), but not command them (M20) |
 | `Space` / `PgDn` `PgUp` | Pause on/off / speed slower/faster (1×, 2×, 4× — also as buttons in the top bar). Until devlog 035 the speed was on `,`/`.`; an older `settings.json` is converted once on loading |
 | `F5` / `F9` / `F3` | Quick save / quick load (`%APPDATA%\neuland\saves\quick.sav`) / savegame panel (also the save/load buttons at the top right). It holds the two fixed saves (quick, autosave) and below them **freely named** ones — type a name, `Enter` or "Save"; load and delete per row (M22) |
-| `O` | Settings (wrench at the top right) — groups "General" (language, autosave, scrolling, HUD size), "Display" (window size, fullscreen, VSync, graphics card, on Linux also the video driver), "Graphics" (shadows, anti-aliasing, textures — takes effect at once), "Keys" (change keys) and "Sound" |
+| `O` | Settings (wrench at the top right) — groups "General" (language, autosave, scrolling, HUD size), "Display" (window size, fullscreen, VSync, frame rate limit, graphics card, on Linux also the video driver), "Graphics" (shadows, anti-aliasing, textures — takes effect at once), "Keys" (change keys) and "Sound" |
 | `H` / `?` | Key overview on/off (generated from the assignment, so it always shows your own keys) |
 | `Tab` / `Shift+Tab` (in a window) | Focus the next/previous widget; `Space`/`Enter` triggers it, the arrows ← → move a slider, `Home`/`End` to its ends (M22) |
 | Right click on Kontor/landing stage | Ship selected: sails to that island's landing stage and docks |
@@ -707,7 +707,8 @@ The table is the **default assignment**; everything except `Esc`, `F1` and `F2` 
 (0 = no shadows) — both for this start, instead of the values from Settings → Graphics;
 **`--settings grafik`** opens the settings window in a group at start-up, **`--gfx-cycle`** steps to the next graphics
 combination every two seconds (both for visual checks without a mouse, devlog 057); **`--cam3d 125,27,60`** sets the
-starting view (yaw and tilt in degrees, distance in tiles) for visual checks without a mouse; with `,x,z` after it, the
+starting view (yaw and tilt in degrees, distance in tiles) for visual checks without a mouse; **`--novsync`** switches off
+VSync and the frame rate limit for this start (measuring); with `,x,z` after `--cam3d`, the
 camera looks at that tile (`sim_headless --list` tells you where carts are driving). `--render3d` is still accepted and
 no longer does anything — since [devlog 054](docs/devlog/054-sprite-pfad-entfernt.md) the 3D scene is the only renderer.
 **`--model-sheet`** shows all models from `assets/defs/models.json` in a grid instead of the world (devlog 053).
@@ -767,9 +768,10 @@ window size (dropdown; locked in fullscreen, a free size appears in it as a plac
 is in use. On Linux only, also **Video driver** (automatic / Wayland / X11) with the line saying which one is
 in use: under KWin/Wayland, fullscreen performance collapses on notebooks with hybrid graphics, under XWayland it does not.
 Window size and fullscreen take effect at once, VSync too (under Vulkan, that is on Linux — under Direct3D 12 only after a
-restart), and the graphics card only after a restart (the window says so in each case); the video driver is fixed with
-`SDL_Init`, so the window offers a button "Restart now" there (the second click executes it — unsaved
-progress is lost). `SDL_VIDEO_DRIVER=x11` in the environment takes precedence over the setting.
+restart). With VSync off, a slider limits the frame rate: 60 fps by default, from 30 up to the refresh rate of the
+display the window is on; it takes effect at once. The graphics card changes only after a
+restart (the window says so in each case); the video driver is fixed with `SDL_Init`, so the window offers a button
+"Restart now" there (the second click executes it — unsaved progress is lost). `SDL_VIDEO_DRIVER=x11` in the environment takes precedence over the setting.
 **Sound**: the four volume sliders. Everything goes to `%APPDATA%\neuland\settings.json` (belongs to the machine, not to
 the savegame) and is only written when a slider is released. `--uiscale` on the command line overrides the HUD size that
 was set — the window shows a note about it.

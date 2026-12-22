@@ -41,9 +41,15 @@ bool App::init(const AppConfig& cfg) {
     SDL_GetWindowSizeInPixels(window_, &pw, &ph);
     stats_.pixelWidth = static_cast<u32>(pw);
     stats_.pixelHeight = static_cast<u32>(ph);
-    log::info("Window {}x{} px, video={}, displayScale={:.2f}, pixelDensity={:.2f}", pw, ph,
-              SDL_GetCurrentVideoDriver(), stats_.displayScale, stats_.pixelDensity);
+    updateRefreshHz();
+    log::info("Window {}x{} px, video={}, displayScale={:.2f}, pixelDensity={:.2f}, refresh={} Hz", pw, ph,
+              SDL_GetCurrentVideoDriver(), stats_.displayScale, stats_.pixelDensity, refreshHz_);
     return true;
+}
+
+void App::updateRefreshHz() {
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
+    refreshHz_ = mode ? static_cast<int>(std::lround(mode->refresh_rate)) : 0;
 }
 
 bool App::initImGui() {
@@ -104,6 +110,10 @@ void App::pollEvents(IGame& game) {
             stats_.pixelDensity = SDL_GetWindowPixelDensity(window_);
             log::info("Display scale changed: {:.2f}", stats_.displayScale);
             break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+            updateRefreshHz();
+            break;
         default:
             break;
         }
@@ -124,6 +134,9 @@ int App::run(IGame& game) {
     u64 fpsFrames = 0;
 
     while (running_) {
+        // Wait here, before the clock and the events are read: the frame then draws the latest input.
+        if (const u64 wait = limiter_.waitNs(SDL_GetTicksNS(), fpsLimit_)) SDL_DelayPrecise(wait);
+
         const u64 now = SDL_GetPerformanceCounter();
         f64 dt = static_cast<f64>(now - prev) / freq;
         prev = now;

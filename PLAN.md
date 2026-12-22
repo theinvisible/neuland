@@ -819,6 +819,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Südlicher Flair für die warmen Inseln** | [Devlog 104](docs/devlog/104-suedliche-inseln.md): Inseln mit einer Fruchtbarkeit, die in `goods.json` `"warm"` trägt, haben verdorrten Boden, Palmen am Meer, Pinien, Oliven und Zypressen innen, Sandsteinberge ohne Schnee, eigene Farben auf der Minimap. Auch der Rasen in den Höfen ist dort trocken. Reine Darstellung (`Climate` und `ChunkLook::warm` in `terrain3d.cpp`) | unverändert (v17) | **unverändert** | Nordinseln bitgleich; Dreiecke und Bauzeit je Chunk praktisch gleich |
 | ✅ **Gemeinsame Felder und Gehege** | [Devlog 105](docs/devlog/105-gemeinsame-felder.md): Felder und Weiden derselben Art und Partei, die eine Kante teilen, werden als eine Fläche gezeichnet: durchgehende Reihen, ein Zaun außen herum, offen zum eigenen Hof. Vogelscheuchen nur hier und da, Tiere je Kachel anders gestellt. Modelle in Stücken (`join:`/`yard:`/`rare:` in `build_field.py`), Nachbarschaft zustandslos in `game/fields3d.h` | unverändert (v17) | **unverändert** | 47 Formen je Feldart, höchstens 450 Dreiecke je Kachel; Demo 407 → 447 Instanzen, 311 → 357 Draw-Calls |
 | ✅ **Karte „Weite See“ (768², 10 Inseln)** | [Devlog 106](docs/devlog/106-karte-768.md): dritte Karte `islands_768.json`, Radius 36–48, vier warme Inseln im Süden, ohne Demo-Szenario. `nav.maxNodes` 120 000 → 200 000, das Menü bietet nur so viele Gegner an, wie in die Partie passen (`sim::maxOpponents`) | unverändert (v17) | **unverändert** auf 160² und 512² | Publish 0,82 ms (512²: 0,48; Schwelle 1 ms); größte Wegsuche 136 000 Knoten. Offen: normale KI baut mit seltenen Seeds nie ein Haus |
+| ✅ **Framelimiter ohne VSync** | [Devlog 107](docs/devlog/107-framelimiter.md): Regler in „Anzeige“, Vorgabe 60 fps, 30 bis Bildwiederholrate; `--novsync` bleibt für Messungen unbegrenzt | nein | unverändert | unverändert |
 | ⬜ **Warenketten für die Wohnstufen** | Ideen und Festlegungen: [docs/warenketten.md](docs/warenketten.md); Bauplan in Schritten (Entwurf): [docs/plan-warenketten.md](docs/plan-warenketten.md) | nein | bricht | neue Formate (v11 ff.) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -2371,7 +2372,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   Tasten (Belegung ändern) und Sound; die Gruppenspalte scrollt. **Sprache** seit
   [Devlog 069](docs/devlog/069-uebersetzung.md): Textkatalog mit englischen Schlüsseln, Deutsch als Sprachdatei.
   **VSync wirkt sofort** auf Vulkan (M23, Devlog 048); auf D3D12 erst beim Neustart — der Backend lässt für ein Fenster,
-  das schon gezeichnet hat, keine neue Swapchain zu (Details im M22-Abschnitt)
+  das schon gezeichnet hat, keine neue Swapchain zu (Details im M22-Abschnitt). Ohne VSync begrenzt ein Regler die Bildrate
+  ([Devlog 107](docs/devlog/107-framelimiter.md)): Vorgabe 60, 30 bis Bildwiederholrate; `--novsync` läuft unbegrenzt
 - HUD-Feinheiten seit **M22**: Checkbox, ziehbarer Scrollbalken, Fokus + Tastatur (Tab/Space/Pfeile), Texteingabe und
   freie Spielstandsnamen sind da. Offen: `beginScroll` ist nicht verschachtelbar (ein `inScroll_`), Tab läuft in
   Zeichen- statt räumlicher Reihenfolge

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/types.h"
 #include "gfx/gpu_device.h"
+#include "platform/frame_limiter.h"
 
 #include <SDL3/SDL_events.h>
 
@@ -54,6 +55,11 @@ public:
 
     void requestQuit() { running_ = false; }
 
+    // Highest frame rate of the loop, 0 = no limit. The game sets it every frame from the settings (devlog 107).
+    void setFpsLimit(int fps) { fpsLimit_ = fps; }
+    // Refresh rate of the display the window is on, rounded (59.94 -> 60); 0 = unknown.
+    int refreshHz() const { return refreshHz_; }
+
     gfx::GpuDevice& gpu() { return gpu_; }
     const gfx::GpuDevice& gpu() const { return gpu_; }
     SDL_Window* window() const { return window_; }
@@ -63,10 +69,14 @@ private:
     bool initImGui();
     void shutdownImGui();
     void pollEvents(IGame& game);
+    void updateRefreshHz();
 
     SDL_Window* window_ = nullptr;
     gfx::GpuDevice gpu_;
     Stats stats_;
+    FrameLimiter limiter_;
+    int fpsLimit_ = 0;
+    int refreshHz_ = 0;
     bool running_ = false;
     bool imguiReady_ = false;
 };
