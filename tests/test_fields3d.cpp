@@ -77,9 +77,12 @@ std::vector<Tri> trisOf(const gfx::ModelSet& set, u32 part) {
     std::vector<Tri> out;
     if (part == gfx::kNoPart) return out;
     const gfx::ModelRange r = set.parts[part];
-    for (u32 i = r.firstIndex; i < r.firstIndex + r.indexCount; i += 3) {
+    // usize like gfx::rayRange, not u32: MSVC 19.52 (/O2) loads both fields of the range into one register and used it as the index
+    // without clearing the upper half, a crash in the release build only.
+    const usize first = r.firstIndex, end = first + r.indexCount;
+    for (usize i = first; i < end; i += 3) {
         Tri t;
-        for (u32 k = 0; k < 3; ++k) {
+        for (usize k = 0; k < 3; ++k) {
             const gfx::MeshVertex& v = set.mesh.verts[set.mesh.indices[i + k]];
             t[k] = {v.x, v.y, v.z};
         }
