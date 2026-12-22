@@ -63,7 +63,7 @@ Targets: `neuland` (Spiel) · `neuland_core` (Lib) · `sim_tests` (doctest) · `
 ## Werkzeuge / Build
 
 - CMake ≥ 3.24 + Ninja, Presets: `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}`, `linux-clang-asan`
-- Alle Deps per FetchContent, statisch: SDL3 3.4.14, Dear ImGui 1.92.9, plutosvg 0.0.8/plutovg 1.3.3, nlohmann/json 3.12, doctest 2.5.3, stb
+- Alle Deps per FetchContent, statisch: SDL3 3.4.22, Dear ImGui 1.93.1, plutosvg 0.0.8/plutovg 1.3.3, nlohmann/json 3.12, doctest 2.5.3, stb
 - Windows-Build ohne CLion: `tools\build-win.cmd [debug|release]`
 - Shader: HLSL → dxc → SPIR-V + DXIL, Blobs eingecheckt in `shaders/compiled/`.
   **Windows-SDK-dxc kann kein SPIR-V** → GitHub-Release des DirectXShaderCompiler verwenden

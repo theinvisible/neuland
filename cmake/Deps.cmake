@@ -1,4 +1,4 @@
-# Alle Dependencies per FetchContent, statisch gelinkt. Erster Build dauert ein paar Minuten.
+# All dependencies come through FetchContent and are linked statically. The first build takes a few minutes.
 include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 
@@ -11,16 +11,16 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(SDL3
     GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-    GIT_TAG        release-3.4.16
+    GIT_TAG        release-3.4.22
     GIT_SHALLOW    TRUE)
 
-# --- Dear ImGui (kein eigenes CMake, wir bauen selbst) ----------------------
+# --- Dear ImGui (has no CMake of its own, we build it ourselves) ------------
 FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        v1.92.9
+    GIT_TAG        v1.93.1
     GIT_SHALLOW    TRUE)
 
-# --- plutovg + plutosvg (SVG-Rasterizer, pure C) ----------------------------
+# --- plutovg + plutosvg (SVG rasterizer, pure C) ----------------------------
 set(PLUTOVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(PLUTOSVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(PLUTOSVG_ENABLE_FREETYPE OFF CACHE BOOL "" FORCE)
@@ -50,12 +50,12 @@ FetchContent_Declare(doctest
     GIT_SHALLOW    TRUE)
 
 # --- stb (header-only) ------------------------------------------------------
-# stb hat keine Releases. Gepinnt auf den Commit, gegen den bisher gebaut wurde — `master` lieferte jedem frischen
-# Clone still einen anderen Stand von stb_vorbis/stb_image. Tarball statt Git: ein Commit-Hash vertraegt kein
-# GIT_SHALLOW, und der volle Clone waere die ganze Historie; die Pruefsumme sichert den Inhalt.
+# stb has no releases. Pinned to a commit (master of 2026-12-22): `master` itself would silently give every fresh clone
+# a different state of stb_vorbis/stb_truetype. Tarball instead of Git: a commit hash does not work with GIT_SHALLOW, and
+# a full clone would fetch the whole history; the checksum guards the content.
 FetchContent_Declare(stb
-    URL      https://github.com/nothings/stb/archive/2c980bb59875b0d32144a71867fbdebb2f77cd20.tar.gz
-    URL_HASH SHA256=9a955b1b49a4410088a2e0ee2a9c057c3c907d0c1d75454144cb980aca0ba515
+    URL      https://github.com/nothings/stb/archive/21866938dc8288aec83f31bb02e655a0d3847cd7.tar.gz
+    URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
 FetchContent_MakeAvailable(SDL3 plutovg plutosvg nlohmann_json imgui stb)
@@ -63,7 +63,7 @@ if(NEULAND_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
 endif()
 
-# ImGui-Target mit SDL3 + SDLGPU3 Backend
+# ImGui target with the SDL3 + SDLGPU3 backends
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
@@ -78,7 +78,7 @@ target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
 add_library(stb INTERFACE)
 target_include_directories(stb INTERFACE ${stb_SOURCE_DIR})
 
-# Dependency-Warnungen nicht in unserem Build anzeigen (MSVC: SDL setzt selbst /W3, nicht ueberschreiben)
+# Keep warnings of the dependencies out of our build (MSVC: SDL sets /W3 itself, do not override it)
 foreach(_t SDL3-static imgui plutovg plutosvg)
     if(TARGET ${_t})
         set_target_properties(${_t} PROPERTIES FOLDER "deps")
