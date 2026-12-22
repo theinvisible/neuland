@@ -163,6 +163,10 @@ struct AiExpansionDef {
     i32 minColonyLand = 0;
     bool trade = false;      // M21: beim Eingeborenendorf kaufen (Anschlussstrasse bauen, SetTrade setzen) statt nur Kolonie
     i32 tradeTarget = 50;    // Kaufauftrag: Lager bis dahin fuellen
+    // Shipyard and more ships (Devlog 108), 0 = never. A route needs another ship when at least this much of an import lies in
+    // the colony beyond what the ships on their way there will take, while the home has less than shipShort of it.
+    i32 shipBacklog = 0;
+    i32 shipShort = 10;
 };
 
 // Ausbau von Kontor und Markthaus (Devlog 065), fuer alle Stufen gleich — die Schwierigkeit steckt wie beim Bauen im

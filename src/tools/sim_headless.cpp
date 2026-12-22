@@ -472,6 +472,13 @@ int main(int argc, char** argv) {
                 for (u8 q = 1; q <= sim::kMaxPlayers; ++q) others += q != p && world.player(q).economic() && isl.city(q).kontor != 0;
                 std::printf("  Kolonie Insel %u: %d Gebaeude, %d andere Parteien\n", isl.id, n, others);
             }
+            int fleet = 0, yards = 0; // Devlog 108
+            for (const sim::Ship& own : world.ships) fleet += own.owner == p;
+            for (usize i = 1; i < world.buildings.size(); ++i) {
+                const sim::Building& b = world.buildings[i];
+                yards += b.alive && b.owner == p && b.def < bd.size() && bd[b.def].production.ship >= 0;
+            }
+            std::printf("  Flotte: %d Schiffe, %d Werften\n", fleet, yards);
             if (aiTiming && aiRounds[p - 1] > 0)
                 std::printf("  Denkzeit %.1f ms gesamt, %.3f ms je Runde (%llu Runden)\n", aiMs[p - 1], aiMs[p - 1] / static_cast<f64>(aiRounds[p - 1]),
                             static_cast<unsigned long long>(aiRounds[p - 1]));

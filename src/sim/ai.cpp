@@ -61,6 +61,7 @@ struct AiScratch {
     std::vector<u8> islands;     // eigene Inseln dieser Runde, in Planungsreihenfolge
     std::vector<i32> goods;      // goods the home lacks: what a colony is founded for
     std::vector<i32> imports;    // goods the colony sends home on the route (Devlog 097)
+    std::vector<i32> basics;     // ... those of them no extra needs (Devlog 108)
     std::vector<IRect> wantSites; // phaseExpand: sites for mine and mill the building area does not reach yet (Devlog 097)
     std::vector<IVec2> wantList;  // ... as the site searches give them
     std::vector<IVec2> hubRoute;  // routeToHub: the way to one hub
@@ -522,9 +523,14 @@ u64 houseGoods(BuildingDefs defs) {
 }
 
 // The route between home and colony the party wants right now, see aiRoute in ai.h. `homeHouses` and `ownCount` as for
-// ruleTarget; the colony has no houses of its own, so the home's count there.
+// ruleTarget; the colony has no houses of its own, so the home's count there. `rank` (Devlog 108): how many ships already serve
+// this colony. The first one takes the material out; any other only brings the imports home, or everything would be delivered
+// twice. `promised`: material the routes to other colonies take from home in this round.
+// `wanted` (bit = good): what the shipyard or the next voyage waits for. Of an import one hold more, if one is free; anything else
+// comes along if the colony has plenty.
 TradeRoute wantedRoute(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, const Ship& ship, AiProfile prof, i32 homeHouses,
-                       std::span<const i32> ownCount, SiteCache& sites, std::vector<i32>& imports) {
+                       std::span<const i32> ownCount, SiteCache& sites, std::vector<i32>& imports, usize rank = 0,
+                       std::array<i32, kMaxGoods>* promised = nullptr, u64 wanted = 0) {
     const AiDef& ai = *d.ai;
     const BuildingDefs defs = d.buildings;
     const AiExpansionDef& exp = ai.exp(prof);
@@ -534,16 +540,43 @@ TradeRoute wantedRoute(const World& w, const SimDefs& d, u8 player, u8 home, u8 
     route.stops[1].island = colony;
     imports.clear();
     if (d.population) {
-        u32 homeMask = 0;
-        for (const Island& isl : w.islands)
-            if (isl.id != colony && isl.city(player).kontor != 0) homeMask |= isl.fertilityMask;
-        ImportQuery q{w, ai, defs, homeMask, w.islands[colony - 1].fertilityMask, colony, exp.trade, imports};
+        // What grows on another colony does not count as made at home (Devlog 108): of two alike neither would send anything
+        ImportQuery q{w, ai, defs, w.islands[home - 1].fertilityMask, w.islands[colony - 1].fertilityMask, colony, exp.trade, imports};
         for (const PopulationDef::Need& need : d.pop().needs)
             for (const i32 g : need.goods) q.walk(g);
     }
+    // A ship has four holds. With more imports than that, each further ship starts at another one of them.
+    if (rank > 0 && !imports.empty()) std::rotate(imports.begin(), imports.begin() + static_cast<std::ptrdiff_t>(rank % imports.size()), imports.end());
+    const i32 slot = ship.def < d.ships.size() ? d.ships[ship.def].slotCapacity : 0;
+    i32 free = ship.def < d.ships.size() ? d.ships[ship.def].holdSlots - static_cast<i32>(imports.size()) : 0;
+    std::array<bool, kMaxGoods> listed{};
     for (const i32 g : imports) {
-        route.stops[0].goods.push_back({g, -exp.routeAmount});
-        route.stops[1].goods.push_back({g, exp.routeAmount});
+        // The town takes fifty bales of cloth as they come, and the ship on the slip never got its eight
+        const bool more = free > 0 && g < 64 && ((wanted >> g) & 1u);
+        if (more) --free;
+        const i32 amount = exp.routeAmount + (more ? slot : 0);
+        route.stops[0].goods.push_back({g, -amount});
+        route.stops[1].goods.push_back({g, amount});
+        listed[static_cast<usize>(g)] = true;
+    }
+    // Whatever else is in the hold belongs to no list any more (a building is no longer due): it goes ashore at home, or it
+    // would block a hold for good.
+    auto leftovers = [&] {
+        for (const HoldSlot& hs : ship.hold)
+            if (hs.good >= 0 && static_cast<usize>(hs.good) < kMaxGoods && hs.amount > 0 && !listed[static_cast<usize>(hs.good)]) {
+                route.stops[0].goods.push_back({hs.good, -std::max(slot, hs.amount)});
+                listed[static_cast<usize>(hs.good)] = true;
+            }
+    };
+    for (i32 g = 0; g < static_cast<i32>(kMaxGoods) && g < 64; ++g)
+        if (((wanted >> g) & 1u) && !listed[static_cast<usize>(g)] && w.city(colony, player).stock[static_cast<usize>(g)] + holdTotal(ship, g) >= exp.routeAmount / 2) {
+            route.stops[0].goods.push_back({g, -exp.routeAmount});
+            route.stops[1].goods.push_back({g, exp.routeAmount});
+            listed[static_cast<usize>(g)] = true;
+        }
+    if (rank > 0) {
+        leftovers();
+        return route;
     }
     // Out: what the buildings due on the colony cost, one of each rule, less what lies there. Wood too, even with a woodcutter
     // there: one of them does not keep up with a colony that builds a dozen farms, and at home the wood lies about by then.
@@ -589,24 +622,17 @@ TradeRoute wantedRoute(const World& w, const SimDefs& d, u8 player, u8 home, u8 
         if (next) first = false;
         count[r.def] += 1 << 20; // two rules for one building keep one building
     }
-    const i32 slot = ship.def < d.ships.size() ? d.ships[ship.def].slotCapacity : 0;
-    std::array<bool, kMaxGoods> listed{};
-    for (const i32 g : imports) listed[static_cast<usize>(g)] = true;
     for (usize g = 0; g < kMaxGoods; ++g) {
         // What is on board already counts as spare: it was taken from home for this
-        const i32 missing = std::min({slot, need[g] - w.city(colony, player).stock[g], spare[g] + holdTotal(ship, static_cast<i32>(g))});
+        const i32 onBoard = holdTotal(ship, static_cast<i32>(g));
+        const i32 missing = std::min({slot, need[g] - w.city(colony, player).stock[g], spare[g] - (promised ? (*promised)[g] : 0) + onBoard});
         if (missing <= 0 || listed[g]) continue;
+        if (promised) (*promised)[g] += std::max(0, missing - onBoard);
         route.stops[0].goods.push_back({static_cast<i32>(g), missing});
         route.stops[1].goods.push_back({static_cast<i32>(g), -slot});
         listed[g] = true;
     }
-    // Whatever else is in the hold belongs to no list any more (a building is no longer due): it goes ashore at home, or it
-    // would block a hold for good.
-    for (const HoldSlot& hs : ship.hold)
-        if (hs.good >= 0 && static_cast<usize>(hs.good) < kMaxGoods && hs.amount > 0 && !listed[static_cast<usize>(hs.good)]) {
-            route.stops[0].goods.push_back({hs.good, -std::max(slot, hs.amount)});
-            listed[static_cast<usize>(hs.good)] = true;
-        }
+    leftovers();
     return route;
 }
 
@@ -632,7 +658,8 @@ u32 fertilityOverseas(const World& w, const AiExpansionDef& exp, u8 player, u64 
         if (isl.city(player).kontor != 0) ++own;
         else if (!blockedIsland(failedMask, isl.id)) mask |= isl.fertilityMask;
     }
-    return exp.sea && own >= 1 && own - 1 < exp.maxColonies ? mask : 0;
+    // Only until the first colony stands (Devlog 108): nobody plans chains for a second one, which may never come
+    return exp.sea && own == 1 && exp.maxColonies > 0 ? mask : 0;
 }
 
 bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, u8 player, bool homeIsland, AiProfile prof, u32 moreFertility) {
@@ -644,10 +671,7 @@ bool ruleApplies(const World& w, BuildingDefs defs, const AiRule& r, u8 island, 
 void aiImports(const World& w, const SimDefs& d, u8 player, u8 home, u8 colony, bool trade, std::vector<i32>& out) {
     out.clear();
     if (!d.ai || !d.population || !validPlayer(player) || home == 0 || colony == 0 || colony > w.islands.size()) return;
-    u32 homeMask = 0;
-    for (const Island& isl : w.islands)
-        if (isl.id != colony && (isl.id == home || isl.city(player).kontor != 0)) homeMask |= isl.fertilityMask;
-    ImportQuery q{w, *d.ai, d.buildings, homeMask, w.islands[colony - 1].fertilityMask, colony, trade, out};
+    ImportQuery q{w, *d.ai, d.buildings, w.islands[home - 1].fertilityMask, w.islands[colony - 1].fertilityMask, colony, trade, out};
     for (const PopulationDef::Need& need : d.pop().needs)
         for (const i32 g : need.goods) q.walk(g);
 }
@@ -712,6 +736,7 @@ struct AiRound {
     } relief;
     bool holdGrowth = false; // diese Runde: Phase 2c spart auf einen Entlastungs-Hub, die Wachstumsphase setzt aus (Devlog 059)
     u64 savingForHub = 0;     // bit = island: a market house is due there and only lacks material, so no more houses (Devlog 085)
+    bool savingForYard = false;   // the shipyard, or the ship on its slip, lacks wood: only first buildings of a kind at home (Devlog 108)
     bool savingForColony = false; // a colony is due and only its cargo is missing: no houses and no market houses at home (Devlog 085)
     u64 upgradedForLoad = 0; // Bit = Insel-ID: dort hat Phase 2b' in dieser Runde einen ueberlasteten Hub ausgebaut (Devlog 065)
     bool spotDirect = false;
@@ -726,6 +751,19 @@ struct AiRound {
     i32 wantBase = 0;         // how far the nearest of s.wantSites lies outside the reach of the nearest own hub, see wantedSites
     IRect wantNearest{};      // ... and which one that is
     u64 houseCost = 0;        // bit = good a house costs, see houseGoods
+    // --- Fleet (Devlog 108) ---
+    // Which ship serves which colony is written in its route and nowhere else. AiState::sea is the voyage that founds a colony,
+    // made by the voyager: the first own ship without a route.
+    u16 voyager = 0;              // number of the ship, 0 = none is free
+    bool voyagerOrdered = false;  // it got its route in this round, the snapshot does not show it yet
+    bool wantsColony = false;     // there is a reason to found one (s.goods: what for)
+    bool voyagePossible = false;  // ... and an island to go to
+    bool shipForColony = false;   // ... with a site, and only a ship is missing
+    u32 targetMask = 0;           // fertilities a new colony adds to; 0 = it has to grow the goods all by itself
+    u64 fetch = 0;                // goods the ships bring home for the shipyard and the next voyage, see wantedRoute
+    bool shipFree = false, shipNeeded = false; // ships and their need this round, see shipNeed
+    i32 yardAt = 0;               // handle of the shipyard, 0 = none
+    std::array<i32, kMaxGoods> promised{}; // material the routes set out with this round, see wantedRoute
 
     // --- Werkzeuge der Phasen -------------------------------------------------------------------------------
 
@@ -862,8 +900,8 @@ struct AiRound {
         }
     }
 
-    // A workshop by a river goes on the site that is kept free for it and nowhere else (Devlog 097).
-    void riverWindow(u16 def, u8 island) {
+    // A workshop by a river goes on the site that is kept free for it and nowhere else (Devlog 097), a shipyard on the coast.
+    void sitedWindows(u16 def, u8 island) {
         s.chainWins.clear();
         // The site that is kept first, then the others, best first. Only those a road can reach at all: one flood here, where
         // a search that finds no way would flood the island once for every site. A site may still fail: in reach of a hub
@@ -871,9 +909,15 @@ struct AiRound {
         s.siteList.clear();
         for (const AiScratch::ChainSite& c : s.millSites)
             if (c.def == def && c.island == island) s.siteList.push_back(c.origin);
-        for (const IVec2 at : s.sites.rivers(w, defs, def, island, player))
-            if (std::find(s.siteList.begin(), s.siteList.end(), at) == s.siteList.end()) s.siteList.push_back(at);
+        if (defs[def].river)
+            for (const IVec2 at : s.sites.rivers(w, defs, def, island, player))
+                if (std::find(s.siteList.begin(), s.siteList.end(), at) == s.siteList.end()) s.siteList.push_back(at);
+        if (defs[def].production.ship >= 0) { // a shipyard: the coast near the trading post (Devlog 108)
+            const Building* kontor = w.building(w.city(island, player).kontor);
+            freeSeaSites(w, defs, def, island, player, kontor ? kontor->origin : IVec2{0, 0}, 4 * SiteCache::kMaxSites, s.siteList);
+        }
         keepReachableSites(s.sandbox, defs, s.siteList, defs[def].footprint, island, player, s.layout);
+        if (s.siteList.size() > SiteCache::kMaxSites) s.siteList.resize(SiteCache::kMaxSites);
         for (const IVec2 at : s.siteList) s.chainWins.push_back({at.x, at.y, 1, 1});
     }
 
@@ -1109,12 +1153,8 @@ struct AiRound {
         return best;
     }
 
-    // What the ship of the party has on board of a good, with what this round loads
-    i32 loaded(i32 good) const {
-        for (const Ship& ship : s.sandbox.ships)
-            if (ship.owner == player) return holdTotal(ship, good);
-        return 0;
-    }
+    // What the ship that founds the next colony has on board of a good, with what this round loads
+    i32 loaded(i32 good) const { return voyager != 0 ? holdTotal(s.sandbox.ships[voyager - 1], good) : 0; }
 
     // Would this cost cut into what the home island keeps for later, in a good nobody on the island makes? Wood grows back, but
     // without the last tools there is no trading post overseas, so a second workshop has to go without them (Devlog 085).
@@ -1127,7 +1167,8 @@ struct AiRound {
             reserveKnown = true;
             cargoReserve.fill(0);
             // Only while there is somewhere to go, and less what is on board already (Devlog 102)
-            if (s.islands.size() <= exp.maxColonies && colonyWorthwhile())
+            // For a second one only while there is a reason (Devlog 108)
+            if (s.islands.size() <= exp.maxColonies && (s.islands.size() == 1 ? colonyWorthwhile() : wantsColony && voyagePossible))
                 for (const GoodAmount& c : exp.cargo)
                     if (c.first >= 0 && static_cast<usize>(c.first) < kMaxGoods)
                         cargoReserve[static_cast<usize>(c.first)] += std::max(0, c.second - loaded(c.first));
@@ -1388,17 +1429,17 @@ struct AiRound {
         if (emitted >= eco.maxCommands || def >= defs.size() || !affordable(s.sandbox, defs[def], island, player, eco.reserveMoney))
             return false; // dieselbe Vorpruefung wie place(); spart die Partnersuche, wenn ohnehin kein Geld da ist
         if (withRoads && !eco.chainRadii.empty()) {
-            i32 fetch = 0;
-            if (const BuildingHandle ph = chainPartner(s.sandbox, defs, def, island, player, fetch)) {
+            i32 bring = 0;
+            if (const BuildingHandle ph = chainPartner(s.sandbox, defs, def, island, player, bring)) {
                 const Building& p = s.sandbox.buildings[ph];
-                chain = {true, p.origin, footprintOf(defs, p), fetch};
+                chain = {true, p.origin, footprintOf(defs, p), bring};
                 chainWindows();
                 ++ps.chainSearches;
             }
         }
         if (withRoads && defs[def].depositGood >= 0) depositWindows(def, island);
-        const bool sited = withRoads && defs[def].river; // only on its site by the river (Devlog 097)
-        if (sited) riverWindow(def, island);
+        const bool sited = withRoads && (defs[def].river || defs[def].production.ship >= 0); // only on its site by the water (Devlog 097, 108)
+        if (sited) sitedWindows(def, island);
         // The sandbox does not change until a spot is taken: the flood over the island holds for all windows (Devlog 097)
         s.layout.forgetOpen();
         s.layout.keepOpen = true;
@@ -1627,222 +1668,467 @@ struct AiRound {
     // Auslöser: ein Aufstiegsbedarf der hoechsten bewohnten Stufe ist auf keiner eigenen Insel herstellbar und nicht
     // vorraetig — auf der Getreideinsel fehlt Alkohol/Tabak, auf der Tabakinsel fehlt Stoff.
     void phaseSea() {
-        if (exp.sea && !d.ships.empty() && d.population) {
-            u16 shipNo = 0;
-            for (usize i = 0; i < w.ships.size() && shipNo == 0; ++i)
-                if (w.ships[i].owner == player) shipNo = static_cast<u16>(i + 1);
-            if (shipNo != 0 && w.ships[shipNo - 1].def < d.ships.size()) {
-                const Ship& ship = w.ships[shipNo - 1];
-                AiSea& sea = st.sea;
-                const PopulationDef& pop = d.pop();
-                const i32 kontorDef = kontorDefIndex(defs);
-                const IVec2 kontorFp = kontorDef >= 0 ? defs[static_cast<usize>(kontorDef)].footprint : IVec2{3, 3};
-                u32 ownMask = 0;
-                for (const Island& isl : w.islands)
-                    if (isl.city(player).kontor != 0) ownMask |= isl.fertilityMask;
-                // Goods of the highest tier lived in at home that the own islands cannot make (Devlog 089: every good it wants, not only
-                // the advance good — on a warm island a house with fish alone stays at 5 of 8 for want of cloth)
-                std::array<TierStats, kMaxTiers> tiers{};
-                tierStats(w, d, tiers, home, player);
-                int topTier = -1;
-                for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t)
-                    if (tiers[t].houses > 0) topTier = static_cast<int>(t);
-                s.goods.clear(); // Waren, die eine Kolonie liefern muesste
-                i32 fullHouses = 0;
-                if (topTier >= 0) {
-                    for (usize k = 0; k < pop.slots(); ++k) {
-                        // Basic goods and the advance good only (Devlog 097): nobody founds a colony for an extra
-                        const NeedRole role = pop.role(k, static_cast<usize>(topTier));
-                        if (role == NeedRole::None || role == NeedRole::Extra) continue;
-                        const PopulationDef::Need& need = pop.needs[k];
-                        bool ok = false;
-                        for (const i32 g : need.goods) {
-                            if (producibleWith(defs, ownMask, g) || (g >= 0 && g < static_cast<i32>(kMaxGoods) && w.city(home, player).stock[static_cast<usize>(g)] > 0)) ok = true;
-                            if (exp.trade) // M21: ein Dorf auf einer eigenen Insel verkauft die Ware -> kaufen statt segeln
-                                for (const u8 isl : s.islands) ok = ok || villageSelling(w, defs, isl, g) != nullptr;
-                        }
-                        if (!ok)
-                            for (const i32 g : need.goods) s.goods.push_back(g);
-                    }
-                    for (usize i = 1; i < w.buildings.size(); ++i) {
-                        const Building& b = w.buildings[i];
-                        if (!b.alive || b.owner != player || b.island != home || b.def >= defs.size() || !defs[b.def].residence) continue;
-                        // Full = at the limit its goods allow (Devlog 089): it grows no further without new goods
-                        if (b.tier == static_cast<u8>(topTier) && b.residents > 0 && b.residents >= residentCap(pop, b)) ++fullHouses;
-                    }
+        if (!exp.sea || d.ships.empty() || !d.population) return;
+        colonyReasons();
+        voyage();
+        shipNeed();
+        fleet();
+    }
+
+    // Is there a reason to found a colony, and for which goods (s.goods)?
+    void colonyReasons() {
+        const PopulationDef& pop = d.pop();
+        const u32 ownMask = ownFertility(w, player);
+        // Goods of the highest tier lived in at home that the own islands cannot make (Devlog 089: every good it wants, not only
+        // the advance good — on a warm island a house with fish alone stays at 5 of 8 for want of cloth)
+        std::array<TierStats, kMaxTiers> tiers{};
+        tierStats(w, d, tiers, home, player);
+        int topTier = -1;
+        for (usize t = 0; t < pop.tiers.size() && t < kMaxTiers; ++t)
+            if (tiers[t].houses > 0) topTier = static_cast<int>(t);
+        s.goods.clear(); // Waren, die eine Kolonie liefern muesste
+        i32 fullHouses = 0;
+        if (topTier >= 0) {
+            for (usize k = 0; k < pop.slots(); ++k) {
+                // Basic goods and the advance good only (Devlog 097): nobody founds a colony for an extra
+                const NeedRole role = pop.role(k, static_cast<usize>(topTier));
+                if (role == NeedRole::None || role == NeedRole::Extra) continue;
+                const PopulationDef::Need& need = pop.needs[k];
+                bool ok = false;
+                for (const i32 g : need.goods) {
+                    if (producibleWith(defs, ownMask, g) || (g >= 0 && g < static_cast<i32>(kMaxGoods) && w.city(home, player).stock[static_cast<usize>(g)] > 0)) ok = true;
+                    if (exp.trade) // M21: ein Dorf auf einer eigenen Insel verkauft die Ware -> kaufen statt segeln
+                        for (const u8 isl : s.islands) ok = ok || villageSelling(w, defs, isl, g) != nullptr;
                 }
-                auto emitSea = [&](Command c) {
-                    out.push_back(std::move(c));
-                    ++emitted;
-                    ++ps.seaCommands;
-                    st.goal = AiGoal::Sea;
-                };
-                auto failIsland = [&](u8 island) {
-                    if (island >= 1 && island <= 63) sea.failedMask |= (u64{1} << island);
-                    sea.since = w.tick; // the block lapses phaseTimeoutTicks from now
-                    s.sites.moreFertility = fertilityOverseas(w, exp, player, sea.failedMask); // the rest of this round knows as well
-                };
-                // Back to the own pier after a failed voyage (Devlog 101). Idle only plans with the ship at home, and nobody
-                // sent it there: it lay off the foreign coast for the rest of the game, with the cargo on board.
-                auto sendHome = [&](bool retry) {
-                    if (ship.state == ShipState::Moving || dockedIsland(w, defs, ship) == home || (ship.noPath && !retry)) return;
-                    if (const BuildingHandle pier = islandPier(w, defs, home, player)) emitSea(MoveShip{shipNo, w.buildings[pier].origin});
-                };
-                // The sandbox moves the goods as the command will (Devlog 102): the phases after this one spent the wood that was
-                // going on board a second time, and the house they had planned with it was refused.
-                auto emitTransfer = [&](i32 good, i32 amount) {
-                    emitSea(Transfer{shipNo, good, amount});
-                    if (const u8 at = dockedIsland(w, defs, ship)) transferAtDock(s.sandbox, defs, d.ships[ship.def], s.sandbox.ships[shipNo - 1], at, good, amount);
-                };
-                // Somebody else was faster (Devlog 103): with the cargo on board, on to an island that is as good and has fewer
-                // parties. Really fewer, or two ships would chase each other round the map. Two that set out for the same
-                // island at the same time part here, the one that founds first keeps it.
-                auto turnAside = [&](IVec2& origin, IVec2& pier) {
-                    const ColonyTarget now = colonyTarget(w.islands[sea.island - 1], ownMask);
-                    if (now.parties == 0) return false;
-                    const ColonyTarget other = pickColony(ownMask);
-                    if (other.island == 0 || other.island == sea.island || other.covered < now.covered || other.parties >= now.parties) return false;
-                    if (!kontorSpot(w, defs, other.island, player, origin, pier, exp.minColonyLand)) {
-                        failIsland(other.island); // no room there: blocked, and the old target stands
-                        return false;
-                    }
-                    sea.island = other.island;
-                    sea.tries = 0;
-                    return true;
-                };
-                auto sailTo = [&](IVec2 origin, IVec2 pier) {
-                    sea.origin = origin;
-                    sea.since = w.tick;
-                    sea.phase = AiSeaPhase::Sailing;
-                    emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin});
-                };
-                const bool timedOut = w.tick - sea.since > exp.phaseTimeoutTicks;
-                const usize colonies = s.islands.size() - 1;
-                switch (sea.phase) {
-                case AiSeaPhase::Idle: {
-                    // A block lapses here as it does in Failed (Devlog 101): loading and sailing give up straight to Idle, and
-                    // an island without a site or a way at that moment was struck off for good.
-                    if (timedOut) sea.failedMask = 0;
-                    sendHome(timedOut);
-                    if (colonies >= exp.maxColonies || s.goods.empty() || fullHouses < exp.triggerHouses) break;
-                    if (kontorDef < 0 || ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home) break;
-                    if (w.player(player).money < defs[static_cast<usize>(kontorDef)].cost.money + eco.reserveMoney) break;
-                    bool cargoOk = true;
-                    for (const GoodAmount& g : exp.cargo)
-                        if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods) ||
-                            w.city(home, player).stock[static_cast<usize>(g.first)] + holdTotal(ship, g.first) < g.second)
-                            cargoOk = false;
-                    const u8 best = pickColony(ownMask).island;
-                    if (best == 0) break;
-                    // Is there a site at all? Asked before the cargo is saved up (Devlog 102), the next island gets its turn next round.
-                    // While it is saved up only in every eighth round: the search looks at the whole island, and asking every time
-                    // doubled what the AI needs to think on a large map.
-                    if (IVec2 origin, pier; (cargoOk || (w.tick / std::max<u64>(1, eco.thinkTicks)) % 8 == 0) &&
-                                            !kontorSpot(w, defs, best, player, origin, pier, exp.minColonyLand)) {
-                        failIsland(best);
-                        break;
-                    }
-                    // Only now: a party without anywhere to go saved for the voyage all the same, and its town stood still
-                    if (!cargoOk) { savingForColony = exp.saveHouses > 0 && homeHouses >= exp.saveHouses; break; }
-                    sea.island = best;
-                    sea.origin = {-1, -1};
-                    sea.tries = 0;
-                    sea.since = w.tick;
-                    sea.phase = AiSeaPhase::Loading;
-                    st.goal = AiGoal::Sea;
-                    break;
-                }
-                case AiSeaPhase::Loading: {
-                    if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home || timedOut) { sea.phase = AiSeaPhase::Idle; break; }
-                    if (holdHas(ship, exp.cargo)) {
-                        IVec2 origin, pier;
-                        if (!turnAside(origin, pier) && !kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) {
-                            failIsland(sea.island);
-                            sea.phase = AiSeaPhase::Idle; // Ladung bleibt an Bord und zaehlt beim naechsten Versuch
-                            break;
-                        }
-                        sailTo(origin, pier);
-                        break;
-                    }
-                    for (const GoodAmount& g : exp.cargo) {
-                        if (emitted >= eco.maxCommands) break;
-                        const i32 missing = g.second - holdTotal(ship, g.first);
-                        if (missing > 0) emitTransfer(g.first, missing);
-                    }
-                    break;
-                }
-                case AiSeaPhase::Sailing: {
-                    if (ship.noPath || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Idle; break; }
-                    if (IVec2 origin, pier; turnAside(origin, pier)) { sailTo(origin, pier); break; }
-                    if (ship.state == ShipState::Moving) break;
-                    if (footprintDistance(posTile(ship.pos), {1, 1}, sea.origin, kontorFp) <= d.navDef().foundRadius) {
-                        sea.since = w.tick;
-                        sea.phase = AiSeaPhase::Founding;
-                        emitSea(FoundKontor{shipNo, sea.origin});
-                    } else if (++sea.tries > exp.maxTries) {
-                        failIsland(sea.island);
-                        sea.phase = AiSeaPhase::Failed;
-                        sea.since = w.tick;
-                    } else {
-                        emitSea(MoveShip{shipNo, sea.origin}); // angehalten, aber zu weit: noch einmal
-                    }
-                    break;
-                }
-                case AiSeaPhase::Founding: {
-                    if (w.city(sea.island, player).kontor != 0) {
-                        sea.since = w.tick;
-                        sea.phase = AiSeaPhase::Unloading;
-                        break;
-                    }
-                    if (++sea.tries > exp.maxTries || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
-                    IVec2 origin, pier;
-                    if (turnAside(origin, pier)) { sailTo(origin, pier); break; }
-                    if (!kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
-                    sea.origin = origin;
-                    if (footprintDistance(posTile(ship.pos), {1, 1}, origin, kontorFp) <= d.navDef().foundRadius) emitSea(FoundKontor{shipNo, origin});
-                    else { sea.phase = AiSeaPhase::Sailing; emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin}); }
-                    break;
-                }
-                case AiSeaPhase::Unloading: {
-                    bool empty = true;
-                    for (const HoldSlot& hs : ship.hold)
-                        if (hs.good >= 0 && hs.amount > 0) {
-                            empty = false;
-                            if (emitted < eco.maxCommands && dockedIsland(w, defs, ship) == sea.island) emitTransfer(hs.good, -hs.amount);
-                        }
-                    if (empty) { sea.since = w.tick; sea.phase = AiSeaPhase::Colonizing; }
-                    else if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != sea.island) {
-                        if (const BuildingHandle pier = islandPier(w, defs, sea.island, player)) emitSea(MoveShip{shipNo, w.buildings[pier].origin});
-                    }
-                    break;
-                }
-                case AiSeaPhase::Colonizing:
-                case AiSeaPhase::Trading: {
-                    if (w.city(sea.island, player).kontor == 0) { sea.phase = AiSeaPhase::Idle; break; }
-                    // A living route (Devlog 097): what it should carry is worked out from the world every round, and it is set
-                    // again whenever that differs from what the ship has. Home is stop 0, and SetRoute sends a ship under way
-                    // to stop 0: so the route only changes while the ship lies at a stop or sails home. It never turns round
-                    // at sea, and what the colony lacks is on board at the next call at home. Until Devlog 096 the route was
-                    // set once, with the goods of the needs, and the colony had to live on the cargo it was founded with.
-                    const TradeRoute route = wantedRoute(w, d, player, home, sea.island, ship, prof, homeHouses, s.ownCount, s.sites, s.imports);
-                    if (route.stops[0].goods.empty() || sameRoute(route, ship.route)) break;
-                    const u8 at = ship.state == ShipState::Docked ? dockedIsland(w, defs, ship) : u8{0};
-                    const bool homeward = ship.route.active && ship.route.next < ship.route.stops.size() && ship.route.stops[ship.route.next].island == home;
-                    if (ship.route.active && at != home && at != sea.island && !homeward) break;
-                    if (validateRoute(w, d, shipNo, route)) {
-                        if (sea.phase != AiSeaPhase::Trading) sea.since = w.tick;
-                        sea.phase = AiSeaPhase::Trading;
-                        emitSea(SetRoute{shipNo, route});
-                    }
-                    break;
-                }
-                case AiSeaPhase::Failed:
-                    sendHome(false);
-                    if (timedOut) { sea.phase = AiSeaPhase::Idle; sea.failedMask = 0; }
-                    break;
-                }
+                if (!ok)
+                    for (const i32 g : need.goods) s.goods.push_back(g);
+            }
+            for (usize i = 1; i < w.buildings.size(); ++i) {
+                const Building& b = w.buildings[i];
+                if (!b.alive || b.owner != player || b.island != home || b.def >= defs.size() || !defs[b.def].residence) continue;
+                // Full = at the limit its goods allow (Devlog 089): it grows no further without new goods
+                if (b.tier == static_cast<u8>(topTier) && b.residents > 0 && b.residents >= residentCap(pop, b)) ++fullHouses;
             }
         }
+        targetMask = ownMask;
+        const usize colonies = s.islands.size() - 1;
+        wantsColony = colonies < exp.maxColonies && !s.goods.empty() && fullHouses >= exp.triggerHouses;
+        // Devlog 108: a second one also if the first does not grow enough
+        if (!wantsColony && colonies >= 1 && colonies < exp.maxColonies && exp.shipBacklog > 0 && importsShort()) {
+            targetMask = 0;
+            wantsColony = true;
+        }
+    }
+
+    // The imports of a colony that a basic need or the advance good depends on, without the extras (as for founding one)
+    void basicImports(u8 colony, std::vector<i32>& goods) const {
+        goods.clear();
+        ImportQuery q{w, ai, defs, w.islands[home - 1].fertilityMask, w.islands[colony - 1].fertilityMask, colony, exp.trade, goods};
+        for (const PopulationDef::Need& need : d.pop().needs)
+            if (!need.optional)
+                for (const i32 g : need.goods) q.walk(g);
+    }
+
+    // The colony a ship serves, 0 = none: the stop of its route that is not at home
+    u8 servedBy(const Ship& ship) const {
+        if (!ship.route.active) return 0;
+        for (const RouteStop& stop : ship.route.stops)
+            if (stop.island != home && stop.island != 0 && stop.island <= w.islands.size() && w.city(stop.island, player).kontor != 0) return stop.island;
+        return 0;
+    }
+    static u8 nextStop(const Ship& ship) { return ship.route.active && ship.route.next < ship.route.stops.size() ? ship.route.stops[ship.route.next].island : u8{0}; }
+
+    // How much of a good the home has, with what is on its way there
+    i32 homeHas(i32 good) const {
+        i32 n = w.city(home, player).stock[static_cast<usize>(good)];
+        for (const Ship& ship : w.ships)
+            if (ship.owner == player && nextStop(ship) == home) n += holdTotal(ship, good);
+        return n;
+    }
+    // How much of a good waits in the colony beyond what the ships on their way there (or loading) will take
+    i32 backlog(u8 colony, i32 good) const {
+        i32 n = w.city(colony, player).stock[static_cast<usize>(good)];
+        for (const Ship& ship : w.ships)
+            if (ship.owner == player && ship.def < d.ships.size() && nextStop(ship) == colony)
+                n -= std::max(0, std::min(exp.routeAmount - holdTotal(ship, good), holdFree(ship, d.ships[ship.def], good)));
+        return n;
+    }
+    // Goods pile up in the colony that the home is short of: the route needs another ship
+    bool jammed(u8 colony) {
+        if (exp.shipBacklog <= 0) return false;
+        basicImports(colony, s.basics);
+        return std::any_of(s.basics.begin(), s.basics.end(), [&](i32 g) { return backlog(colony, g) >= exp.shipBacklog && homeHas(g) < exp.shipShort; });
+    }
+
+    // Thousandths of a unit per minute the home would use of a good, and what all own islands make of it. Compared as rates: the
+    // stock alone goes up and down with every call of the ship.
+    i64 useRate(i32 good) const {
+        i64 n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& b = w.buildings[i];
+            if (!b.alive || b.owner != player || b.island != home || b.def >= defs.size()) continue;
+            const BuildingDef::Production& p = defs[b.def].production;
+            if (p.cycleTicks > 0 && p.ship < 0)
+                for (const GoodAmount& in : p.inputs)
+                    if (in.first == good) n += static_cast<i64>(in.second) * 1000 * static_cast<i64>(kTicksPerMinute) / p.cycleTicks;
+            if (!defs[b.def].residence) continue;
+            for (usize k = 0; k < d.pop().slots(); ++k)
+                if (const auto& goods = d.pop().needs[k].goods; d.pop().role(k, b.tier) != NeedRole::None && std::find(goods.begin(), goods.end(), good) != goods.end())
+                    n += static_cast<i64>(b.residents) * d.pop().needs[k].rateM;
+        }
+        return n;
+    }
+    i64 makeRate(i32 good) const {
+        i64 n = 0;
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& b = w.buildings[i];
+            if (!b.alive || b.owner != player || b.def >= defs.size()) continue;
+            const BuildingDef::Production& p = defs[b.def].production;
+            if (p.outputGood != good || p.cycleTicks <= 0 || b.status == WorkStatus::MissingInput || b.status == WorkStatus::NoRoad) continue;
+            n += static_cast<i64>(p.outputAmount) * 1000 * static_cast<i64>(kTicksPerMinute) / p.cycleTicks * b.efficiency / 100;
+        }
+        return n;
+    }
+
+    // Has something been built in the colony lately, or does a building that is due wait for material the ship has to bring? A
+    // colony that has neither is full: what is due there finds no place.
+    bool stillGrows(u8 colony) {
+        for (usize i = 1; i < w.buildings.size(); ++i) {
+            const Building& b = w.buildings[i];
+            if (b.alive && b.owner == player && b.island == colony && b.def < defs.size() && !defs[b.def].field && w.tick - b.builtTick < exp.phaseTimeoutTicks) return true;
+        }
+        countOwn(w, defs, player, colony, s.islandCount);
+        return std::any_of(ai.rules.begin(), ai.rules.end(), [&](const AiRule& r) {
+            return !r.expand && s.islandCount[r.def] < targetOf(r, colony, 0) && applies(r, colony) && !hasMaterials(w, defs[r.def], colony, player);
+        });
+    }
+
+    // Is the home short of an import although the ships keep up, and have the colonies done what they can? Then s.goods is what
+    // another colony would have to grow.
+    bool importsShort() {
+        s.goods.clear();
+        for (const u8 colony : s.islands) {
+            if (colony == home) continue;
+            basicImports(colony, s.basics);
+            for (const i32 g : s.basics) {
+                if (std::find(s.goods.begin(), s.goods.end(), g) != s.goods.end() || homeHas(g) >= exp.shipShort) continue;
+                if (std::any_of(s.islands.begin(), s.islands.end(), [&](u8 c) { return c != home && backlog(c, g) >= exp.shipBacklog; })) continue;
+                if (makeRate(g) < useRate(g)) s.goods.push_back(g);
+            }
+        }
+        if (s.goods.empty()) return false;
+        for (const u8 colony : s.islands)
+            if (colony != home && stillGrows(colony)) {
+                s.goods.clear();
+                return false;
+            }
+        return true;
+    }
+
+    void emitSea(Command c) {
+        out.push_back(std::move(c));
+        ++emitted;
+        ++ps.seaCommands;
+        st.goal = AiGoal::Sea;
+    }
+    void failIsland(u8 island) {
+        if (island >= 1 && island <= 63) st.sea.failedMask |= (u64{1} << island);
+        st.sea.since = w.tick; // the block lapses phaseTimeoutTicks from now
+        s.sites.moreFertility = fertilityOverseas(w, exp, player, st.sea.failedMask); // the rest of this round knows as well
+    }
+    // Back to the own pier after a failed voyage (Devlog 101). Idle only plans with the ship at home, and nobody
+    // sent it there: it lay off the foreign coast for the rest of the game, with the cargo on board.
+    void sendHome(u16 shipNo, bool retry) {
+        const Ship& ship = w.ships[shipNo - 1];
+        if (ship.state == ShipState::Moving || dockedIsland(w, defs, ship) == home || (ship.noPath && !retry)) return;
+        if (const BuildingHandle pier = islandPier(w, defs, home, player)) emitSea(MoveShip{shipNo, w.buildings[pier].origin});
+    }
+
+    // Start a voyage if there is a reason, an island and a ship at home with what it takes. Without a free ship it only finds out
+    // whether one would be worth building (shipForColony).
+    void planVoyage() {
+        AiSea& sea = st.sea;
+        if (!wantsColony) return;
+        const u8 best = pickColony(targetMask).island;
+        if (best == 0) return;
+        voyagePossible = true;
+        const i32 kontorDef = kontorDefIndex(defs);
+        const Ship* ship = voyager != 0 ? &w.ships[voyager - 1] : nullptr;
+        if (kontorDef < 0 || (ship ? ship->state != ShipState::Docked || dockedIsland(w, defs, *ship) != home : exp.shipBacklog <= 0)) return;
+        if (w.player(player).money < defs[static_cast<usize>(kontorDef)].cost.money + eco.reserveMoney) return;
+        bool cargoOk = ship != nullptr;
+        for (const GoodAmount& g : exp.cargo)
+            if (g.first < 0 || g.first >= static_cast<i32>(kMaxGoods) ||
+                w.city(home, player).stock[static_cast<usize>(g.first)] + (ship ? holdTotal(*ship, g.first) : 0) < g.second)
+                cargoOk = false;
+        // Is there a site at all? Asked before the cargo is saved up (Devlog 102), the next island gets its turn next round.
+        // While it is saved up only in every eighth round: the search looks at the whole island, and asking every time
+        // doubled what the AI needs to think on a large map.
+        const bool ask = cargoOk || (w.tick / std::max<u64>(1, eco.thinkTicks)) % 8 == 0;
+        if (IVec2 origin, pier; ask && !kontorSpot(w, defs, best, player, origin, pier, exp.minColonyLand)) {
+            failIsland(best);
+            voyagePossible = false;
+            return;
+        }
+        if (!ship) {
+            shipForColony = ask;
+            return;
+        }
+        // Only now: a party without anywhere to go saved for the voyage all the same, and its town stood still
+        if (!cargoOk) {
+            savingForColony = exp.saveHouses > 0 && homeHouses >= exp.saveHouses;
+            for (const GoodAmount& g : exp.cargo)
+                if (g.first >= 0 && g.first < 64 && w.city(home, player).stock[static_cast<usize>(g.first)] + holdTotal(*ship, g.first) < g.second) fetch |= (u64{1} << g.first) & houseCost;
+            return;
+        }
+        sea.island = best;
+        sea.origin = {-1, -1};
+        sea.tries = 0;
+        sea.since = w.tick;
+        sea.phase = AiSeaPhase::Loading;
+        st.goal = AiGoal::Sea;
+    }
+
+    // Is the voyager on a voyage, from loading to its first route?
+    bool underWay() const { return st.sea.phase >= AiSeaPhase::Loading && st.sea.phase <= AiSeaPhase::Colonizing; }
+
+    void voyage() {
+        AiSea& sea = st.sea;
+        const bool timedOut = w.tick - sea.since > exp.phaseTimeoutTicks;
+        switch (sea.phase) {
+        case AiSeaPhase::Idle:
+            // A block lapses here as it does in Failed (Devlog 101): loading and sailing give up straight to Idle, and
+            // an island without a site or a way at that moment was struck off for good.
+            if (timedOut) sea.failedMask = 0;
+            if (voyager != 0) sendHome(voyager, timedOut);
+            planVoyage();
+            return;
+        case AiSeaPhase::Trading:
+            if (w.city(sea.island, player).kontor == 0) { sea.phase = AiSeaPhase::Idle; return; }
+            if (s.islands.size() > exp.maxColonies) return;
+            if (timedOut) sea.failedMask = 0;
+            planVoyage();
+            return;
+        case AiSeaPhase::Failed:
+            if (voyager != 0) sendHome(voyager, false);
+            if (timedOut) { sea.phase = AiSeaPhase::Idle; sea.failedMask = 0; }
+            return;
+        default: break;
+        }
+        if (voyager == 0) { sea.phase = AiSeaPhase::Idle; return; } // no ship any more that could go on with it
+        const u16 shipNo = voyager;
+        const Ship& ship = w.ships[shipNo - 1];
+        const i32 kontorDef = kontorDefIndex(defs);
+        const IVec2 kontorFp = kontorDef >= 0 ? defs[static_cast<usize>(kontorDef)].footprint : IVec2{3, 3};
+        // The sandbox moves the goods as the command will (Devlog 102): the phases after this one spent the wood that was
+        // going on board a second time, and the house they had planned with it was refused.
+        auto emitTransfer = [&](i32 good, i32 amount) {
+            emitSea(Transfer{shipNo, good, amount});
+            if (const u8 at = dockedIsland(w, defs, ship)) transferAtDock(s.sandbox, defs, d.ships[ship.def], s.sandbox.ships[shipNo - 1], at, good, amount);
+        };
+        // Somebody else was faster (Devlog 103): with the cargo on board, on to an island that is as good and has fewer
+        // parties. Really fewer, or two ships would chase each other round the map. Two that set out for the same
+        // island at the same time part here, the one that founds first keeps it.
+        auto turnAside = [&](IVec2& origin, IVec2& pier) {
+            const ColonyTarget now = colonyTarget(w.islands[sea.island - 1], targetMask);
+            if (now.parties == 0) return false;
+            const ColonyTarget other = pickColony(targetMask);
+            if (other.island == 0 || other.island == sea.island || other.covered < now.covered || other.parties >= now.parties) return false;
+            if (!kontorSpot(w, defs, other.island, player, origin, pier, exp.minColonyLand)) {
+                failIsland(other.island); // no room there: blocked, and the old target stands
+                return false;
+            }
+            sea.island = other.island;
+            sea.tries = 0;
+            return true;
+        };
+        auto sailTo = [&](IVec2 origin, IVec2 pier) {
+            sea.origin = origin;
+            sea.since = w.tick;
+            sea.phase = AiSeaPhase::Sailing;
+            emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin});
+        };
+        switch (sea.phase) {
+        case AiSeaPhase::Loading: {
+            if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != home || timedOut) { sea.phase = AiSeaPhase::Idle; break; }
+            if (holdHas(ship, exp.cargo)) {
+                IVec2 origin, pier;
+                if (!turnAside(origin, pier) && !kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) {
+                    failIsland(sea.island);
+                    sea.phase = AiSeaPhase::Idle; // Ladung bleibt an Bord und zaehlt beim naechsten Versuch
+                    break;
+                }
+                sailTo(origin, pier);
+                break;
+            }
+            for (const GoodAmount& g : exp.cargo) {
+                if (emitted >= eco.maxCommands) break;
+                const i32 missing = g.second - holdTotal(ship, g.first);
+                if (missing > 0) emitTransfer(g.first, missing);
+            }
+            break;
+        }
+        case AiSeaPhase::Sailing: {
+            if (ship.noPath || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Idle; break; }
+            if (IVec2 origin, pier; turnAside(origin, pier)) { sailTo(origin, pier); break; }
+            if (ship.state == ShipState::Moving) break;
+            if (footprintDistance(posTile(ship.pos), {1, 1}, sea.origin, kontorFp) <= d.navDef().foundRadius) {
+                sea.since = w.tick;
+                sea.phase = AiSeaPhase::Founding;
+                emitSea(FoundKontor{shipNo, sea.origin});
+            } else if (++sea.tries > exp.maxTries) {
+                failIsland(sea.island);
+                sea.phase = AiSeaPhase::Failed;
+                sea.since = w.tick;
+            } else {
+                emitSea(MoveShip{shipNo, sea.origin}); // angehalten, aber zu weit: noch einmal
+            }
+            break;
+        }
+        case AiSeaPhase::Founding: {
+            if (w.city(sea.island, player).kontor != 0) {
+                sea.since = w.tick;
+                sea.phase = AiSeaPhase::Unloading;
+                break;
+            }
+            if (++sea.tries > exp.maxTries || timedOut) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
+            IVec2 origin, pier;
+            if (turnAside(origin, pier)) { sailTo(origin, pier); break; }
+            if (!kontorSpot(w, defs, sea.island, player, origin, pier, exp.minColonyLand)) { failIsland(sea.island); sea.phase = AiSeaPhase::Failed; sea.since = w.tick; break; }
+            sea.origin = origin;
+            if (footprintDistance(posTile(ship.pos), {1, 1}, origin, kontorFp) <= d.navDef().foundRadius) emitSea(FoundKontor{shipNo, origin});
+            else { sea.phase = AiSeaPhase::Sailing; emitSea(MoveShip{shipNo, pier.x >= 0 ? pier : origin}); }
+            break;
+        }
+        case AiSeaPhase::Unloading: {
+            bool empty = true;
+            for (const HoldSlot& hs : ship.hold)
+                if (hs.good >= 0 && hs.amount > 0) {
+                    empty = false;
+                    if (emitted < eco.maxCommands && dockedIsland(w, defs, ship) == sea.island) emitTransfer(hs.good, -hs.amount);
+                }
+            if (empty) { sea.since = w.tick; sea.phase = AiSeaPhase::Colonizing; }
+            else if (ship.state != ShipState::Docked || dockedIsland(w, defs, ship) != sea.island) {
+                if (const BuildingHandle pier = islandPier(w, defs, sea.island, player)) emitSea(MoveShip{shipNo, w.buildings[pier].origin});
+            }
+            break;
+        }
+        case AiSeaPhase::Colonizing:
+            if (w.city(sea.island, player).kontor == 0) { sea.phase = AiSeaPhase::Idle; break; }
+            if (setRoute(shipNo, sea.island, 0)) {
+                voyagerOrdered = true;
+                sea.since = w.tick;
+                sea.phase = AiSeaPhase::Trading;
+            }
+            break;
+        default: break;
+        }
+    }
+
+    // A living route (Devlog 097): what it should carry is worked out from the world every round, and it is set
+    // again whenever that differs from what the ship has. Home is stop 0, and SetRoute sends a ship under way
+    // to stop 0: so the route only changes while the ship lies at a stop or sails home. It never turns round
+    // at sea, and what the colony lacks is on board at the next call at home. Until Devlog 096 the route was
+    // set once, with the goods of the needs, and the colony had to live on the cargo it was founded with.
+    bool setRoute(u16 shipNo, u8 colony, usize rank) {
+        const Ship& ship = w.ships[shipNo - 1];
+        const TradeRoute route = wantedRoute(w, d, player, home, colony, ship, prof, homeHouses, s.ownCount, s.sites, s.imports, rank, &promised, fetch);
+        if (route.stops[0].goods.empty() || sameRoute(route, ship.route)) return false;
+        const u8 at = ship.state == ShipState::Docked ? dockedIsland(w, defs, ship) : u8{0};
+        if (ship.route.active && at != home && at != colony && nextStop(ship) != home) return false;
+        if (!validateRoute(w, d, shipNo, route)) return false;
+        emitSea(SetRoute{shipNo, route});
+        return true;
+    }
+
+    // The routes of all ships (Devlog 108). A ship without one serves the colony that has none, then one with a jam; a ship
+    // nobody needs lies at the own pier.
+    void fleet() {
+        std::array<usize, 256> ships{}; // per colony: how many serve it
+        for (const Ship& ship : w.ships)
+            if (ship.owner == player) ++ships[servedBy(ship)];
+        std::array<usize, 256> rank{};
+        for (usize i = 0; i < w.ships.size(); ++i) {
+            const Ship& ship = w.ships[i];
+            const u16 no = static_cast<u16>(i + 1);
+            if (ship.owner != player || ship.def >= d.ships.size() || (no == voyager && (underWay() || voyagerOrdered))) continue;
+            u8 colony = servedBy(ship);
+            if (colony == 0) {
+                if (no != voyager || !voyagePossible) {
+                    for (const u8 c : s.islands)
+                        if (colony == 0 && c != home && ships[c] == 0 && !(voyagerOrdered && c == st.sea.island)) colony = c;
+                    for (const u8 c : s.islands)
+                        if (colony == 0 && c != home && jammed(c)) colony = c;
+                }
+                if (colony == 0) {
+                    if (no != voyager || st.sea.phase == AiSeaPhase::Trading) sendHome(no, false);
+                    continue;
+                }
+                setRoute(no, colony, ships[colony]++);
+                continue;
+            }
+            setRoute(no, colony, rank[colony]++);
+        }
+    }
+
+    // --- 2b. Shipyard (Devlog 108): a party builds one when it needs a ship, and orders one ship at a time ---------------
+    // Needed: it has none at all, a colony is worth founding and every ship has its route, or goods pile up in a colony that the
+    // home is short of. No fixed limit: every ship on a route counts as room in `backlog`, and a ship without work ends it.
+    void shipNeed() {
+        const i32 yard = yardDef();
+        if (exp.shipBacklog <= 0 || yard < 0) return;
+        usize own = 0;
+        for (usize i = 0; i < w.ships.size(); ++i) {
+            const Ship& ship = w.ships[i];
+            if (ship.owner != player) continue;
+            ++own;
+            shipFree = shipFree || (!ship.route.active && !(i + 1 == voyager && underWay()));
+        }
+        shipNeeded = shipForColony || (own == 0 && s.islands.size() > 1);
+        for (const u8 c : s.islands) shipNeeded = shipNeeded || (c != home && jammed(c));
+        for (usize i = 1; i < w.buildings.size() && yardAt == 0; ++i)
+            if (w.buildings[i].alive && w.buildings[i].owner == player && w.buildings[i].def == static_cast<u16>(yard)) yardAt = static_cast<i32>(i);
+        const BuildingDef& yd = defs[static_cast<usize>(yard)];
+        // Whatever is built takes the wood as it comes, and so do the paper mills: a ship lay on the slip for half an hour with
+        // four of its twelve, and the colony had a store full of it.
+        auto lacks = [&](i32 good, bool missing) {
+            if (!missing || good < 0 || good >= 64) return;
+            fetch |= u64{1} << good;
+            savingForYard = savingForYard || ((houseCost >> good) & 1u);
+        };
+        if (yardAt != 0) {
+            const Building& b = w.buildings[static_cast<usize>(yardAt)];
+            // The need comes and goes with every call of the ship. A yard is only built for one, so the first ship is ordered anyway.
+            shipNeeded = shipNeeded || own <= 1;
+            if (b.residents > 0 && b.status != WorkStatus::Working)
+                for (usize k = 0; k < yd.production.inputs.size(); ++k) lacks(yd.production.inputs[k].first, b.inStock[k] < yd.production.inputs[k].second);
+        } else if (shipNeeded && !shipFree) {
+            for (const GoodAmount& m : yd.cost.materials) lacks(m.first, m.first >= 0 && w.city(home, player).stock[static_cast<usize>(m.first)] < m.second);
+        }
+    }
+
+    void phaseShipyard() {
+        if (!exp.sea || d.ships.empty() || !d.population || !shipNeeded || shipFree || emitted >= eco.maxCommands) return;
+        const i32 yard = yardDef();
+        const BuildingDef& yd = defs[static_cast<usize>(yard)];
+        if (yardAt != 0) {
+            const Building& b = w.buildings[static_cast<usize>(yardAt)];
+            if (b.residents > 0 || b.status == WorkStatus::NoRoad) return; // an order is open, or phaseConnect has to go first
+            const i64 price = d.ships[static_cast<usize>(yd.production.ship)].costMoney;
+            if (s.sandbox.player(player).money - price < eco.reserveMoney) return;
+            // The carts fetch the material as it comes in, but somebody has to make it
+            for (const GoodAmount& in : yd.production.inputs)
+                if (w.city(b.island, player).stock[static_cast<usize>(in.first)] < in.second &&
+                    std::none_of(s.islands.begin(), s.islands.end(), [&](u8 isl) { return madeOn(w, defs, player, isl, in.first); }))
+                    return;
+            emitSea(BuildShip{b.origin});
+            s.sandbox.player(player).money -= price;
+            return;
+        }
+        // None yet. The search floods the island, so not in every round.
+        if (savingForYard || (w.tick / std::max<u64>(1, eco.thinkTicks)) % 4 != 0 || keptForLater(yd.cost, home, false)) return;
+        hubWindows(home, false);
+        if (placeInTerritory(static_cast<u16>(yard), home, true)) st.goal = AiGoal::Sea;
     }
 
     // Gaebe es fuer einen Hub der Regel `r` einen Platz, der einem ueberlasteten Hub genug Betriebe abnimmt — wenn
@@ -1976,7 +2262,7 @@ struct AiRound {
         for (const u8 island : s.islands) {
             if (emitted >= eco.maxCommands) break;
             if (!w.building(w.city(island, player).kontor)) continue;
-            if (savingForColony && island == home) continue;
+            if ((savingForColony || savingForYard) && island == home) continue;
             bool built = false;
             for (const AiRule& r : ai.rules) {
                 if (built) break;
@@ -2183,6 +2469,8 @@ struct AiRound {
                 if (st.lastDemolishTick != 0 && r.def == st.lastDemolishDef && w.tick < static_cast<u64>(st.lastDemolishTick) + eco.demolishCooldown) continue;
                 if (s.count[r.def] >= targetOf(r, island, houses)) continue; // Ziel erfuellt, naechste Regel
                 if (defs[r.def].residence && s.count[r.def] >= r.atLeast && savesMaterial(island)) continue;
+                // The wood goes to the shipyard first (shipNeed); a woodcutter brings more of it
+                if (savingForYard && island == home && s.count[r.def] >= r.atLeast && !(defs[r.def].resource.terrainMask & terrainBit(Terrain::Forest))) continue;
                 if (r.forGood < 0 && s.count[r.def] >= r.atLeast && keptForLater(defs[r.def].cost, island, false)) continue;
                 if (r.forGood >= 0 && keptForLater(defs[r.def].cost, island, true)) continue;
                 const BuildingDef::Cost& cost = defs[r.def].cost;
@@ -2361,6 +2649,37 @@ struct AiRound {
             }
         }
         keepChainSites();
+        keepYardSite();
+    }
+
+    // The def of the shipyard, -1 without one
+    i32 yardDef() const {
+        for (usize i = 0; i < defs.size(); ++i)
+            if (defs[i].production.ship >= 0 && static_cast<usize>(defs[i].production.ship) < d.ships.size()) return static_cast<i32>(i);
+        return -1;
+    }
+
+    // A place on the coast for the shipyard (Devlog 108), once there is a colony a second ship could serve: by the time one was
+    // needed, houses and fishers often stood along the whole coast. After all other kept ground, away from
+    // the trading post, and not before the home makes what the yard costs: with a little less room for houses a party had no mine
+    // yet when its tools ran out, and stopped growing for good.
+    void keepYardSite() {
+        const i32 yard = yardDef();
+        const Building* kontor = w.building(w.city(home, player).kontor);
+        if (!exp.sea || exp.shipBacklog <= 0 || yard < 0 || s.islands.size() < 2 || !kontor) return;
+        for (usize i = 1; i < w.buildings.size(); ++i)
+            if (w.buildings[i].alive && w.buildings[i].owner == player && w.buildings[i].def == static_cast<u16>(yard)) return; // it stands
+        for (const GoodAmount& m : defs[static_cast<usize>(yard)].cost.materials)
+            if (!madeOn(w, defs, player, home, m.first)) return;
+        constexpr i32 kAway = 8; // two houses and the roads around them
+        freeSeaSites(w, defs, static_cast<u16>(yard), home, player, kontor->origin, 8 * SiteCache::kMaxSites, s.siteList);
+        const IVec2 fp = defs[static_cast<usize>(yard)].footprint;
+        for (const IVec2 at : s.siteList) {
+            if (footprintDistance(at, fp, kontor->origin, footprintOf(defs, *kontor)) < kAway || s.layout.keptFree(at, fp, 1)) continue;
+            s.layout.keepFree.push_back({at.x, at.y, fp.x, fp.y});
+            s.layout.keepFor.push_back(static_cast<u16>(yard));
+            break;
+        }
     }
 
     // Ground for the first building of each kind of the chains at home (Devlog 097): a 2x2 site for a workshop, 4x4 for a farm,
@@ -2438,6 +2757,8 @@ struct AiRound {
         countOwn(w, defs, player, 0, s.ownCount);
         homeHouses = housesOn(w, defs, player, home);
         houseCost = houseGoods(defs);
+        for (usize i = 0; i < w.ships.size() && voyager == 0; ++i)
+            if (w.ships[i].owner == player && !w.ships[i].route.active) voyager = static_cast<u16>(i + 1);
         keepSites();
     }
 
@@ -2448,6 +2769,7 @@ struct AiRound {
         phaseVillageTrade();
         phaseEfficiency();
         phaseSea();
+        phaseShipyard();
         phaseUpgrade();
         phaseExpand();
         phaseGrowth();

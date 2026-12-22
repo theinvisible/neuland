@@ -315,6 +315,8 @@ i32 pierDefIndex(BuildingDefs defs);
 // zu aendern — fuer placeStartKontor und die Szenario-Zeitleiste. false, wenn kein Platz.
 // `minLand` > 0 (Devlog 101, the colonies of the AI): only a site on the coast with room for a pier whose building area gives the
 // party at least that much free ground of its own (hubGain). The area of an older hub stays with that hub.
+// Water connected to the edge of the map, 1 per tile (row by row). The buffer belongs to the thread and lives until the next call.
+std::span<const u8> openSea(const World& w);
 bool kontorSpot(const World& w, BuildingDefs defs, u8 island, u8 player, IVec2& origin, IVec2& pier, i32 minLand = 0);
 // Dasselbe fuer eine beliebige Hub-Def (M21: Eingeborenendorf ohne Kuestenpflicht) — kontorSpot ruft es mit der Kontor-Def.
 bool hubSpot(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IVec2& origin, IVec2& pier, i32 minLand = 0);

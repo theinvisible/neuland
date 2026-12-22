@@ -13,6 +13,9 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
   Up to six computer opponents fit into a match, seven without native villages; the other islands start empty.
 - **Frame rate limit.** With VSync off, a slider under Settings → Display limits the frame rate, from 30 fps up to the refresh rate of
   your display. It starts at 60 fps, so the graphics card no longer runs at full load for frames nobody sees.
+- **Computer opponents build shipyards.** On Normal and Hard, an opponent whose goods pile up in a colony while its home town runs out
+  of them now builds a small shipyard and more ships for the route. If the first colony cannot supply the town, it founds a second one
+  with a ship of its own. Easy opponents still stay on their island.
 
 ### Changed
 

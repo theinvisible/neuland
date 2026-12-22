@@ -1,6 +1,7 @@
 #include "sim/deposits.h"
 
 #include "core/log.h"
+#include "sim/trade.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -176,6 +177,36 @@ void freeRiverSites(const World& w, BuildingDefs defs, u16 def, u8 island, u8 pl
         }
     std::stable_sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) { return a.tiles > b.tiles; });
     for (const Site& s : sites) out.push_back(s.at);
+}
+
+void freeSeaSites(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IVec2 near, usize limit, std::vector<IVec2>& out) {
+    out.clear();
+    if (def >= defs.size() || island == 0 || island > w.islands.size() || defs[def].production.ship < 0) return;
+    const BuildingDef& d = defs[def];
+    const IVec2 fp = d.footprint;
+    const IRect box = w.islands[island - 1].bbox;
+    static thread_local std::vector<IVec2> coast; // scratch only (THREADING.md R7)
+    coast.clear();
+    for (i32 y = box.y; y < box.bottom(); ++y)
+        for (i32 x = box.x; x < box.right(); ++x)
+            if (w.at(x, y).island == island && waterNextTo(w, {x, y}, fp).x >= 0) coast.push_back({x, y});
+    std::stable_sort(coast.begin(), coast.end(), [&](IVec2 p, IVec2 q) { return footprintDistance(p, fp, near, {1, 1}) < footprintDistance(q, fp, near, {1, 1}); });
+    // Water all the way to the edge of the map in one of the four directions is the open sea. Only where that does not settle it
+    // the whole sea is flooded, once: on a large map that alone costs a millisecond.
+    std::span<const u8> sea;
+    auto open = [&](IVec2 q) {
+        for (const IVec2 n : kN4) {
+            IVec2 p = q;
+            while (w.inBounds(p.x, p.y) && isWater(w.at(p.x, p.y).terrain)) p = {p.x + n.x, p.y + n.y};
+            if (!w.inBounds(p.x, p.y)) return true;
+        }
+        if (sea.empty()) sea = openSea(w);
+        return sea[static_cast<usize>(q.y) * static_cast<usize>(w.size.x) + static_cast<usize>(q.x)] != 0;
+    };
+    for (const IVec2 at : coast) {
+        if (out.size() >= limit) break;
+        if (siteUsable(w, defs, d, at, island, player) && open(waterNextTo(w, at, fp))) out.push_back(at);
+    }
 }
 
 IVec2 freeMineSite(const World& w, BuildingDefs defs, const BuildingDef& d, const Deposit& o, u8 player) {

@@ -102,7 +102,8 @@ PlaceError canPlaceDef(const World& w, BuildingDefs defs, const BuildingDef& d, 
     return PlaceError::None;
 }
 
-// Erstes Wasser-Tile 4-adjazent zum Footprint, auf das der Anleger passt; (-1,-1) wenn keins.
+} // namespace
+
 // Water connected to the edge of the map, the open sea (Devlog 091): 1 per tile. A lake or a closed lagoon is not, a ship
 // there can go nowhere. Thread-bound like checkScratch: kontorSpot also runs on the planner threads of the AI.
 std::span<const u8> openSea(const World& w) {
@@ -129,6 +130,8 @@ std::span<const u8> openSea(const World& w) {
         for (const IVec2 n : kNeighbors4) visit(todo[i].x + n.x, todo[i].y + n.y);
     return sea;
 }
+
+namespace {
 
 bool isSea(const World& w, std::span<const u8> sea, IVec2 q) {
     return !sea.empty() && w.inBounds(q.x, q.y) && sea[static_cast<usize>(q.y) * static_cast<usize>(w.size.x) + static_cast<usize>(q.x)] != 0;

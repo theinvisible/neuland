@@ -820,6 +820,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Gemeinsame Felder und Gehege** | [Devlog 105](docs/devlog/105-gemeinsame-felder.md): Felder und Weiden derselben Art und Partei, die eine Kante teilen, werden als eine Fläche gezeichnet: durchgehende Reihen, ein Zaun außen herum, offen zum eigenen Hof. Vogelscheuchen nur hier und da, Tiere je Kachel anders gestellt. Modelle in Stücken (`join:`/`yard:`/`rare:` in `build_field.py`), Nachbarschaft zustandslos in `game/fields3d.h` | unverändert (v17) | **unverändert** | 47 Formen je Feldart, höchstens 450 Dreiecke je Kachel; Demo 407 → 447 Instanzen, 311 → 357 Draw-Calls |
 | ✅ **Karte „Weite See“ (768², 10 Inseln)** | [Devlog 106](docs/devlog/106-karte-768.md): dritte Karte `islands_768.json`, Radius 36–48, vier warme Inseln im Süden, ohne Demo-Szenario. `nav.maxNodes` 120 000 → 200 000, das Menü bietet nur so viele Gegner an, wie in die Partie passen (`sim::maxOpponents`) | unverändert (v17) | **unverändert** auf 160² und 512² | Publish 0,82 ms (512²: 0,48; Schwelle 1 ms); größte Wegsuche 136 000 Knoten. Offen: normale KI baut mit seltenen Seeds nie ein Haus |
 | ✅ **Framelimiter ohne VSync** | [Devlog 107](docs/devlog/107-framelimiter.md): Regler in „Anzeige“, Vorgabe 60 fps, 30 bis Bildwiederholrate; `--novsync` bleibt für Messungen unbegrenzt | nein | unverändert | unverändert |
+| ✅ **KI: Werft, weitere Schiffe, zweite Kolonie** | [Devlog 108](docs/devlog/108-ki-werft.md): normal und schwer bauen bei Bedarf eine Werft (Engpass in der Kolonie oder zweite Kolonie), keine feste Schiffsgrenze, `maxColonies: 2`; Zuordnung Schiff–Kolonie steht nur in der Route | unverändert (v17) | leicht unverändert, **normal und schwer neu** | −3 % Ticks/s auf 768² mit sechs Gegnern |
 | ⬜ **Warenketten für die Wohnstufen** | Ideen und Festlegungen: [docs/warenketten.md](docs/warenketten.md); Bauplan in Schritten (Entwurf): [docs/plan-warenketten.md](docs/plan-warenketten.md) | nein | bricht | neue Formate (v11 ff.) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -2326,7 +2327,7 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   ausgenommen, von `placeBuilding`/`demolish`/`PlantForest` erhöht). Bewusst noch nicht gebaut: erst
   messen, dann verschlanken ([THREADING.md](THREADING.md) §4/§14).
 - **Handel mit neutralen Parteien** (→ **M21, erledigt**): Eingeborenendörfer mit statischen Preisen, Karrenhandel über
-  Land. Offen aus M21: KI baut keine Werft und setzt keine Verkaufsaufträge; auf den Standardkarten kauft die KI selten,
+  Land. Offen aus M21: KI setzt keine Verkaufsaufträge (Werft: erledigt, Devlog 108); auf den Standardkarten kauft die KI selten,
   weil ihre Kolonie neben dem Dorf dieselben Waren anbaut; mehrere Schiffe je Route (Route als Weltobjekt) bleibt ein
   eigener Schnitt; dynamische Preise bewusst nicht.
 - ~~**Speicher wird von den Sprite-Atlanten dominiert, nicht von der Karte.**~~ **Erledigt** mit
@@ -2354,8 +2355,8 @@ Wasserkachel, Sprite-Regionen einmal je Frame statt ~20 000 `sprites_.get()`-Auf
   im naechsten Tick. Mit der Uebergabe-Queue kann die Vorhersage seltener danebenliegen. Ein Rueckkanal
   aus der Sim waere Sim-Zustand und damit hash-relevant (THREADING.md §6).
 - **Die KI plant seit M20 um, fährt zur See und hat ein Profil** (→ **M20, erledigt**). Offen aus M20 (Nahrungsknappheit erledigt, Devlog 042 — der Verbrauch liegt seither auf dem Verhältnis des Vorbilds, `belowStock food 60` ist dadurch inert):
-  eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt (→ **M21**:
-  mehr Schiffe/Stops), `maxColonies` > 1 nicht bespielt, Straßen ohne Netz werden nicht abgerissen
+  ~~eine Kolonie mit einem Schiff hält Bürger nur teilweise versorgt~~, ~~`maxColonies` > 1 nicht bespielt~~ (weitere Schiffe
+  und zweite Kolonie seit Devlog 108), Straßen ohne Netz werden nicht abgerissen
 - Linux-Zielsystem: erstmals konkret getestet (Ubuntu, GCC 15.2, Vulkan NVIDIA + Intel Mesa; Devlog 047) — Spiel läuft,
   unter TSan nur auf Mesa. Offen: weitere Distros/Treiber, Wayland nativ (SDL wählt X11/XWayland)
 - Rechtsklick-Prioritäten seit M6: Baumodus aktiv → abbrechen, sonst Schiff gewählt → fahren, sonst Auswahl aufheben.

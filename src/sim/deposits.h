@@ -58,6 +58,10 @@ u8 siteRot(const World& w, const BuildingDef& d, IVec2 origin, u8 rot);
 // needs (as for a woodcutter and his trees). Looks neither at the road nor at the cost (the AI keeps the best one free).
 void freeRiverSites(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, std::vector<IVec2>& out);
 
+// Free sites for a shipyard of the party on this island (Devlog 108), at most `limit`, nearest to `near` first. The tile the ship is launched on
+// (waterNextTo) must lie on the open sea: a ship on a lake goes nowhere. As above, whether a road gets there is up to the caller.
+void freeSeaSites(const World& w, BuildingDefs defs, u16 def, u8 island, u8 player, IVec2 near, usize limit, std::vector<IVec2>& out);
+
 // Index into World::deposits, -1 = none there.
 i32 depositAt(const World& w, i32 x, i32 y);
 

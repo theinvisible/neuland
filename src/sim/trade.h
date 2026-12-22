@@ -56,4 +56,7 @@ bool villageLinked(const World& w, BuildingDefs defs, const Building& village, u
 // (BuildingDef::production.ship, Auftraege in Building::residents).
 void updateTrade(World& w, const SimDefs& d);
 
+// The water tile beside a footprint where a shipyard launches its ship: the first navigable one in a fixed order, (-1,-1) without one.
+IVec2 waterNextTo(const World& w, IVec2 origin, IVec2 fp);
+
 } // namespace neuland::sim

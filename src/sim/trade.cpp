@@ -63,7 +63,6 @@ bool villageLinked(const World& w, BuildingDefs defs, const Building& village, u
     return villageLinked(w, defs, rs, village, player);
 }
 
-namespace {
 // Erstes befahrbares Wasser-Tile 4-adjazent zum Footprint (feste Reihenfolge: obere Kante, untere Kante, links, rechts).
 IVec2 waterNextTo(const World& w, IVec2 origin, IVec2 fp) {
     for (i32 dx = 0; dx < fp.x; ++dx)
@@ -74,7 +73,6 @@ IVec2 waterNextTo(const World& w, IVec2 origin, IVec2 fp) {
             if (isNavigable(w, x, origin.y + dy)) return {x, origin.y + dy};
     return {-1, -1};
 }
-} // namespace
 
 void updateTrade(World& w, const SimDefs& d) {
     const BuildingDefs defs = d.buildings;

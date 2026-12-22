@@ -36,6 +36,7 @@ ROW = re.compile(r"^ *(\d+) +(\d+) +(-?\d+) +([+-][\d.]+) +(\d+) +(\d+) +(\d+) +
 DECLINES = re.compile(r"Partei (\d+): (\d+) Abstiege")
 PARTY = re.compile(r"== Partei (\d+) ")
 COLONY = re.compile(r"Kolonie Insel (\d+): (\d+) Gebaeude(?:, (\d+) andere)?")
+FLEET = re.compile(r"Flotte: (\d+) Schiffe, (\d+) Werften")
 WALK = re.compile(r"Wege (\w+) +Einwohner zu ([\d.]+) % unterwegs, hoechstens ([\d.]+) %, (\d+) von (\d+)")
 
 
@@ -46,8 +47,10 @@ def run(task):
                           "--report-all", "--walkers", *(a for i in islands for a in ("--opponent", f"{i}:{profile}"))], capture_output=True, text=True, check=True).stdout
     # declines: houses that fell back a tier in the whole run (Devlog 086; older measurements do not have it)
     # colony: buildings overseas beside trading post, pier, market houses and fields, None without a colony (Devlog 101)
+    # colonies: [island, buildings] of each of them, `colony` is the last; ships and yards at the end (Devlog 108)
     runs = {p: {"setup": setup, "profile": profile, "seed": seed, "party": p, "firstSettler": None, "firstCitizen": None, "at": {},
-                "walk": {}, "declines": 0, "colony": None, "colonyAt": None, "sharedWith": None} for p in range(2, 2 + len(islands))}
+                "walk": {}, "declines": 0, "colony": None, "colonyAt": None, "sharedWith": None,
+                "colonies": [], "ships": None, "yards": None} for p in range(2, 2 + len(islands))}
     cur = None  # party of the final table the line belongs to
     for line in out.splitlines():
         if m := ROW.match(line):
@@ -69,7 +72,10 @@ def run(task):
             cur = runs.get(int(m[1]))
         elif cur and (m := COLONY.search(line)):
             cur["colony"], cur["colonyAt"] = int(m[2]), int(m[1])
+            cur["colonies"].append([int(m[1]), int(m[2])])
             cur["sharedWith"] = int(m[3]) if m[3] else None  # other parties on that island; older binaries do not say
+        elif cur and (m := FLEET.search(line)):
+            cur["ships"], cur["yards"] = int(m[1]), int(m[2])
         elif cur and (m := WALK.search(line)):
             cur["walk"][m[1]] = {"mean": float(m[2]), "max": float(m[3]), "over80": int(m[4]), "houses": int(m[5])}
         elif line.startswith("worldHash"):
@@ -153,14 +159,23 @@ def colonies(rs):
     return f"{len(v)}/{len(rs)}, {sum(n == 0 for n in v)} empty" + (f", {sum(n > 0 for n in shared)} shared" if shared else "")
 
 
+def fleet(rs):
+    """Parties with a second colony (and how many of those never got a building), ships per party, parties with a yard (Devlog 108)."""
+    if not all(r.get("ships") is not None for r in rs):
+        return "–"
+    second = [r["colonies"] for r in rs if len(r["colonies"]) > 1]
+    return (f"{len(second)} ({sum(any(n == 0 for _, n in c) for c in second)} empty), "
+            f"{st.fmean(r['ships'] for r in rs):.2f}, {sum(r['yards'] > 0 for r in rs)}")
+
+
 def pair_key(r):
     return r["seed"], r.get("party", 2)
 
 
 def summary(doc):
     print(f"commit {doc['commit']}, {doc['seeds']} seeds\n")
-    print("| map | AI | residents 30 / 60 / 90 min | tiers at 90 min | gold 90 | gold/min | first settler | first citizen | declines | colonies |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| map | AI | residents 30 / 60 / 90 min | tiers at 90 min | gold 90 | gold/min | first settler | first citizen | declines | colonies | 2nd colony, ships, yards |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for (setup, prof), rs in groups(doc).items():
         res = " / ".join(f"{mean_se([total(r, str(m)) for r in rs])[0]:.0f}" for m in AT)
         tiers = " / ".join(f"{st.fmean(r['at']['90']['tiers'][t] for r in rs):.0f}" for t in range(3))
@@ -169,7 +184,7 @@ def summary(doc):
             return f"{st.median(v):.0f} min ({100 * len(v) // len(rs)} %)" if v else "never"
         print(f"| {setup} | {prof} | {res} (±{mean_se([total(r) for r in rs])[1]:.0f}) | {tiers} | "
               f"{st.fmean(r['at']['90']['gold'] for r in rs):.0f} | {st.fmean(r['at']['90']['net'] for r in rs):+.0f} | "
-              f"{first('firstSettler')} | {first('firstCitizen')} | {declines(rs)} | {colonies(rs)} |")
+              f"{first('firstSettler')} | {first('firstCitizen')} | {declines(rs)} | {colonies(rs)} | {fleet(rs)} |")
     print("\n| map | AI | tier | under way, mean | busiest house, mean | houses at 80 % or more |\n|---|---|---|---|---|---|")
     for (setup, prof), rs in groups(doc).items():
         for tier in ("Pioneers", "Settlers", "Citizens"):
@@ -186,7 +201,7 @@ def summary(doc):
 def compare(a, b):
     a, b = (json.load(open(p, encoding="utf-8")) for p in (a, b))
     print(f"{a['commit']} -> {b['commit']}; difference ± standard error, paired by seed\n")
-    print("| map | AI | residents 60 | residents 90 | citizens 90 | gold 90 | declines | colonies | same hash |\n|---|---|---|---|---|---|---|---|---|")
+    print("| map | AI | residents 60 | residents 90 | citizens 90 | gold 90 | declines | colonies | 2nd colony, ships, yards | same hash |\n|---|---|---|---|---|---|---|---|---|---|")
     gb = groups(b)
     for key, ra in groups(a).items():
         other = {pair_key(r): r for r in gb.get(key, [])}
@@ -197,7 +212,7 @@ def compare(a, b):
         if pairs:
             print(f"| {key[0]} | {key[1]} | {delta(lambda r: total(r, '60'))} | {delta(total)} | {delta(lambda r: r['at']['90']['tiers'][2])} | "
                   f"{delta(lambda r: r['at']['90']['gold'])} | {declines([x for x, _ in pairs])} -> {declines([y for _, y in pairs])} | "
-                  f"{colonies([x for x, _ in pairs])} -> {colonies([y for _, y in pairs])} | "
+                  f"{colonies([x for x, _ in pairs])} -> {colonies([y for _, y in pairs])} | {fleet([y for _, y in pairs])} | "
                   f"{sum(x['hash'] == y['hash'] for x, y in pairs)}/{len(pairs)} |")
     for name, t in a["timing"].items():
         if name not in b["timing"]:

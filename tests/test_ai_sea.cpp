@@ -2,6 +2,8 @@
 // every round, the kite chain is built as soon as it is unlocked on ground that is kept for it, and a rule that waits for
 // material no longer holds the list. Helpers: test_common.h.
 #include "test_common.h"
+#include "sim/deposits.h"
+#include "sim/trade.h"
 
 namespace {
 const data::Defs& seaDefs() {
@@ -884,4 +886,226 @@ TEST_CASE("ai sea: two AIs from cold islands get a warm one each (large map, Dev
     CHECK(first != 0);
     CHECK(second != 0);
     CHECK(first != second);
+}
+
+namespace {
+// Party 2 of the archipelago with a colony on B (2): its settlers want cloth and bread, grain and wool grow on the other islands
+// only. A second ship is optional. The ship in the constructor is on the route between the two and lies at home.
+struct Fleet : Archipelago {
+    i32 cloth = seaGood("cloth"), bread = seaGood("bread"), wood = seaGood("wood"), tools = seaGood("tools");
+    u16 yard = seaDef("shipyard");
+    Fleet() : Archipelago(grows({"tobacco", "sugar", "safflower"})) {
+        for (usize k = 1; k < 4; ++k) w.islands[k].fertilityMask = grows({"grain", "wool"});
+        colony(2);
+        const sim::TradeRoute r = sim::aiRoute(w, sd, 2, 1, 2, ship);
+        REQUIRE(sim::validateRoute(w, sd, ship, r));
+        w.ships[ship - 1].route = r;
+        w.aiState(2).profile = {2, 2, 2};
+        w.aiState(2).sea.phase = sim::AiSeaPhase::Trading;
+        w.aiState(2).sea.island = 2;
+    }
+    void colony(u8 island) {
+        const IRect& b = w.islands[island - 1].bbox;
+        REQUIRE(sim::placeBuilding(w, bd, seaDef("kontor"), {b.x + 2, b.y + 10}, island, 2) != 0);
+        REQUIRE(sim::placePierNextTo(w, bd, {b.x, b.y + 11}, {1, 1}, island, seaDef("pier"), 2) != 0);
+    }
+    i32& at(u8 island, i32 good) { return w.city(island, 2).stock[static_cast<usize>(good)]; }
+    void jam() { at(2, cloth) = at(2, bread) = 160; at(1, cloth) = at(1, bread) = 0; }
+    int yards() const { return standingOn(w, 1, yard); }
+    std::vector<sim::Command> round(const sim::SimDefs& d, sim::AiState* out = nullptr) {
+        sim::AiState st = w.aiState(2);
+        std::vector<sim::Command> c = aiRound(w, d, st);
+        if (out) *out = st;
+        return c;
+    }
+    std::vector<sim::Command> round() { return round(sd); }
+};
+} // namespace
+
+TEST_CASE("ai sea: a jam in the colony builds a shipyard, and nothing less does (Devlog 108)") {
+    { // Goods pile up overseas, home is out of them, wood and tools are there
+        Fleet f;
+        f.jam();
+        CHECK(countDef(f.round(), f.yard) == 1);
+    }
+    { // Nothing piles up
+        Fleet f;
+        CHECK(countDef(f.round(), f.yard) == 0);
+    }
+    { // Home has enough
+        Fleet f;
+        f.jam();
+        f.at(1, f.cloth) = f.at(1, f.bread) = 40;
+        CHECK(countDef(f.round(), f.yard) == 0);
+    }
+    { // A ship without work can take it
+        Fleet f;
+        f.jam();
+        REQUIRE(sim::spawnShip(f.w, f.sd.ships, 0, {42, 20}, 0, 2) != 0);
+        CHECK(countDef(f.round(), f.yard) == 0);
+    }
+    { // Easy never builds one, nor does an AI whose defs turn it off
+        Fleet f;
+        f.jam();
+        f.w.aiState(2).profile = {1, 1, 1};
+        CHECK(countDef(f.round(), f.yard) == 0);
+        f.w.aiState(2).profile = {2, 2, 2};
+        sim::AiDef ai = seaDefs().ai();
+        ai.expansion[1].shipBacklog = 0;
+        sim::SimDefs off = f.sd;
+        off.ai = &ai;
+        CHECK(countDef(f.round(off), f.yard) == 0);
+    }
+    { // Too little wood: it is saved for the yard, the houses wait. Without a jam they are built with it.
+        for (const bool jam : {true, false}) {
+            Fleet f;
+            if (jam) f.jam();
+            f.at(1, f.wood) = 10;
+            sim::AiDef ai = seaDefs().ai();
+            sim::AiRule house{seaDef("house"), 1, 1, 0};
+            house.where = sim::AiRule::Where::Home;
+            ai.rules.push_back(house);
+            std::erase_if(ai.rules, [&](const sim::AiRule& r) { return r.where != sim::AiRule::Where::Any && r.def != house.def; });
+            sim::SimDefs sd = f.sd;
+            sd.ai = &ai;
+            const std::vector<sim::Command> cmds = f.round(sd);
+            CHECK(countDef(cmds, f.yard) == 0);
+            CHECK((countDef(cmds, house.def) > 0) == !jam);
+        }
+    }
+}
+
+TEST_CASE("ai sea: the shipyard stands on the open sea, one ship at a time leaves it and gets a route with imports only (Devlog 108)") {
+    Fleet f;
+    int open = 0, second = 0;
+    for (u64 t = 0; t < 40 * sim::kTicksPerMinute && second == 0; ++t) {
+        f.at(2, f.cloth) = f.at(2, f.bread) = 160;
+        f.at(1, f.wood) = std::max(f.at(1, f.wood), 40);
+        if (f.w.ships.size() > 1) f.at(1, f.cloth) = f.at(1, f.bread) = 0; // two houses do not use up what a ship brings
+        sim::step(f.w, f.sd, sim::kNoCommands);
+        for (usize i = 1; i < f.w.buildings.size(); ++i)
+            if (const sim::Building& b = f.w.buildings[i]; b.alive && b.def == f.yard) {
+                open = std::max(open, static_cast<int>(b.residents));
+                const IVec2 slip = sim::waterNextTo(f.w, b.origin, sim::footprintOf(f.bd, b));
+                CHECK(sim::openSea(f.w)[static_cast<usize>(slip.y * f.w.size.x + slip.x)] != 0);
+            }
+        if (f.w.ships.size() > 1 && f.w.ships[1].route.active) second = 2;
+    }
+    CHECK(f.yards() == 1);
+    CHECK(open == 1); // never two orders
+    REQUIRE(second == 2);
+    CHECK(f.w.ships[0].route.active);
+    const sim::TradeRoute& r = f.w.ships[1].route;
+    REQUIRE(r.stops.size() == 2);
+    CHECK(r.stops[1].island == 2);
+    CHECK_FALSE(r.stops[0].goods.empty());
+    for (const sim::GoodAmount& g : r.stops[0].goods) CHECK(g.second < 0); // no building material: the first ship brings that
+}
+
+TEST_CASE("ai sea: a lake is no place for a shipyard (Devlog 108)") {
+    SeaWorld s;
+    for (i32 y = 14; y < 18; ++y)
+        for (i32 x = 18; x < 22; ++x) {
+            s.w.at(x, y).terrain = sim::Terrain::Water;
+            s.w.at(x, y).island = 0;
+        }
+    std::vector<IVec2> sites;
+    sim::freeSeaSites(s.w, s.bd, seaDef("shipyard"), 1, 2, {10, 12}, 1000, sites);
+    REQUIRE(!sites.empty());
+    for (const IVec2 at : sites) CHECK(sim::footprintDistance(at, {3, 2}, {18, 14}, {4, 4}) > 1);
+    sim::freeSeaSites(s.w, s.bd, seaDef("shipyard"), 1, 2, {10, 12}, 3, sites);
+    CHECK(sites.size() == 3);
+}
+
+TEST_CASE("ai sea: a second colony when the first is full and sends too little (Devlog 108)") {
+    const sim::AiDef& ai = seaDefs().ai();
+    REQUIRE(ai.expansion[1].maxColonies == 2);
+    enum class Case { Wanted, NoShip, Jam, Young, Barren, Two };
+    for (const Case c : {Case::Wanted, Case::NoShip, Case::Jam, Case::Young, Case::Barren, Case::Two}) {
+        CAPTURE(static_cast<int>(c));
+        Fleet f;
+        if (c != Case::NoShip) { // a free one at the pier
+            sim::Ship free = f.w.ships[f.ship - 1];
+            free.route = {};
+            f.w.ships.push_back(free);
+        }
+        for (const i32 g : {f.wood, f.tools, seaGood("bricks")}) f.at(2, g) = 100; // nothing waits for material
+        f.at(1, f.wood) = f.at(1, f.tools) = 90;
+        f.w.tick = u64{ai.economy[1].thinkTicks} * 8 * 100;
+        if (c == Case::Young) f.w.buildings[f.w.city(2, 2).kontor].builtTick = static_cast<u32>(f.w.tick);
+        if (c == Case::Jam) f.jam();
+        if (c == Case::Barren) f.w.islands[2].fertilityMask = f.w.islands[3].fertilityMask = 0;
+        if (c == Case::Two) f.colony(3);
+        sim::AiState st;
+        const std::vector<sim::Command> cmds = f.round(f.sd, &st);
+        CHECK((st.sea.phase == sim::AiSeaPhase::Loading) == (c == Case::Wanted));
+        if (c == Case::Wanted) CHECK(st.sea.island == 3);
+        CHECK(countDef(cmds, f.yard) == (c == Case::NoShip ? 1 : 0));
+    }
+}
+
+TEST_CASE("ai sea: the second colony gets its own ship and route while the first goes on; a save in between continues alike (Devlog 108)") {
+    Fleet f;
+    sim::Ship free = f.w.ships[f.ship - 1];
+    free.route = {};
+    f.w.ships.push_back(free);
+    f.w.aiState(2).sea.phase = sim::AiSeaPhase::Loading;
+    f.w.aiState(2).sea.island = 3;
+    f.at(1, f.wood) = f.at(1, f.tools) = 90;
+    bool saved = false;
+    sim::World copy;
+    u64 at = 0;
+    for (u64 t = 0; t < 15 * sim::kTicksPerMinute; ++t) {
+        sim::step(f.w, f.sd, sim::kNoCommands);
+        CHECK(f.w.ships[0].route.active);
+        if (saved || f.w.aiState(2).sea.phase != sim::AiSeaPhase::Sailing) continue;
+        saved = true;
+        at = t;
+        const data::SaveDefs saveDefs = seaDefs().saveDefs();
+        data::SaveMeta meta;
+        const nlohmann::json doc = data::worldToJson(f.w, saveDefs, meta);
+        REQUIRE(data::worldFromJson(doc, saveDefs, copy, meta) == data::LoadError::None);
+        REQUIRE(sim::worldHash(copy) == sim::worldHash(f.w));
+    }
+    REQUIRE(saved);
+    REQUIRE(f.w.city(3, 2).kontor != 0);
+    CHECK(f.w.ships[1].route.active);
+    CHECK(f.w.ships[1].route.stops[1].island == 3);
+    CHECK(f.w.ships[0].route.stops[1].island == 2);
+    for (u64 t = at + 1; t < 15 * sim::kTicksPerMinute; ++t) sim::step(copy, f.sd, sim::kNoCommands);
+    CHECK(sim::worldHash(copy) == sim::worldHash(f.w));
+}
+
+TEST_CASE("ai sea: two colonies alike both send their goods home (Devlog 108)") {
+    Fleet f;
+    f.colony(3);
+    for (const u8 island : {u8{2}, u8{3}}) {
+        const sim::TradeRoute r = sim::aiRoute(f.w, f.sd, 2, 1, island, f.ship);
+        CHECK(amountAt(r.stops[1], "cloth") > 0);
+        CHECK(amountAt(r.stops[1], "bread") > 0);
+    }
+}
+
+TEST_CASE("ai sea: a failed second voyage brings the ship home and leaves the first colony alone (Devlog 108)") {
+    Fleet f;
+    const u16 no = sim::spawnShip(f.w, f.sd.ships, 0, {42, 30}, 0, 2);
+    REQUIRE(no != 0);
+    f.w.tick = 100000;
+    f.w.ships[no - 1].noPath = true;
+    f.w.aiState(2).sea = {};
+    f.w.aiState(2).sea.phase = sim::AiSeaPhase::Sailing;
+    f.w.aiState(2).sea.island = 3;
+    f.w.aiState(2).sea.since = f.w.tick;
+    sim::AiState st;
+    f.round(f.sd, &st);
+    CHECK(st.sea.phase == sim::AiSeaPhase::Idle);
+    CHECK((st.sea.failedMask & (u64{1} << 3)) != 0);
+    f.w.aiState(2) = st;
+    f.w.ships[no - 1].noPath = false;
+    f.w.tick += 1000; // the next round
+    bool home = false;
+    for (const sim::Command& c : f.round())
+        if (const auto* m = std::get_if<sim::MoveShip>(&c)) { CHECK(m->ship == no); home = true; }
+    CHECK(home);
+    CHECK(f.w.ships[f.ship - 1].route.active);
 }
