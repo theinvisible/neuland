@@ -225,7 +225,7 @@ if(NEULAND_BUILD_TESTS)
         tests/test_ai_growth.cpp tests/test_fish_bread.cpp tests/test_smokehouse.cpp tests/test_felt_hats.cpp
         tests/test_resident_rule.cpp tests/test_house_info.cpp tests/test_safflower.cpp tests/test_paper_mill.cpp
         tests/test_dye_works.cpp tests/test_kite_maker.cpp tests/test_needs.cpp tests/test_cigar_maker.cpp
-        tests/test_ai_sea.cpp tests/test_build_menu.cpp)
+        tests/test_ai_sea.cpp tests/test_build_menu.cpp tests/test_fields3d.cpp)
     set(NEULAND_TEST_TIME_SCALE 1.0 CACHE STRING "Factor on the time budgets of the tests, for slow machines")
     add_executable(sim_tests tests/test_main.cpp ${NEULAND_TEST_FILES}
                              src/game/terrain3d.cpp src/game/workers.cpp src/game/units.cpp src/game/build_mode.cpp src/gfx/model_mesh.cpp src/gfx/texture_gen.cpp

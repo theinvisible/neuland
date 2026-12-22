@@ -272,9 +272,10 @@ u32 Game::modelOf3d(u16 def, u8 tier, u8 level) const {
 
 // Eine Instanz des Modells in die Liste: der Rumpf, jeder Rotor mit seiner Drehung und jeder bewegte Netz-Teil in
 // seiner Lage. `phase` liefert zu einem Antrieb die Phase 0..1 (eine Umdrehung bzw. ein Umlauf des Clips) — fuer
-// Gebaeude aus dem Produktionsfortschritt, fuer Einheiten aus der Strecke.
+// Gebaeude aus dem Produktionsfortschritt, fuer Einheiten aus der Strecke. `field`: for fields, which grow together with their
+// neighbours (game/fields3d.h); the default shows a single one.
 template <class Phase>
-void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const {
+void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase, const FieldLook& field) const {
     if (model >= s3_.modelSet.models.size()) return;
     const gfx::CompiledModel& cm = s3_.modelSet.models[model];
     auto put = [&](u32 part, const Affine& a) {
@@ -285,14 +286,19 @@ void Game::emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::A
         inst.data.party = party;
         list.push_back(inst);
     };
-    if (cm.body != gfx::kNoPart) put(cm.body, m);
+    if (!cm.joined.empty() && cm.joined[field.mask] != gfx::kNoPart) put(cm.joined[field.mask], m); // ground and fence never turn
+    for (u32 side = 0; side < 4; ++side)
+        if ((field.yard >> side & 1) && cm.yard[side] != gfx::kNoPart) put(cm.yard[side], m);
+    const Affine turned = cm.turn && field.turn ? gfx::mul(m, gfx::rotateAbout({0.5f, 0.f, 0.5f}, data::ModelAxis::Y, static_cast<f32>(field.turn) * 0.5f * gfx::kPi)) : m;
+    if (cm.body != gfx::kNoPart) put(cm.body, turned);
+    if (field.rare && cm.rare != gfx::kNoPart) put(cm.rare, turned);
     for (const gfx::CompiledRotor& r : cm.rotors) put(r.part, gfx::mul(m, gfx::rotateAbout(r.pivot, r.axis, r.dir * phase(r) * (2.f * gfx::kPi))));
     if (!cm.clipParts.empty() && !cm.clips.empty()) { // Netz-Modell (Devlog 060): je Clip ein Takt (Devlog 066)
         constexpr usize kCached = 4;
         f32 ph[kCached];
         for (usize c = 0; c < std::min(kCached, cm.clips.size()); ++c) ph[c] = phase(cm.clips[c]);
         for (const gfx::CompiledClipPart& p : cm.clipParts)
-            put(p.part, gfx::mul(m, s3_.modelSet.pose(p, p.clip < kCached ? ph[p.clip] : phase(cm.clips[p.clip]))));
+            if (field.rare || !p.rare) put(p.part, gfx::mul(turned, s3_.modelSet.pose(p, p.clip < kCached ? ph[p.clip] : phase(cm.clips[p.clip]))));
     }
 }
 
@@ -389,11 +395,12 @@ void Game::buildingInstances3d(const sim::Building& b, usize index, u32 tint, st
     if (b.def >= bd.size()) return;
     const sim::BuildingDef& d = bd[b.def];
     const Vec3 origin{static_cast<f32>(b.origin.x), 0.f, static_cast<f32>(b.origin.y)};
-    const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), b.rot));
+    const Affine m = Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), d.field ? u8{0} : b.rot)); // fields have no direction
     if ((tint >> 24) == 0 && warmIsland3d(b.origin)) tint = terrain3d::kDryLawn & 0x00FFFFFFu; // no tint, only the colour of its lawn
     emitModel3d(out, modelOf3d(b.def, b.tier, b.level), m, tint, partyRgb(b.owner), [&](const gfx::AnimSource& r) {
+        if (r.sweep[0] != 0.f || r.sweep[1] != 0.f) return sweepPhase(realTime_, r.period, b.origin, r.sweep);
         return buildingPhase(r.drive, r.cycles, r.period, b, d, index, tickAlpha_, realTime_); // Antriebe: game/anim.h
-    });
+    }, d.field ? fieldLook(world(), bd, b.def, b.owner, b.origin) : FieldLook{});
 }
 
 // Schiff: auf der Wasserlinie, leicht schaukelnd, der Bug in Fahrtrichtung.
@@ -869,6 +876,11 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
     if (!mouseOnUi()) {
         buildMode_.describeGhost(snap(), defs_.simDefs(), localPlayer_, S.ghost);
         const u16 gdef = buildMode_.selectedDef();
+        S.ghostFields.clear(); // fields being laid out grow together with each other and with those already there (Devlog 105)
+        if (gdef < bd.size() && bd[gdef].field)
+            for (const BuildMode::GhostItem& it : S.ghost)
+                if (it.kind == BuildMode::GhostItem::Kind::Tile && it.tone == BuildMode::GhostItem::Tone::Ok) S.ghostFields.push_back(it.tile);
+        std::sort(S.ghostFields.begin(), S.ghostFields.end(), plannedBefore);
         for (const BuildMode::GhostItem& it : S.ghost) {
             const u32 tone = it.tone == BuildMode::GhostItem::Tone::Ok ? kGhostOk3 : it.tone == BuildMode::GhostItem::Tone::Bad ? kGhostBad3 : kGhostBlocked3;
             const u32 flat = (tone & 0x00FFFFFFu) | (120u << 24);
@@ -886,7 +898,8 @@ IRect Game::prepareWorld3d(gfx::Frame& f) {
             const Vec3 origin{static_cast<f32>(it.tile.x), 0.f, static_cast<f32>(it.tile.y)};
             al.flat(Xform{}, origin.x, origin.z, origin.x + static_cast<f32>(fp.x), origin.z + static_cast<f32>(fp.y), 0.06f, (tone & 0x00FFFFFFu) | (70u << 24));
             emitModel3d(S.translucent, modelOf3d(gdef, 0), Affine::from(Xform::footprint(origin, static_cast<f32>(d.footprint.x), static_cast<f32>(d.footprint.y), rot)),
-                        (tone & 0x00FFFFFFu) | (153u << 24), partyRgb(localPlayer_, 175), [](const gfx::AnimSource&) { return 0.f; });
+                        (tone & 0x00FFFFFFu) | (153u << 24), partyRgb(localPlayer_, 175), [](const gfx::AnimSource&) { return 0.f; },
+                        d.field && it.tone == BuildMode::GhostItem::Tone::Ok ? fieldLook(w, bd, gdef, localPlayer_, it.tile, S.ghostFields) : FieldLook{});
         }
     }
 

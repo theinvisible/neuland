@@ -249,6 +249,10 @@ Buildings, house tiers, ships, carts, walkers and trees are in **`assets/defs/mo
   Since devlog 066 all models except the road are such meshes; buildings, fields and trees come from build scripts
   (`tools/blender/build_<id>.py`, variants through `LEVEL`/`TIER`/`KIND`/`VARIANT`). Trees are baked into the terrain
   with their static parts; ten kinds stand in groups ([devlog 075](docs/devlog/075-baeume.md)). Rigid parts are animated (one per Blender object), there are no bones.
+  **Fields and pastures** (devlog 105) grow together with neighbours of the same kind: in `build_field.py` the name of a node says
+  when it is there — `join:-n+e` (open to the north, the field goes on in the east), `yard:s` (its farm lies to the south),
+  `rare:<name>` (only here and there). `"turn": true` turns the animals differently from tile to tile, `"sweep": [x, z]` in a clip
+  lets a gust run on over the next tiles.
   The sources are in `art/models/*.blend` (metres, z up, +x forward, collection `modell`); export with
   `blender -b art/models/cart.blend --python tools/blender/export_glb.py -- assets/models/cart.glb`.
 - **Light:** `light` sets the sun's direction, sun, sky and ground light, and the strength of the shadows.

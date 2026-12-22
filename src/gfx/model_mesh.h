@@ -51,6 +51,7 @@ constexpr u32 kNoPart = ~0u;
 struct AnimSource {
     data::AnimDriveDef drive = data::AnimDriveDef::Time;
     f32 cycles = 1.f, period = 1.f;
+    f32 sweep[2] = {0.f, 0.f}; // data::ModelClip::sweep
 };
 
 struct CompiledRotor : AnimSource {
@@ -66,6 +67,7 @@ struct CompiledClipPart {
     u32 part = kNoPart;
     u32 clip = 0; // Index in CompiledModel::clips
     u32 firstFrame = 0, frameCount = 0;
+    bool rare = false; // data::ModelPartUse::Rare
 };
 
 struct CompiledModel {
@@ -75,6 +77,12 @@ struct CompiledModel {
     std::vector<AnimSource> clips; // Antriebe der clipParts (CompiledClipPart::clip)
     Vec3 lo{}, hi{}; // Huellbox in Modellkoordinaten; bewegte Teile zaehlen mit ihrem ganzen Schwenkbereich
     f32 marker = 0.f; // height of the status icon (data::ModelDef::marker), 0 = hi.y
+    // A field that grows together with its neighbours (Devlog 105, data::ModelPartUse). `joined` is empty for all other models;
+    // else it holds the ground and the fence for every mask of neighbours (data::JoinBit), masks of the same shape share a part.
+    std::vector<u32> joined;
+    u32 yard[4] = {kNoPart, kNoPart, kNoPart, kNoPart}; // north, east, south, west
+    u32 rare = kNoPart;                                 // the still `rare` parts
+    bool turn = false;                                  // data::ModelDef::turn
 };
 
 // Alle Modelle in einem Netz. Die Indizes sind absolut, die Bereiche in `parts` zeigen hinein.
@@ -106,7 +114,7 @@ bool rayRange(const MeshBuilder& mesh, ModelRange range, Vec3 origin, Vec3 dir, 
 // eigenen nennen. Vertexfarbe: Alpha 255 = eigene Farbe, Alpha 0 = Parteifarbe der Instanz (model.vert.hlsl).
 void buildParts(std::span<const data::ModelPart> parts, const data::ModelRotor* rotor, MeshBuilder& out);
 // Die stillen Teile eines Modells — Koerper aus `parts` und Netz-Teile ohne Umlauf — in `out`, ohne Rotoren und
-// bewegte Teile. Fuer Gebackenes ohne eigene Instanz: die Baeume im Gelaende (terrain3d::buildChunk).
+// bewegte Teile, of a field what it shows without neighbours. Fuer Gebackenes ohne eigene Instanz: die Baeume im Gelaende (terrain3d::buildChunk).
 void buildStatic(const data::ModelDef& def, MeshBuilder& out);
 
 } // namespace neuland::gfx

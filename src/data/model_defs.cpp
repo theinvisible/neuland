@@ -425,6 +425,34 @@ void parseParts(const json& arr, const Ctx& c, bool inRotor, std::vector<ModelPa
     }
 }
 
+// "join:-n+e", "yard:s", "rare:crow": when the node is there (ModelPartUse). false = the prefix is known, but what follows is not.
+bool parsePartUse(std::string_view name, ModelMeshPart& part) {
+    auto bitOf = [](std::string_view s) -> u8 {
+        constexpr std::string_view names[8] = {"n", "e", "s", "w", "ne", "se", "sw", "nw"};
+        for (int i = 0; i < 8; ++i)
+            if (names[i] == s) return static_cast<u8>(1 << i);
+        return 0;
+    };
+    if (name.starts_with("rare:")) {
+        part.use = ModelPartUse::Rare;
+    } else if (name.starts_with("yard:")) {
+        part.use = ModelPartUse::Yard;
+        part.need = bitOf(name.substr(5));
+        return part.need != 0 && part.need <= kJoinW;
+    } else if (name.starts_with("join:")) {
+        part.use = ModelPartUse::Join;
+        for (std::string_view rest = name.substr(5); !rest.empty();) {
+            if (rest[0] != '+' && rest[0] != '-') return false;
+            const usize end = std::min(rest.find_first_of("+-", 1), rest.size());
+            const u8 bit = bitOf(rest.substr(1, end - 1));
+            if (!bit) return false;
+            (rest[0] == '+' ? part.need : part.forbid) |= bit;
+            rest.remove_prefix(end);
+        }
+    }
+    return true;
+}
+
 // "mesh": ein in Blender gebautes Netz (Devlog 060). Die Knoten der Datei werden zu Teilen des Modells: was sich im
 // Clip nicht bewegt, zu einem stillen Sammelteil; jeder bewegte Knoten zu einem eigenen Teil mit seiner Lage an
 // kClipSamples + 1 Stuetzstellen. false = das Modell hat kein brauchbares Netz (die Warnung steht dann schon da).
@@ -469,6 +497,11 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
             mc.drive = animDriveByName(drive, AnimDriveDef::Time);
             mc.cycles = jc.value("cycles", 1.f);
             mc.period = jc.value("period", 1.f);
+            if (jc.contains("sweep")) {
+                const json& sw = jc["sweep"];
+                if (sw.is_array() && sw.size() == 2 && sw[0].is_number() && sw[1].is_number()) mc.sweep[0] = sw[0].get<f32>(), mc.sweep[1] = sw[1].get<f32>();
+                else c.warn("clip: sweep expects [x, z]");
+            }
             def.clips.push_back(mc);
             clips.push_back(clip);
         }
@@ -524,7 +557,7 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
         return false;
     };
     ModelMeshPart still;
-    std::vector<ModelMeshPart> moving;
+    std::vector<ModelMeshPart> moving, pieces; // pieces: still, but not always there (Devlog 105)
     for (usize n = 0; n < asset->nodes.size(); ++n) {
         const MeshNode& node = asset->nodes[n];
         if (node.surfaces.empty()) continue;
@@ -540,7 +573,16 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
             owner = ci;
         }
         ModelMeshPart part;
-        ModelMeshPart& dst = moves ? part : still;
+        if (!parsePartUse(node.name, part)) {
+            c.warn("node '" + node.name + "': expects join:<+|-><n e s w ne se sw nw>..., yard:<n e s w> or rare:<name> — left out");
+            continue;
+        }
+        if (moves && (part.use == ModelPartUse::Join || part.use == ModelPartUse::Yard)) {
+            c.warn("node '" + node.name + "': a piece of ground or fence cannot move — left out");
+            continue;
+        }
+        const bool piece = !moves && part.use != ModelPartUse::Always;
+        ModelMeshPart& dst = moves || piece ? part : still;
         for (const MeshSurface& s : node.surfaces) {
             ModelMeshSurface out;
             out.color = colorOf(s);
@@ -573,11 +615,15 @@ bool parseMeshModel(const json& m, Ctx& c, ModelDef& def) {
                 part.frames.push_back(f);
             }
             moving.push_back(std::move(part));
+        } else if (piece) {
+            part.node = node.name;
+            pieces.push_back(std::move(part));
         }
     }
     for (const auto& [name, col] : colors)
         if (!used.contains(name)) c.warn("colors: ein Material '" + name + "' gibt es in '" + file + "' nicht");
     if (!still.surfaces.empty()) def.mesh.push_back(std::move(still));
+    for (ModelMeshPart& p : pieces) def.mesh.push_back(std::move(p));
     for (ModelMeshPart& p : moving) def.mesh.push_back(std::move(p));
     return !def.mesh.empty();
 }
@@ -695,6 +741,7 @@ bool parseModels(std::string_view jsonText, ModelDefs& out, std::vector<std::str
                 if (reach >= 0.f && reach <= 2.f) def.tripReach = reach;
                 else c.warn("reach: erwartet 0..2 Tiles — nehme 0");
             }
+            def.turn = m.value("turn", false);
             if (m.contains("marker")) {
                 const f32 marker = m.value("marker", 0.f);
                 if (marker > 0.f && marker <= 3.f) def.marker = marker;

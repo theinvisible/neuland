@@ -154,12 +154,13 @@ void meshSurfaces(const data::ModelMeshPart& part, MeshBuilder& mesh) {
 void buildStatic(const data::ModelDef& def, MeshBuilder& out) {
     buildParts(def.parts, nullptr, out);
     for (const data::ModelMeshPart& part : def.mesh)
-        if (part.frames.empty()) meshSurfaces(part, out);
+        if (part.frames.empty() && part.use != data::ModelPartUse::Yard && part.there(0)) meshSurfaces(part, out);
 }
 
 u32 ModelSet::add(const data::ModelDef& def) {
     CompiledModel cm;
     cm.marker = def.marker;
+    cm.turn = def.turn;
     bool any = false;
     auto grow = [&](Vec3 lo, Vec3 hi) {
         if (!any) {
@@ -206,7 +207,7 @@ u32 ModelSet::add(const data::ModelDef& def) {
         const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
         buildParts(def.parts, nullptr, mesh);
         for (const data::ModelMeshPart& part : def.mesh)
-            if (part.frames.empty()) surfaces(part);
+            if (part.frames.empty() && part.use == data::ModelPartUse::Always) surfaces(part);
         if (mesh.indices.size() != i0) {
             for (usize i = v0; i < mesh.verts.size(); ++i) {
                 const Vec3 p{mesh.verts[i].x, mesh.verts[i].y, mesh.verts[i].z};
@@ -216,6 +217,31 @@ u32 ModelSet::add(const data::ModelDef& def) {
             cm.body = static_cast<u32>(parts.size() - 1);
         }
     }
+    // Parts that are not always there (Devlog 105). Ground and fence become one mesh per shape, so that a field stays one instance
+    // more instead of nine.
+    auto pieces = [&](auto&& wanted, bool inBox) -> u32 {
+        const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
+        for (const data::ModelMeshPart& part : def.mesh)
+            if (part.frames.empty() && wanted(part)) surfaces(part);
+        if (mesh.indices.size() == i0) return kNoPart;
+        for (usize i = v0; inBox && i < mesh.verts.size(); ++i) {
+            const Vec3 p{mesh.verts[i].x, mesh.verts[i].y, mesh.verts[i].z};
+            grow(p, p);
+        }
+        parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});
+        return static_cast<u32>(parts.size() - 1);
+    };
+    using data::ModelPartUse;
+    if (std::any_of(def.mesh.begin(), def.mesh.end(), [](const data::ModelMeshPart& p) { return p.use == ModelPartUse::Join; })) {
+        cm.joined.assign(256, kNoPart);
+        for (u32 mask = 0; mask < 256; ++mask) { // the shape of a mask is never larger than the mask itself: it is there already
+            const u8 shape = data::joinShape(static_cast<u8>(mask));
+            cm.joined[mask] = shape == mask ? pieces([&](const data::ModelMeshPart& p) { return p.use == ModelPartUse::Join && p.there(shape); }, true) : cm.joined[shape];
+        }
+    }
+    for (u32 side = 0; side < 4; ++side) // reaches a little into the footprint of the farm: not part of the box
+        cm.yard[side] = pieces([&](const data::ModelMeshPart& p) { return p.use == ModelPartUse::Yard && p.need == (1u << side); }, false);
+    cm.rare = pieces([](const data::ModelMeshPart& p) { return p.use == ModelPartUse::Rare; }, true);
     for (const data::ModelRotor& r : def.rotors) {
         const u32 part = range(r.parts, &r);
         if (part == kNoPart) continue;
@@ -229,7 +255,7 @@ u32 ModelSet::add(const data::ModelDef& def) {
         cr.dir = r.reverse ? -1.f : 1.f;
         cm.rotors.push_back(cr);
     }
-    for (const data::ModelClip& c : def.clips) cm.clips.push_back({c.drive, c.cycles, c.period});
+    for (const data::ModelClip& c : def.clips) cm.clips.push_back({c.drive, c.cycles, c.period, {c.sweep[0], c.sweep[1]}});
     for (const data::ModelMeshPart& part : def.mesh) {
         if (part.frames.empty()) continue;
         const usize v0 = mesh.verts.size(), i0 = mesh.indices.size();
@@ -238,6 +264,7 @@ u32 ModelSet::add(const data::ModelDef& def) {
         CompiledClipPart cp;
         cp.part = static_cast<u32>(parts.size());
         cp.clip = std::min<u32>(part.clip, static_cast<u32>(cm.clips.empty() ? 0 : cm.clips.size() - 1));
+        cp.rare = part.use == ModelPartUse::Rare;
         cp.firstFrame = static_cast<u32>(frames.size());
         cp.frameCount = static_cast<u32>(part.frames.size());
         parts.push_back({static_cast<u32>(i0), static_cast<u32>(mesh.indices.size() - i0)});

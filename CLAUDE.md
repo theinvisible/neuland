@@ -51,6 +51,9 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    `Climate`, Pflanzen aus dem zweiten Satz `ChunkLook::warm` (`tree:palm`, `tree:beachpalm`, `tree:dry`, `tree:dryrare`, `dry:*`,
    `workspot:<id>:warm`). Rasen in Gebäudemodellen braucht das Material `terrain:grass`, sonst bleibt er im Süden grün
    (`model.vert.hlsl`, `ModelInstance::tint` mit Stärke 0). Kalte Inseln müssen dabei bitgleich bleiben (Test).
+   Felder und Weiden (Devlog 105) wachsen mit Nachbarn derselben Def und Partei zusammen (`game/fields3d.h`, nur Darstellung). In
+   `build_field.py` sagt der Knotenname, wann ein Stück da ist: `join:<+|-><Himmelsrichtung>…`, `yard:<Seite>`, `rare:<Name>`. Was eine
+   Kachelgrenze kreuzt, wiederholt sich alle 5 m; ≤ 450 Dreiecke in jeder der 47 Formen (Test).
    Berge (Devlog 076): eine Kette je Insel aus `sim/mapgen.cpp` (`MountainRange`, `"mountains"` in `islands*.json`), Höhe,
    Fels- und Schneelinie in `terrain3d.cpp` (`mountainRelief`). Wer Größe oder Lage ändert, misst die KI über viele Seeds.
    Eisenvorkommen (Devlog 080): `World::deposits`, gesetzt von `sim/deposits.cpp` nach `"deposits"` in `islands*.json`;

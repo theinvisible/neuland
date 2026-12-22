@@ -125,6 +125,21 @@ struct ModelMeshSurface {
     std::vector<f32> pos; // x, y, z je Ecke
     std::vector<u32> idx; // Dreiecke
 };
+// When a part of a mesh is there (Devlog 105). Fields and pastures of one kind that lie side by side are drawn as one: the
+// neighbours decide which pieces of ground and fence a tile gets. The name of the node in Blender says it:
+//   join:<condition>  only where these neighbours are there (+) or not (-), e.g. "join:-n+e"; "join:" = always. These parts never turn.
+//   yard:<side>       only where the farm of the field lies on this side (n, e, s, w)
+//   rare:<name>       only on some tiles of a larger field (a scarecrow)
+// Any other name: always. A model drawn without neighbours is the tile with nothing around it, `rare` parts included.
+enum class ModelPartUse : u8 { Always, Join, Yard, Rare };
+// Neighbours as bits, clockwise by twos: the four sides (north = towards smaller z), then the diagonals.
+enum JoinBit : u8 { kJoinN = 1, kJoinE = 2, kJoinS = 4, kJoinW = 8, kJoinNE = 16, kJoinSE = 32, kJoinSW = 64, kJoinNW = 128 };
+// A diagonal neighbour only counts where both sides beside it are joined: 47 different shapes are left of the 256 masks.
+constexpr u8 joinShape(u8 mask) {
+    auto both = [&](u8 a, u8 b, u8 diagonal) { return (mask & a) && (mask & b) ? static_cast<u8>(mask & diagonal) : u8{0}; };
+    return static_cast<u8>((mask & 15) | both(kJoinN, kJoinE, kJoinNE) | both(kJoinS, kJoinE, kJoinSE) | both(kJoinS, kJoinW, kJoinSW) | both(kJoinN, kJoinW, kJoinNW));
+}
+
 // Teil eines Modells aus einer .glb (data/mesh_asset.h), schon in Tiles. Ohne `frames` steht er still und liegt in
 // Modellkoordinaten — alle stillen Knoten der Datei sind zu einem solchen Teil zusammengelegt. Mit `frames` bewegt
 // er sich: die Ecken liegen dann in den (auf Tiles skalierten) Koordinaten seines Knotens, `frames` ist dessen Lage
@@ -134,6 +149,9 @@ struct ModelMeshPart {
     std::vector<ModelMeshSurface> surfaces;
     std::vector<Affine12> frames;
     u32 clip = 0; // Index in ModelDef::clips: der Clip, der diesen Teil bewegt (Devlog 066)
+    ModelPartUse use = ModelPartUse::Always;
+    u8 need = 0, forbid = 0; // Join: JoinBits that must be set / must not be set · Yard: need = its side
+    bool there(u8 shape) const { return (shape & need) == need && (shape & forbid) == 0; }
 };
 inline constexpr usize kClipSamples = 48;
 // Was den Clip eines Netz-Modells antreibt — dieselben Antriebe wie bei den Rotoren. Ein Umlauf des Clips je
@@ -142,6 +160,9 @@ struct ModelClip {
     AnimDriveDef drive = AnimDriveDef::Distance;
     f32 cycles = 1.f;
     f32 period = 1.f;
+    // Time, "sweep": [x, z]: share of a turn by which the clip is ahead per tile, in place of a random start — so a gust of wind
+    // runs on from one field to the next (Devlog 105).
+    f32 sweep[2] = {0.f, 0.f};
 };
 
 struct ModelDef {
@@ -160,6 +181,7 @@ struct ModelDef {
     // "marker": height in tiles of the status icon over a building, for models whose top is something that flies high above the
     // roof (the kite of the kite maker, Devlog 094). 0 = the top of the model.
     f32 marker = 0.f;
+    bool turn = false; // "turn": fields only: everything but the `join` and `yard` parts is turned by quarters, differently from tile to tile
 };
 
 struct ModelDefs {

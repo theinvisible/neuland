@@ -9,7 +9,7 @@
 #   alpaca   alpaca pasture with a fence and two alpacas           -> alpaca_pasture (devlog 088)
 #   safflower rows of thistles with orange and yellow tufts           -> field_safflower (devlog 091)
 # Wie im parts-Modell liegen vier Reihen entlang x. Felder gibt es sehr viele: hoechstens 400 Dreiecke (mit einem
-# Tierchen 450), hoechstens drei bewegte Objekte. Pflanzen und Schafe bauen dieselben Funktionen wie in den Hoefen
+# Tierchen 450, in every joined shape), hoechstens drei bewegte Objekte. Pflanzen und Schafe bauen dieselben Funktionen wie in den Hoefen
 # (build_farm_tobacco.py: plant, build_farm_sugar.py: cane, build_farm_sheep.py: sheep, build_farm_alpaca.py: alpaca,
 # build_farm_safflower.py: thistle) — wer
 # dort etwas aendert, aendert es hier mit.
@@ -23,6 +23,16 @@
 #   safflower a bumblebee visits three flowers in turn, sits on each for a while and buzzes back to the first
 #
 # Konvention wie bei Gebaeuden: Footprint x in [0, 5], y in [-5, 0]; die Bodenplatte reicht von z = -1.25 bis 0.15.
+#
+# Joined fields (devlog 105): neighbouring fields of one kind are drawn as one field, neighbouring pastures as one pen. So the
+# ground, the fence and the ends of the grain rows are pieces of their own, and the name of a node says when it is there
+# (data/model_defs.h, ModelPartUse); n = -z = the side at y = 0, e = +x:
+#   join:<condition>  only where these neighbours are there (+) or not (-), e.g. join:-n+e: the north side is open, but the field
+#                     goes on in the east. A diagonal (ne, se, sw, nw) counts only where both sides beside it are joined.
+#                     Without a condition always, but it does not turn with the animals ("turn" in models.json).
+#   yard:<side>       a strip of ground that closes the gap to the yard of the farm on this side (its plate starts 0.25 m inside)
+#   rare:<name>       only on some tiles of a large field: the scarecrow with its crow, butterflies, the bumblebee
+# Everything else is on every tile. What crosses the edge of a tile repeats every 5 m: four rows 1.25 m apart, plants every 1.67 m.
 import math
 import os
 
@@ -55,7 +65,71 @@ for name, hexc in COLORS.items():
 
 body = Part()
 B = body.box
-ROWS = (-0.9, -1.97, -3.03, -4.1)   # Reihenmitten (y), wie die vier Saatreihen im parts-Modell
+ROWS = (-0.625, -1.875, -3.125, -4.375)   # Reihenmitten (y): the same distance across the edge to the next tile
+PLANTS = (5 / 6, 2.5, 25 / 6)             # plants in a row (x), likewise
+joins = {}                                # condition -> Part, finished as join:<condition>
+yards = {}
+
+
+def join(cond):
+    return joins.setdefault(cond, Part())
+
+
+def side_box(part, side, t, d, z, mat, faces="ztTdD", outer=None):
+    """Box along one side of the tile: t = (from, to) along it (0 = west or north end), d = (from, to) inwards from the edge,
+    z = (from, to). `faces`: z top, t / T the two ends, d / D the outer and the inner face, b bottom. What nobody sees is left out. `outer`: height of the top at its outer edge, for a slope."""
+    def pt(tt, dd, zz):
+        return part.bm.verts.new({"n": (tt, -dd, zz), "s": (tt, dd - 5, zz), "w": (dd, -tt, zz), "e": (5 - dd, -tt, zz)}[side])
+    v = [[[pt(tt, dd, outer if outer is not None and k == 0 and zz == z[1] else zz) for zz in z] for k, dd in enumerate(d)] for tt in t]
+    quads = {"z": (v[0][0][1], v[1][0][1], v[1][1][1], v[0][1][1]), "b": (v[0][0][0], v[1][0][0], v[1][1][0], v[0][1][0]),
+             "t": (v[0][0][0], v[0][1][0], v[0][1][1], v[0][0][1]), "T": (v[1][0][0], v[1][1][0], v[1][1][1], v[1][0][1]),
+             "d": (v[0][0][0], v[1][0][0], v[1][0][1], v[0][0][1]), "D": (v[0][1][0], v[1][1][0], v[1][1][1], v[0][1][1])}
+    for f in faces:
+        part.bm.faces.new(quads[f]).material_index = part._mi(mat)
+
+
+SIDES = {"n": ("w", "e"), "s": ("w", "e"), "w": ("n", "s"), "e": ("n", "s")}   # side -> its neighbours at t = 0 and t = 5
+RIM, TOP = 0.15, 0.15                                                       # margin of the plate of a single field, its height
+YARD = 0.1                                                                  # height of the yard of a farm: the ground slopes down to it
+
+
+def ground(mat):
+    side_box(join(""), "n", (RIM, 5 - RIM), (RIM, 5 - RIM), (-1.25, TOP), mat)
+    for s, ends in SIDES.items():
+        side_box(join("+" + s), s, (RIM, 5 - RIM), (0, RIM), (-0.3, TOP), mat, "z")
+        for k, b in enumerate(ends):
+            side_box(join("+%s-%s" % (s, b)), s, (RIM, 5 - RIM), (0, RIM), (-0.3, TOP), mat, "tT"[k])
+        side_box(yards.setdefault(s, Part()), s, (0, 5), (-0.25, 0), (-0.3, TOP), mat, "ztT", YARD)
+        if s in "ns":
+            for k, b in enumerate(ends):
+                t = (0, RIM) if k == 0 else (5 - RIM, 5)
+                side_box(join("+%s+%s" % (s, b)), s, t, (0, RIM), (-0.3, TOP), mat, "z")
+                side_box(join("+%s+%s-%s%s" % (s, b, s, b)), s, t, (0, RIM), (-0.3, TOP), mat, "d" + "tT"[k])
+
+
+def fence(mat):
+    IN = 0.3   # the fence stands this far inside
+
+    def post(part, s, t, half=0.07):
+        side_box(part, s, (t - half, t + half), (IN - 0.07, IN + 0.07), (TOP, 0.95), mat)
+
+    def rails(part, s, t):
+        for z in (0.45, 0.78):
+            side_box(part, s, t, (IN - 0.03, IN + 0.03), (z - 0.05, z + 0.05), mat, "zbdD")
+
+    for s, ends in SIDES.items():
+        rails(join("-" + s), s, (IN, 5 - IN))
+        post(join("-" + s), s, 2.5)
+        for k, b in enumerate(ends):
+            t, edge = ((0, IN), 0.035) if k == 0 else ((5 - IN, 5), 4.965)
+            on = join("-%s+%s" % (s, b))      # the fence goes on: up to the edge, where each of the two tiles sets half a post
+            rails(on, s, t)
+            post(on, s, edge, 0.035)
+            ns, ew = (s, b) if s in "ns" else (b, s)
+            rails(join("+%s+%s-%s%s" % (ns, ew, ns, ew)), s, t)   # the pen goes around a corner: its fence comes in from both neighbours
+            if s in "ns":
+                post(join("-%s-%s" % (s, b)), s, (IN, 5 - IN)[k])
+                post(join("+%s+%s-%s%s" % (s, b, s, b)), s, (IN, 5 - IN)[k])
 
 
 def sheep(part, x, y, facing, z0=0.1, head=None, size=1.0):
@@ -164,16 +238,8 @@ FRAMES = 48
 root = empty(NAME, (0, 0, 0), col)
 tracks = []
 if KIND in ("pasture", "alpaca"):
-    B((0.15, -4.85, -1.25), (4.85, -0.15, 0.15), "gras")
-    # Zaun am Rand: Eckpfosten und je ein Mittelpfosten vorn/hinten, zwei Riegel je Seite
-    X0, X1, Y0, Y1 = 0.3, 4.7, -4.7, -0.3
-    for x, y in ((X0, Y0), (X1, Y0), (X0, Y1), (X1, Y1), (2.5, Y0), (2.5, Y1)):
-        B((x - 0.07, y - 0.07, 0.15), (x + 0.07, y + 0.07, 0.95), "zaun")
-    for z in (0.45, 0.78):
-        for y in (Y0, Y1):
-            B((X0, y - 0.03, z - 0.05), (X1, y + 0.03, z + 0.05), "zaun")
-        for x in (X0, X1):
-            B((x - 0.03, Y0, z - 0.05), (x + 0.03, Y1, z + 0.05), "zaun")
+    ground("gras")
+    fence("zaun")
 if KIND == "pasture":
     hp = Part()
     neck = sheep(body, 1.8, -2.0, 1, z0=0.15, head=hp)
@@ -209,42 +275,56 @@ elif KIND == "alpaca":
         (roller, "rotation_euler", 0, lambda t: 1.25 * (bump(t, 0.46, 0.62) - 0.7 * bump(t, 0.62, 0.78)) * lying(t)),
     ]
 else:
-    B((0.15, -4.85, -1.25), (4.85, -0.15, 0.15), "erde")
+    ground("erde")
     rows = {}
     tops = []
     for i, y in enumerate(ROWS):
         if KIND == "grain":
-            # Halme als durchgehender Streifen, darueber sechs spitze, gedrehte Aehrenbueschel
-            B((0.45, y - 0.27, 0.15), (4.55, y + 0.27, 0.58), "halm")
-            for k in range(6):
-                x = 0.79 + k * 0.684
-                top = 0.92 + 0.06 * ((i + 2 * k) % 3 - 1)
-                lo = [(x - 0.34, y - 0.27, 0.5), (x + 0.34, y - 0.27, 0.5), (x + 0.34, y + 0.27, 0.5), (x - 0.34, y + 0.27, 0.5)]
+            # Stalks as one strip through the field, over it six pointed, twisted bunches of ears. The outermost bunches and the
+            # ends of the strip belong to the edge: cut short on the last tile, up to the next one on a joined side.
+            def ears(part, k, x0, x1):
+                x, top = (0.5 + k) * 5 / 6, 0.92 + 0.06 * ((i + 2 * k) % 3 - 1)
+                x = min(max(x, x0 + 0.13), x1 - 0.13)
+                lo = [(x0, y - 0.27, 0.5), (x1, y - 0.27, 0.5), (x1, y + 0.27, 0.5), (x0, y + 0.27, 0.5)]
                 hi = [(x, y - 0.14, top), (x + 0.13, y, top), (x, y + 0.14, top), (x - 0.13, y, top)]
-                body.loft([lo, hi], ["aehre"] * 4, cap0="aehre", cap1="aehre")
+                part.loft([lo, hi], ["aehre"] * 4, cap1="aehre")
+
+            END = 0.35
+            side_box(body, "n", (END, 5 - END), (-y - 0.27, -y + 0.27), (0.15, 0.58), "halm", "zdD")
+            for k in range(1, 5):
+                ears(body, k, k * 5 / 6 + 0.03, (k + 1) * 5 / 6 - 0.03)
+            for b, k, t, end in (("w", 0, (0, END), "T"), ("e", 5, (5 - END, 5), "t")):
+                side_box(join("+" + b), "n", t, (-y - 0.27, -y + 0.27), (0.15, 0.58), "halm", "zdD")
+                side_box(join("-" + b), "n", t, (-y - 0.27, -y + 0.27), (0.15, 0.58), "halm", end)
+                x0, x1 = k * 5 / 6 + 0.03, (k + 1) * 5 / 6 - 0.03
+                ears(join("+" + b), k, x0, x1)
+                ears(join("-" + b), k, max(x0, END), min(x1, 5 - END))
         elif KIND == "safflower":
-            for k, x in enumerate((0.85, 2.5, 4.15)):
+            for k, x in enumerate(PLANTS):
                 px, h = x + 0.12 * ((i % 2) * 2 - 1), 1.05 + 0.1 * ((i + k) % 2)
                 thistle(body, px, y, 0.15, h, math.radians(25 * i + 40 * k), heads=1, first=(i + 2 * k) % 3 == 1)
                 tops.append((px, y, 0.15 + 0.94 * h))
         elif KIND == "tobacco":
-            for k, x in enumerate((0.85, 2.5, 4.15)):
+            for k, x in enumerate(PLANTS):
                 plant(body, x + 0.1 * ((i % 2) * 2 - 1), y, 0.15, 1.15 + 0.1 * ((i + k) % 2),
                       math.radians(25 * i + 40 * k))
         else:
             g = min(i, 2)   # Reihengruppen fuer die Boe: 0, 1, 2+3
             part = rows.setdefault(g, Part())
-            for k, x in enumerate((0.95, 2.5, 4.05)):
+            for k, x in enumerate(PLANTS):
                 cane(part, x + 0.15 * ((i % 2) * 2 - 1), y, 0.15, 2.1 + 0.2 * ((i + 2 * k) % 3 - 1),
                      math.radians(20 * i + 35 * k), stretch=1.6)
     if KIND == "grain":
         # Vogelscheuche zwischen der zweiten und dritten Reihe
         SX, SY = 2.5, -2.5
-        B((SX - 0.04, SY - 0.04, 0.15), (SX + 0.04, SY + 0.04, 1.5), "holz_dunkel")
-        B((SX - 0.65, SY - 0.03, 1.33), (SX + 0.65, SY + 0.03, 1.4), "holz_dunkel")
-        body.frustum((SX, SY, 0.82), (0.17, 0.1), (SX, SY, 1.44), (0.3, 0.13), "hemd")
-        body.frustum((SX, SY, 1.42), (0.24, 0.24), (SX, SY, 1.82), (0.05, 0.05), "hut")
-    body.finish("feld", (0, 0, 0), col, root)
+        scare = Part()
+        side_box(scare, "n", (SX - 0.04, SX + 0.04), (-SY - 0.04, -SY + 0.04), (0.15, 0.82), "holz_dunkel", "tTdD")
+        scare.box((SX - 0.65, SY - 0.03, 1.33), (SX + 0.65, SY + 0.03, 1.4), "holz_dunkel")
+        scare.frustum((SX, SY, 0.82), (0.17, 0.1), (SX, SY, 1.44), (0.3, 0.13), "hemd")
+        scare.frustum((SX, SY, 1.42), (0.24, 0.24), (SX, SY, 1.82), (0.05, 0.05), "hut")
+        scare.finish("rare:scheuche", (0, 0, 0), col, root)
+    if KIND != "sugar":   # there every plant bends in the wind, they are in the groups of rows
+        body.finish("feld", (0, 0, 0), col, root)
 
     if KIND == "grain":
         # Kraehe auf dem rechten Arm, Blick nach +x; Fluegel als Kind, in Ruhe per Skalierung angelegt
@@ -256,10 +336,10 @@ else:
         p.box((CX + 0.04 * K, CY - 0.045 * K, CZ + 0.1 * K), (CX + 0.14 * K, CY + 0.045 * K, CZ + 0.21 * K), "kraehe")
         p.frustum((CX + 0.14 * K, CY, CZ + 0.16 * K), (0.022 * K, 0.02 * K), (CX + 0.23 * K, CY, CZ + 0.15 * K),
                   (0.004 * K, 0.004 * K), "schnabel", axis="X")
-        crow = p.finish("kraehe", (CX, CY, CZ), col, root)
+        crow = p.finish("rare:kraehe", (CX, CY, CZ), col, root)
         w = Part()
         w.box((CX - 0.12 * K, CY - 0.32 * K, CZ + 0.15 * K), (CX + 0.04 * K, CY + 0.32 * K, CZ + 0.17 * K), "kraehe")
-        wings = w.finish("kraehe.fluegel", (CX, CY, CZ + 0.16 * K), col, crow)
+        wings = w.finish("rare:kraehe.fluegel", (CX, CY, CZ + 0.16 * K), col, crow)
         # Runde um die Scheuche: Abstand von der Stange 0.5 -> 1.0 -> 0.5, Blick entlang der Bahn
         F0, F1 = 0.42, 0.86
         loc, yaw = [], []
@@ -300,7 +380,7 @@ else:
                     1.65 + 0.15 * math.sin(4 * math.pi * t) + sign * 0.12 * math.sin(a))
 
         for i, (mat, phase) in enumerate((("falter", 0.0), ("falter_weiss", math.pi))):
-            ob = butterfly("falter.%d" % i, mat, CEN)
+            ob = butterfly("rare:falter.%d" % i, mat, CEN)
             pts = [pos(f / FRAMES, phase, 1 - 2 * i) for f in range(FRAMES + 1)]
             yaw, prev = [], None
             for f in range(FRAMES + 1):
@@ -329,10 +409,10 @@ else:
         p.frustum((A[0] - 0.07 * K, A[1], A[2] + 0.06 * K), (0.035 * K, 0.04 * K), (A[0] + 0.07 * K, A[1], A[2] + 0.06 * K), (0.05 * K, 0.05 * K),
                   "hummel", axis="X")
         p.box((A[0] - 0.01 * K, A[1] - 0.055 * K, A[2] + 0.005 * K), (A[0] + 0.025 * K, A[1] + 0.055 * K, A[2] + 0.115 * K), "hummel_dunkel")
-        bee = p.finish("hummel", (A[0], A[1], A[2] + 0.02), col, root)
+        bee = p.finish("rare:hummel", (A[0], A[1], A[2] + 0.02), col, root)
         p = Part()
         p.box((A[0] - 0.05 * K, A[1] - 0.16 * K, A[2] + 0.115 * K), (A[0] + 0.03 * K, A[1] + 0.16 * K, A[2] + 0.125 * K), "fluegel")
-        wings = p.finish("hummel.fluegel", (A[0], A[1], A[2] + 0.12 * K), col, bee)
+        wings = p.finish("rare:hummel.fluegel", (A[0], A[1], A[2] + 0.12 * K), col, bee)
         stops = [(0.0, A), (0.2, A), (0.33, Bt), (0.53, Bt), (0.66, C), (0.84, C), (1.0, A)]
 
         def where(t):
@@ -371,8 +451,12 @@ else:
         for g in sorted(rows):
             ys = [ROWS[i] for i in range(len(ROWS)) if min(i, 2) == g]
             ob = rows[g].finish("rohr.%d" % g, (2.5, sum(ys) / len(ys), 0.15), col, root)
-            d = 0.07 * (2 - g)
+            d = 0.07 * (2.5 - (0, 1, 2.5)[g])   # 0.07 of a turn per row: "sweep" in models.json carries it on over the next tiles (4 rows = 0.28)
             tracks.append((ob, "rotation_euler", 0, (lambda d: lambda t: 0.025 * math.sin(2 * math.pi * 2 * (t - d))
                                                      + 0.15 * bump(t, 0.3 + d, 0.58 + d))(d)))
+for cond, part in joins.items():
+    part.finish("join:" + cond, (0, 0, 0), col, root)
+for side, part in yards.items():
+    part.finish("yard:" + side, (0, 0, 0), col, root)
 animate("spiel", FRAMES, tracks)
 bpy.context.scene.frame_set(0)

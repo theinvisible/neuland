@@ -6,6 +6,7 @@
 #include "data/lang.h"
 #include "game/anim.h"
 #include "game/build_mode.h"
+#include "game/fields3d.h"
 #include "game/minimap.h"
 #include "game/sim_runner.h"
 #include "game/terrain3d.h"
@@ -130,6 +131,7 @@ private:
         u32 hashCursor = 0;       // Reihum-Pruefung der sichtbaren Chunks auf Aenderungen
         gfx::MeshBuilder opaque, water, alpha, scratch;
         std::vector<BuildMode::GhostItem> ghost;
+        std::vector<IVec2> ghostFields; // fields being laid out, sorted (game/fields3d.h)
         gfx::SceneParams params;
         u32 chunksDrawn = 0;
         bool ready = false;
@@ -217,7 +219,7 @@ private:
     f32 modelTop3d(u16 def, u8 tier, u8 level = 0) const;
     f32 markerTop3d(u16 def, u8 tier, u8 level = 0) const; // where the status icon and the ghost label sit (ModelDef::marker)
     template <class Phase>
-    void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase) const;
+    void emitModel3d(std::vector<Scene3D::Inst>& list, u32 model, const gfx::Affine& m, u32 tint, u32 party, Phase&& phase, const FieldLook& field = {}) const;
     void flushInstances3d(std::vector<Scene3D::Inst>& list, std::vector<gfx::ModelDraw>& draws);
     // Die Instanzen eines Gebaeudes bzw. Schiffs in ihrer *aktuellen* Stellung (Rotoren, Schaukeln) — die eine
     // Quelle fuer Zeichnen, Kontur und Treffertest: was man sieht, ist, was man trifft.

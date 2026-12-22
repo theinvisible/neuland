@@ -28,7 +28,7 @@ struct VSOutput
     float4 position : SV_Position;
     float3 wpos     : TEXCOORD0;
     float4 color    : TEXCOORD1;
-    float3 tpos     : TEXCOORD2; // Punkt, an dem die Textur haengt: Modellkoordinaten — sie faehrt und dreht sich mit
+    float3 tpos     : TEXCOORD2; // Punkt, an dem die Textur haengt: Modellkoordinaten — sie faehrt und dreht sich mit; lawns: world
     float4 mat      : TEXCOORD3;
 };
 
@@ -37,9 +37,12 @@ VSOutput main(VSInput input)
     float4 p = float4(input.pos, 1.0);
     float3 w = float3(dot(input.row0, p), dot(input.row1, p), dot(input.row2, p));
     float3 c = lerp(input.party.rgb * input.color.rgb, input.color.rgb, input.color.a);
-    // Without a tint its rgb, unless black, is the colour of the lawns (material terrain:grass, always layer 1): on a warm island the
+    // Lawns: material terrain:grass, always layer 1. Their texture hangs at the world, like that of the ground around them — it does
+    // not repeat every tile, so on a pasture that spans several (Devlog 105) every edge between two would show.
+    bool lawn = input.mat.a == 0.0 && abs(input.mat.r * 255.0 - 1.0) < 0.5;
+    // Without a tint its rgb, unless black, is the colour of the lawns: on a warm island the
     // yards are as parched as the ground around them (Devlog 104). Lighter and darker lawns keep their difference.
-    if (input.tint.a == 0.0 && any(input.tint.rgb > 0.0) && input.mat.a == 0.0 && abs(input.mat.r * 255.0 - 1.0) < 0.5)
+    if (input.tint.a == 0.0 && any(input.tint.rgb > 0.0) && lawn)
         c = input.tint.rgb * (dot(c, float3(0.30, 0.59, 0.11)) / 0.609); // 0.609 = brightness of the usual lawn, #8fae5c
     c = lerp(c, input.tint.rgb, input.tint.a);
 
@@ -47,7 +50,7 @@ VSOutput main(VSInput input)
     o.position = mul(viewProj, float4(w, 1.0));
     o.wpos = w;
     o.color = float4(c, input.party.a);
-    o.tpos = input.pos;
+    o.tpos = lawn ? w : input.pos;
     o.mat = input.mat;
     return o;
 }

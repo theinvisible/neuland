@@ -52,6 +52,14 @@ inline f32 timePhase(f64 realTime, f32 seconds, usize index) {
     return animPhase(static_cast<f32>(t - std::floor(t)), 1.f);
 }
 
+// The same, but ahead by a fixed share per tile in place of the random start (data::ModelClip::sweep): the motion runs across
+// neighbouring tiles as one wave.
+inline f32 sweepPhase(f64 realTime, f32 seconds, IVec2 tile, const f32 (&sweep)[2]) {
+    if (!(seconds > 0.f)) return 0.f;
+    const f64 t = realTime / static_cast<f64>(seconds) + static_cast<f64>(sweep[0]) * tile.x + static_cast<f64>(sweep[1]) * tile.y;
+    return animPhase(static_cast<f32>(t - std::floor(t)), 1.f);
+}
+
 // Phase eines Gebaeude-Rotors nach seinem Antrieb. `index` streut den Time-Antrieb, `alpha` glaettet Work.
 inline f32 buildingPhase(data::AnimDriveDef drive, f32 cycles, f32 period, const sim::Building& b, const sim::BuildingDef& d, usize index,
                          f32 alpha, f64 realTime) {

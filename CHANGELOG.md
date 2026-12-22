@@ -8,6 +8,10 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Changed
 
+- **Fields and pastures grow together.** Fields of the same kind side by side are now one field with rows running through, and pastures
+  become one large pen with a single fence around it, open towards their farm. Scarecrows, butterflies and bumblebees appear only here
+  and there, and the animals no longer all stand in the same place. You still select and demolish each tile on its own. Existing
+  savegames get the new look as well.
 - **The southern islands look southern.** Islands where tobacco, sugar cane and safflower grow have parched, straw-coloured ground with
   patches of bare earth, palms along the coast, umbrella pines, olive trees and cypresses inland, agaves and prickly pears, and
   sandstone mountains without snow. The yards of the houses are just as dry. Woodcutters fell palms there, and the minimap shows these islands in drier colours. Existing
