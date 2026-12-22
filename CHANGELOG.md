@@ -30,6 +30,8 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Fixed
 
+- **Sliders and scroll bars no longer miss a quick tap.** A very short click, for example a tap on a touchpad at a low frame rate, was
+  ignored. Now the slider jumps to that spot and the list scrolls by a page.
 - **Computer opponents no longer found colonies they cannot use.** When several opponents settled the same warm island, the later ones
   sometimes put their trading post inside the area of somebody else. Not one building ever stood there, and their citizens waited for
   kites for the rest of the game. They now look for a coast with enough free land of their own, or for another island.

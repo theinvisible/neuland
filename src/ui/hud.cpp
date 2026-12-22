@@ -193,6 +193,7 @@ void Hud::beginFrame(u32 fbW, u32 fbH, f32 uiScale, f32 dt) {
         in_.released[b] = pending_.released[b];
         pending_.pressed[b] = pending_.released[b] = false;
     }
+    pressTaken_ = false;
     in_.wheel = pending_.wheel;
     pending_.wheel = 0.f;
     keys_.swap(keysPending_);
@@ -432,7 +433,12 @@ bool Hud::behave(WidgetId id, Rect r, bool enabled, bool& hover, bool& held) {
     ++widgets_;
     const bool inside = r.contains(in_.pos) && mouseInClip(in_.pos) && !popupBlocks(in_.pos);
     hover = enabled && inside && (active_ == 0 || active_ == id);
-    if (hover && in_.pressed[0]) active_ = focused_ = id; // Klick macht aktiv und setzt den Fokus (M22)
+    if (hover && in_.pressed[0] && !pressTaken_) { // a press makes the widget active and gives it the focus (M22)
+        active_ = focused_ = id;
+        // active_ alone does not protect a tap: it is 0 again after the release below, and a widget drawn later at the
+        // same spot (the scroll bar over a row) would take the same press once more.
+        pressTaken_ = true;
+    }
     held = active_ == id && (in_.down[0] || in_.pressed[0]);
     bool clicked = false;
     if (active_ == id && in_.released[0]) {
@@ -564,13 +570,15 @@ bool Hud::sliderInt(const char* id, Rect r, int& value, int min, int max, int st
     const WidgetId wid = makeId(id);
     const bool wasActive = active_ == wid;
     bool hover = false, held = false;
-    behave(wid, r, true, hover, held);
+    // Pressed and released within one frame (touchpad tap, low frame rate): behave() has already let go of the widget
+    // again, only its return value tells.
+    const bool tapped = behave(wid, r, true, hover, held) && !wasActive;
     const f32 knobW = s(12), knobH = std::min(r.h, s(20));
     const Rect track{r.x + knobW * 0.5f, r.y + std::round((r.h - s(6)) * 0.5f), r.w - knobW, s(6)};
-    if (active_ == wid && in_.pressed[0]) sliderStart_[wid] = value;
+    if ((active_ == wid || tapped) && in_.pressed[0]) sliderStart_[wid] = value;
     if (active_ == wid) value = sliderValue(in_.pos.x, track, min, max, step);
     bool fired = false;
-    if (wasActive && in_.released[0]) {
+    if ((wasActive || tapped) && in_.released[0]) {
         value = sliderValue(in_.pos.x, track, min, max, step);
         fired = sliderStart_.count(wid) == 0 || sliderStart_[wid] != value;
         sliderStart_.erase(wid);
@@ -882,10 +890,10 @@ void Hud::endScroll() {
         const Rect rectPrev = lastRect_;
         const WidgetId tid = sid ^ 0x9E3779B9u ? sid ^ 0x9E3779B9u : 1u;
         bool hover = false, held = false;
-        behave(tid, bar, true, hover, held);
+        const bool clicked = behave(tid, bar, true, hover, held); // also true for a press and release within one frame
         lastHovered_ = hovPrev;
         lastRect_ = rectPrev;
-        if (active_ == tid && in_.pressed[0]) {
+        if ((active_ == tid || clicked) && in_.pressed[0]) {
             if (in_.pos.y >= thumb.y && in_.pos.y < thumb.bottom()) {
                 scrollGrab_[sid] = in_.pos.y - thumb.y; // ab hier zieht der Daumen mit
             } else { // Klick in die freie Spur: eine Seite weiter, kein Ziehen

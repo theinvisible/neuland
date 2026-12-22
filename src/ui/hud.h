@@ -224,6 +224,7 @@ private:
     usize focusOverlayFirst_ = 0;
     bool focusHasOverlay_ = false;
     WidgetId active_ = 0, hot_ = 0;
+    bool pressTaken_ = false; // a widget already took this frame's press: one press belongs to one widget only
     bool lastHovered_ = false;
     Rect lastRect_{};
     u32 widgets_ = 0;

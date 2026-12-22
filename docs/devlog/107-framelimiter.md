@@ -43,9 +43,13 @@ die niemand sieht.
 
 ## Stolperstein
 
-Regler werten einen Druck erst im nächsten Frame aus (`wasActive` in `Hud::sliderInt`). Drücken und Loslassen im selben Frame geht
-verloren, das betraf nur den künstlichen Klick aus `shot.ps1`. Bei 30 fps sind das 33 ms, ein sehr kurzes Antippen könnte also verpuffen.
-Das Verhalten gilt für alle Regler und ist älter als der Limiter, hier unverändert.
+Regler verloren einen Klick, der im selben Frame gedrückt und losgelassen wurde; aufgefallen am künstlichen Klick aus `shot.ps1`. Bei
+30 fps ist ein Frame 33 ms lang, ein kurzes Antippen am Touchpad kann da hineinpassen. Der Fehler ist älter als der Limiter.
+`Hud::behave` gibt das Widget beim Loslassen sofort wieder frei, `active_` ist danach 0, nur der Rückgabewert meldet den Klick. Knöpfe
+nutzten ihn, `Hud::sliderInt` und der Scrollbalken (Klick in die freie Spur) nicht. Der erste Fix löste dafür doppelt aus: Der Balken liegt
+über dem rechten Rand der Tastenliste, ein Klick startete die Erfassung und blätterte zugleich. Ein Druck gehört jetzt über `pressTaken_`
+genau einem Widget, dem zuerst gezeichneten. Im Spiel mit demselben Klick
+geprüft; `hud.cpp` ist nicht in `sim_tests`, einen automatischen Test gibt es dafür nicht.
 
 ## Tests
 
