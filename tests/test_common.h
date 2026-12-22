@@ -76,19 +76,19 @@ inline std::string scratchFile(const char* name) {
 }
 
 namespace {
-// Zeitbudgets (CHECK(sec < ...)) sind Regressionswaechter fuer den normalen Build. Unter einem Sanitizer
-// laeuft derselbe Code 3-15x langsamer (TSan-Lauf M23: 6000 Ticks 1,24 s statt 0,3 s) — dort wird nur
-// noch grob geprueft, damit der Preset `linux-gcc-tsan` gruen bleibt, ohne die Grenze im Normalbuild zu lockern.
+// Time budgets (CHECK(sec < ...)) guard the normal build against regressions. Under a sanitizer the same code runs 3-15x slower
+// (TSan run M23: 6000 ticks in 1.24 s instead of 0.3 s), so there they are only a rough check. NEULAND_TEST_TIME_SCALE
+// (CMake, 1.0 by default) loosens them for a machine whose speed varies: the Windows runner of the CI.
 #if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
 constexpr f64 kTimeBudgetScale = 10.0;
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer)
 constexpr f64 kTimeBudgetScale = 10.0;
 #else
-constexpr f64 kTimeBudgetScale = 1.0;
+constexpr f64 kTimeBudgetScale = NEULAND_TEST_TIME_SCALE;
 #endif
 #else
-constexpr f64 kTimeBudgetScale = 1.0;
+constexpr f64 kTimeBudgetScale = NEULAND_TEST_TIME_SCALE;
 #endif
 const std::string kDefsDir = std::string(NEULAND_SOURCE_DIR) + "/assets/defs";
 

@@ -226,10 +226,12 @@ if(NEULAND_BUILD_TESTS)
         tests/test_resident_rule.cpp tests/test_house_info.cpp tests/test_safflower.cpp tests/test_paper_mill.cpp
         tests/test_dye_works.cpp tests/test_kite_maker.cpp tests/test_needs.cpp tests/test_cigar_maker.cpp
         tests/test_ai_sea.cpp tests/test_build_menu.cpp)
+    set(NEULAND_TEST_TIME_SCALE 1.0 CACHE STRING "Factor on the time budgets of the tests, for slow machines")
     add_executable(sim_tests tests/test_main.cpp ${NEULAND_TEST_FILES}
                              src/game/terrain3d.cpp src/game/workers.cpp src/game/units.cpp src/game/build_mode.cpp src/gfx/model_mesh.cpp src/gfx/texture_gen.cpp
                              src/ui/info_model.cpp src/ui/minimap_image.cpp src/audio/soundscape.cpp
                              src/game/sim_host.cpp src/game/sim_runner.cpp src/platform/keymap.cpp)
+    target_compile_definitions(sim_tests PRIVATE NEULAND_TEST_TIME_SCALE=${NEULAND_TEST_TIME_SCALE})
     target_link_libraries(sim_tests PRIVATE neuland_core doctest::doctest Threads::Threads)
     target_include_directories(sim_tests PRIVATE $<TARGET_PROPERTY:SDL3::SDL3-static,INTERFACE_INCLUDE_DIRECTORIES>)
     neuland_set_warnings(sim_tests)

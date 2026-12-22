@@ -27,7 +27,9 @@ jobs:
         with:
           arch: x64
       - name: Configure
-        run: cmake --preset windows-msvc-debug -DNEULAND_WERROR=ON
+        # The runner is up to 45 % slower on some days, and the demo test missed its 5 s by 0.65 s without a change to blame.
+        # Quoted: PowerShell would split the argument at the dot.
+        run: cmake --preset windows-msvc-debug -DNEULAND_WERROR=ON "-DNEULAND_TEST_TIME_SCALE=1.5"
       - name: Build
         run: cmake --build --preset windows-msvc-debug
       - name: Test
