@@ -236,7 +236,7 @@ TEST_CASE("residents: two walkers of one house never fetch the same need at once
 
 TEST_CASE("residents: the basic goods of a tier have to add up to its maxResidents; otherwise their sum counts (Devlog 089)") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "neuland_test_residents";
+    const fs::path dir = scratchDir() / "neuland_test_residents";
     fs::remove_all(dir);
     fs::copy(kDefsDir, dir, fs::copy_options::recursive);
     nlohmann::json j = nlohmann::json::parse(std::ifstream(dir / "population.json"), nullptr, true, true);

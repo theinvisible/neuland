@@ -43,7 +43,7 @@ TEST_CASE("build menu: every buildable def except fields stands in exactly one g
 }
 
 TEST_CASE("build menu: without \"menu\" each category is a group, a stray name only warns") {
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "neuland_test_build_menu";
+    const std::filesystem::path dir = scratchDir() / "neuland_test_build_menu";
     std::filesystem::remove_all(dir);
     std::filesystem::copy(kDefsDir, dir, std::filesystem::copy_options::recursive);
     nlohmann::json j = nlohmann::json::parse(std::ifstream(dir / "buildings.json"), nullptr, true, true);

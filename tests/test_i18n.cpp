@@ -27,7 +27,7 @@ struct CatalogGuard {
 };
 
 struct TempDir {
-    fs::path path = fs::temp_directory_path() / "neuland_lang_test";
+    fs::path path = scratchDir() / "neuland_lang_test";
     TempDir() { fs::remove_all(path); fs::create_directories(path); }
     ~TempDir() { std::error_code ec; fs::remove_all(path, ec); }
     std::string write(const std::string& name, const std::string& text) const {

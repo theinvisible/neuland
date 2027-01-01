@@ -453,7 +453,7 @@ TEST_CASE("m20: ai.json — grundwerte tragen alle drei stufen, stufenbloecke ue
 
     // Kopie mit Stufenbloecken, Presets und Regel-Bedingungen — geladen ueber denselben Pfad wie das Spiel
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_m20_defs";
+    const fs::path dir = scratchDir() / "test_m20_defs";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);

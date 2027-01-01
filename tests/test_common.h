@@ -49,16 +49,17 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <fstream>
 #include <iterator>
 #include <filesystem>
 #include <limits>
+#include <random>
 #include <string>
 #include <nlohmann/json.hpp>
 #include <cmath>
@@ -66,14 +67,29 @@
 
 using namespace neuland;
 
-// A file the tests may write, in <source>/build. The folder is created here: ctest runs every test file in a process of
-// its own, so no earlier test can be relied on to have made it (the .deb build tests a fresh copy of the sources).
-inline std::string scratchFile(const char* name) {
-    const std::filesystem::path dir = std::filesystem::path(NEULAND_SOURCE_DIR) / "build";
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    return (dir / name).string();
+// Folder of this process for everything the tests write, below <source>/build; gone when the process ends. One of its own for
+// every process: tests load a file again that they have written, and a second sim_tests (another preset, the browser version in
+// Node) writing the same name in between looks exactly like broken determinism.
+inline const std::filesystem::path& scratchDir() {
+    struct Dir {
+        std::filesystem::path path;
+        Dir() {
+            std::random_device rd;
+            char name[32];
+            std::snprintf(name, sizeof name, "test_%08x%08x", static_cast<unsigned>(rd()), static_cast<unsigned>(rd()));
+            path = std::filesystem::path(NEULAND_SOURCE_DIR) / "build" / name;
+            std::error_code ec;
+            std::filesystem::create_directories(path, ec);
+        }
+        ~Dir() {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    };
+    static const Dir dir;
+    return dir.path;
 }
+inline std::string scratchFile(const char* name) { return (scratchDir() / name).string(); }
 
 namespace {
 // Time budgets (CHECK(sec < ...)) guard the normal build against regressions. Under a sanitizer the same code runs 3-15x slower

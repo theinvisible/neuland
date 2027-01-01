@@ -1041,7 +1041,7 @@ TEST_CASE("m23: radixSortStable == stable_sort (orakel), gleichstand bleibt einf
 TEST_CASE("m19: def-validierung — eine strasse mit gebaeude-eigenschaften wird auf die strassen-regel gezwungen") {
     // Kopie der echten Defs, road-Def mit Extras — geladen ueber denselben Pfad wie das Spiel
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_m19_defs";
+    const fs::path dir = scratchDir() / "test_m19_defs";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);
@@ -1091,7 +1091,7 @@ TEST_CASE("defs: inputBuffer unter dem zyklusbedarf wird auf den bedarf angehobe
     // Bedarf eines Zyklus, koennte der Betrieb nie starten (production.cpp verlangt inStock[k] >= inputs[k].second)
     // — vorher rettete ihn das Ueberschiessen. Der Loader hebt deshalb an, statt still zu blockieren.
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_inbuf_defs";
+    const fs::path dir = scratchDir() / "test_inbuf_defs";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);

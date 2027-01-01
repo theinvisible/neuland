@@ -391,7 +391,7 @@ TEST_CASE("save: szenario samt zeitleiste reist im spielstand mit (meta.scenario
 
 TEST_CASE("defs: ein typfehler im json ist eine logzeile, kein absturz") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(NEULAND_SOURCE_DIR) / "build" / "test_defs_typo";
+    const fs::path dir = scratchDir() / "test_defs_typo";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir);

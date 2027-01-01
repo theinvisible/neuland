@@ -8,7 +8,7 @@ namespace {
 // The shipped defs, the weaver at 20 pioneers and the distillery at 50 settlers (since Devlog 089 they ship that way), the mill
 // with an unknown tier
 struct LockedDefs {
-    std::filesystem::path dir = std::filesystem::temp_directory_path() / "neuland_test_unlock";
+    std::filesystem::path dir = scratchDir() / "neuland_test_unlock";
     data::Defs defs;
     LockedDefs() {
         std::filesystem::remove_all(dir);
