@@ -2208,9 +2208,10 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
 Commit + Patch, **nur** im Web-Build), JSPI statt Umbau der Hauptschleife. Abnahme: `worldHash` auf allen drei Karten bitgleich mit
 Windows, mit und ohne Threads; Bilder gleich bis auf die Phase der Animationen; geprüft in Chrome, Edge und Firefox 162.
 
-Seit 2027-01-01 auf einem eigenen Server veröffentlicht (`packaging/web/`, `tools/deploy-web.mjs`).
+Seit 2027-01-01 auf einem eigenen Server veröffentlicht (`packaging/web/`, `tools/deploy-web.mjs`). Der CI-Job
+`web` baut die Fassung bei jedem Push und fährt `sim_tests` unter Node (erster Lauf grün, rund 4 min).
 
-**Offen:** erster Lauf des CI-Jobs `web`, Vollbild in Chrome/Edge von Hand, Patch mit SDL 3.6 neu prüfen.
+**Offen:** Ton im Browser und Vollbild in Chrome/Edge von Hand, Patch mit SDL 3.6 neu prüfen.
 
 ## Verifikation (jeder Meilenstein)
 

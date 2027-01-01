@@ -58,16 +58,22 @@ WebAssembly.
   Fenster folgt ihr.
 - **Rechtsklick-Menü:** Beim Loslassen nach dem Ziehen mit der rechten Taste öffnete der Browser sein Kontextmenü. Die Seite unterdrückt es,
   solange das Spiel zu sehen ist (`web/index.html`).
+- **Zwei Testläufe zugleich** (Release und WebAssembly) überschrieben sich gegenseitig die Spielstände in `build/`. `test_threads` sah
+  dadurch nach gebrochenem Determinismus aus. Jeder Prozess von `sim_tests` hat jetzt einen eigenen Ordner (`scratchDir`).
 - **Automatisch prüfbar ist Vollbild nur in Firefox.** Chrome und Edge lehnen es unter Fernsteuerung sogar auf einer leeren Seite ab.
 
 ## Offen
 
 - Vollbild in Chrome und Edge hat noch niemand von Hand angeklickt, ebenso wenig Esc darin (dort soll es beim Spiel bleiben).
 - Ton ist nur so weit geprüft, dass Gerät und Musikdateien da sind. Gehört hat ihn noch niemand.
-- Der CI-Job `web` ist noch nicht gelaufen. Safari, Linux und schwächere Grafikkarten sind nicht getestet.
+- Der CI-Job `linux-gcc` fiel einmal auf einem langsamen Runner durch (Tests 255 s statt rund 130 s). Vermutet, nicht belegt: ein
+  Zeitbudget. Der Faktor steht dort jetzt auf 1,5 wie unter Windows; danach war der Lauf grün, aber auf einem schnellen Runner.
+- Safari, Linux und schwächere Grafikkarten sind nicht getestet.
 - SDL 3.6 bringt das WebGPU-Backend mit. Dann prüfen, was vom Patch noch nötig ist.
 
 ## Tests
+
+Der CI-Job `web` baut die Fassung mit Emscripten 7.0.5 und fährt `sim_tests` unter Node, der erste Lauf war grün (rund 4 min).
 
 `tools/web-check.mjs` prüft in einer halben Minute in Chrome oder Edge, was es nur im Browser gibt: gleiche Welt mit und ohne Threads,
 F5/F9, Zoom auf QWERTZ, Musik, verdeckter Tab, „Bleiben“, Spielstände nach dem Neuladen. `tools/web-shot.mjs` macht Bildschirmfotos. Ein
