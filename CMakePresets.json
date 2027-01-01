@@ -76,6 +76,19 @@
         "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
       }
+    },
+    {
+      "name": "web-debug",
+      "inherits": "base",
+      "displayName": "Browser (WebAssembly + WebGPU) Debug",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "web-release",
+      "inherits": "web-debug",
+      "displayName": "Browser (WebAssembly + WebGPU) Release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
   "buildPresets": [
@@ -90,7 +103,9 @@
     { "name": "linux-gcc-asan",       "configurePreset": "linux-gcc-asan" },
     { "name": "linux-gcc-tsan",       "configurePreset": "linux-gcc-tsan", "targets": ["sim_tests", "sim_headless"] },
     { "name": "linux-gcc-tsan-game",  "configurePreset": "linux-gcc-tsan", "targets": ["neuland"] },
-    { "name": "linux-gcc-dist",       "configurePreset": "linux-gcc-release", "targets": ["dist"] }
+    { "name": "linux-gcc-dist",       "configurePreset": "linux-gcc-release", "targets": ["dist"] },
+    { "name": "web-debug",            "configurePreset": "web-debug" },
+    { "name": "web-release",          "configurePreset": "web-release" }
   ],
   "testPresets": [
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug", "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
@@ -99,6 +114,8 @@
     { "name": "linux-gcc-debug",    "configurePreset": "linux-gcc-debug",    "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
     { "name": "linux-gcc-release",  "configurePreset": "linux-gcc-release",  "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
     { "name": "linux-gcc-asan",     "configurePreset": "linux-gcc-asan",     "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
-    { "name": "linux-gcc-tsan",     "configurePreset": "linux-gcc-tsan",     "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } }
+    { "name": "linux-gcc-tsan",     "configurePreset": "linux-gcc-tsan",     "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "web-debug",          "configurePreset": "web-debug",          "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } },
+    { "name": "web-release",        "configurePreset": "web-release",        "output": { "outputOnFailure": true }, "execution": { "jobs": 4 } }
   ]
 }

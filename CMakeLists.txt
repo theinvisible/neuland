@@ -23,6 +23,13 @@ if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
+if(EMSCRIPTEN)
+    # Browser version (devlog 110). Every object in the module needs the same flags, so this comes before the dependencies.
+    # Exceptions: savegames and defs rely on them, and Emscripten turns them off by default.
+    add_compile_options(-pthread -fwasm-exceptions)
+    add_link_options(-pthread -fwasm-exceptions)
+endif()
+
 # Strenge Warnungen nur fuer unsere eigenen Targets, nicht fuer die Dependencies.
 function(neuland_set_warnings target)
     if(MSVC)
@@ -99,6 +106,7 @@ include(cmake/Shaders.cmake)
 add_executable(neuland
     src/main.cpp
     src/platform/app.cpp
+    src/platform/web.cpp
     src/platform/paths.cpp
     src/gfx/gpu_device.cpp
     src/gfx/shader.cpp
@@ -169,14 +177,18 @@ endif()
 # ---------------------------------------------------------------------------
 # dist: Weitergabe-Paket (Exe + assets + shaders) als ZIP, nicht Teil von ALL
 # ---------------------------------------------------------------------------
-include(cmake/Dist.cmake)
+if(EMSCRIPTEN)
+    include(cmake/Web.cmake)
+else()
+    include(cmake/Dist.cmake)
+endif()
 
 # ---------------------------------------------------------------------------
 # install: Linux-Layout fuer .deb (Prefix /usr) und Flatpak (Prefix /app), Devlog 068.
 # Die Exe findet ihre Daten ueber <prefix>/bin/../share/neuland (platform/paths.cpp).
 # Windows bleibt beim Ordner-Layout von dist/setup (cmake/Dist.cmake).
 # ---------------------------------------------------------------------------
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN) # Emscripten counts as UNIX
     include(GNUInstallDirs)
     # libstdc++/libgcc statisch: die Exe haengt dann fest nur an glibc. SDL laedt X11, Wayland, Vulkan
     # und Audio ohnehin erst zur Laufzeit per dlopen.
@@ -198,12 +210,24 @@ endif()
 # ---------------------------------------------------------------------------
 # sim_headless: Balancing-CLI ohne SDL (Szenario laden, N Ticks, Lagertabelle / CSV)
 # ---------------------------------------------------------------------------
+# The headless programs as WebAssembly run in Node and read the real file system. That checks determinism (rule 2) on a
+# machine with 32-bit pointers and another libm. main() gets a thread of its own: the one of Node has to stay free to start
+# the others.
+function(neuland_node_program target)
+    if(EMSCRIPTEN)
+        target_link_options(${target} PRIVATE -sENVIRONMENT=node,worker -sNODERAWFS -sPROXY_TO_PTHREAD -sEXIT_RUNTIME
+            -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=1MB -sDEFAULT_PTHREAD_STACK_SIZE=1MB
+            -Wno-pthreads-mem-growth)
+    endif()
+endfunction()
+
 option(NEULAND_BUILD_TOOLS "Build headless tools (sim_headless)" ON)
 if(NEULAND_BUILD_TOOLS)
     add_executable(sim_headless src/tools/sim_headless.cpp)
     target_link_libraries(sim_headless PRIVATE neuland_core)
     set_target_properties(sim_headless PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     neuland_set_warnings(sim_headless)
+    neuland_node_program(sim_headless)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -235,6 +259,7 @@ if(NEULAND_BUILD_TESTS)
     target_link_libraries(sim_tests PRIVATE neuland_core doctest::doctest Threads::Threads)
     target_include_directories(sim_tests PRIVATE $<TARGET_PROPERTY:SDL3::SDL3-static,INTERFACE_INCLUDE_DIRECTORIES>)
     neuland_set_warnings(sim_tests)
+    neuland_node_program(sim_tests)
     if(MSVC)
         target_compile_options(sim_tests PRIVATE /bigobj) # >65k Sektionen seit den Rodungs-Tests (C1128 im Release)
     endif()

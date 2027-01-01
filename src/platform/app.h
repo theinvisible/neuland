@@ -59,6 +59,8 @@ public:
     void setFpsLimit(int fps) { fpsLimit_ = fps; }
     // Refresh rate of the display the window is on, rounded (59.94 -> 60); 0 = unknown.
     int refreshHz() const { return refreshHz_; }
+    // Browser: the tab is in the background, nothing is drawn (devlog 110). Always false elsewhere.
+    bool hidden() const { return hidden_; }
 
     gfx::GpuDevice& gpu() { return gpu_; }
     const gfx::GpuDevice& gpu() const { return gpu_; }
@@ -78,6 +80,8 @@ private:
     int fpsLimit_ = 0;
     int refreshHz_ = 0;
     bool running_ = false;
+    bool hidden_ = false;
+    bool pace_ = true; // browser: wait for the screen (false with --novsync)
     bool imguiReady_ = false;
 };
 

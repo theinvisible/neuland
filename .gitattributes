@@ -7,3 +7,6 @@
 *.ico binary
 *.ogg binary
 *.wav binary
+# git apply needs them unchanged
+*.patch -text
+*.mjs text eol=lf

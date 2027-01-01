@@ -47,6 +47,11 @@ if(NEULAND_DXC AND NOT NEULAND_DXC_PROBED STREQUAL NEULAND_DXC)
     endif()
 endif()
 
+# WGSL for the browser version (devlog 110): made from the SPIR-V by tint (Dawn) and Node.js. Without them the checked-in files
+# stay as they are; if a shader has changed, the next browser build notices (cmake/Web.cmake).
+find_program(NEULAND_TINT NAMES tint HINTS "$ENV{NEULAND_TINT_DIR}" "$ENV{NEULAND_TINT_DIR}/bin" "${CMAKE_SOURCE_DIR}/tools/dawn" NO_DEFAULT_PATH)
+find_program(NEULAND_NODE NAMES node)
+
 set(NEULAND_SHADER_OUTPUTS "")
 
 # neuland_add_shader(<basename> <vs|ps> [<include>...])  z.B. neuland_add_shader(sprite.vert vs)
@@ -64,13 +69,24 @@ function(neuland_add_shader name stage)
     foreach(inc ${ARGN})
         list(APPEND deps "${NEULAND_SHADER_SRC_DIR}/${inc}")
     endforeach()
+    set(wgsl_out "")
+    set(wgsl_commands "")
+    if(NEULAND_TINT AND NEULAND_NODE)
+        set(wgsl_out "${NEULAND_SHADER_BUILD_DIR}/${name}.wgsl")
+        get_filename_component(tint_dir "${NEULAND_TINT}" DIRECTORY)
+        set(wgsl_commands
+            COMMAND "${CMAKE_COMMAND}" -E env "NEULAND_TINT_DIR=${tint_dir}" "${NEULAND_NODE}" "${CMAKE_SOURCE_DIR}/tools/make-wgsl.mjs" "${spv}" "${wgsl_out}"
+            COMMAND "${CMAKE_COMMAND}" -DNEW=${wgsl_out} -DOLD=${NEULAND_SHADER_OUT_DIR}/${name}.wgsl -P "${sync}")
+        list(APPEND deps "${CMAKE_SOURCE_DIR}/tools/make-wgsl.mjs")
+    endif()
     add_custom_command(
-        OUTPUT "${spv}" "${dxil}"
+        OUTPUT "${spv}" "${dxil}" ${wgsl_out}
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${NEULAND_SHADER_BUILD_DIR}"
         COMMAND "${NEULAND_DXC}" -T ${profile} -E main -spirv -fspv-target-env=vulkan1.1 -Fo "${spv}" "${src}"
         COMMAND "${NEULAND_DXC}" -T ${profile} -E main -Wno-ignored-attributes -Fo "${dxil}" "${src}"
         COMMAND "${CMAKE_COMMAND}" -DNEW=${spv} -DOLD=${NEULAND_SHADER_OUT_DIR}/${name}.spv -P "${sync}"
         COMMAND "${CMAKE_COMMAND}" -DDXC=${NEULAND_DXC} -DNEW=${dxil} -DOLD=${NEULAND_SHADER_OUT_DIR}/${name}.dxil -P "${sync}"
+        ${wgsl_commands}
         DEPENDS ${deps} "${sync}"
         COMMENT "dxc ${name}"
         VERBATIM)

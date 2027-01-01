@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/utf8.h"
 #include "platform/paths.h"
+#include "platform/web.h"
 #include "sim/ai.h"
 #include "sim/economy.h"
 #include "sim/population.h"
@@ -36,6 +37,10 @@ void Game::event(const SDL_Event& e) {
     const bool debugMouse = showDebug_ && io.WantCaptureMouse;
     switch (e.type) {
     case SDL_EVENT_LOCALE_CHANGED: languagePending_ = true; break; // only matters for "Automatic"
+    case SDL_EVENT_WINDOW_HIDDEN:
+    case SDL_EVENT_WINDOW_SHOWN:
+        if constexpr (web::kWeb) onTabHidden(e.type == SDL_EVENT_WINDOW_HIDDEN);
+        break;
     case SDL_EVENT_KEY_DOWN: {
         if (e.key.repeat) break;
         // F1/F2 und Esc bleiben fest verdrahtet: Entwicklerwerkzeuge bzw. die universelle Zurueck-Taste.
@@ -72,7 +77,7 @@ void Game::event(const SDL_Event& e) {
             else openMenu();
             break;
         }
-        if (e.key.key == SDLK_F2) { // Atlas-/Font-Dump: Entwicklerwerkzeug, nicht belegbar
+        if (!web::kWeb && e.key.key == SDLK_F2) { // Atlas-/Font-Dump: Entwicklerwerkzeug, nicht belegbar
             const std::string p = paths::cache("atlas_dump.png");
             log::info("atlas dump -> {} ({})", p, sprites_.dumpAtlas(0, p) ? "ok" : "fehlgeschlagen");
             const std::string q = paths::cache("font_dump.png");

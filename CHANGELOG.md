@@ -8,6 +8,9 @@ technical details are in the devlogs (`docs/devlog/`, German); this file says wh
 
 ### Added
 
+- **Neuland runs in the browser.** The whole game, without installing anything, in a current Chrome, Edge or Firefox on a computer with
+  mouse and keyboard. Savegames and settings stay in the browser; deleting the data of the website deletes them too. While its tab is in
+  the background the game pauses and saves.
 - **A new, larger map: Wide Sea.** Ten islands on 768×768 tiles, slightly larger than those of "Neuland": six in the north for grain and
   sheep, four warm ones in the south, two of them with a native village. You find it under "New game".
   Up to six computer opponents fit into a match, seven without native villages; the other islands start empty.

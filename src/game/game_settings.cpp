@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/utf8.h"
 #include "platform/paths.h"
+#include "platform/web.h"
 #include "sim/ai.h"
 #include "sim/economy.h"
 #include "sim/population.h"
@@ -206,6 +207,12 @@ void Game::hudSettingsDisplay() {
     settings::Display& d = settings_.display;
     const u32 small = hud_.smallPx();
     bool changed = false;
+
+    if constexpr (web::kWeb) { // size, VSync and graphics card are the business of the browser
+        bool full = web::fullscreen(); // the player can also leave it without the game
+        if (hud_.checkbox("set-full", hud_.row(26), tr("Fullscreen"), full)) web::setFullscreen(full);
+        return;
+    }
 
     // Kein beginScroll hier: die aufgeklappte Liste des Dropdowns wuerde an dessen Schere abgeschnitten.
     hud_.labelRow(tr("Window size"), ui::col::textDim, small);

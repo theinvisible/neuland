@@ -1,12 +1,12 @@
 # neuland — Hinweise für Claude
 
-Neuland: Aufbauspiel mit eigener Engine: C++20, SDL3 + SDL_GPU, Win + Linux. Die Welt ist eine **3D-Szene**
+Neuland: Aufbauspiel mit eigener Engine: C++20, SDL3 + SDL_GPU, Win + Linux + Browser (WebAssembly, Devlog 110). Die Welt ist eine **3D-Szene**
 (freie Kamera, Modelle aus `assets/defs/models.json`), das HUD eine Schicht aus SVG-Sprites darüber. Den
 Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
 
 ## Pflichtlektüre vor Änderungen
 
-- **[PLAN.md](PLAN.md)** — Meilensteine M0–M16 und M18–M22 (fertig), M17 (Netzwerk, **zurückgestellt**),
+- **[PLAN.md](PLAN.md)** — Meilensteine M0–M16, M18–M22 und M24 (fertig), M17 (Netzwerk, **zurückgestellt**),
   M23 (offen; Abschnitt „Weiterer Fahrplan", dazu fertige Zwischenschritte) mit Status (✅/⬜/⏸),
   Architektur-Grundsätze, Abnahmekriterien. Beim Abschluss eines Meilensteins: Häkchen setzen und
   Ist-Stand eintragen.
@@ -93,12 +93,21 @@ Iso-Sprite-Renderer gibt es seit Devlog 054 nicht mehr.
    (auch in Skripten, CMake und Workflows). Der Bestand an deutschen Kommentaren wird nicht auf einen Schlag übersetzt,
    sondern Datei für Datei, wenn sie ohnehin geändert wird. Auch **Spieltexte** in Code und Defs sind englisch,
    Deutsch steht in `assets/lang/de.json` (Regel 6). PLAN, THREADING und Devlogs bleiben deutsch.
+10. **Browser-Fassung** (Devlog 110): derselbe Code, Unterschiede nur über `platform/web.h` (`web::kWeb`) bzw. `__EMSCRIPTEN__`. SDL kommt
+   dort aus dem Main-Branch mit Patch (`cmake/patches/`); Windows und Linux bleiben beim Release. Patch geändert: `_deps/sdl3-*` im
+   Build-Ordner löschen. Wer einen **Shader** ändert, braucht auch tint (`NEULAND_TINT_DIR`), sonst bricht der Web-Build ab. Neuer Thread
+   oder höheres `kMaxPlayers`: Pool in `cmake/Web.cmake` anpassen (THREADING.md §13). Compute-Shader gibt es nicht. Uploads wirken
+   dort **sofort**, nicht erst mit dem Command-Buffer: ein Clear davor braucht einen eigenen, früher abgeschickten. Ausgeliefert
+   (`tools/deploy-web.mjs`) wird wie getaggt nur auf Zuruf.
 
 ## Build & Test (Windows)
 
 ```
 tools\build-win.cmd [debug|release]   # configure + build + ctest (vcvars + CLion-CMake/Ninja)
 tools\build-win.cmd setup             # wie release, danach Setup-EXE (Inno, installer/neuland.iss) nach build\windows-msvc-release\dist\
+tools\build-web.cmd [debug|release] [test]   # Browser-Fassung nach build\web-release\web; test = sim_tests unter Node
+node tools\serve.mjs                  # http://localhost:8418/?demo&skip=600 (Optionen wie auf der Kommandozeile)
+node tools\web-check.mjs              # prueft sie in Chrome ohne Fenster; Bilder: tools\web-shot.mjs bild.png -- --demo
 build\windows-msvc-debug\bin\neuland.exe [--overview] [--size WxH] [--novsync] [--cam3d yaw,pitch,abstand[,x,z]] [--model-sheet] [--shadows N]
 ```
 

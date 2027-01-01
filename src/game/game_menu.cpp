@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "platform/web.h"
 
 #include "core/i18n.h"
 #include "core/log.h"
@@ -147,7 +148,7 @@ void Game::hudMainMenu() {
     const ui::HudLayout& L = hud_.layout();
     const f32 pad = hud_.s(16), w = std::min(fbSize_.x - hud_.s(40), hud_.s(360));
     const f32 bh = hud_.s(40), gap = hud_.s(8);
-    const int buttons = inGame_ ? 5 : 4;
+    const int buttons = (inGame_ ? 5 : 4) - (web::kWeb ? 1 : 0); // a page is closed, not quit
     const f32 h = pad * 2 + hud_.s(44) + hud_.s(22) + hud_.s(12) + static_cast<f32>(buttons) * (bh + gap) + hud_.s(18);
     const Rect box{std::round((fbSize_.x - w) * 0.5f), std::round((fbSize_.y - h) * 0.5f), w, h};
     (void)L;
@@ -180,7 +181,7 @@ void Game::hudMainMenu() {
         closeOverlays();
         showSettings_ = true;
     }
-    if (menuButton("mm-quit", tr("Quit"))) app_->requestQuit();
+    if (!web::kWeb && menuButton("mm-quit", tr("Quit"))) app_->requestQuit();
     r = hud_.row(18);
     hud_.textCentered(inGame_ ? tr("Esc: resume · H: keys") : tr("H: keys"), r, hud_.smallPx(), ui::col::textDim);
     hud_.endOverlay();

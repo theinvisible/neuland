@@ -37,6 +37,7 @@ public:
     void update(const sim::World& w, sim::BuildingDefs bd, const ListenerView& view, f32 dt);
 
     void play(Cue cue);
+    void setPaused(bool paused) { dev_.setPaused(paused); }
 
     const Volumes& volumes() const { return vol_; }
     void setVolumes(const Volumes& v);

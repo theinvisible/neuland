@@ -22,8 +22,14 @@ bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
     // haengt der Bildschirm an der iGPU, muss sonst jedes Bild von der dedizierten GPU herueberkopiert
     // werden (gemessen unter KWin/Wayland: 66 fps auf der dGPU gegen 165 fps auf der iGPU).
     const SDL_PropertiesID props = SDL_CreateProperties();
+#ifdef __EMSCRIPTEN__
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_WGSL_BOOLEAN, true);
+    // Larger transfer buffers would really be mapped, which takes a trip through the browser in the middle of a frame.
+    SDL_SetNumberProperty(props, "SDL.internal.gpu.device.create.webgpu.pseudomapsizethreshold", 512 << 20);
+#else
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, true);
+#endif
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debugMode);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, preferLowPower);
     dev_ = SDL_CreateGPUDeviceWithProperties(props);
@@ -37,7 +43,9 @@ bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
         return false;
     }
 
-#ifdef __linux__
+#if defined(__EMSCRIPTEN__)
+    SDL_SetGPUAllowedFramesInFlight(dev_, 3); // waiting for the GPU costs at least 4 ms there, every time (Firefox, lotro-viewer)
+#elif defined(__linux__)
     // 3 statt SDL-Vorgabe 2 — nur auf Linux, der Grund gilt nur dort. Haengt der Bildschirm an der
     // integrierten GPU und rendert das Spiel auf der dedizierten (Notebook mit Hybrid-Grafik), schiebt der
     // Kernel die Swapchain-Puffer in den Systemspeicher; der Zugriff darueber hat hohe Latenz, und im
@@ -66,7 +74,11 @@ bool GpuDevice::init(SDL_Window* window, bool vsync, bool preferLowPower) {
 // (VULKAN_SetSwapchainParameters: Geraet idle, Fences frei, Swapchain neu — gepruefte SDL-Quelle, Devlog 048).
 // Metal ist nicht gebaut und gilt bis zum Gegenbeweis als umschaltbar.
 bool GpuDevice::canSwitchVsyncLive() const {
+#ifdef __EMSCRIPTEN__
+    return false; // the browser sets the pace
+#else
     return dev_ != nullptr && std::strcmp(driver(), "direct3d12") != 0;
+#endif
 }
 
 // Setzt den Present-Modus. Waehrend init immer, danach nur wo canSwitchVsyncLive() — auf D3D12 bleibt VSync

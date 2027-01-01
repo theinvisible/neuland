@@ -1,6 +1,6 @@
 # Neuland
 
-A city builder for Windows and Linux, inspired by Anno 1602: settle islands, build production chains, satisfy your residents
+A city builder for Windows, Linux and the browser, inspired by Anno 1602: settle islands, build production chains, satisfy your residents
 and trade across the sea.
 
 ![A town with farms, houses and a mill on the coast](docs/images/town.jpg)
@@ -26,7 +26,7 @@ graphics card with Vulkan, or on Windows with Direct3D 12.
 
 ## About the project
 
-Neuland has its own engine: C++20, SDL3 + SDL_GPU (Vulkan/D3D12), models from `assets/defs/models.json`, a HUD made of SVG
+Neuland has its own engine: C++20, SDL3 + SDL_GPU (Vulkan/D3D12, WebGPU in the browser), models from `assets/defs/models.json`, a HUD made of SVG
 sprites, a single binary. The rest of this file is for developers and for those who want to tune the game.
 
 Where PLAN, the devlogs and the defs speak of the **Vorbild** (the model), they mean Anno 1602 (for food consumption, for
@@ -131,6 +131,34 @@ A tag `vX.Y.Z` makes `.github/workflows/release.yml` build the setup EXE, the .d
 publish them as a release. The tag has to match `project(neuland VERSION …)`, `CHANGELOG.md` needs a section `[X.Y.Z]`
 and the metainfo a `<release>`. Process and checklist: [RELEASE.md](RELEASE.md).
 
+### Browser version
+
+The same game as WebAssembly with WebGPU (devlog 110). It needs [Emscripten](https://github.com/emscripten-core/emsdk) (tested with
+7.0.5) in `EMSDK` or `H:\DEV\tools\emsdk`, and Node.js for the tools.
+
+```
+tools\build-web.cmd [debug|release]       # -> build/web-release/web
+tools\build-web.cmd release test          # sim_tests as WebAssembly in Node.js
+node tools/serve.mjs                      # then open http://localhost:8418/
+node tools/web-check.mjs                  # checks it in Chrome without a window (about half a minute)
+node tools/web-shot.mjs out.png -- --demo --skip 600
+```
+
+On Linux: `cmake --preset web-release && cmake --build --preset web-release` with `EMSDK` set. The local server is necessary because
+threads in the browser need two HTTP headers. Everything in the address goes to the game: `?demo&skip=600&lang=en` is
+`--demo --skip 600 --lang en`.
+
+- **Browsers:** it needs WebGPU, threads and JSPI (`WebAssembly.Suspending`); if something is missing, the page says so. Tested on
+  Windows with Firefox 162 and current versions of Chrome and Edge. Not made for phones and tablets.
+- **Savegames** and settings are in the storage of the browser, separate for every address. The files are the same as on the desktop.
+- **Music** is loaded after the start, so that the first download stays at about 12 MB (6 MB compressed).
+- **SDL:** the WebGPU backend comes with SDL 3.6. Until then the browser version uses a fixed commit of the main branch and
+  `cmake/patches/sdl-webgpu.patch`; `imgui-wgsl.patch` adds the shaders for Dear ImGui. Windows and Linux stay with the release.
+
+**Putting it online:** `packaging/web/` has a Docker Compose project (nginx behind Traefik) that sends the headers; the host name goes
+into `.env`. `NEULAND_WEB_TARGET=user@host:/path/to/html node tools/deploy-web.mjs` copies a build there. Every build gets a folder of its
+own and `index.html` comes last, so nobody gets a mix of old and new files. `--stage FOLDER` only prepares the files.
+
 ### sim_headless (balancing CLI, without SDL)
 
 ```
@@ -197,8 +225,9 @@ the carts by state; the header shows gold, taxes/upkeep per minute and the popul
 | `assets/audio` | Music, ambient loops, one-shots (OGG) |
 | `src/platform/settings.*` | Player settings (`settings.json` in the pref path), settings window |
 | `tools/gen-audio` | Prompts and seeds of every sound (`clips.json`) and the post-processing into `assets/audio` |
-| `shaders` | HLSL + compiled SPIR-V/DXIL blobs: `mesh`/`model`/`water3d` for the 3D scene (shared: `scene.hlsli`, `shadow.hlsli`), `depth` for the shadow map, `fullscreen`/`mask`/`outline` for the selection outline, `sprite` for the HUD |
-| `packaging`, `debian`, `installer` | Linux packages (.deb, Flatpak), Windows setup |
+| `shaders` | HLSL + compiled SPIR-V/DXIL/WGSL files: `mesh`/`model`/`water3d` for the 3D scene (shared: `scene.hlsli`, `shadow.hlsli`), `depth` for the shadow map, `fullscreen`/`mask`/`outline` for the selection outline, `sprite` for the HUD |
+| `packaging`, `debian`, `installer` | Linux packages (.deb, Flatpak), Windows setup, web server for the browser version |
+| `web` | The page of the browser version; `platform/web.*` is its counterpart in the game |
 | `tests` | doctest sim tests |
 
 ### Shaders
@@ -214,6 +243,10 @@ the Windows SDK cannot produce SPIR-V — use the release from
 CMake filters out `Windows Kits` paths and does a trial compile (`-spirv`); an unsuitable dxc is ignored and the
 checked-in blobs are used. **New PC:** unpack the release ZIP into `tools/dxc/` (gitignored) so that
 `tools/dxc/bin/x64/dxc.exe` exists.
+
+For the browser version `tools/make-wgsl.mjs` turns the SPIR-V into WGSL. CMake does that along with the rest if Node.js and **tint** are
+there (`bin/tint` from a [Dawn release](https://github.com/google/dawn/releases), its folder in `NEULAND_TINT_DIR` or `tools/dawn`).
+Without tint the `.wgsl` files stay behind, and the browser build stops until somebody has run `node tools/make-wgsl.mjs`.
 
 **Windows 11 Smart App Control** blocks freshly built, unsigned EXEs (`neuland.exe`, `sim_tests.exe`: German message
 "Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert", CodeIntegrity event 3077). SAC has to be off for
@@ -833,7 +866,8 @@ ground hits ✅ (devlog 055) · animated models from Blender: carts, residents �
 Kontor and Markthaus ✅ (devlog 062), all other models with playful animations ✅ (devlog 066) ·
 upgrade levels and bricks ✅ (devlog 065) · visible workers and efficiency sign ✅ (devlog 067) ·
 GitHub releases ✅ (devlog 068) · translation ✅ (devlog 069) · curved roads and stone roads ✅ (devlog 071, 072) ·
-landscape: meadows, beach, forest, trees, mountain ranges, coastal water ✅ (devlog 073–077). Open: M23 polish; M17 network play
+landscape: meadows, beach, forest, trees, mountain ranges, coastal water ✅ (devlog 073–077) ·
+browser version ✅ (M24, devlog 110). Open: M23 polish; M17 network play
 is on hold.
 
 Development diary: **[docs/devlog/](docs/devlog/)** — one entry per step (decisions, measurements, pitfalls), in German.

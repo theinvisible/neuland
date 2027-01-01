@@ -4,6 +4,7 @@
 #include "platform/app.h"
 #include "platform/paths.h"
 #include "platform/settings.h"
+#include "platform/web.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_hints.h>
@@ -185,6 +186,10 @@ int main(int argc, char** argv) {
     }
     if (!vsyncGiven) cfg.vsync = settings.display.vsync;
     if (!gpuGiven) cfg.preferLowPowerGpu = settings.display.preferLowPowerGpu;
+    if constexpr (neuland::web::kWeb) {
+        cfg.vsync = !vsyncGiven; // the settings window does not offer it there
+        settings.display.fullscreen = false;
+    }
     cfg.fullscreen = settings.display.fullscreen;
 
 #ifdef __linux__
@@ -200,7 +205,12 @@ int main(int argc, char** argv) {
     }
 #endif
 
+#ifdef __EMSCRIPTEN__
+    // Never torn down: the page throws everything away at once. Only a failed start gets to the end of this function.
+    neuland::App& app = *new neuland::App;
+#else
     neuland::App app;
+#endif
     if (!app.init(cfg)) {
         app.shutdown();
         return 1;
@@ -212,6 +222,9 @@ int main(int argc, char** argv) {
                         settings.display.videoDriver, cur);
 #endif
 
+#ifdef __EMSCRIPTEN__
+    return app.run(*new neuland::Game(opts, settings));
+#else
     neuland::Game game(opts, settings);
     const int rc = app.run(game);
     app.shutdown();
@@ -228,4 +241,5 @@ int main(int argc, char** argv) {
     }
 #endif
     return rc;
+#endif
 }

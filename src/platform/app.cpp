@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "platform/paths.h"
+#include "platform/web.h"
 #include "sim/world.h"
 
 #include <SDL3/SDL.h>
@@ -16,6 +17,11 @@ namespace neuland {
 
 bool App::init(const AppConfig& cfg) {
     SDL_SetAppMetadata(cfg.title, NEULAND_VERSION, "neuland");
+#ifdef __EMSCRIPTEN__
+    // SDL learns the keyboard layout there key by key, takes it for one without Latin letters and falls back to the US layout:
+    // "+" and "-" of a German keyboard would do nothing.
+    SDL_SetHint(SDL_HINT_KEYCODE_OPTIONS, "none");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         log::error("SDL_Init failed: {}", SDL_GetError());
         return false;
@@ -24,6 +30,9 @@ bool App::init(const AppConfig& cfg) {
 
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     if (cfg.fullscreen) flags |= SDL_WINDOW_FULLSCREEN; // M22: aus settings.json, vor dem Fenster bekannt
+#ifdef __EMSCRIPTEN__
+    flags |= SDL_WINDOW_FILL_DOCUMENT; // the page is the window; it follows every change of its size
+#endif
     window_ = SDL_CreateWindow(cfg.title, cfg.width, cfg.height, flags);
     if (!window_) {
         log::error("SDL_CreateWindow failed: {}", SDL_GetError());
@@ -32,6 +41,7 @@ bool App::init(const AppConfig& cfg) {
 
     if (!gpu_.init(window_, cfg.vsync, cfg.preferLowPowerGpu)) return false;
     if (!initImGui()) return false;
+    pace_ = cfg.vsync;
 
     SDL_ShowWindow(window_);
 
@@ -96,7 +106,12 @@ void App::pollEvents(IGame& game) {
         ImGui_ImplSDL3_ProcessEvent(&e);
         switch (e.type) {
         case SDL_EVENT_QUIT:
-            running_ = false;
+            // In the browser SDL sends this as soon as the page asks whether to leave. Who then stays wants to play on.
+            if constexpr (!web::kWeb) running_ = false;
+            break;
+        case SDL_EVENT_WINDOW_HIDDEN:
+        case SDL_EVENT_WINDOW_SHOWN:
+            if constexpr (web::kWeb) hidden_ = e.type == SDL_EVENT_WINDOW_HIDDEN;
             break;
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             if (e.window.windowID == SDL_GetWindowID(window_)) running_ = false;
@@ -133,7 +148,10 @@ int App::run(IGame& game) {
     f64 fpsTimer = 0.0;
     u64 fpsFrames = 0;
 
+    bool first = true;
     while (running_) {
+        if (!first) web::letBrowserRun(pace_); // at the top, so that no `continue` gets around it
+        first = false;
         // Wait here, before the clock and the events are read: the frame then draws the latest input.
         if (const u64 wait = limiter_.waitNs(SDL_GetTicksNS(), fpsLimit_)) SDL_DelayPrecise(wait);
 
@@ -150,6 +168,7 @@ int App::run(IGame& game) {
         if (!running_) break;
 
         game.frame(dt);
+        if (hidden_) continue; // nothing to see; letBrowserRun returns when the tab is back
 
         // FPS-Mittel ueber 0.5 s
         fpsTimer += dt;
@@ -179,7 +198,7 @@ int App::run(IGame& game) {
         ImGui_ImplSDLGPU3_RenderDrawData(drawData, f.cmd, f.pass);
         gpu_.endMainPass(f);
         gpu_.endFrame(f);
-        ++stats_.frames;
+        if (stats_.frames++ == 0) web::ready();
     }
 
     game.shutdown();

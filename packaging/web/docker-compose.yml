@@ -1,0 +1,38 @@
+# The browser version of Neuland behind Traefik (devlog 110). Copy this folder to the server, create .env (see .env.example)
+# and ./html, then: docker compose up -d. The files of the game come from tools/deploy-web.mjs, which needs no restart.
+#
+# HTTPS and the two Cross-Origin headers in nginx.conf are required: without them the browser allows neither WebGPU nor threads.
+
+services:
+  web:
+    image: nginx:1.30-alpine
+    container_name: neuland
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /run, /tmp]
+    volumes:
+      - ./html:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [proxy]
+    healthcheck:
+      # Traefik only publishes healthy containers.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.neuland.rule: "Host(`${NEULAND_HOST:?}`)"
+      traefik.http.routers.neuland.entrypoints: "websecure"
+      traefik.http.routers.neuland.tls.certresolver: "le"
+      traefik.http.routers.neuland.middlewares: "${NEULAND_MIDDLEWARES:?}"
+      traefik.http.services.neuland.loadbalancer.server.port: "80"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  proxy:
+    external: true

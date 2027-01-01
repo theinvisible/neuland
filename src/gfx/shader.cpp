@@ -32,8 +32,13 @@ SDL_GPUShader* loadShader(SDL_GPUDevice* dev, std::string_view name, SDL_GPUShad
     } else if (formats & SDL_GPU_SHADERFORMAT_DXIL) {
         format = SDL_GPU_SHADERFORMAT_DXIL;
         ext = ".dxil";
+#ifdef __EMSCRIPTEN__
+    } else if (formats & SDL_GPU_SHADERFORMAT_WGSL) { // only the SDL of the browser version knows it
+        format = SDL_GPU_SHADERFORMAT_WGSL;
+        ext = ".wgsl";
+#endif
     } else {
-        log::error("no supported shader format (have SPIRV/DXIL only)");
+        log::error("no supported shader format (have SPIRV/DXIL, in the browser WGSL)");
         return nullptr;
     }
 

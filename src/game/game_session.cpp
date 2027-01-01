@@ -38,7 +38,7 @@ bool Game::saveTo(const std::string& p, const std::string& displayName) {
     m.stockIsland = stockIsland_;
     // Kamera: Ziel-Tile, Winkel, Abstand (Devlog 054). Die Felder der frueheren Iso-Kamera bleiben leer.
     m.camera3 = data::SaveMeta::Camera3{s3_.cam.target.x, s3_.cam.target.y, s3_.cam.yaw, s3_.cam.pitch, s3_.cam.dist};
-    m.timeScale = sim_.timeScale();
+    m.timeScale = app_->hidden() ? hiddenSpeed_ : sim_.timeScale(); // hidden tab: the speed the player had chosen
     m.mapName = mapName_; // Kartengroesse schreibt save.cpp aus World::size
     m.name = displayName;  // M22: freier Anzeigename, leer bei quick/autosave
     const std::string name = displayName.empty() ? p.substr(p.find_last_of('/') + 1) : displayName;
@@ -68,6 +68,20 @@ bool Game::loadFrom(const std::string& path) {
         }
     }
     return true; // die Antwort kommt in frame() an
+}
+
+// The browser hardly lets a hidden tab run, and may throw it away altogether. So the game stops there and saves, as far as the
+// player wants autosaves. Runs in event(); frame() writes the savegame right after.
+void Game::onTabHidden(bool hidden) {
+    audio_.setPaused(hidden);
+    if (hidden) {
+        hiddenSpeed_ = sim_.timeScale();
+        sim_.setTimeScale(0.f);
+        if (inGame_ && settings_.gameplay.autosaveMinutes > 0 && pendingSavePath_.empty()) requestSave(paths::save(kAutosaveFile));
+    } else if (hiddenSpeed_ > 0.f) {
+        sim_.setTimeScale(hiddenSpeed_);
+        hiddenSpeed_ = 0.f;
+    }
 }
 
 void Game::beforeWorldChange() {

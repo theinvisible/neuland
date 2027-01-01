@@ -21,6 +21,7 @@ public:
     bool ready() const { return dev_ != 0; }
 
     void setMasterGain(f32 g);
+    void setPaused(bool paused); // keeps what is queued
 
     // Legt eine Stimme an (Quellformat f32, `channels` Kanaele, `rate` Hz) und bindet sie.
     // Rueckgabe: Handle, kInvalidVoice bei Fehler.

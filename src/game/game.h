@@ -306,6 +306,7 @@ private:
         pendingSavePath_ = path;
         pendingSaveName_ = std::move(displayName);
     }
+    void onTabHidden(bool hidden); // browser version: pause, save and be quiet in the background
     void quickSave() { requestSave(quickSavePath()); }
     void quickLoad() { loadFrom(quickSavePath()); }
     // Antwort auf eine Ladeanfrage (laeuft seit M15 auf dem Sim-Thread): UI-Zustand nachziehen.
@@ -347,6 +348,7 @@ private:
     // erkennt, ob die Auswahl inzwischen davon abweicht. Der Vergleich gegen SDL_GetCurrentVideoDriver()
     // taugt dafuer nicht — bei "Automatik" gibt es nichts zu vergleichen.
     std::string videoDriverAtStart_;
+    f32 hiddenSpeed_ = 0.f;         // browser version: speed before the tab was hidden, 0 = it was paused
     bool restartRequested_ = false; // main.cpp startet den Prozess nach dem Herunterfahren neu
     bool restartAsk_ = false;       // Neustart-Knopf wartet auf den zweiten Klick
 

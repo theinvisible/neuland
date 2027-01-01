@@ -47,6 +47,12 @@ void Device::setMasterGain(f32 g) {
     if (dev_ != 0) SDL_SetAudioDeviceGain(dev_, std::clamp(g, 0.f, 1.f));
 }
 
+void Device::setPaused(bool paused) {
+    if (dev_ == 0) return;
+    if (paused) SDL_PauseAudioDevice(dev_);
+    else SDL_ResumeAudioDevice(dev_);
+}
+
 u32 Device::openVoice(i32 rate, i32 channels) {
     if (dev_ == 0 || rate <= 0 || channels <= 0) return kInvalidVoice;
     SDL_AudioSpec src{};

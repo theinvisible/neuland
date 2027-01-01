@@ -6,6 +6,7 @@ out/
 *.user
 *.log
 tools/dxc/
+tools/dawn/
 tools/gen-audio/raw/
 __pycache__/
 

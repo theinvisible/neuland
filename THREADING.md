@@ -725,6 +725,22 @@ plutosvg im Renderpfad keinen globalen veränderlichen Zustand hat. `hardware_co
 der Voreinstellung der Poolgröße und entscheidet über Durchsatz, nicht darüber, *was* gerechnet wird — R5
 bleibt unberührt.
 
+## 13. Im Browser (M24, [Devlog 110](docs/devlog/110-browser.md))
+
+Dieselben Threads, derselbe Code: Emscripten macht aus jedem `std::thread` einen Web Worker. R1–R11 gelten unverändert, und
+`sim_tests` belegen es als WebAssembly unter Node. Drei Dinge sind anders:
+
+- **Ein neuer Thread braucht den Main-Thread.** Nur der darf Worker anlegen, und erst, wenn er die Kontrolle abgibt. Die KI-Planer
+  entstehen aber im Sim-Thread, während der Main-Thread in `SimRunner::runTicks` auf genau diesen wartet — ein Deadlock. Darum stehen
+  alle Worker vorher bereit: `-sPTHREAD_POOL_SIZE=8` in `cmake/Web.cmake` = Sim-Thread + `kMaxPlayers` − 1 Planer. **Wer
+  `kMaxPlayers` erhöht oder einen weiteren Thread einführt, erhöht den Pool.**
+- **Warten im Main-Thread friert die Seite ein** (er dreht sich im Kreis, statt zu schlafen). Kurze Wartezeiten wie `waitIdle` sind in
+  Ordnung, neue lange nicht.
+- **Dateizugriffe und Log-Zeilen anderer Threads laufen über den Main-Thread.** Sie sind langsam, aber richtig.
+
+Ein verdeckter Tab bekommt fast keine Rechenzeit mehr; das Spiel pausiert dort (`Game::onTabHidden`). Das Tempo ändert dabei nur der
+Main-Thread über `setTimeScale`, die Sim merkt davon so wenig wie von einer Pause.
+
 ## 14. Speicherbudget — der Posten, der sich mit Threads multipliziert
 
 Nachgetragen nach einer Messung am 160×160- und am 1024×1024-Stand. **Der Scratch-Speicher der

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neuland</title>
+<link rel="icon" href="data:,">
+<style>
+    html, body { margin: 0; height: 100%; background: #173a5c; color: #eef3f7; font: 16px/1.5 system-ui, sans-serif; overflow: hidden; }
+    canvas { display: block; outline: none; }
+    #start { position: fixed; inset: 0; z-index: 1; background: #173a5c; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; text-align: center; }
+    h1 { font-size: 2rem; font-weight: 600; letter-spacing: .5em; margin: 0 -.5em 0 0; color: #f2d58a; }
+    progress { width: min(22rem, 80vw); height: .5rem; accent-color: #f2d58a; }
+    #message { margin: 0; max-width: 34rem; min-height: 1.5rem; overflow-wrap: anywhere; }
+    #message.bad { color: #ffb3a3; }
+    [hidden] { display: none !important; }
+</style>
+<div id="start">
+    <h1>NEULAND</h1>
+    <progress id="progress" max="1" aria-label="Neuland"></progress>
+    <p id="message" role="status"></p>
+</div>
+<canvas id="canvas" tabindex="0"></canvas>
+<script>
+'use strict';
+const kBuild = ''; // folder of the build; tools/deploy-web.mjs puts its name here
+const $ = id => document.getElementById(id);
+const german = navigator.language.toLowerCase().startsWith('de');
+document.documentElement.lang = german ? 'de' : 'en';
+const text = (en, de) => german ? de : en;
+
+function say(message, bad = false) {
+    $('message').textContent = message;
+    $('message').className = bad ? 'bad' : '';
+    $('progress').hidden = bad;
+    $('start').hidden = false;
+}
+
+async function missing() {
+    if (!window.isSecureContext || !window.crossOriginIsolated)
+        return text('This page needs a server that sends the headers for threads: node tools/serve.mjs',
+            'Die Seite braucht einen Server, der die Kopfzeilen für Threads schickt: node tools/serve.mjs');
+    if (!navigator.gpu)
+        return text('This browser has no WebGPU. A current Chrome, Edge or Firefox on a computer has it.',
+            'Dieser Browser hat kein WebGPU. Ein aktuelles Chrome, Edge oder Firefox am Computer hat es.');
+    if (!('Suspending' in WebAssembly))
+        return text('This browser is too old for the game (JSPI is missing). A current Chrome, Edge or Firefox can run it.',
+            'Dieser Browser ist zu alt für das Spiel (JSPI fehlt). Ein aktuelles Chrome, Edge oder Firefox kann es.');
+    if (!await navigator.gpu.requestAdapter().catch(() => null))
+        return text('The browser does not let the game use the graphics card. Is hardware acceleration switched off, or the driver too old?',
+            'Der Browser gibt die Grafikkarte nicht frei. Ist die Hardwarebeschleunigung aus oder der Treiber zu alt?');
+    return '';
+}
+
+// Everything in the address goes to the game: ?demo&skip=600&lang=de is --demo --skip 600 --lang de.
+function options() {
+    const out = [];
+    for (const [key, value] of new URLSearchParams(location.search)) {
+        if (!/^[a-z][a-z0-9-]*$/.test(key)) continue;
+        out.push('--' + key);
+        if (value) out.push(value);
+    }
+    return out;
+}
+
+// The game keeps its files below /libsdl (SDL_GetPrefPath): savegames, settings, languages. The browser stores them for this
+// address; autoPersist writes every change back by itself.
+async function bringBackSaves(game) {
+    game.FS.mkdirTree('/libsdl');
+    game.FS.mount(game.IDBFS, {autoPersist: true}, '/libsdl');
+    await new Promise(done => game.FS.syncfs(true, e => { if (e) console.warn('savegames are not available', e); done(); }));
+    navigator.storage?.persist?.().catch(() => {}); // otherwise the browser may clear them when the disk gets full
+}
+
+// The game starts without music and tries again when a track is missing (audio/audio.cpp).
+async function fetchMusic(game) {
+    const {music} = JSON.parse(game.FS.readFile('/assets/defs/audio.json', {encoding: 'utf8'}));
+    game.FS.mkdirTree('/assets/audio/music');
+    for (const track of music.tracks) {
+        const answer = await fetch(kBuild + track);
+        if (answer.ok) game.FS.writeFile('/assets/audio/' + track, new Uint8Array(await answer.arrayBuffer()));
+    }
+}
+
+const leaving = event => event.preventDefault();
+
+// The right button belongs to the game: dragging with it moves the view, and letting go would open the menu of the browser.
+// Only while the game is on the screen, so that an error message can still be copied.
+window.addEventListener('contextmenu', event => { if ($('start').hidden) event.preventDefault(); });
+
+async function start() {
+    const lines = [];
+    const log = show => line => { lines.push(line); if (lines.length > 500) lines.shift(); show(line); };
+    say(text('Loading …', 'Lädt …'));
+    try {
+        const game = await createNeuland({
+            canvas: $('canvas'),
+            locateFile: file => kBuild + file,
+            setStatus(status) { // "Downloading data... (123/456)"
+                const m = /\((\d+)\/(\d+)\)/.exec(status);
+                if (m) $('progress').value = m[1] / m[2];
+            },
+            onGameReady() { // the first picture is there (platform/web.cpp)
+                $('start').hidden = true;
+                $('canvas').focus();
+                window.addEventListener('beforeunload', leaving);
+                window.neulandState.ready = true;
+                fetchMusic(game).catch(e => console.warn('no music', e));
+            },
+            print: log(console.log),
+            printErr: log(console.info),
+        });
+        window.neuland = game; // for tools/web-shot.mjs
+        $('progress').removeAttribute('value');
+        say(text('Starting …', 'Startet …'));
+        await bringBackSaves(game);
+        const code = await game.callMain(options());
+        throw new Error(lines.findLast(l => / ERR /.test(l)) ?? `exit code ${code}`); // the game only ends when it cannot start
+    } catch (e) {
+        window.neulandState.failed = String(e?.stack ?? e);
+        window.removeEventListener('beforeunload', leaving);
+        console.error(e);
+        say(text('The game has stopped: ', 'Das Spiel ist stehen geblieben: ') + (e?.message ?? e), true);
+    }
+}
+
+window.neulandState = {ready: false, failed: null};
+missing().then(problem => {
+    if (problem) {
+        window.neulandState.failed = problem;
+        return say(problem, true);
+    }
+    const script = document.createElement('script');
+    script.src = kBuild + 'neuland.js';
+    script.onload = start;
+    script.onerror = () => say(text('The game could not be loaded.', 'Das Spiel ließ sich nicht laden.'), true);
+    document.head.append(script);
+});
+</script>
+</html>

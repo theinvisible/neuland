@@ -9,16 +9,32 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(SDL3
-    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-    GIT_TAG        release-3.4.22
-    GIT_SHALLOW    TRUE)
 
-# --- Dear ImGui (has no CMake of its own, we build it ourselves) ------------
-FetchContent_Declare(imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        v1.93.1
-    GIT_SHALLOW    TRUE)
+# --- Dear ImGui (has no CMake of its own, we build it ourselves, see below) --
+if(EMSCRIPTEN)
+    # The WebGPU backend comes with SDL 3.6. Until that is released: main of 2026-12-30, plus fixes for the backend. ImGui has
+    # no shaders for WebGPU yet. Both patches come from the lotro-viewer. Native builds stay with the release.
+    file(MD5 "${CMAKE_SOURCE_DIR}/cmake/patches/sdl-webgpu.patch" _sdl_patch) # a changed patch has to be applied again
+    file(MD5 "${CMAKE_SOURCE_DIR}/cmake/patches/imgui-wgsl.patch" _imgui_patch)
+    set(SDL_PTHREADS ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(SDL3
+        URL           https://github.com/libsdl-org/SDL/archive/46dc9eae28616e735615618964cedd261129f00c.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        PATCH_COMMAND "${CMAKE_COMMAND}" -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/sdl-webgpu.patch -DHASH=${_sdl_patch} -P "${CMAKE_SOURCE_DIR}/cmake/Patch.cmake")
+    FetchContent_Declare(imgui
+        URL           https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        PATCH_COMMAND "${CMAKE_COMMAND}" -DPATCH=${CMAKE_SOURCE_DIR}/cmake/patches/imgui-wgsl.patch -DHASH=${_imgui_patch} -P "${CMAKE_SOURCE_DIR}/cmake/Patch.cmake")
+else()
+    FetchContent_Declare(SDL3
+        GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+        GIT_TAG        release-3.4.22
+        GIT_SHALLOW    TRUE)
+    FetchContent_Declare(imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG        v1.93.1
+        GIT_SHALLOW    TRUE)
+endif()
 
 # --- plutovg + plutosvg (SVG rasterizer, pure C) ----------------------------
 set(PLUTOVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

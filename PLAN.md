@@ -65,7 +65,8 @@ Targets: `neuland` (Spiel) · `neuland_core` (Lib) · `sim_tests` (doctest) · `
 - CMake ≥ 3.24 + Ninja, Presets: `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}`, `linux-clang-asan`
 - Alle Deps per FetchContent, statisch: SDL3 3.4.22, Dear ImGui 1.93.1, plutosvg 0.0.8/plutovg 1.3.3, nlohmann/json 3.12, doctest 2.5.3, stb
 - Windows-Build ohne CLion: `tools\build-win.cmd [debug|release]`
-- Shader: HLSL → dxc → SPIR-V + DXIL, Blobs eingecheckt in `shaders/compiled/`.
+- Browser (M24): Emscripten 7.0.5, `tools\build-web.cmd [debug|release] [test]`, Presets `web-{debug,release}`
+- Shader: HLSL → dxc → SPIR-V + DXIL, daraus mit tint WGSL für den Browser; Blobs eingecheckt in `shaders/compiled/`.
   **Windows-SDK-dxc kann kein SPIR-V** → GitHub-Release des DirectXShaderCompiler verwenden
   (`tools/dxc/` gitignored oder `H:\DEV\tools\dxc`, Suchpfade siehe `cmake/Shaders.cmake`; CMake
   filtert `Windows Kits` und macht einen SPIR-V-Probe-Compile, sonst Blobs).
@@ -822,6 +823,7 @@ demselben Grundsatz wie M12→M14: **erst Datenmodell und Kosten, dann Spielinha
 | ✅ **Framelimiter ohne VSync** | [Devlog 107](docs/devlog/107-framelimiter.md): Regler in „Anzeige“, Vorgabe 60 fps, 30 bis Bildwiederholrate; `--novsync` bleibt für Messungen unbegrenzt | nein | unverändert | unverändert |
 | ✅ **KI: Werft, weitere Schiffe, zweite Kolonie** | [Devlog 108](docs/devlog/108-ki-werft.md): normal und schwer bauen bei Bedarf eine Werft (Engpass in der Kolonie oder zweite Kolonie), keine feste Schiffsgrenze, `maxColonies: 2`; Zuordnung Schiff–Kolonie steht nur in der Route | unverändert (v17) | leicht unverändert, **normal und schwer neu** | −3 % Ticks/s auf 768² mit sechs Gegnern |
 | ✅ **Leichte KI gründet eine Kolonie** | [Devlog 109](docs/devlog/109-leicht-segelt.md): eine Kolonie ab 32 Häusern (`seaHouses`), Werft bei Engpass; warme Heimat 324 → 564 Einwohner, kalte nach 90 min 8–19 % weniger | unverändert (v17) | normal und schwer unverändert, **leicht neu** | −1 % Ticks/s auf 768² mit sechs leichten Gegnern |
+| ✅ **M24 — Neuland im Browser** | [Devlog 110](docs/devlog/110-browser.md): dasselbe Spiel als WebAssembly mit WebGPU, mit Sim- und KI-Threads; WGSL als dritte Shader-Fassung, Spielstände im Browser-Speicher, `sim_tests` unter Node. SDL-Main nur im Web-Build | ja (dieselben) | **unverändert**, im Browser bitgleich | unverändert (v17) |
 | ⬜ **Warenketten für die Wohnstufen** | Ideen und Festlegungen: [docs/warenketten.md](docs/warenketten.md); Bauplan in Schritten (Entwurf): [docs/plan-warenketten.md](docs/plan-warenketten.md) | nein | bricht | neue Formate (v11 ff.) |
 | ⏸ **M17** | Netzwerk-Lockstep über dieselben Slots — **zurückgestellt** | ja | unverändert | unverändert |
 
@@ -2199,6 +2201,16 @@ Alles ohne Hash-/Save-Wirkung, nach Verhältnis Nutzen/Risiko:
    ([Devlog 035](docs/devlog/035-gebaeude-drehung.md)).
 6. **Ton/Assets:** Ducking der Musik unter lauten Effekten, Ereignis-Jingles über den Aufstieg hinaus,
    Stil-Pass Grafik.
+
+### ✅ M24 — Neuland im Browser (fertig)
+
+[Devlog 110](docs/devlog/110-browser.md). Dritte Plattform aus demselben Code: Emscripten, WebGPU über den Main-Branch von SDL (fester
+Commit + Patch, **nur** im Web-Build), JSPI statt Umbau der Hauptschleife. Abnahme: `worldHash` auf allen drei Karten bitgleich mit
+Windows, mit und ohne Threads; Bilder gleich bis auf die Phase der Animationen; geprüft in Chrome, Edge und Firefox 162.
+
+Seit 2027-01-01 auf einem eigenen Server veröffentlicht (`packaging/web/`, `tools/deploy-web.mjs`).
+
+**Offen:** erster Lauf des CI-Jobs `web`, Vollbild in Chrome/Edge von Hand, Patch mit SDL 3.6 neu prüfen.
 
 ## Verifikation (jeder Meilenstein)
 
