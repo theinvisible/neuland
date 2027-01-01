@@ -42,10 +42,11 @@ jobs:
       - name: Toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
       - name: Configure
+        # Time budgets as on Windows: some runners take twice as long as others (tests 255 s instead of 130 s).
         # NEULAND_WERROR bleibt hier aus, bis ein GCC-Lauf nachweislich warnungsfrei ist (lokal wird mit MSVC gebaut).
         run: >
           cmake --preset linux-gcc-debug -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
-          -DSDL_UNIX_CONSOLE_BUILD=ON
+          -DSDL_UNIX_CONSOLE_BUILD=ON "-DNEULAND_TEST_TIME_SCALE=1.5"
       - name: Build
         run: cmake --build --preset linux-gcc-debug --target sim_tests sim_headless
       - name: Test
